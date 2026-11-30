@@ -469,7 +469,7 @@
     @media (min-width:768px){.mk-howto-card{flex-basis:13.5rem}.mk-howto-nav{display:flex}.mk-howto-title{font-size:2rem}}
   </style>
   <link rel="stylesheet" href="/assets/off-plan.css?v=20261107-off-plan-v6">
-  <link rel="stylesheet" href="/assets/short-term.css?v=20261110-short-stay-id-pending">
+  <link rel="stylesheet" href="/assets/short-term.css?v=20261130-st-banner-a">
   <link rel="stylesheet" href="/assets/design-refresh-1104.css?v=20261110-st-lead-guide">
   <link rel="preload" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
   <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"></noscript>
@@ -11191,7 +11191,7 @@
       }
       function loadShortTermNow() {
         if (!window.__makaugShortTerm || window.__makaugShortTerm.enabled !== true) return Promise.resolve(false);
-        return loadPublicSectionScript("short-term", "/assets/short-term.js?v=20261116-st-review", function () {
+        return loadPublicSectionScript("short-term", "/assets/short-term.js?v=20261130-st-banner-a", function () {
           return !!(window.makaugShortTerm && typeof window.makaugShortTerm.route === "function");
         });
       }
