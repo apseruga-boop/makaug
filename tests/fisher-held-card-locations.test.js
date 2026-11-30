@@ -72,6 +72,18 @@ const PLACES = {
   sonde: {
     name: 'Sonde', district: 'Wakiso', town: 'Wakiso', level: 'area',
     key: 'wakiso:sonde', lat: 0.378, lng: 32.698
+  },
+  kigumbya: {
+    name: 'Kigumbya', district: 'Mukono', town: 'Mukono', level: 'area',
+    key: 'mukono:kigumbya', lat: 0.3506, lng: 32.7770
+  },
+  busisi: {
+    name: 'Busisi', district: 'Hoima', town: 'Hoima Town', level: 'area',
+    key: 'hoima:busisi', lat: 1.4176, lng: 31.3395
+  },
+  kyaninga: {
+    name: 'Kyaninga', district: 'Kabarole', town: 'Fort Portal', level: 'area',
+    key: 'kabarole:kyaninga', lat: 0.7015, lng: 30.2971
   }
 };
 
@@ -185,4 +197,65 @@ test('the existing Kayunga district Find still accepts Kayunga Town as the city 
   assert.equal(hierarchy.city, 'Kayunga Town');
   assert.equal(hierarchy.neighborhood, 'Kayunga');
   assert.equal(hierarchy.canonical.key, 'kayunga:kayunga');
+});
+
+test('Kigumbya in Mukono is pickable, including the official Kigombya spelling', () => {
+  assertPlace(canonicalizeUgandaLocation('Kigumbya', 'Mukono'), PLACES.kigumbya, 'Kigumbya');
+  assertPlace(canonicalizeUgandaLocation('Kigombya', 'Mukono'), PLACES.kigumbya, 'Kigombya');
+  assertPlace(canonicalizeUgandaLocation('Kigombya North', 'Mukono'), PLACES.kigumbya, 'Kigombya North');
+  assertPlace(canonicalizeUgandaLocation('Kigombya South', 'Mukono'), PLACES.kigumbya, 'Kigombya South');
+  assertPlace(canonicalizeUgandaLocation('Mukono Kigumbya', 'Mukono'), PLACES.kigumbya, 'Mukono Kigumbya');
+  assertInPicker('Mukono', 'Mukono', 'Kigumbya');
+
+  const hierarchy = normalizeReviewLocationHierarchy({
+    area: 'Kigumbya, Mukono',
+    district: 'Mukono'
+  });
+  assert.deepEqual(hierarchy.errors, []);
+  assert.equal(hierarchy.neighborhood, 'Kigumbya');
+  assert.equal(hierarchy.city, 'Mukono');
+  assert.equal(hierarchy.canonical.key, 'mukono:kigumbya');
+});
+
+test('Busisi in Hoima resolves from both spellings and is not Hoima headquarters', () => {
+  assertPlace(canonicalizeUgandaLocation('Busisi', 'Hoima'), PLACES.busisi, 'Busisi');
+  assertPlace(canonicalizeUgandaLocation('Busiisi', 'Hoima'), PLACES.busisi, 'Busiisi');
+  assertPlace(canonicalizeUgandaLocation('Busisi East', 'Hoima'), PLACES.busisi, 'Busisi East');
+  assertPlace(canonicalizeUgandaLocation('Busiisi West', 'Hoima'), PLACES.busisi, 'Busiisi West');
+  assertPlace(canonicalizeUgandaLocation('Busiisi Division', 'Hoima'), PLACES.busisi, 'Busiisi Division');
+  assertInPicker('Hoima', 'Hoima Town', 'Busisi');
+
+  const hierarchy = normalizeReviewLocationHierarchy({
+    area: 'Busisi, Hoima',
+    district: 'Hoima'
+  });
+  assert.deepEqual(hierarchy.errors, []);
+  assert.equal(hierarchy.neighborhood, 'Busisi');
+  assert.equal(hierarchy.city, 'Hoima Town');
+  assert.equal(hierarchy.canonical.key, 'hoima:busisi');
+
+  const pin = canonicalizeUgandaLocation('Busisi', 'Hoima');
+  assert.ok(Math.abs(pin.lat - 1.434) > 0.01 || Math.abs(pin.lng - 31.352) > 0.01,
+    'Busisi pin should not be Hoima district headquarters');
+});
+
+test('Kyaninga in Kabarole is pickable under Fort Portal, not the city headquarters', () => {
+  assertPlace(canonicalizeUgandaLocation('Kyaninga', 'Kabarole'), PLACES.kyaninga, 'Kyaninga');
+  assertPlace(canonicalizeUgandaLocation('Lake Kyaninga', 'Kabarole'), PLACES.kyaninga, 'Lake Kyaninga');
+  assertPlace(canonicalizeUgandaLocation('Kyaninga Lodge', 'Kabarole'), PLACES.kyaninga, 'Kyaninga Lodge');
+  assertPlace(canonicalizeUgandaLocation('Kyaninga Fort Portal'), PLACES.kyaninga, 'Kyaninga Fort Portal');
+  assertInPicker('Kabarole', 'Fort Portal', 'Kyaninga');
+
+  const hierarchy = normalizeReviewLocationHierarchy({
+    area: 'Kyaninga, Fort Portal',
+    district: 'Kabarole'
+  });
+  assert.deepEqual(hierarchy.errors, []);
+  assert.equal(hierarchy.neighborhood, 'Kyaninga');
+  assert.equal(hierarchy.city, 'Fort Portal');
+  assert.equal(hierarchy.canonical.key, 'kabarole:kyaninga');
+
+  const pin = canonicalizeUgandaLocation('Kyaninga', 'Kabarole');
+  assert.ok(Math.abs(pin.lat - 0.671) > 0.01 || Math.abs(pin.lng - 30.254) > 0.01,
+    'Kyaninga pin should not be Fort Portal headquarters');
 });

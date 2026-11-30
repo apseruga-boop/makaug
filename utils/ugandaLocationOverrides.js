@@ -656,6 +656,60 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     ],
     lat: 0.3966, lng: 32.4987,
     source: 'makaug_verified_location_override'
+  },
+
+  // 30 Nov 2026: Fisher held three cards because these places were missing
+  // from the neighbourhood list, or the everyday spelling did not resolve.
+  //
+  // Kigumbya is the spelling staff used. OpenStreetMap records the same
+  // Mukono villages as Kigombya North and Kigombya South, just east of
+  // Mukono town on the Jinja–Kampala / Kigombya–Seeta road (Mukono District
+  // DDP). There is no Nominatim or GeoNames settlement named Kigumbya in
+  // Mukono or along Kayunga Road. Pin: midpoint of the two OSM village
+  // nodes, Nominatim 2026-11-30 — Kigombya North node 9430864149
+  // (0.3527965, 32.7740443) and Kigombya South node 9430864150
+  // (0.3484617, 32.7798983).
+  {
+    name: 'Kigumbya', district: 'Mukono', town: 'Mukono', level: 'area',
+    aliases: [
+      'Kigumbya', 'Kigombya', 'Kigombya North', 'Kigombya South',
+      'Kigumbya Mukono', 'Kigombya Mukono', 'Mukono Kigumbya', 'Mukono Kigombya'
+    ],
+    lat: 0.3506, lng: 32.7770,
+    source: 'makaug_verified_location_override'
+  },
+
+  // Busiisi already existed in the detailed list under Hoima Town, but only
+  // under the official double-i spelling, so "Busisi" (the everyday
+  // spelling on held cards) did not resolve. Pin: midpoint of the two OSM
+  // village nodes, Nominatim 2026-11-30 — Busisi East node 9755455623
+  // (1.4138259, 31.3422182) and Busiisi West node 9755455627
+  // (1.4213776, 31.3367458). This is the settlement, not Hoima district
+  // headquarters (1.434, 31.352) and not the wider Busiisi Division
+  // centroid.
+  {
+    name: 'Busisi', district: 'Hoima', town: 'Hoima Town', level: 'area',
+    aliases: [
+      'Busisi', 'Busiisi', 'Busisi East', 'Busiisi West', 'Busisi West',
+      'Busiisi East', 'Busiisi Division', 'Busisi Division', 'Busisi Hoima',
+      'Busiisi Hoima'
+    ],
+    lat: 1.4176, lng: 31.3395,
+    source: 'makaug_verified_location_override'
+  },
+
+  // Lake Kyaninga area, just north of Fort Portal in Kabarole. Pin: OSM
+  // Nominatim centroid of way 139189970 "Lake Kyaninga" (0.7015420,
+  // 30.2971242) on 2026-11-30, checked against GeoNames 230401
+  // (0.70074, 30.29746). Not Fort Portal headquarters (0.671, 30.254).
+  {
+    name: 'Kyaninga', district: 'Kabarole', town: 'Fort Portal', level: 'area',
+    aliases: [
+      'Kyaninga', 'Lake Kyaninga', 'Kyaninga Lodge', 'Kyaninga Fort Portal',
+      'Fort Portal Kyaninga'
+    ],
+    lat: 0.7015, lng: 30.2971,
+    source: 'makaug_verified_location_override'
   }
 ];
 
