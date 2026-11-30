@@ -42,6 +42,9 @@ function isStaffSharedKingTool(path, method = 'GET') {
   // Team hub (ops 3c): read King's messages and the team pages, and say "Got it". King writes from /king/hub only.
   if (p === '/desk/hub' && m === 'GET') return true;
   if (p === '/desk/hub/read' && m === 'POST') return true;
+  // Message from Arthur banner: read my unacknowledged notices, and say Got it.
+  if (p === '/desk/notices' && m === 'GET') return true;
+  if (/^\/desk\/notices\/\d+\/ack$/.test(p) && m === 'POST') return true;
   // Rejections & lessons (ops 3c part 2): read, and suggest a lesson. Only King approves (/king/lessons).
   if (p === '/desk/lessons' && (m === 'GET' || m === 'POST')) return true;
   if (m === 'POST' && (/^\/desk\/owed\/[0-9a-f-]{36}$/i.test(p) || /^\/desk\/owes\/([0-9a-f-]{36}|pay:MK[A-Za-z0-9]+)\/chase$/i.test(p) || p === '/desk/missed' || /^\/desk\/missed\/\d+\/dismiss$/.test(p) || /^\/desk\/missed\/wa\/[0-9a-f-]{36}\/call-back$/i.test(p))) return true;

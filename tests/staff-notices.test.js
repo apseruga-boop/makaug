@@ -1,0 +1,147 @@
+'use strict';
+// Message from Arthur banner: unacknowledged notices for the signed-in staff
+// user, shown at the top of /staff-dashboard until they tap Got it.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const db = require('../config/database');
+const notices = require('../services/staffNotices');
+const { registerStaffDeskRoutes } = require('../routes/staffDesk');
+const { isStaffSharedKingTool } = require('../utils/staffSharedKingTools');
+
+const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const RONALD = '11111111-2222-4333-8444-5555555555bb';
+const AMINA = '11111111-2222-4333-8444-5555555555aa';
+const ARTHUR_TEXT = "Ronald: you have 31 calls logged so far today. The 1pm mark is 40. You need to reach 100 by the end of the day, with every outcome logged here, including the 11 numbers you opened that have no outcome yet. Reply and tell me when you'll catch up. Arthur";
+
+function withDb(handler, fn) {
+  const orig = db.query;
+  const calls = [];
+  db.query = async (sql, params) => {
+    calls.push({ sql, params });
+    const out = handler(sql, params) || [];
+    return Array.isArray(out) ? { rows: out, rowCount: out.length } : out;
+  };
+  return Promise.resolve(fn(calls)).finally(() => { db.query = orig; });
+}
+
+function fakeRouter() {
+  const r = { routes: {} };
+  ['get', 'post', 'put', 'patch', 'delete'].forEach((m) => {
+    r[m] = (p, ...h) => { r.routes[`${m.toUpperCase()} ${p}`] = h[h.length - 1]; };
+  });
+  return r;
+}
+
+function call(handler, req) {
+  return new Promise((resolve) => {
+    const res = {
+      code: 200,
+      set() {},
+      status(c) { this.code = c; return this; },
+      json(b) { resolve({ code: this.code, body: b }); }
+    };
+    handler(req, res, (e) => resolve({ code: 500, body: String(e) }));
+  });
+}
+
+const staffReq = (userId, extra) => ({
+  adminAuth: { type: 'moderator' },
+  userAuth: { id: userId, first_name: 'Ronald', profile_data: {} },
+  query: {},
+  params: { id: '1' },
+  body: {},
+  ...(extra || {})
+});
+
+test('unread notices are only the signed-in staff user\'s unacknowledged rows', async () => {
+  await withDb(() => [{ id: 1, staff_user_id: RONALD, from_label: 'Arthur', body: ARTHUR_TEXT, created_at: '2026-11-30T10:46:00Z', acknowledged_at: null }], async (calls) => {
+    const rows = await notices.unreadFor(RONALD);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].body, ARTHUR_TEXT);
+    assert.match(calls[0].sql, /acknowledged_at IS NULL/);
+    assert.deepEqual(calls[0].params, [RONALD]);
+  });
+  await assert.rejects(notices.unreadFor(''), /Sign in first/);
+  await assert.rejects(notices.unreadFor('ronald'), /Sign in first/);
+});
+
+test('Got it acknowledges only my notice, and a second tap is harmless', async () => {
+  await withDb((sql) => (/UPDATE staff_notices/.test(sql) ? [{ id: 1, staff_user_id: RONALD, from_label: 'Arthur', body: ARTHUR_TEXT, acknowledged_at: '2026-11-30T11:00:00Z' }] : []), async (calls) => {
+    const out = await notices.acknowledge(RONALD, '1');
+    assert.equal(out.already, false);
+    assert.equal(out.notice.id, 1);
+    assert.match(calls[0].sql, /SET acknowledged_at = NOW()/);
+    assert.deepEqual(calls[0].params, [1, RONALD]);
+  });
+  await withDb((sql) => (/UPDATE staff_notices/.test(sql) ? [] : [{ id: 1, staff_user_id: RONALD, from_label: 'Arthur', body: ARTHUR_TEXT, acknowledged_at: '2026-11-30T11:00:00Z' }]), async () => {
+    const out = await notices.acknowledge(RONALD, 1);
+    assert.equal(out.already, true);
+  });
+  await withDb(() => [], async () => {
+    await assert.rejects(notices.acknowledge(AMINA, 1), /Message not found/);
+  });
+});
+
+test('routes: staff read their own notices and say Got it; signed-out is 401', async () => {
+  const s = fakeRouter();
+  registerStaffDeskRoutes(s);
+  assert.ok(s.routes['GET /desk/notices'] && s.routes['POST /desk/notices/:id/ack']);
+  const signedOut = { adminAuth: { type: 'moderator' }, userAuth: {}, params: { id: '1' }, query: {}, body: {} };
+  assert.equal((await call(s.routes['GET /desk/notices'], signedOut)).code, 401);
+  assert.equal((await call(s.routes['POST /desk/notices/:id/ack'], signedOut)).code, 401);
+  await withDb(() => [{ id: 1, staff_user_id: RONALD, from_label: 'Arthur', body: ARTHUR_TEXT, created_at: '2026-11-30T10:46:00Z', acknowledged_at: null }], async (calls) => {
+    const out = await call(s.routes['GET /desk/notices'], staffReq(RONALD, { query: { user_id: AMINA } }));
+    assert.equal(out.code, 200);
+    assert.equal(out.body.data[0].body, ARTHUR_TEXT);
+    assert.deepEqual(calls[0].params, [RONALD], 'a staff login always reads its own notices');
+  });
+});
+
+test('allowlist: staff get /desk/notices and /desk/notices/:id/ack only', () => {
+  assert.equal(isStaffSharedKingTool('/desk/notices', 'GET'), true);
+  assert.equal(isStaffSharedKingTool('/desk/notices/12/ack', 'POST'), true);
+  assert.equal(isStaffSharedKingTool('/desk/notices', 'POST'), false);
+  assert.equal(isStaffSharedKingTool('/desk/notices/12', 'POST'), false);
+  assert.equal(isStaffSharedKingTool('/desk/notices/12/ack', 'GET'), false);
+});
+
+test('migration 260: new table only, seeds Ronald by email, rollback drops the table', () => {
+  const sql = read('db/migrations/260_staff_notices.sql');
+  assert.doesNotMatch(sql, /^\s*(ALTER TABLE|DROP |DELETE FROM|UPDATE )/im);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS staff_notices/);
+  assert.match(sql, /staff_user_id UUID NOT NULL REFERENCES users\(id\)/);
+  assert.match(sql, /from_label TEXT NOT NULL DEFAULT 'Arthur'/);
+  assert.match(sql, /acknowledged_at TIMESTAMPTZ/);
+  assert.match(sql, /lower\(u\.email\) = 'ronald@staff\.makaug\.internal'/);
+  assert.match(sql, /NOT EXISTS/);
+  const escaped = ARTHUR_TEXT.replace(/'/g, "''");
+  assert.ok(sql.includes(escaped), 'migration must include Arthur\'s exact text');
+  assert.doesNotMatch(sql, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i, 'look up Ronald by email, do not hard-code a user id');
+  assert.doesNotMatch(sql, /INSERT INTO whatsapp|wa\.me|whatsapp\/send/i);
+  const rb = read('scripts/rollback-260-staff-notices.sql');
+  assert.match(rb, /DROP TABLE IF EXISTS staff_notices;/);
+  assert.match(rb, /DELETE FROM schema_migrations WHERE filename = '260_staff_notices\.sql'/);
+  assert.ok(rb.includes(escaped));
+});
+
+test('desk banner: Message from Arthur, Got it, Arthur\'s text is not translated, no WhatsApp', () => {
+  const sd = read('assets/staff-desk.js');
+  assert.match(sd, /Message from Arthur/);
+  assert.match(sd, />Got it</);
+  assert.match(sd, /data-no-translate/);
+  assert.match(sd, /id = 'sd-arthur-notice'/);
+  assert.match(sd, /loadArthurNotices\(\)/);
+  assert.match(sd, /\/desk\/notices\/' \+ encodeURIComponent\(/);
+  assert.match(sd, /\/ack'/);
+  assert.doesNotMatch(sd, /wa\.me|whatsapp\/send|\/send-sms/i);
+  assert.match(read('index.html'), /staff-desk\.js\?v=20261130-arthurmsg1/);
+  const langs = ['ac', 'am', 'ar', 'lg', 'ny', 'rn', 'sm', 'sw'];
+  for (const lang of langs) {
+    const pack = JSON.parse(read(`assets/i18n/site-${lang}.json`));
+    assert.ok(pack.phrases['Message from Arthur'] && pack.phrases['Message from Arthur'] !== 'Message from Arthur', lang);
+    assert.ok(pack.phrases['Got it'] && pack.phrases['Got it'] !== 'Got it', lang);
+    assert.equal(Object.prototype.hasOwnProperty.call(pack.phrases, ARTHUR_TEXT), false, `${lang} must not translate Arthur's wording`);
+  }
+});

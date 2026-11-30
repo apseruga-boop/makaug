@@ -84,6 +84,13 @@
       '.sd-banner{border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px;font-weight:700;font-size:14px}',
       '.sd-chip{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800}.sd-chip.warn{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}',
       '.sd-banner.behind{background:#fff7ed;border:1px solid #fdba74;color:#9a3412}.sd-banner.ok{background:#f0fdf4;border:1px solid #bbf7d0;color:#166534}.sd-banner.info{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a}',
+      '#sd-arthur-notice{display:none}',
+      'body.sd-on #sd-arthur-notice{display:block;margin:0 0 14px}',
+      '.sd-arthur-notice-card{background:#fff7ed;border:2px solid #ea580c;border-radius:16px;padding:16px 18px;box-shadow:0 8px 24px rgba(154,52,18,.14);color:#7c2d12}',
+      '.sd-arthur-notice-title{font-size:13px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;margin:0 0 8px;color:#9a3412;text-align:start}',
+      '.sd-arthur-notice-body{font-size:16px;font-weight:600;line-height:1.45;margin:0 0 14px;color:#1c1917;text-align:start;white-space:pre-wrap}',
+      '.sd-arthur-notice-card .sd-btn{min-height:44px;min-width:120px;padding:10px 18px;font-weight:900}',
+      '@media(max-width:640px){.sd-arthur-notice-body{font-size:15px}.sd-arthur-notice-card .sd-btn{width:100%}}',
       '#sd-side .sd-b.red{background:#e11d48;color:#fff;box-shadow:0 0 0 2px rgba(225,29,72,.25)}',
       '.sd-king{background:#fef3c7;border:1px solid #fcd34d;color:#78350f;border-radius:12px;padding:10px 14px;font-weight:700;margin-bottom:12px}',
       '#sd-side .sd-b.red{background:#e11d48;color:#fff}.sl-red{display:inline-block;background:#dc2626;color:#fff;border-radius:999px;font-size:12px;font-weight:900;padding:1px 8px;vertical-align:middle;margin-left:6px}',
@@ -669,6 +676,38 @@
     q('[data-sd-signout2]', host).onclick = function () { if (typeof window.signOut === 'function') window.signOut(); };
   }
 
+
+  // Message from Arthur: a prominent banner at the top of the desk until Got it.
+  // Loaded once on mount (no polling). Arthur's wording is never translated.
+  function paintArthurNotices(items) {
+    var host = q('#sd-arthur-notice');
+    if (!host) return;
+    items = (items || []).filter(function (n) { return n && n.body && !n.acknowledged_at; });
+    if (!items.length) { host.innerHTML = ''; host.hidden = true; return; }
+    host.hidden = false;
+    host.innerHTML = items.map(function (n) {
+      return '<div class="sd-arthur-notice-card" data-sd-notice-id="' + esc(n.id) + '">'
+        + '<p class="sd-arthur-notice-title">Message from Arthur</p>'
+        + '<p class="sd-arthur-notice-body" data-no-translate>' + esc(n.body) + '</p>'
+        + '<button type="button" class="sd-btn" data-sd-notice-ack="' + esc(n.id) + '">Got it</button>'
+        + '</div>';
+    }).join('');
+    qa('[data-sd-notice-ack]', host).forEach(function (btn) {
+      btn.onclick = function () {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        api('/desk/notices/' + encodeURIComponent(btn.getAttribute('data-sd-notice-ack')) + '/ack', { method: 'POST', body: {} })
+          .then(function () { return loadArthurNotices(); })
+          .catch(function () { btn.disabled = false; });
+      };
+    });
+  }
+  function loadArthurNotices() {
+    return api('/desk/notices').then(function (rows) {
+      paintArthurNotices(Array.isArray(rows) ? rows : []);
+    }).catch(function () { paintArthurNotices([]); });
+  }
+
   // ------------------------------------------------------------ mount ----
   function mount(scope) {
     if (S.mounted) return; S.mounted = true; S.scope = scope || ''; injectCss();
@@ -678,7 +717,8 @@
     var body = q('#staff-body');
     var top = document.createElement('div'); top.id = 'sd-top'; top.innerHTML = '<button type="button" data-sd-menu aria-label="Open menu">☰</button><span id="sd-top-title">Dashboard</span>';
     var pages = document.createElement('div'); pages.id = 'sd-pages';
-    body.parentNode.insertBefore(top, body); body.parentNode.insertBefore(pages, body);
+    var notice = document.createElement('aside'); notice.id = 'sd-arthur-notice'; notice.setAttribute('aria-label', 'Message from Arthur'); notice.hidden = true;
+    body.parentNode.insertBefore(top, body); body.parentNode.insertBefore(notice, body); body.parentNode.insertBefore(pages, body);
     q('[data-sd-menu]', top).onclick = openDrawer;
     var placing = false; var onMove = function () { if (placing) return; placing = true; requestAnimationFrame(function () { placing = false; if (document.body.classList.contains('sd-on')) placeSide(); }); };
     window.addEventListener('resize', onMove); window.addEventListener('scroll', onMove, { passive: true });
@@ -686,6 +726,7 @@
     var start = ''; try { start = sessionStorage.getItem('sd-page') || ''; } catch (x) { /* private mode */ }
     var asked = (location.hash.match(/sd=([a-z]+)/) || [])[1];
     go(asked || start || 'home');
+    loadArthurNotices();
     loadBadges();
     S.badgeTimer = setInterval(function () { if (!document.hidden && staffVisible()) loadBadges(); }, 60000);
   }
