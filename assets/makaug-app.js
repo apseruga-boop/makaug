@@ -53315,6 +53315,21 @@ function chooseTypeahead(value, item = null) {
   closeTypeahead();
 }
 
+
+function typeaheadListingCountLabel(count) {
+  const n = Number(count);
+  if (!Number.isFinite(n)) return "";
+  if (n <= 0) return translateListingLabel("no listings yet");
+  if (n === 1) return `1 ${translateListingLabel("property")}`;
+  return `${n} ${translateListingLabel("properties")}`;
+}
+
+function publicLocationSuggestionLine(item = {}) {
+  const name = item.label || item.value || item.name || "";
+  const countText = Number.isFinite(Number(item.listing_count)) ? typeaheadListingCountLabel(item.listing_count) : "";
+  return countText ? `${name} · ${countText}` : name;
+}
+
 function renderTypeahead(inputEl, pool, onPick, options = {}) {
   const query = inputEl.value || "";
   // 26 Oct 2026: Charles, listing a house on his phone, typed into "Find
@@ -53335,12 +53350,17 @@ function renderTypeahead(inputEl, pool, onPick, options = {}) {
   typeaheadState.items = matches;
   typeaheadState.index = -1;
   typeaheadState.onPick = onPick;
-  panel.innerHTML = matches.map((m, index) => `
+  panel.innerHTML = matches.map((m, index) => {
+    const hasCount = Number.isFinite(Number(m.listing_count));
+    const mainText = hasCount ? publicLocationSuggestionLine(m) : (m.value || "");
+    const metaText = hasCount ? "" : (m.kind || "");
+    return `
     <button type="button" class="rm-sugg-item" data-value="${encodeURIComponent(m.value)}" data-index="${index}">
-      <span class="rm-sugg-main">${adminEscape(m.value)}</span>
-      <span class="rm-sugg-meta">${adminEscape(`${m.kind}${Number.isFinite(Number(m.listing_count)) ? (Number(m.listing_count) > 0 ? ` · ${Number(m.listing_count)} live` : ` · ${translateListingLabel("none here yet, nearby shown")}`) : ""}`)}</span>
+      <span class="rm-sugg-main">${adminEscape(mainText)}</span>
+      ${metaText ? `<span class="rm-sugg-meta">${adminEscape(metaText)}</span>` : ""}
     </button>
-  `).join("");
+  `;
+  }).join("");
   positionTypeaheadPanel(inputEl);
   panel.classList.add("open");
   panel.querySelectorAll(".rm-sugg-item").forEach((btn) => {
@@ -53388,10 +53408,8 @@ function wireInputTypeahead(inputId, poolFactory, onPick) {
 function heroCanonicalSuggestionItems(response = {}) {
   return canonicalLocationSuggestionsFromResponse(response).map((item) => ({
     ...item,
-    value: item.name || item.label || "",
-    kind: item.explicit_selection_required
-      ? `${item.match === "exact_alias" ? "Choose district" : "Did you mean"} · ${item.type_label || "Location"}`
-      : item.type_label || "Location"
+    value: item.label || item.name || "",
+    kind: ""
   })).filter((item) => item.value);
 }
 
@@ -63194,17 +63212,10 @@ function renderCanonicalLocationSuggestions(config, response = {}) {
     panel.classList.add("open");
     return;
   }
-  const prefix = response.meta?.disambiguation_required
-    ? `<div class="canonical-location-empty"><strong>Choose the correct district — this name exists in more than one place.</strong></div>`
-    : response.meta?.did_you_mean
-      ? `<div class="canonical-location-empty"><strong>Did you mean? Choose a suggestion explicitly.</strong></div>`
-    : "";
-  panel.innerHTML = `${prefix}${suggestions.map((item, index) => `
+  panel.innerHTML = suggestions.map((item, index) => `
     <button type="button" class="canonical-location-suggestion" data-canonical-location-index="${index}">
-      <strong>${adminEscape(item.name || item.label || "")}</strong>
-      <small>${adminEscape(`${item.type_label || "Location"} · ${item.parent_path || item.district || "Uganda"}`)}</small>
-      <span>${Number(item.listing_count) || 0} live</span>
-    </button>`).join("")}`;
+      <strong>${adminEscape(publicLocationSuggestionLine(item))}</strong>
+    </button>`).join("");
   panel.classList.add("open");
   panel.querySelectorAll("[data-canonical-location-index]").forEach((button) => {
     button.addEventListener("click", () => {

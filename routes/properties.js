@@ -183,6 +183,7 @@ const {
   normalizeDistrict,
   normalizeLocationKey
 } = require('../utils/locationRegistry');
+const { simplifyPublicTypeaheadSuggestions } = require('../utils/publicLocationTypeahead');
 const { regionForDistrict } = require('../utils/ugandaLocationHierarchy');
 const { kampalaTownsForArea } = require('../utils/kampalaDivisions');
 
@@ -2419,8 +2420,8 @@ function publicCanonicalLocationPayload(item = {}) {
   return {
     id: item.canonical_key || item.key,
     canonical_location_id: item.canonical_key || item.key,
-    name: item.location || item.name,
-    label: item.location || item.name,
+    name: item.display_label || item.location || item.name,
+    label: item.display_label || item.label || item.location || item.name,
     district: IS_SOUTH_AFRICA ? municipality : item.district,
     province,
     municipality,
@@ -2446,7 +2447,6 @@ function publicCanonicalLocationPayload(item = {}) {
     confidence: Number(item.confidence) || 0,
     latitude: Number.isFinite(item.latitude ?? item.lat) ? Number(item.latitude ?? item.lat) : null,
     longitude: Number.isFinite(item.longitude ?? item.lng) ? Number(item.longitude ?? item.lng) : null,
-    label: item.display_label || item.label || item.location || item.name,
     hint: item.hint || ''
   };
 }
@@ -2694,7 +2694,10 @@ router.get('/locations/suggest', async (req, res, next) => {
     }
 
     const counts = await loadPublicLocationSuggestionCounts({ listingType, studentPortal });
-    const suggestions = canonicalLocationSuggestions(query, counts, limit, { district });
+    const suggestions = simplifyPublicTypeaheadSuggestions(
+      canonicalLocationSuggestions(query, counts, 40, { district }),
+      limit
+    );
     const exactSuggestions = suggestions.filter((item) => item.match === 'exact_alias' && item.auto_resolvable === true);
     const disambiguationSuggestions = suggestions.filter((item) => item.match === 'exact_alias' && item.auto_resolvable !== true);
     const didYouMeanSuggestions = suggestions.filter((item) => item.match !== 'exact_alias');

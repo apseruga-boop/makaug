@@ -1231,7 +1231,7 @@ function canonicalLocationSuggestions(rawQuery = '', counts = new Map(), limit =
     seen.add(item.canonical_key);
     merged.push(item);
   }
-  return merged.slice(0, Math.max(1, Math.min(8, Number(limit) || 8)));
+  return merged.slice(0, Math.max(1, Math.min(40, Number(limit) || 8)));
 }
 
 function canonicalLocationSearchScope(keys = [], nearbyKm = 0) {
