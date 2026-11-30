@@ -507,7 +507,15 @@ function haversineKm(a = {}, b = {}) {
 function isExcludedLocationOnly() { return false; }
 function trigramSimilarity() { return 0; }
 
+function inAreaKeysForSelectedLocations(selected = []) {
+  return {
+    keys: (Array.isArray(selected) ? selected : []).map((location) => location && location.key).filter(Boolean),
+    prefixes: []
+  };
+}
+
 module.exports = {
+  inAreaKeysForSelectedLocations,
   CANONICAL_LOCATION_COUNT: registry.length,
   PROVINCES,
   aliasesForCanonicalLocation,
