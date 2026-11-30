@@ -129,8 +129,11 @@ function isEmployeeIntakeStep(value = '') {
 function isEmployeeIntakeComplete(value = '') {
   // Keep the command exact so captions containing the word "complete" are not
   // closed accidentally, while accepting the small mobile-keyboard typos seen
-  // in real employee batches.
-  return /^(?:complete|completed|done|clomplete|complte|compelete)(?:\s+(?:complete|completed|done|clomplete|complte|compelete))?$/i.test(cleanText(value));
+  // in real employee batches. The bold stars and a full stop are not words:
+  // 28 Nov 2026, an agent told to type *COMPLETE* typed "COMPLETE *", and the
+  // batch stayed open while the team was told of a message nobody could place.
+  const bare = cleanText(String(value || '').replace(/[*_~`]+/g, ' ').replace(/[.!]+\s*$/, ''));
+  return /^(?:complete|completed|done|clomplete|complte|compelete)(?:\s+(?:complete|completed|done|clomplete|complte|compelete))?$/i.test(bare);
 }
 
 /**
