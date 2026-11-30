@@ -129,3 +129,27 @@ test('result lists insert a translated nearby divider between in-area and nearby
     assert.notEqual(value, 'More within {km} km of {place}');
   }
 });
+
+test('order SQL never uses a bare number, even when there are no nearby places', () => {
+  const values = [];
+  const sql = publicInAreaFirstOrderSql({
+    alias: 'p',
+    values,
+    inArea: { keys: ['ngora:koloin'], prefixes: [] },
+    nearbyLocations: [],
+    soldLastSql: 'sold_last',
+    newestSql: 'p.created_at DESC, p.id DESC'
+  });
+  assert.doesNotMatch(sql, /(?:^|,)\s*\d+\s+ASC/);
+  assert.match(sql, /CAST\(8 AS INTEGER\)/);
+  const emptyArea = publicInAreaFirstOrderSql({
+    alias: 'p',
+    values: [],
+    inArea: { keys: [], prefixes: [] },
+    nearbyLocations: [],
+    soldLastSql: 'sold_last',
+    newestSql: 'p.created_at DESC, p.id DESC'
+  });
+  assert.doesNotMatch(emptyArea, /(?:^|,)\s*\d+\s+ASC/);
+  assert.match(emptyArea, /CAST\(1 AS INTEGER\)/);
+});
