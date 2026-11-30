@@ -329,11 +329,51 @@ test('King live and All listings search use the same short Ref lookup', () => {
   assert.match(clause, /listingDirectLookup\(term\)/);
   assert.match(clause, /listingDirectLookupClause\(alias, direct, values\)/);
   assert.match(APP, /admin-listings-q/);
-  assert.match(APP, /const isIdPrefix = \/\^\[0-9a-f\]\{8,31\}\$\/i\.test\(lookupHex\)/);
+  assert.match(APP, /staffListingMatchesSearchTerm\(p, q\)/);
   assert.match(APP, /hydrateAdminListingsForExactIdInBackground\(q, adminAuthHeaders\(\)\)/);
   assert.match(APP, /\/api\/admin\/properties\/actioned\?limit=5&include_images=0&search=/);
   assert.match(APP, /\/api\/admin\/properties\/review-queue\?limit=5&include_images=0&include_total=0&search=/);
   assert.doesNotMatch(APP, /routes\/whatsapp\.js/);
+});
+
+test('a 6-character MK suffix is never treated as a UUID prefix or substring', () => {
+  assert.deepEqual(listingDirectLookup('21C682'), { kind: 'suffix', value: '21C682' });
+  assert.equal(listingDirectLookup('21C682').kind !== 'id_prefix', true);
+  const values = [];
+  const clause = listingDirectLookupClause('p', listingDirectLookup('21C682'), values);
+  assert.equal(clause, 'p.inquiry_reference LIKE $1');
+  assert.doesNotMatch(clause, /\bid\b/);
+  assert.deepEqual(values, ['MK-________-21C682']);
+
+  const vm = require('vm');
+  const context = { window: {}, document: { getElementById: () => null }, console };
+  vm.createContext(context);
+  const start = APP.indexOf('function staffListingDirectLookup(');
+  const matchStart = APP.indexOf('function staffListingMatchesSearchTerm(');
+  assert.ok(start >= 0 && matchStart >= 0);
+  const end = APP.indexOf('\nfunction staffPossibleDuplicateOfHtml', matchStart);
+  vm.runInContext(APP.slice(start, end), context);
+  const collided = {
+    id: 'aa21c682-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    backend_id: 'aa21c682-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    inquiry_reference: 'MK-20261130-AAAAAA',
+    title: 'Wrong card',
+    area: 'Gayaza'
+  };
+  const intended = {
+    id: '11111111-2222-4333-8444-555555555555',
+    backend_id: '11111111-2222-4333-8444-555555555555',
+    inquiry_reference: 'MK-20261130-21C682',
+    title: 'Sentema plot',
+    area: 'Sentema'
+  };
+  assert.equal(context.staffListingMatchesSearchTerm(intended, '21C682'), true);
+  assert.equal(context.staffListingMatchesSearchTerm(collided, '21C682'), false);
+  assert.equal(context.staffListingMatchesSearchTerm(collided, 'MK-20261130-21C682'), false);
+  assert.equal(context.staffListingMatchesSearchTerm(intended, 'MK-20261130-21C682'), true);
+  assert.equal(context.staffListingMatchesSearchTerm(collided, 'aa21c682-bbbb-4ccc-8ddd-eeeeeeeeeeee'), true);
+  assert.equal(context.staffListingMatchesSearchTerm(intended, 'Gayaza'), false);
+  assert.equal(context.staffListingMatchesSearchTerm(collided, 'Gayaza'), true);
 });
 
 test.after(async () => {

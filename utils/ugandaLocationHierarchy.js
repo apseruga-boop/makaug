@@ -136,16 +136,25 @@ function normalizeReviewLocationHierarchy(fields = {}, options = {}) {
   const allowCanonicalHierarchy = options.allowCanonicalHierarchy === true;
   const errors = [];
   const area = clean(fields.area);
-  const district = normalizeDistrict(fields.district) || clean(fields.district);
+  let district = normalizeDistrict(fields.district) || clean(fields.district);
   const requestedRegion = clean(fields.region);
   let city = clean(fields.city);
   let neighborhood = clean(fields.neighborhood);
 
   if (!district) {
-    if (city || neighborhood || requestedRegion) {
-      errors.push('district is required before city or neighbourhood can be saved');
+    // Staff often pick a neighbourhood first. Fill district, region and town
+    // from that place so the save does not 400 for a missing parent chain.
+    const inferredFrom = neighborhood || area || city;
+    const inferred = inferredFrom ? canonicalizeUgandaLocation(inferredFrom) : null;
+    if (inferred && inferred.district && inferred.level !== 'region') {
+      district = inferred.district;
+      if (!city) city = clean(inferred.town);
+    } else {
+      if (city || neighborhood || requestedRegion) {
+        errors.push('district is required before city or neighbourhood can be saved');
+      }
+      return { region: requestedRegion, district, city, neighborhood, canonical: null, errors };
     }
-    return { region: requestedRegion, district, city, neighborhood, canonical: null, errors };
   }
 
   if (!DISTRICTS.includes(district)) {
