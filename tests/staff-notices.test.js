@@ -165,3 +165,25 @@ test("migration 261: backs up Ronald's unacknowledged notice and signs it Philip
   assert.match(rb, /FROM migration_261_staff_notice_backup/);
   assert.match(rb, /DELETE FROM schema_migrations WHERE filename = '261_staff_notice_from_philip\.sql'/);
 });
+
+test("migration 262: supersedes the 31-calls notice and seeds Ronald's 43-calls Philip notice", () => {
+  const sql = read('db/migrations/262_staff_notice_43_calls.sql');
+  const body = "Ronald, you are at 43 calls against 100 today and most were call backs. Please start on today's list now and aim for 25 more before 18:00. We speak at 4pm Kampala time. Reply with a quick yes. Philip";
+  const escaped = body.replace(/'/g, "''");
+  const oldPhilip = "Ronald: you have 31 calls logged so far today. The 1pm mark is 40. You need to reach 100 by the end of the day, with every outcome logged here, including the 11 numbers you opened that have no outcome yet. Reply and tell me when you'll catch up. Philip";
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS migration_262_staff_notice_backup/);
+  assert.match(sql, /lower\(u\.email\) = 'ronald@staff\.makaug\.internal'/);
+  assert.match(sql, /SET acknowledged_at = NOW()/);
+  assert.ok(sql.includes(oldPhilip.replace(/'/g, "''")), 'must target the older 31-calls Philip notice');
+  assert.ok(sql.includes(escaped), 'migration must include the exact 43-calls text');
+  assert.match(sql, /from_label, body\)\nSELECT u.id, 'Philip'/);
+  assert.match(sql, /NOT EXISTS/);
+  assert.doesNotMatch(sql, /Phillip/);
+  assert.doesNotMatch(sql, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i, 'look up Ronald by email');
+  assert.doesNotMatch(sql, /INSERT INTO whatsapp|wa\.me|whatsapp\/send/i);
+  const rb = read('scripts/rollback-262-staff-notice-43-calls.sql');
+  assert.ok(rb.includes(escaped));
+  assert.match(rb, /FROM migration_262_staff_notice_backup/);
+  assert.match(rb, /acknowledged_at = b\.acknowledged_at/);
+  assert.match(rb, /DELETE FROM schema_migrations WHERE filename = '262_staff_notice_43_calls\.sql'/);
+});
