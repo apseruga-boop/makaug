@@ -15662,6 +15662,38 @@ function staffListingDirectLookup(term = "") {
   return "";
 }
 
+// A 6-character MK suffix must not open a different card because the hex
+// also appears inside that listing's UUID. Full MK refs and suffixes match
+// inquiry_reference only; a UUID is used only for a complete id or an 8+
+// character prefix.
+function staffListingMatchesSearchTerm(listing = {}, term = "") {
+  const raw = String(term || "").trim();
+  if (!raw) return true;
+  const kind = staffListingDirectLookup(raw);
+  const clean = raw.replace(/^ref[:\s]+/i, "").trim();
+  const ref = String(listing.inquiry_reference || "").trim().toUpperCase();
+  const id = String(listing.backend_id || listing.id || "").trim().toLowerCase();
+  const idHex = id.replace(/-/g, "");
+  if (kind === "reference") return ref === clean.toUpperCase();
+  if (kind === "suffix") {
+    const suffix = clean.toUpperCase();
+    return ref === suffix || ref.endsWith(`-${suffix}`);
+  }
+  if (kind === "id") return id === clean.toLowerCase();
+  if (kind === "id_prefix") {
+    return idHex.startsWith(clean.replace(/-/g, "").toLowerCase());
+  }
+  const hay = [
+    listing.title,
+    listing.area,
+    listing.district,
+    listing.city,
+    listing.subtype,
+    listing.inquiry_reference
+  ].filter(Boolean).join(" ").toLowerCase();
+  return hay.includes(raw.toLowerCase()) || hay.includes(clean.toLowerCase());
+}
+
 // "Possible duplicate of <ref>" with a link to the other listing. A warning
 // only: staff can still approve after comparing.
 function staffPossibleDuplicateOfHtml(dup) {
@@ -27608,31 +27640,8 @@ function renderAdminAllListingsRows(listings) {
     view = view.filter((p) => normalizeModerationStatus(p.status) === statusFilter);
   }
   if (q) {
-    const lookupTerm = q.replace(/^ref[:\s]+/i, "").trim();
-    const lookupHex = lookupTerm.replace(/-/g, "");
-    const isIdPrefix = /^[0-9a-f]{8,31}$/i.test(lookupHex);
-    const isDirectLookup = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(lookupTerm)
-      || /^mk-[0-9a-z-]{4,}$/i.test(lookupTerm)
-      || /^[0-9a-f]{6}$/i.test(lookupTerm)
-      || isIdPrefix;
-    view = view.filter((p) => {
-      const hay = [
-        p.title,
-        p.area,
-        p.district,
-        p.city,
-        p.subtype,
-        p.id,
-        p.backend_id,
-        p.inquiry_reference
-      ].filter(Boolean).join(" ").toLowerCase();
-      if (hay.includes(q) || (lookupTerm && hay.includes(lookupTerm))) return true;
-      if (isIdPrefix) {
-        const idHex = String(p.backend_id || p.id || "").toLowerCase().replace(/-/g, "");
-        if (idHex.startsWith(lookupHex.toLowerCase())) return true;
-      }
-      return false;
-    });
+    const isDirectLookup = Boolean(staffListingDirectLookup(q));
+    view = view.filter((p) => staffListingMatchesSearchTerm(p, q));
     if (!view.length && isDirectLookup) {
       hydrateAdminListingsForExactIdInBackground(q, adminAuthHeaders());
     }
