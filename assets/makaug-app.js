@@ -16208,7 +16208,7 @@ async function staffFillReviewQueue(segment) {
   state.filling = true;
   try {
     let guard = 0;
-    while (guard < 6 && (Number(state.epoch) || 0) === epoch && staffReviewQueueHasMoreRows(segment)) {
+    while (guard < 40 && (Number(state.epoch) || 0) === epoch && staffReviewQueueHasMoreRows(segment)) {
       guard += 1;
       const before = state.rows.length;
       await staffLoadMoreReviewQueue(segment);
@@ -16620,9 +16620,9 @@ async function staffFillFoundOnlineQueue() {
   staffFoundOnlineState.filling = true;
   try {
     let guard = 0;
-    // The first few pages come in on their own. After that, Load more keeps
-    // going. A fixed page count must not hide the rest of a 268-row queue.
-    while (guard < 4 && staffFoundOnlineState.epoch === epoch && staffFoundOnlineQueueView().hasMore) {
+    // Auto-load enough pages to fill the screen, then Load more continues.
+    // Four pages of 50 stopped at 200 (footer "Showing 200 of 202", 30 Nov 2026).
+    while (guard < 40 && staffFoundOnlineState.epoch === epoch && staffFoundOnlineQueueView().hasMore) {
       guard += 1;
       const before = staffFoundOnlineQueueView().rows.length;
       await staffLoadMoreFoundOnline();
@@ -21176,10 +21176,16 @@ function staffPreviewField(id, label, value = "", type = "text", extra = "") {
 }
 
 let staffPreviewTitleDraft = null;
+let staffPreviewDescriptionDraft = null;
 
 function staffPreviewRememberTitle(value) {
   if (!document.getElementById("staff-listing-preview-modal")) return;
   staffPreviewTitleDraft = value == null ? "" : String(value);
+}
+
+function staffPreviewRememberDescription(value) {
+  if (!document.getElementById("staff-listing-preview-modal")) return;
+  staffPreviewDescriptionDraft = value == null ? "" : String(value);
 }
 
 // The ref is the first thing in the editor header, so a moderator sees which
@@ -21202,6 +21208,7 @@ function renderStaffListingPreviewModal(preview = {}, options = {}) {
   }
   const editorTitle = String(preview.editor_title || preview.title || "");
   staffPreviewTitleDraft = editorTitle;
+  staffPreviewDescriptionDraft = String(preview.editor_description || preview.description || "");
   if (existing) {
     releaseReviewModal(existing);
   } else {
@@ -21292,7 +21299,7 @@ function renderStaffListingPreviewModal(preview = {}, options = {}) {
               <button type="button" data-video-caption-approve="true" data-staff-approve-id="${adminAttr(String(preview.id || ""))}" data-identity-approve-prefix="staff-preview" data-identity-required="${identityRequired ? "true" : "false"}" data-price-confirmation-required="${priceConfirmationRequired ? "true" : "false"}" class="bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl px-4 py-2 text-sm font-black">Approve live after preview</button>
               <div class="hidden" data-approval-blocker-host></div>
               <button type="button" data-reject-button="staff-preview" onclick="staffRejectPreviewListing(${propertyIdArg(preview.id)})" class="bg-red-600 hover:bg-red-500 text-white rounded-xl px-4 py-2 text-sm font-black">Reject with reason</button>
-              <button type="button" onclick="staffModerateListing(${propertyIdArg(preview.id)}, 'pending')" class="border border-gray-200 text-gray-700 hover:bg-gray-50 rounded-xl px-4 py-2 text-sm font-black">Keep pending</button>
+              ${staffListingIsLive(preview.status) ? "" : `<button type="button" onclick="staffModerateListing(${propertyIdArg(preview.id)}, 'pending')" class="border border-gray-200 text-gray-700 hover:bg-gray-50 rounded-xl px-4 py-2 text-sm font-black">Keep pending</button>`}
               <div data-staff-publication-actions class="contents">
               ${staffListingIsLive(preview.status) ? `<button type="button" data-staff-unpublish="1" onclick="staffUnpublishPreviewListing(${propertyIdArg(preview.id)})" class="border border-amber-300 text-amber-950 hover:bg-amber-50 rounded-xl px-4 py-2 text-sm font-black">Unpublish</button>` : ""}
               ${staffListingCanRepublish(preview) ? `<button type="button" data-staff-republish="1" onclick="staffRepublishPreviewListing(${propertyIdArg(preview.id)})" class="border border-emerald-300 text-emerald-900 hover:bg-emerald-50 rounded-xl px-4 py-2 text-sm font-black">Publish again</button>` : ""}
@@ -21327,6 +21334,10 @@ function renderStaffListingPreviewModal(preview = {}, options = {}) {
     if (titleInput && openModal && openModal.dataset.propertyId === String(preview.id || "") && document.activeElement !== titleInput) {
       titleInput.value = editorTitle;
       staffPreviewTitleDraft = editorTitle;
+    }
+    const descInput = openModal ? openModal.querySelector("#admin-review-description-edit") : document.getElementById("admin-review-description-edit");
+    if (descInput && openModal && openModal.dataset.propertyId === String(preview.id || "") && document.activeElement !== descInput) {
+      staffPreviewDescriptionDraft = descInput.value == null ? "" : String(descInput.value);
     }
     initAdminReviewLocationMap(preview);
     staffHydrateCoverVideoChoices(modal);
@@ -21384,6 +21395,7 @@ function releaseReviewModal(modal) {
 
 function closeStaffListingPreview() {
   staffPreviewTitleDraft = null;
+  staffPreviewDescriptionDraft = null;
   document.body.classList.remove("overflow-hidden");
   const modal = document.getElementById("staff-listing-preview-modal");
   if (!modal) {
@@ -22010,7 +22022,9 @@ function queueStaffDashboardRefreshAfterModeration({ refreshPublicSummary = fals
   // here would throw away price, note, and pin edits that are not saved yet.
   if (preservePreviewDraft && document.getElementById("staff-listing-preview-modal")) return;
   // A save keeps the open editor. Reloading it would rebuild the map and lock
-  // the tab the same way an inline dashboard render did.
+  // the tab the same way an inline dashboard render did. This must also apply
+  // on the staff dashboard, not only the direct review page.
+  if (keepPreviewOpen && document.getElementById("staff-listing-preview-modal")) return;
   if (keepPreviewOpen && currentPage === "staff-review") return;
   // Direct review page: reload just this listing's review, not the dashboard.
   if (!keepPreviewOpen && currentPage === "staff-review") {
@@ -22232,6 +22246,10 @@ async function staffModerateListing(propertyId, status) {
   // Keep pending sends the typed hold reason and internal note from the open
   // review panel (they were dropped), and confirms what was saved.
   const keepPending = cleanStatus === "pending";
+  if (keepPending && staffListingIsLive(adminActiveReview?.status || "")) {
+    toast("This listing is already live. Use Unpublish, and type a reason, to take it off the site.");
+    return;
+  }
   const pendingNote = keepPending ? String(document.getElementById("admin-review-notes")?.value || "").trim() : "";
   const pendingReason = keepPending ? String(document.getElementById("admin-review-reason")?.value || "").trim() : "";
   if (keepPending) reason = pendingReason;
@@ -36299,7 +36317,7 @@ function adminReviewListingEditPanel(review = {}) {
           <input id="admin-review-amenities-edit" class="mt-1 w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm" value="${adminAttr(amenities)}" placeholder="Tight security, modern kitchen, jacuzzi">
         </label>
         <label class="block text-xs font-bold text-gray-700 md:col-span-2">Short public description
-          <textarea id="admin-review-description-edit" class="mt-1 min-h-[120px] w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm" placeholder="Keep this short. Put extra details in amenities/source facts.">${adminEscape(review.editor_description || review.description || "")}</textarea>
+          <textarea id="admin-review-description-edit" oninput="staffPreviewRememberDescription(this.value)" class="mt-1 min-h-[120px] w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm" placeholder="Keep this short. Put extra details in amenities/source facts.">${adminEscape(review.editor_description || review.description || "")}</textarea>
         </label>
       </div>
     </div>`;
@@ -36311,6 +36329,7 @@ function adminSetReviewEditValue(id, value) {
   const next = value == null ? "" : String(value);
   el.value = next;
   if (id === "admin-review-title-edit" && document.getElementById("staff-listing-preview-modal")) staffPreviewTitleDraft = next;
+  if (id === "admin-review-description-edit" && document.getElementById("staff-listing-preview-modal")) staffPreviewDescriptionDraft = next;
 }
 
 async function adminApplyExtractedReviewFacts() {
@@ -36915,7 +36934,9 @@ function collectAdminReviewListingPatch() {
     title: (document.getElementById("staff-listing-preview-modal") && staffPreviewTitleDraft != null)
       ? staffPreviewTitleDraft
       : get("admin-review-title-edit"),
-    description: get("admin-review-description-edit"),
+    description: (document.getElementById("staff-listing-preview-modal") && staffPreviewDescriptionDraft != null)
+      ? staffPreviewDescriptionDraft
+      : get("admin-review-description-edit"),
     listing_type: listingType,
     lister_phone: adminReviewNormalizeUgandaPhone(get("admin-review-lister-phone-edit")),
     contact_phone_alt: adminReviewNormalizeUgandaPhone(get("admin-review-alt-phone-edit")),

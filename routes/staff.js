@@ -3788,7 +3788,7 @@ function staffEditorDescription(property = {}, extra = {}) {
 
 function applyStaffCopyCleanupToPatch(existing = {}, patch = {}) {
   const { isPlaceholderOrGenericTitle } = require('../services/publicListingCopy');
-  const { looksLikePastedWhatsAppCopy } = require('../utils/pastedListingCopy');
+  const { looksLikePastedWhatsAppCopy, nextStaffDescriptionAfterCleanup } = require('../utils/pastedListingCopy');
   const merged = { ...existing, ...patch };
   if (Object.prototype.hasOwnProperty.call(patch, 'title')) merged.title = patch.title;
   if (Object.prototype.hasOwnProperty.call(patch, 'description')) merged.description = patch.description;
@@ -3800,7 +3800,9 @@ function applyStaffCopyCleanupToPatch(existing = {}, patch = {}) {
   if (!titleNeedsClean && !descNeedsClean) return patch;
   const cleaned = staffEditorCopy(merged, existing.extra_fields || {});
   if (titleNeedsClean && cleaned.title) patch.title = cleaned.title;
-  if (descNeedsClean && cleaned.description) patch.description = cleaned.description;
+  if (descNeedsClean && cleaned.description) {
+    patch.description = nextStaffDescriptionAfterCleanup(existing, patch, cleaned.description);
+  }
   return patch;
 }
 
