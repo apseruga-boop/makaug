@@ -1982,6 +1982,10 @@ const ADMIN_REVIEW_QUEUE_QUERY_TIMEOUT_MS = Math.max(
   1000,
   Number(process.env.ADMIN_REVIEW_QUEUE_QUERY_TIMEOUT_MS || 4000)
 );
+const ADMIN_REVIEW_QUEUE_ACQUIRE_TIMEOUT_MS = Math.max(
+  250,
+  Number(process.env.ADMIN_REVIEW_QUEUE_ACQUIRE_TIMEOUT_MS || 3000)
+);
 const adminDashboardResponseCache = new Map();
 let adminSummaryLastKnownGoodPayload = null;
 
@@ -2112,9 +2116,12 @@ function adminSafeQueryFallbackReason(error) {
   return '';
 }
 
-async function adminTimedQuery(sql, values = [], timeoutMs = ADMIN_SAFE_QUERY_TIMEOUT_MS) {
+async function adminTimedQuery(sql, values = [], timeoutMs = ADMIN_SAFE_QUERY_TIMEOUT_MS, extra = {}) {
   let acquireTimedOut = false;
-  const acquireTimeoutMs = Math.max(250, Math.min(Number(timeoutMs) || ADMIN_SAFE_QUERY_TIMEOUT_MS, 900));
+  const acquireTimeoutMs = Math.max(250, Math.min(
+    Number(timeoutMs) || ADMIN_SAFE_QUERY_TIMEOUT_MS,
+    Number(extra.acquireTimeoutMs) || 900
+  ));
   const clientPromise = db.getClient().then((client) => {
     if (acquireTimedOut) {
       client.release();
@@ -2159,7 +2166,7 @@ async function safeOne(sql, values = [], fallback = {}, options = {}) {
   try {
     const result = options.timeoutMs === 0
       ? await db.query(sql, values)
-      : await adminTimedQuery(sql, values, options.timeoutMs || ADMIN_SAFE_QUERY_TIMEOUT_MS);
+      : await adminTimedQuery(sql, values, options.timeoutMs || ADMIN_SAFE_QUERY_TIMEOUT_MS, options);
     return result.rows[0] || fallback;
   } catch (error) {
     const fallbackReason = adminSafeQueryFallbackReason(error);
@@ -2172,7 +2179,7 @@ async function safeRows(sql, values = [], options = {}) {
   try {
     const result = options.timeoutMs === 0
       ? await db.query(sql, values)
-      : await adminTimedQuery(sql, values, options.timeoutMs || ADMIN_SAFE_QUERY_TIMEOUT_MS);
+      : await adminTimedQuery(sql, values, options.timeoutMs || ADMIN_SAFE_QUERY_TIMEOUT_MS, options);
     return result.rows || [];
   } catch (error) {
     if (adminSafeQueryFallbackReason(error)) return [];
@@ -4072,7 +4079,7 @@ router.get('/properties/review-queue', async (req, res, next) => {
           `SELECT COUNT(*)::int AS total FROM properties p ${where}`,
           values,
           { total: 0 },
-          { timeoutMs: 2000 }
+          { timeoutMs: 2000, acquireTimeoutMs: ADMIN_REVIEW_QUEUE_ACQUIRE_TIMEOUT_MS }
         );
         exactTotal = Number(countRow.total || 0);
         countFallbackReason = countRow._fallback_reason || '';
@@ -4130,7 +4137,8 @@ router.get('/properties/review-queue', async (req, res, next) => {
            LIMIT $${values.length + 1}
            OFFSET $${values.length + 2}`,
         [...values, rowLimit, offset],
-        ADMIN_REVIEW_QUEUE_QUERY_TIMEOUT_MS
+        ADMIN_REVIEW_QUEUE_QUERY_TIMEOUT_MS,
+        { acquireTimeoutMs: ADMIN_REVIEW_QUEUE_ACQUIRE_TIMEOUT_MS }
       );
       const rawRows = rows.rows || [];
 

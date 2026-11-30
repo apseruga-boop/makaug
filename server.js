@@ -458,14 +458,21 @@ app.use('/api/saves', savesRoutes);
 app.use('/api/money-sms', require('./routes/moneySms'));
 app.use('/api/pay', require('./routes/pay').api);
 app.use('/legal', require('./routes/legalDocs'));
-app.use('/api/admin', adminRoutes);
-app.use('/api/admin/off-plan', offPlanAdminRoutes);
+function withStaffDb(req, res, next) {
+  const db = require('./config/database');
+  if (typeof db.isStaffWork === 'function' && db.isStaffWork()) return next();
+  if (typeof db.runStaffWork === 'function') return db.runStaffWork(() => next());
+  return next();
+}
+
+app.use('/api/admin', withStaffDb, adminRoutes);
+app.use('/api/admin/off-plan', withStaffDb, offPlanAdminRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/mortgage-rates', mortgageRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/ai-core', aiCoreRoutes);
 app.use('/api/ai-ceo', aiCeoRoutes);
-app.use('/api/admin/ai-agents', adminAiAgentsRoutes);
+app.use('/api/admin/ai-agents', withStaffDb, adminAiAgentsRoutes);
 app.use('/api/property-seeker', propertySeekerRoutes);
 app.use('/api/student', studentRoutes);
 app.use('/api/field-agent', fieldAgentRoutes);
@@ -521,11 +528,11 @@ app.get('/calling-sw.js', (_req, res) => {
   res.type('application/javascript');
   res.sendFile(path.join(__dirname, 'assets', 'calling-sw.js'));
 });
-app.use('/api/staff/home-seekers', require('./routes/staff-home-seekers'));
-app.use('/api/staff', staffRoutes);
+app.use('/api/staff/home-seekers', withStaffDb, require('./routes/staff-home-seekers'));
+app.use('/api/staff', withStaffDb, staffRoutes);
 app.use('/api/people', require('./routes/people'));
-app.use('/api/staff/off-plan', offPlanStaffRoutes);
-app.use('/api/harvest', harvestRoutes);
+app.use('/api/staff/off-plan', withStaffDb, offPlanStaffRoutes);
+app.use('/api/harvest', withStaffDb, harvestRoutes);
 app.use('/api/short-term', shortTermRoutes);
 
 // 410 Gone: it listed ~2,900 "?category=&district=" URLs that all

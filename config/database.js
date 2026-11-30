@@ -22,9 +22,23 @@ if (!process.env.DATABASE_URL) {
  * DB_POOL_MAX still overrides it the moment that changes.
  */
 const poolMax = Math.max(1, parseInt(process.env.DB_POOL_MAX || '8', 10) || 8);
+// Public search and staff review used to share all eight live connections.
+// When the public list or location-count query held the pool, Fisher's
+// review-queue, reports and saves waited, then timed out (30 Nov 2026,
+// 08:08–08:22 UK). The same eight connections are now split: three are
+// reserved for staff/admin work, five stay for the public site. The total
+// does not grow, so the 0.5 CPU database is not asked for more work at once.
+const staffPoolMax = Math.max(
+  1,
+  Math.min(
+    Math.max(1, poolMax - 3),
+    parseInt(process.env.DB_STAFF_POOL_MAX || '3', 10) || 3
+  )
+);
+const publicPoolMax = Math.max(1, poolMax - staffPoolMax);
 const poolMin = Math.max(
   0,
-  Math.min(poolMax, parseInt(process.env.DB_POOL_MIN || '2', 10) || 2)
+  Math.min(publicPoolMax, parseInt(process.env.DB_POOL_MIN || '2', 10) || 2)
 );
 
 /**
@@ -67,17 +81,27 @@ const idleInTransactionTimeoutMs = timeoutMs(
   DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT_MS
 );
 
-const pool = new Pool({
+const poolSettings = {
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
-  max: poolMax,
-  min: poolMin,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
   // pg sends these as connection start-up settings; 0 sends nothing, which
   // leaves the server default (no limit).
   statement_timeout: statementTimeoutMs,
   idle_in_transaction_session_timeout: idleInTransactionTimeoutMs
+};
+
+const pool = new Pool({
+  ...poolSettings,
+  max: publicPoolMax,
+  min: poolMin
+});
+
+const staffPool = new Pool({
+  ...poolSettings,
+  max: staffPoolMax,
+  min: 0
 });
 
 // Lift the live statement limit for the rest of the caller's transaction.
@@ -90,6 +114,10 @@ async function exemptTransactionFromStatementTimeout(client) {
 
 pool.on('error', (err) => {
   logger.error('Unexpected PostgreSQL client error:', err);
+});
+
+staffPool.on('error', (err) => {
+  logger.error('Unexpected PostgreSQL staff client error:', err);
 });
 
 /**
@@ -160,10 +188,10 @@ const workClass = new AsyncLocalStorage();
 // Reported for the live pool so a reader can still see how much of it is
 // meant for people. Background work no longer borrows from this pool.
 const liveReserve = Math.max(1, Math.min(
-  poolMax - 1,
-  parseInt(process.env.DB_LIVE_RESERVE || '', 10) || Math.ceil(poolMax * 0.6)
+  publicPoolMax - 1,
+  parseInt(process.env.DB_LIVE_RESERVE || '', 10) || Math.ceil(publicPoolMax * 0.6)
 ));
-const backgroundCeiling = Math.max(1, poolMax - liveReserve);
+const backgroundCeiling = Math.max(1, publicPoolMax - liveReserve);
 const backgroundPoolMax = Math.max(1, Math.min(2, parseInt(process.env.DB_BACKGROUND_POOL_MAX || '1', 10) || 1));
 
 const backgroundPool = new Pool({
@@ -185,6 +213,16 @@ const backgroundJobQueue = [];
 
 function isBackgroundWork() {
   return workClass.getStore() === 'background';
+}
+
+function isStaffWork() {
+  return workClass.getStore() === 'staff';
+}
+
+/** Run fn — and everything it awaits — on the reserved staff pool. */
+function runStaffWork(fn) {
+  if (isStaffWork()) return fn();
+  return workClass.run('staff', fn);
 }
 
 function acquireSlot() {
@@ -219,16 +257,24 @@ function runBackgroundWork(fn) {
 
 // Let a live request that is already waiting take the database first.
 // Background work proceeds after a short pause. It is not failed.
+function liveOrStaffWaiting() {
+  return pool.waitingCount + staffPool.waitingCount;
+}
+
 async function yieldToLiveTraffic() {
   await new Promise((resolve) => setImmediate(resolve));
-  if (pool.waitingCount <= 0) return;
-  const deadline = Date.now() + 2000;
-  while (pool.waitingCount > 0 && Date.now() < deadline) {
+  if (liveOrStaffWaiting() <= 0) return;
+  // Background work has all day. At 08:08 on 30 Nov 2026 it continued after
+  // two seconds while two live requests were still queued, and the 0.5 CPU
+  // database then could not serve Fisher's review queue.
+  const deadline = Date.now() + 10000;
+  while (liveOrStaffWaiting() > 0 && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  if (pool.waitingCount > 0) {
+  if (liveOrStaffWaiting() > 0) {
     logger.info('Background database work is proceeding while live traffic is still queued', {
-      live_queued: pool.waitingCount
+      live_queued: pool.waitingCount,
+      staff_queued: staffPool.waitingCount
     });
   }
 }
@@ -236,6 +282,8 @@ async function yieldToLiveTraffic() {
 function poolPressure() {
   return {
     pool_max: poolMax,
+    public_pool_max: publicPoolMax,
+    staff_pool_max: staffPoolMax,
     live_reserve: liveReserve,
     background_ceiling: backgroundCeiling,
     background_pool_max: backgroundPoolMax,
@@ -245,7 +293,10 @@ function poolPressure() {
     background_job_active: backgroundJobActive,
     total: pool.totalCount,
     idle: pool.idleCount,
-    queued: pool.waitingCount
+    queued: pool.waitingCount,
+    staff_total: staffPool.totalCount,
+    staff_idle: staffPool.idleCount,
+    staff_queued: staffPool.waitingCount
   };
 }
 
@@ -268,6 +319,9 @@ async function query(text, params) {
   if (isBackgroundWork()) {
     await yieldToLiveTraffic();
     return backgroundPool.query(text, repairParams(params));
+  }
+  if (isStaffWork()) {
+    return staffPool.query(text, repairParams(params));
   }
   await acquireSlot();
   try {
@@ -323,6 +377,10 @@ async function getClient() {
     const client = await backgroundPool.connect();
     return wrapClientQuery(client, { background: true });
   }
+  if (isStaffWork()) {
+    const client = await staffPool.connect();
+    return wrapClientQuery(client);
+  }
   await acquireSlot();
   let client;
   try {
@@ -342,7 +400,7 @@ async function healthcheck() {
 
 async function warmPool(targetConnections = process.env.DB_POOL_WARM_CONNECTIONS || poolMin) {
   if (!process.env.DATABASE_URL) return { warmed: 0, skipped: true };
-  const target = Math.max(0, Math.min(poolMax, parseInt(String(targetConnections), 10) || poolMin));
+  const target = Math.max(0, Math.min(publicPoolMax, parseInt(String(targetConnections), 10) || poolMin));
   if (!target) return { warmed: 0, skipped: true };
 
   const clients = [];
@@ -362,12 +420,15 @@ module.exports = {
   DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT_MS,
   exemptTransactionFromStatementTimeout,
   pool,
+  staffPool,
   backgroundPool,
   query,
   getClient,
   healthcheck,
   warmPool,
   runBackgroundWork,
+  runStaffWork,
+  isStaffWork,
   poolPressure,
   attachSlotRelease
 };
