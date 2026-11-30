@@ -5,6 +5,7 @@ const pipe = require('../services/staffPipeline');
 const leadsDesk = require('../services/staffLeads');
 const teamHub = require('../services/teamHub');
 const teamLearnings = require('../services/teamLearnings');
+const staffNotices = require('../services/staffNotices');
 
 /**
  * Staff desk pages (Arthur, 21 Nov 2026). Shared with staff logins through
@@ -87,6 +88,15 @@ function registerStaffDeskRoutes(router) {
   router.post('/desk/leads/:key/outcome', wrap(async (req, res) => res.json({ ok: true, data: await leadsDesk.outcome(leadUser(req), req.params.key, req.body || {}) })));
   // Team hub (ops 3c): King's messages to the team or to me, Rules, T&Cs, Working hours, how-to videos. Read only, plus "Got it".
   router.get('/desk/hub', wrap(async (req, res) => res.json({ ok: true, data: await teamHub.staffHub(me(req).userId) })));
+  // Message from Arthur banner: unacknowledged notices for the signed-in staff user, and Got it.
+  router.get('/desk/notices', wrap(async (req, res) => {
+    const m = me(req); if (!m.userId) return res.status(401).json({ ok: false, error: 'Sign in first.' });
+    return res.json({ ok: true, data: await staffNotices.unreadFor(m.userId) });
+  }));
+  router.post('/desk/notices/:id/ack', wrap(async (req, res) => {
+    const m = me(req); if (!m.userId) return res.status(401).json({ ok: false, error: 'Sign in first.' });
+    return res.json({ ok: true, data: await staffNotices.acknowledge(m.userId, req.params.id) });
+  }));
   router.post('/desk/hub/read', wrap(async (req, res) => res.json({ ok: true, data: await teamHub.markRead(me(req).userId, req.body?.ids) })));
   // Rejections & lessons (ops 3c part 2): team counts (no names or numbers), approved lessons, my suggestions.
   router.get('/desk/lessons', wrap(async (req, res) => res.json({ ok: true, data: await teamLearnings.staffView({ userId: me(req).userId }) })));
