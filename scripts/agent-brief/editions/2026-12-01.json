@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-01",
+  "short": "Tue 1 Dec 2026",
+  "long": "Tuesday 1 December 2026",
+  "label": "MORNING BRIEF",
+  "emoji": "☀️",
+  "slot": "morning",
+  "stories": [
+    {
+      "chip": "LOANS",
+      "emoji": "🏦",
+      "title": "New loan rates start today",
+      "story": "Stanbic’s prime rate goes from <b>19.5%</b> to <b>21.75%</b> today, and dfcu and DTB go to <b>22%</b>. Mortgages rise too: about <b>Shs1,000–1,300</b> more per Shs1m borrowed.",
+      "you": "Client buying on a loan? <span class=\"hl\">Redo their budget</span> this week.",
+      "source": "Source: The Independent · 29 Nov 2026"
+    },
+    {
+      "chip": "HOUSING",
+      "emoji": "🏠",
+      "title": "1,000 homes for Namugongo",
+      "story": "<b>NSSF</b>, <b>Housing Finance Bank</b>, <b>NHCC</b> and partners plan a <b>1,000-unit</b> project in <b>Namugongo</b> and <b>Naalya</b>, against a housing gap of over <b>2.5 million</b> units.",
+      "you": "Selling near Namugongo or Naalya? <span class=\"hl\">Tell buyers what is coming</span> nearby.",
+      "source": "Source: NTV Uganda · 27 Nov 2026"
+    },
+    {
+      "chip": "FAMILY LAND",
+      "emoji": "📜",
+      "title": "An heir alone can’t sell estate land",
+      "story": "At a free legal clinic in <b>Bulindo</b>, the <b>Administrator General’s</b> office said an heir has <b>no power</b> to sell estate property, and urged families to write <b>wills</b>.",
+      "you": "Selling inherited land? <span class=\"hl\">Ask who has letters of administration</span> first.",
+      "source": "Source: Nile Post · 30 Nov 2026"
+    },
+    {
+      "chip": "LIRA LAND",
+      "emoji": "🌳",
+      "title": "Lira forest land to be taken back",
+      "story": "Minister <b>Balaam Barugahara</b> says government will recover <b>NFA</b> land allegedly sold at <b>Akii-Bua</b>, and told leaders not to approve building on <b>Anai airport</b> land.",
+      "you": "Offered land in Lira? <span class=\"hl\">Rule out NFA and airport land</span> first.",
+      "source": "Source: Nile Post · 30 Nov 2026"
+    },
+    {
+      "chip": "RAILWAY",
+      "emoji": "🚆",
+      "title": "Tororo–Gulu railway is rebuilt",
+      "story": "The <b>382km</b> line through <b>Mbale</b>, <b>Soroti</b>, <b>Lira</b> and <b>Gulu</b> is being handed over to government. Residents are told to keep off the <b>railway reserve</b>.",
+      "you": "Selling near the line? <span class=\"hl\">Check the plot is outside the reserve</span>.",
+      "source": "Source: Pulse Uganda · 27 Nov 2026"
+    }
+  ],
+  "caption": "☀️ *makaug Morning Brief* · Tue 1 Dec\n5 property stories that affect your business, in 30 seconds 👆\n\n1️⃣ *New loan rates start today* → re-check budgets\nhttps://www.independent.co.ug/borrowers-face-higher-loan-costs-as-banks-raise-interest-rates/\n\n2️⃣ *1,000 homes for Namugongo* → tell buyers nearby\nhttps://ntv.co.ug/news/financing-for-housing-consortium-plans-to-build-1000-homes\n\n3️⃣ *An heir alone can't sell estate land* → check who can sell\nhttps://nilepost.co.ug/news/391693/bulindo-residents-urged-to-document-property-ownership-to-avoid-land-disputes-as-rotary-clubs-extend-free-legal-services\n\n4️⃣ *Lira forest land to be taken back* → rule out NFA land\nhttps://nilepost.co.ug/news/391705/balaam-orders-interdiction-of-48-lira-city-officials-over-alleged-corruption\n\n5️⃣ *Tororo–Gulu railway is rebuilt* → stay off the reserve\nhttps://www.pulse.ug/story/tororo-gulu-railway-revival-local-community-opportunities-2026112713345638615\n\nReply STOP if you don't want the brief.\nPhillip, makaug.com"
+}
