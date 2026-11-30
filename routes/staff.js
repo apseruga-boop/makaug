@@ -1314,7 +1314,7 @@ async function staffListReportRows({ status = '', search = '', limit = 20, offse
     )`);
   }
   const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
-  const totalRows = await staffQuery(`SELECT COUNT(*)::int AS total FROM report_listings r ${where}`, values, { timeoutMs: STAFF_REVIEW_QUEUE_QUERY_TIMEOUT_MS });
+  const totalRows = await staffQuery(`SELECT COUNT(*)::int AS total FROM report_listings r ${where}`, values, { timeoutMs: STAFF_REVIEW_QUEUE_QUERY_TIMEOUT_MS, label: 'staff_reports' });
   const total = totalRows.rows[0]?.total || 0;
   const listValues = [...values, limit, offset];
   try {
@@ -1344,7 +1344,7 @@ async function staffListReportRows({ status = '', search = '', limit = 20, offse
       LIMIT $${values.length + 1}
       OFFSET $${values.length + 2}`,
       listValues,
-      { timeoutMs: STAFF_REVIEW_QUEUE_QUERY_TIMEOUT_MS }
+      { timeoutMs: STAFF_REVIEW_QUEUE_QUERY_TIMEOUT_MS, label: 'staff_reports' }
     );
     return { total, rows: rows.rows.map(normalizeStaffReportRow) };
   } catch (error) {
@@ -1365,7 +1365,7 @@ async function staffListReportRows({ status = '', search = '', limit = 20, offse
       LIMIT $${values.length + 1}
       OFFSET $${values.length + 2}`,
       listValues,
-      { timeoutMs: STAFF_REVIEW_QUEUE_QUERY_TIMEOUT_MS }
+      { timeoutMs: STAFF_REVIEW_QUEUE_QUERY_TIMEOUT_MS, label: 'staff_reports' }
     );
     return { total, rows: rows.rows.map(normalizeStaffReportRow) };
   }
@@ -4451,6 +4451,12 @@ router.get('/reports', async (req, res, next) => {
       pagination: toPagination(total, page, limit)
     });
   } catch (error) {
+    // The staff dashboard fires many panels at once; when the database pool is
+    // busy the reports panel should say "try again", not crash with a 500.
+    if (error?.code === 'POOL_TIMEOUT') {
+      res.set('Retry-After', '2');
+      return res.status(503).json({ ok: false, retryable: true, error: 'Reports are busy loading. Please try again.' });
+    }
     return next(error);
   }
 });
