@@ -55,3 +55,35 @@ test('pages play TikTok, YouTube and X in place behind a cover, with every new l
     }
   }
 });
+
+test('video covers prefer our hosted still, then the primary photo, and the player steps down on a broken picture', () => {
+  const vm = require('node:vm');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'assets', 'makaug-app.js'), 'utf8');
+  const grab = (name) => {
+    const start = app.indexOf(`function ${name}(`);
+    let depth = 0;
+    for (let i = app.indexOf(') {', start) + 2; i < app.length; i += 1) {
+      if (app[i] === '{') depth += 1;
+      else if (app[i] === '}' && --depth === 0) return app.slice(start, i + 1);
+    }
+    throw new Error(name);
+  };
+  const sandbox = {};
+  vm.runInNewContext(['isMakaugHostedMediaUrl', 'isStockOrPlaceholderPhoto', 'getYouTubeVideoId', 'propertyVideoCoverCandidates'].map(grab).join('\n') + '\nthis.f = propertyVideoCoverCandidates;', sandbox);
+  const still = 'https://media.makaug.com/staff-video-cover/harvest/a.jpg';
+  const listing = {
+    images: [
+      { url: 'https://i.ytimg.com/vi/PO4WmCIrmVc/sddefault.jpg', slot_key: 'source_primary_image', is_primary: true },
+      { url: 'data:image/svg+xml;base64,AAAA', slot_key: 'source_evidence_card' },
+      { url: still, slot_key: 'harvest_cover_frame' }
+    ],
+    extra_fields: {}
+  };
+  const covers = sandbox.f(listing, 'https://www.youtube.com/watch?v=PO4WmCIrmVc');
+  assert.equal(covers[0], still);
+  assert.ok(covers.includes('https://i.ytimg.com/vi/PO4WmCIrmVc/sddefault.jpg'));
+  assert.ok(!covers.some((value) => value.startsWith('data:')));
+  assert.equal(sandbox.f({ images: [], extra_fields: { harvest_cover_frame_url: still } }, 'https://www.tiktok.com/@a/video/123456789')[0], still);
+  assert.match(app, /loading="eager" decoding="async" referrerpolicy="no-referrer" data-social-video-cover="1"/);
+  assert.match(app, /onerror="socialVideoCoverFailed\(this\)"/);
+});

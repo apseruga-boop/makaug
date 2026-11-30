@@ -20279,7 +20279,7 @@ function staffPreviewVideosHtml(preview = {}) {
         ${renderVideoEmbedCard(url, {
           clickToPlay: true,
           title: `Property video ${index + 1}`,
-          cover: typeof propertyVideoCoverUrl === "function" ? propertyVideoCoverUrl(preview, url) : "",
+          covers: typeof propertyVideoCoverCandidates === "function" ? propertyVideoCoverCandidates(preview, url) : [],
           sub: "Play the complete walkthrough here before approving it for the public listing."
         })}
         ${propertyId ? `<div class="border-t border-gray-200 bg-white" data-staff-video-move data-video-url="${adminAttr(url)}">
@@ -43331,37 +43331,80 @@ function isMakaugHostedMediaUrl(value) {
 
 // Our own hosted still first (video stills, key frames, harvest covers), then
 // a stable platform thumbnail. Never a stock photo.
-function propertyVideoCoverUrl(p = {}, url = "") {
+// Every usable cover for a video, best first: our own hosted stills (video
+// stills, key frames, harvest covers from migrations 255/256), then the
+// listing's primary/first real photo, then the platform thumbnail. The player
+// shows the first one and steps down the list if a picture fails to load.
+function propertyVideoCoverCandidates(p = {}, url = "") {
   const images = Array.isArray(p?.images) ? p.images : [];
-  const imageUrl = (item) => (typeof item === "string" ? item : (item?.url || ""));
-  const stillSlot = /^(video_still|video_key_frame|harvest_cover|source_video_preview_still|source_video_additional_still)/i;
-  const still = images.find((item) => stillSlot.test(String(item?.slot_key || "")) && isMakaugHostedMediaUrl(imageUrl(item)));
-  if (still) return imageUrl(still);
+  const imageUrl = (item) => String(typeof item === "string" ? item : (item?.url || item?.image_url || "")).trim();
   const extra = p?.extra_fields && typeof p.extra_fields === "object" ? p.extra_fields : {};
-  const hostedExtra = [extra.tiktok_cover_url, extra.harvest_cover_frame_url, ...(Array.isArray(extra.video_still_urls) ? extra.video_still_urls : [])]
-    .find(isMakaugHostedMediaUrl);
-  if (hostedExtra) return hostedExtra;
+  const isRealPhoto = (value) => /^https:\/\//i.test(value) && !isStockOrPlaceholderPhoto(value) && !/\.svg(?:[?#]|$)/i.test(value);
+  const stillSlot = /(?:still|frame|cover)/i;
+  const out = [];
+  const add = (value) => { const v = String(value || "").trim(); if (v && isRealPhoto(v) && !out.includes(v)) out.push(v); };
+  images.filter((item) => stillSlot.test(String(item?.slot_key || "")) && isMakaugHostedMediaUrl(imageUrl(item))).forEach((item) => add(imageUrl(item)));
+  [extra.tiktok_cover_url, extra.harvest_cover_frame_url, ...(Array.isArray(extra.video_still_urls) ? extra.video_still_urls : []),
+    ...(Array.isArray(extra.video_still_sources) ? extra.video_still_sources.map((item) => item?.still_url) : [])]
+    .filter(isMakaugHostedMediaUrl).forEach(add);
+  const ordered = [...images].sort((a, b) => Number(Boolean(b?.is_primary)) - Number(Boolean(a?.is_primary)));
+  ordered.map(imageUrl).filter(isMakaugHostedMediaUrl).forEach(add);
+  [p?.primary_image_url, p?.image, extra.primary_image_url].filter(isMakaugHostedMediaUrl).forEach(add);
   const youtubeId = getYouTubeVideoId(url);
-  if (youtubeId) return `https://img.youtube.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg`;
-  const hostedPhoto = images.map(imageUrl).find((value) => isMakaugHostedMediaUrl(value) && !isStockOrPlaceholderPhoto(value));
-  if (hostedPhoto) return hostedPhoto;
+  if (youtubeId) add(`https://img.youtube.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg`);
+  ordered.map(imageUrl).forEach(add);
+  [p?.primary_image_url, p?.image].forEach(add);
   if (typeof foundOnlineSourceThumbnailUrl === "function") {
-    const thumb = foundOnlineSourceThumbnailUrl(p, url);
-    if (thumb && !/^data:/i.test(thumb) && !isStockOrPlaceholderPhoto(thumb)) return thumb;
+    try { add(foundOnlineSourceThumbnailUrl(p, url)); } catch (error) { /* keep what we have */ }
   }
-  return "";
+  return out;
+}
+
+function propertyVideoCoverUrl(p = {}, url = "") {
+  return propertyVideoCoverCandidates(p, url)[0] || "";
+}
+
+// The listing a video belongs to when a caller did not pass a cover (the
+// staff Preview keeps the open listing in adminActiveReview).
+function videoCoverCandidatesForUrl(url = "") {
+  const safeUrl = String(url || "").trim();
+  const candidates = [];
+  try {
+    const review = typeof adminActiveReview !== "undefined" ? adminActiveReview : null;
+    if (review && typeof propertyVideoUrls === "function" && propertyVideoUrls(review).includes(safeUrl)) {
+      candidates.push(...propertyVideoCoverCandidates(review, safeUrl));
+    }
+  } catch (error) { /* no open listing */ }
+  const youtubeId = getYouTubeVideoId(safeUrl);
+  if (youtubeId) candidates.push(`https://img.youtube.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg`);
+  return [...new Set(candidates)];
+}
+
+function socialVideoCoverFailed(img) {
+  const wrap = img?.closest?.("[data-social-video]");
+  const rest = String(img?.getAttribute("data-cover-fallbacks") || "").split(" ").filter(Boolean).map((value) => decodeURIComponent(value));
+  if (rest.length) {
+    img.setAttribute("data-cover-fallbacks", rest.slice(1).map(encodeURIComponent).join(" "));
+    img.src = rest[0];
+    if (wrap) wrap.setAttribute("data-video-cover", rest[0]);
+    return;
+  }
+  if (wrap) wrap.setAttribute("data-video-cover", "");
+  img.remove();
 }
 
 function socialVideoPlayerHtml(url, options = {}) {
   const safeUrl = String(url || "").trim();
   const kind = socialVideoKind(safeUrl);
   if (!kind) return "";
-  const cover = String(options.cover || "").trim();
+  const passed = [options.cover, ...(Array.isArray(options.covers) ? options.covers : [])].map((value) => String(value || "").trim()).filter(Boolean);
+  const covers = [...new Set(passed.length ? [...passed, ...videoCoverCandidatesForUrl(safeUrl)] : videoCoverCandidatesForUrl(safeUrl))];
+  const cover = covers[0] || "";
   const tall = kind !== "youtube";
   const label = socialVideoLabel("Play video");
   const ratio = kind === "youtube" ? "16 / 9" : (kind === "tiktok" ? "9 / 16" : "4 / 5");
   const coverHtml = cover
-    ? `<img src="${adminAttr(cover)}" alt="${adminAttr(options.title || label)}" class="absolute inset-0 h-full w-full object-cover" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`
+    ? `<img src="${adminAttr(cover)}" alt="${adminAttr(options.title || label)}" class="absolute inset-0 h-full w-full object-cover" loading="eager" decoding="async" referrerpolicy="no-referrer" data-social-video-cover="1" data-cover-fallbacks="${adminAttr(covers.slice(1).map(encodeURIComponent).join(" "))}" onerror="socialVideoCoverFailed(this)">`
     : (kind === "tiktok"
       ? `<div class="absolute inset-0" data-social-cover-slot="1" data-tiktok-oembed-thumb="${adminAttr(safeUrl)}"></div>`
       : "");
@@ -43568,7 +43611,7 @@ function renderVideoEmbedCard(url, options = {}) {
           <a href="${adminAttr(safeUrl)}" target="_blank" rel="noopener noreferrer" data-social-video-source-link="1" class="text-xs font-bold ${look.link} hover:underline">${look.open}</a>
         </div>
         <div class="bg-slate-950">
-          ${socialVideoPlayerHtml(safeUrl, { cover: options.cover || "", title })}
+          ${socialVideoPlayerHtml(safeUrl, { cover: options.cover || "", covers: options.covers || [], title })}
         </div>
       </div>
     `;
@@ -54972,7 +55015,7 @@ function foundOnlineSourceVisualHtml(p = {}, options = {}) {
   if (options.detail === true && !compact && playableUrl) {
     return `
     <div class="relative overflow-hidden border border-blue-100 bg-slate-950" data-tiktok-player="${socialVideoKind(playableUrl) === "tiktok" ? "1" : "0"}" data-social-video-card="${socialVideoKind(playableUrl)}">
-      ${socialVideoPlayerHtml(playableUrl, { cover: propertyVideoCoverUrl(p, playableUrl), title: translateListingLabel("Property source video") })}
+      ${socialVideoPlayerHtml(playableUrl, { covers: propertyVideoCoverCandidates(p, playableUrl), title: translateListingLabel("Property source video") })}
       <div data-social-video-source-link="1">${foundOnlineSourcePlayControlsHtml(sourceUrl, platform)}</div>
     </div>`;
   }
@@ -70583,7 +70626,7 @@ async function openDetail(id, options = {}) {
         </div>
         <div class="grid md:grid-cols-2 gap-4">
           ${detailGalleryVideoUrls.map((url, index) => renderVideoEmbedCard(url, {
-            cover: propertyVideoCoverUrl(p, url),
+            covers: propertyVideoCoverCandidates(p, url),
             title: /tiktok\.com/i.test(url) ? translateListingLabel("TikTok video") : `${translateListingLabel("Video tour")} ${index + 1 + (detailVideoFirstMedia ? 1 : 0)}`,
             sub: translateListingLabel("Watch the walkthrough before you enquire.")
           })).join("")}
