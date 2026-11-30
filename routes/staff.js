@@ -1432,13 +1432,12 @@ async function staffNotifyReporterOutcome(row = {}, status = '', note = '') {
   ]);
 }
 
-// Staff dashboard load fans out ~20 panel/summary queries. The web pool is
-// small (DB_POOL_MAX, 8 by default), so without a cap one dashboard load takes
-// every connection and the reports list, review queue and public pages time out
-// ("Staff database client acquisition timed out"). Dashboard queries (labels
-// staff_panel_* / staff_dashboard_*) share a few slots across all requests;
-// everything else is untouched.
-const STAFF_DASHBOARD_DB_CONCURRENCY = Math.max(1, parseInt(process.env.STAFF_DASHBOARD_DB_CONCURRENCY || '3', 10) || 3);
+// Staff dashboard load fans out ~20 panel/summary queries. Staff work now has
+// a reserved pool of three connections, so the default cap is 2: that leaves
+// one connection free for the review queue, reports and saves even while a
+// dashboard is loading. Raise STAFF_DASHBOARD_DB_CONCURRENCY in Render if the
+// dashboard itself is too slow; do not raise the database plan for this.
+const STAFF_DASHBOARD_DB_CONCURRENCY = Math.max(1, parseInt(process.env.STAFF_DASHBOARD_DB_CONCURRENCY || '2', 10) || 2);
 const STAFF_DASHBOARD_SLOT_WAIT_MS = Math.max(1000, parseInt(process.env.STAFF_DASHBOARD_SLOT_WAIT_MS || '8000', 10) || 8000);
 const staffDashboardDbLane = { active: 0, waiting: [] };
 

@@ -201,8 +201,9 @@ const ACTIVE_PUBLIC_BRAND_LABEL = IS_SOUTH_AFRICA ? ACTIVE_PUBLIC_DOMAIN : 'Maka
 const activeRegionForDistrict = (district) => IS_SOUTH_AFRICA ? cleanText(district) : regionForDistrict(district);
 const LAUNCH_SEED_LISTING_MARKERS = ['SOFT LAUNCH TEST - DELETE', 'QA TEST - DELETE'];
 const LAUNCH_DUMMY_LISTING_TITLES = new Set(['sdgsdgd', 'sgsgsgsgs']);
-const PUBLIC_LOCATION_SUGGEST_CACHE_TTL_MS = 60 * 1000;
+const PUBLIC_LOCATION_SUGGEST_CACHE_TTL_MS = 5 * 60 * 1000;
 const publicLocationSuggestCache = new Map();
+const publicLocationSuggestInflight = new Map();
 
 
 function resolvedDataIntegrityReview(review = {}, actorId = null) {
@@ -2483,11 +2484,9 @@ router.get('/locations/catalog', (req, res) => {
   });
 });
 
-async function loadPublicLocationSuggestionCounts({ listingType = '', studentPortal = false } = {}) {
-  const cacheKey = studentPortal ? 'student' : (LISTING_TYPES.includes(listingType) ? listingType : 'all');
-  let cached = publicLocationSuggestCache.get(cacheKey);
-  if (cached && (Date.now() - cached.createdAt) <= PUBLIC_LOCATION_SUGGEST_CACHE_TTL_MS) return cached.counts;
-
+async function refreshPublicLocationSuggestionCounts(cacheKey, listingType, studentPortal) {
+  if (publicLocationSuggestInflight.has(cacheKey)) return publicLocationSuggestInflight.get(cacheKey);
+  const pending = (async () => {
   const values = [];
   const filters = [
     publicLivePropertyStatusSql('p'),
@@ -2525,12 +2524,34 @@ async function loadPublicLocationSuggestionCounts({ listingType = '', studentPor
       counts.set(road.key, roads.mainRoadLiveListingCount(corridor, result.rows));
     });
   }
-  cached = {
+  const cached = {
     createdAt: Date.now(),
     counts
   };
   publicLocationSuggestCache.set(cacheKey, cached);
   return cached.counts;
+  })();
+  publicLocationSuggestInflight.set(cacheKey, pending);
+  try {
+    return await pending;
+  } finally {
+    publicLocationSuggestInflight.delete(cacheKey);
+  }
+}
+
+async function loadPublicLocationSuggestionCounts({ listingType = '', studentPortal = false } = {}) {
+  const cacheKey = studentPortal ? 'student' : (LISTING_TYPES.includes(listingType) ? listingType : 'all');
+  const cached = publicLocationSuggestCache.get(cacheKey);
+  const fresh = cached && (Date.now() - cached.createdAt) <= PUBLIC_LOCATION_SUGGEST_CACHE_TTL_MS;
+  if (cached && !fresh) {
+    const { runBackgroundWork } = require('../config/database');
+    runBackgroundWork(() => refreshPublicLocationSuggestionCounts(cacheKey, listingType, studentPortal)).catch((error) => {
+      logger.warn('Background location suggestion count refresh failed', { message: error.message });
+    });
+    return cached.counts;
+  }
+  if (fresh) return cached.counts;
+  return refreshPublicLocationSuggestionCounts(cacheKey, listingType, studentPortal);
 }
 
 router.get('/locations/resolve', async (req, res, next) => {
@@ -6593,8 +6614,20 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
       }
     };
 
-    clearModerationDecisionCaches(`listing_status_${current.status || 'unknown'}_to_${nextStatus}`);
-    invalidatePublicInventoryMetricsCache(`listing_status_${current.status || 'unknown'}_to_${nextStatus}`);
+    const cacheReason = `listing_status_${current.status || 'unknown'}_to_${nextStatus}`;
+    const statusChanged = String(current.status || '') !== String(nextStatus || '');
+    const wasLive = isPublicLivePropertyStatus(current.status);
+    const willBeLive = isPublicLivePropertyStatus(nextStatus);
+    // A hold note or description edit on a pending listing is pending-to-pending:
+    // the public inventory did not change. Clearing those caches here used to
+    // start a recount stampede that emptied the pool while Fisher was reviewing
+    // (30 Nov 2026, 08:08 UK).
+    if (statusChanged) {
+      clearModerationDecisionCaches(cacheReason);
+      invalidatePublicInventoryMetricsCache(cacheReason);
+    } else if (wasLive && willBeLive) {
+      clearPublicPropertiesCache(cacheReason);
+    }
     decisionTiming.mark('caches_cleared');
     runPublicInventoryFollowup(
       deliverDeferredDecisionWork,

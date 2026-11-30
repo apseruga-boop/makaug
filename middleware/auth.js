@@ -185,6 +185,13 @@ async function hasAdminAccess(req) {
   return isAdminBearerToken(req);
 }
 
+function nextOnStaffDb(next) {
+  const db = require('../config/database');
+  if (typeof db.isStaffWork === 'function' && db.isStaffWork()) return next();
+  if (typeof db.runStaffWork === 'function') return db.runStaffWork(() => next());
+  return next();
+}
+
 function requireAdminApiKey(req, res, next) {
   Promise.resolve(requireAdminAccess(req, res, next)).catch(next);
 }
@@ -198,7 +205,7 @@ async function requireAdminAccess(req, res, next) {
     throw error;
   }
   if (allowed) {
-    return next();
+    return nextOnStaffDb(next);
   }
 
   return res.status(401).json({
@@ -277,7 +284,7 @@ async function requireStaffAccess(req, res, next) {
     if (callerBlocked(req, user)) return res.status(403).json({ ok: false, error: CALLER_ONLY_ERROR });
     req.userAuth = user;
     req.staffAuth = { userId: user.id, role: user.role };
-    return next();
+    return nextOnStaffDb(next);
   } catch (_error) {
     if (isAuthBackendUnavailable(_error)) return sendAuthUnavailable(res);
     if (!isAuthenticationError(_error)) return next(_error);
@@ -290,7 +297,7 @@ async function requireStaffAccess(req, res, next) {
 // not catch that, so it became an unhandled rejection and stopped the server.
 async function requireListingModerationAccess(req, res, next) {
   try {
-    if (await hasAdminAccess(req)) return next();
+    if (await hasAdminAccess(req)) return nextOnStaffDb(next);
     const user = await loadActiveUserFromToken(req);
     if (!user || user.role !== 'moderator') {
       return res.status(401).json({ ok: false, error: 'Unauthorized' });
@@ -298,7 +305,7 @@ async function requireListingModerationAccess(req, res, next) {
     if (callerBlocked(req, user)) return res.status(403).json({ ok: false, error: CALLER_ONLY_ERROR });
     req.userAuth = user;
     req.adminAuth = { type: 'moderator', userId: user.id, role: user.role };
-    return next();
+    return nextOnStaffDb(next);
   } catch (_error) {
     if (isAuthBackendUnavailable(_error)) return sendAuthUnavailable(res);
     if (!isAuthenticationError(_error)) return next(_error);
@@ -312,7 +319,7 @@ async function requireStaffOrAdminAccess(req, res, next) {
       if (!req.adminAuth?.type || req.adminAuth.type === 'moderator') {
         if (callerBlocked(req, req.userAuth)) return res.status(403).json({ ok: false, error: CALLER_ONLY_ERROR });
       }
-      return next();
+      return nextOnStaffDb(next);
     }
     return res.status(401).json({ ok: false, error: 'Unauthorized' });
   } catch (error) {
