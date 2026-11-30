@@ -73,7 +73,7 @@ function publicInAreaFirstOrderSql({
   const inAreaSql = inAreaPredicateSql(alias, params, inArea);
   const inAreaCase = inAreaSql
     ? `(CASE WHEN ${inAreaSql} THEN 0 ELSE 1 END)`
-    : '1';
+    : 'CAST(1 AS INTEGER)';
   const inAreaKeySet = new Set(inArea.keys || []);
   const bandClauses = [];
   (nearbyLocations || []).forEach((location) => {
@@ -84,7 +84,7 @@ function publicInAreaFirstOrderSql({
   });
   const bandCase = bandClauses.length
     ? `(CASE ${bandClauses.join(' ')} ELSE 8 END)`
-    : '8';
+    : 'CAST(8 AS INTEGER)';
   const newest = newestSql || `${alias}.created_at DESC, ${alias}.id DESC`;
   const prefix = soldLastSql ? `${soldLastSql}, ` : '';
   return `${prefix}${inAreaCase} ASC, ${bandCase} ASC, ${newest}`;
