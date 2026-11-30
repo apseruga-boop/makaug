@@ -15931,7 +15931,7 @@ function staffReviewQueueErrorHtml(label, detail = "") {
     <div class="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900" data-staff-queue-error="1">
       <div class="font-black">${adminEscape(label)}</div>
       <div class="mt-1 text-xs">${adminEscape(detail || "The queue did not finish loading. This is not an empty queue.")}</div>
-      <button type="button" onclick="staffRetryBrokerReviewQueue()" class="mt-3 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-black text-red-800">Try again</button>
+      <button type="button" onclick="staffLoadAgentReviewQueue()" class="mt-3 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-black text-red-800">Try again</button>
     </div>`;
 }
 
@@ -16061,8 +16061,8 @@ function staffPaintReviewQueue(segment) {
       staffSetQueueHtml(wrap, staffEmpty(`Searching for “${adminEscape(state.term)}”…`));
       return;
     }
-    if (!isSearch && !isBroker && staffHeaderPendingReviewCount() > 0 && staffReviewQueueState.broker.rows.length) {
-      staffSetQueueHtml(wrap, staffEmpty("Pending listings in this count are in Broker listings review above."));
+    if (!isSearch && !isBroker && staffReviewQueueState.broker.rows.length) {
+      staffSetQueueHtml(wrap, staffEmpty("The waiting agent listing is in Broker listings review above."));
       return;
     }
     staffSetQueueHtml(wrap, isSearch
@@ -16218,24 +16218,65 @@ function staffDeskSplitsFoundOnline() {
 // so the page matches its sidebar badge. Empty lists are painted too.
 async function staffLoadAgentReviewQueue() {
   const identity = staffAuthIdentityKey(authState?.user || {});
-  try {
-    const [mainRes, brokerRes] = await Promise.all(["main", "broker"].map((segment) => staffApiRequestWithTimeout(
-      staffPanelRetryEndpoint(staffReviewQueuePageUrl(segment, 1)),
-      {},
-      STAFF_DASHBOARD_PANEL_TIMEOUT_MS,
-      "Staff moderation queue"
-    )));
-    if (!staffDashboardRequestMatchesUser(identity)) return false;
-    const rows = Array.isArray(mainRes?.data) ? mainRes.data : [];
-    const brokerRows = Array.isArray(brokerRes?.data) ? brokerRes.data : [];
-    renderStaffBrokerReviewQueue(brokerRows, { query_ok: true, returned_count: brokerRows.length, total: brokerRes?.pagination?.total, fallback_route: true });
-    renderStaffReviewQueue(rows, { query_ok: true, returned_count: rows.length, total: mainRes?.pagination?.total, fallback_route: true });
-    staffReviewQueueState.main.page = 1;
-    staffReviewQueueState.broker.page = 1;
-    return true;
-  } catch (error) {
-    return false;
+  const mainWrap = document.getElementById("staff-review-queue");
+  const brokerWrap = document.getElementById("staff-broker-review-queue");
+  if (mainWrap && !staffReviewQueueState.main.rows.length) {
+    staffSetQueueHtml(mainWrap, staffReviewQueueLoadingHtml("Loading agent properties to review…"));
   }
+  if (brokerWrap && !staffReviewQueueState.broker.rows.length) {
+    staffSetQueueHtml(brokerWrap, staffReviewQueueLoadingHtml("Loading broker listings…"));
+  }
+  const loadSegment = async (segment) => {
+    try {
+      const res = await staffApiRequestWithTimeout(
+        staffPanelRetryEndpoint(staffReviewQueuePageUrl(segment, 1)),
+        {},
+        STAFF_DASHBOARD_PANEL_TIMEOUT_MS,
+        "Staff moderation queue"
+      );
+      return { ok: true, res };
+    } catch (error) {
+      return { ok: false, error };
+    }
+  };
+  const [main, broker] = await Promise.all(["main", "broker"].map(loadSegment));
+  // Only drop the result when the signed-in staff account actually changed.
+  // An empty identity (auth still warming up) used to discard a successful
+  // load and leave the page blank.
+  if (identity && !staffDashboardRequestMatchesUser(identity)) return false;
+  if (broker.ok) {
+    const brokerRows = Array.isArray(broker.res?.data) ? broker.res.data : [];
+    renderStaffBrokerReviewQueue(brokerRows, {
+      query_ok: true,
+      empty_is_authoritative: true,
+      returned_count: brokerRows.length,
+      total: broker.res?.pagination?.total,
+      fallback_route: true
+    });
+    staffReviewQueueState.broker.page = 1;
+  } else if (brokerWrap) {
+    staffSetQueueHtml(brokerWrap, staffReviewQueueErrorHtml(
+      "Broker review could not be loaded.",
+      broker.error?.message || "The broker review request failed."
+    ));
+  }
+  if (main.ok) {
+    const rows = Array.isArray(main.res?.data) ? main.res.data : [];
+    renderStaffReviewQueue(rows, {
+      query_ok: true,
+      empty_is_authoritative: true,
+      returned_count: rows.length,
+      total: main.res?.pagination?.total,
+      fallback_route: true
+    });
+    staffReviewQueueState.main.page = 1;
+  } else if (mainWrap) {
+    staffSetQueueHtml(mainWrap, staffReviewQueueErrorHtml(
+      "Agent properties could not be loaded.",
+      main.error?.message || "The review queue request failed."
+    ));
+  }
+  return main.ok || broker.ok;
 }
 window.staffLoadAgentReviewQueue = staffLoadAgentReviewQueue;
 
@@ -17561,10 +17602,9 @@ async function hydrateStaffReviewQueueFallback(userIdentityAtStart = "") {
       STAFF_DASHBOARD_PANEL_TIMEOUT_MS,
       "Staff moderation queue"
     )));
-    if (!staffDashboardRequestMatchesUser(userIdentityAtStart)) return false;
+    if (userIdentityAtStart && !staffDashboardRequestMatchesUser(userIdentityAtStart)) return false;
     const rows = Array.isArray(mainRes?.data) ? mainRes.data : [];
     const brokerRows = Array.isArray(brokerRes?.data) ? brokerRes.data : [];
-    if (!rows.length && !brokerRows.length) return false;
     renderStaffBrokerReviewQueue(brokerRows, { query_ok: true, returned_count: brokerRows.length, total: brokerRes?.pagination?.total, fallback_route: true });
     renderStaffReviewQueue(rows, { query_ok: true, returned_count: rows.length, total: mainRes?.pagination?.total, fallback_route: true });
     staffReviewQueueState.main.page = 1;
@@ -20275,7 +20315,12 @@ async function renderStaffDashboardOnce() {
   setTextById("staff-dashboard-status", `Role: ${mapRoleLabel(user.role)} • ${user.email || user.phone || "staff account"}`);
   // A calling-only login (Ronald) gets 403 from every staff panel. Asking anyway
   // used to end in "session expired" and a forced sign-out after three tries.
-  if (staffLoginIsCallerOnly()) return;
+  // The review queue uses the allowed /api/staff/properties/review-queue
+  // endpoints, so load that without asking for the dashboard payload.
+  if (staffLoginIsCallerOnly()) {
+    if (typeof staffLoadAgentReviewQueue === "function") staffLoadAgentReviewQueue();
+    return;
+  }
   if (!staffDashboardHasLiveData) setStaffDashboardLoadingState();
   // These two do not need the dashboard payload. Started first, they land
   // before the moderator starts clicking queue cards, not after.

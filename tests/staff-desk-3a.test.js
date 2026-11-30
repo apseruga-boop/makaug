@@ -168,7 +168,8 @@ test('test stay ST-000001 is hidden from staff short-stay counts without deletin
 test('a calling-only login is never signed out by staff-panel 403s', () => {
   const app = read('assets/makaug-app.js');
   assert.match(app, /function staffLoginIsCallerOnly\(error\)/);
-  assert.match(app, /if \(staffLoginIsCallerOnly\(\)\) return;\n  if \(!staffDashboardHasLiveData\) setStaffDashboardLoadingState\(\);/);
+  assert.match(app, /if \(staffLoginIsCallerOnly\(\)\) \{\n    if \(typeof staffLoadAgentReviewQueue === "function"\) staffLoadAgentReviewQueue\(\);\n    return;\n  \}\n  if \(!staffDashboardHasLiveData\) setStaffDashboardLoadingState\(\);/);
+  assert.match(app, /staffLoadAgentReviewQueue\(\);\n    return;/);
   const i = app.indexOf('if (error?.status === 403 && staffLoginIsCallerOnly(error))');
   assert.ok(i > 0 && i < app.indexOf('if (authSessionFailure) {', i), 'caller 403 handled before any sign-out path');
   assert.match(read('middleware/auth.js'), /CALLER_ONLY_ERROR = 'Your login is for the calling screen only\.'/);

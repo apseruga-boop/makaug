@@ -128,6 +128,10 @@
     });
     // Callers only ever see their own pages; the payout form needs a full staff login.
     out.push('body.sd-on.sd-caller #staff-body > #staff-settings-panel{display:none!important}');
+    // Reports and activity sit in the review grid but 403 on a caller login,
+    // and used to stay on "Reports loading..." forever.
+    out.push('body.sd-on.sd-caller #staff-review-side{display:none!important}');
+    out.push('body.sd-on.sd-caller #staff-review-grid{display:block}');
     return out.join('\n');
   }
   function injectCss() { if (q('#sd-css')) return; var st = document.createElement('style'); st.id = 'sd-css'; st.textContent = css(); document.head.appendChild(st); }
