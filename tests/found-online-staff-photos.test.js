@@ -89,6 +89,38 @@ test('found online with only source images still returns []', () => {
   assert.equal(row.image, null);
 });
 
+test('a harvest cover still on our media host is published as the card cover', () => {
+  const harvestUrl = 'https://media.makaug.com/staff-video-cover/harvest/frame.jpg';
+  const harvest = { id: 'h1', url: harvestUrl, is_primary: true, sort_order: 0, slot_key: 'harvest_cover_frame', room_label: 'Video cover frame' };
+  const row = publicPropertyRow(foundOnlineProperty({}), [sourceImage, harvest]);
+  assert.deepEqual(row.images.map((image) => image.url), [harvestUrl]);
+  assert.equal(row.primary_image_url, harvestUrl);
+  assert.equal(row.image, harvestUrl);
+});
+
+test('a saved source preview on our media host is published, and a TikTok CDN cover stays hidden', () => {
+  const previewUrl = 'https://media.makaug.com/source-previews/tiktok/cover.jpg';
+  const preview = { id: 'p1', url: previewUrl, is_primary: true, sort_order: 0, slot_key: 'source_primary_image', room_label: 'Source listing image' };
+  const row = publicPropertyRow(foundOnlineProperty({}), [preview, sourceImage]);
+  assert.deepEqual(row.images.map((image) => image.url), [previewUrl]);
+  assert.equal(row.primary_image_url, previewUrl);
+  const card = compactPublicCardRow({
+    ...foundOnlineProperty({}),
+    admin_extra_fields: foundOnlineProperty({}).extra_fields,
+    primary_image_url: TIKTOK,
+    staff_primary_image_url: previewUrl
+  });
+  assert.equal(card.primary_image_url, previewUrl);
+});
+
+test('a saved TikTok cover on our media host is published as the card cover', () => {
+  const coverUrl = 'https://media.makaug.com/tiktok-covers/cover.jpg';
+  const cover = { id: 't1', url: coverUrl, is_primary: true, sort_order: 0, slot_key: 'video_still_tiktok_cover', room_label: 'TikTok video cover' };
+  const row = publicPropertyRow(foundOnlineProperty({}), [cover, sourceImage]);
+  assert.deepEqual(row.images.map((image) => image.url), [coverUrl]);
+  assert.equal(row.primary_image_url, coverUrl);
+});
+
 test('staff_upload rows without the consent record are not published', () => {
   const row = publicPropertyRow(foundOnlineProperty({}), [staff1, staff2]);
   assert.deepEqual(row.images, []);
@@ -143,6 +175,9 @@ test('the list, card and SSR queries all select the consented staff primary', ()
   assert.match(sql, /tiktokcdn\|byteimg/);
   assert.match(sql, /si\.slot_key = 'x_post_photo'/);
   assert.match(sql, /\/x-post-photos\//);
+  assert.match(sql, /harvest_cover/);
+  assert.match(sql, /source_primary_image/);
+  assert.match(sql, /\/source-previews\//);
   assert.match(sql, /ORDER BY si\.is_primary DESC, si\.sort_order ASC, si\.created_at ASC/);
   assert.doesNotMatch(sql, /staff_upload'\) DESC/);
   const routes = fs.readFileSync(path.join(__dirname, '../routes/properties.js'), 'utf8');
@@ -169,7 +204,17 @@ test('the SPA shows consented staff photos for found online and keeps source med
   assert.equal(helpers.foundOnlineConsentedPhotoUrl({ images: [], primary_image_url: STAFF_1 }), STAFF_1);
   assert.equal(helpers.foundOnlineConsentedPhotoUrl({ images: [], primary_image_url: TIKTOK }), '');
   assert.equal(helpers.foundOnlineConsentedPhotoUrl({ images: [sourceImage] }), '');
+  const harvest = { url: 'https://media.makaug.com/staff-video-cover/harvest/frame.jpg', slot_key: 'harvest_cover_frame' };
+  const preview = { url: 'https://media.makaug.com/source-previews/tiktok/cover.jpg', slot_key: 'source_primary_image' };
+  const tiktokCover = { url: 'https://media.makaug.com/tiktok-covers/cover.jpg', slot_key: 'video_still_tiktok_cover' };
+  assert.deepEqual(helpers.foundOnlineConsentedPhotos([harvest, preview, tiktokCover]).map((image) => image.url), [harvest.url, preview.url, tiktokCover.url]);
+  assert.equal(helpers.foundOnlineConsentedPhotoUrl({ images: [], primary_image_url: harvest.url }), harvest.url);
+  assert.equal(helpers.foundOnlineConsentedPhotoUrl({ images: [], primary_image_url: preview.url }), preview.url);
+  assert.equal(helpers.foundOnlineConsentedPhotoUrl({ images: [], primary_image_url: tiktokCover.url }), tiktokCover.url);
+  assert.equal(helpers.foundOnlineConsentedPhotoUrl({ images: [], primary_image_url: SOURCE_COPY }), '');
   assert.match(app, /const publicImageItems = thirdPartyDiscovery \? foundOnlineConsentedPhotos\(imageItems\) : imageItems;/);
   assert.match(app, /const thirdPartySourceVisual = thirdPartyDetail && !foundOnlineConsentedPhotoUrl\(p\);/);
   assert.match(app, /const coverUrl = foundOnlineConsentedPhotoUrl\(p\) \|\| foundOnlineSourceThumbnailUrl\(p, sourceUrl\);/);
+  assert.match(app, /function isThirdPartyLegalBoilerplate/);
+  assert.match(app, /if \(isThirdPartyLegalBoilerplate\(text\)\) return "";/);
 });

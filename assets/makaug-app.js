@@ -53794,17 +53794,19 @@ function renderBrokerRegistrationBadge(broker, textSize = "text-xs") {
   return `<span class="inline-flex items-center gap-1 ${meta.cls} ${textSize} font-semibold px-2.5 py-1 rounded-full"><i class="${meta.icon} text-[10px]"></i>${meta.label}</span>`;
 }
 
-// Found-online listings never show source media (TikTok covers, YouTube
-// i.ytimg thumbnails, byteimg links, source_* slots, raw pbs.twimg.com links).
-// Published pictures are consented staff uploads, photos copied from the X
-// post onto our media host (/x-post-photos/), and stills from the listing's
-// own video that we host. The API already sends them in editor order
-// (primary, then sort order). This is the client-side guard, and it keeps
-// that order.
+// Found-online listings never show source media (TikTok CDN covers, YouTube
+// i.ytimg thumbnails, byteimg links, evidence cards, raw pbs.twimg.com links,
+// or a source_* slot that is not our own hosted copy). Published pictures are
+// consented staff uploads, photos copied from the X post onto our media host
+// (/x-post-photos/), stills from the listing's own video that we host
+// (including harvest covers), our saved TikTok covers (/tiktok-covers/), and
+// our saved source preview copies (/source-previews/). The API already sends
+// them in editor order (primary, then sort order). This is the client-side
+// guard, and it keeps that order.
 const FOUND_ONLINE_SOURCE_MEDIA_RE = /tiktokcdn|byteimg|tiktok\.com/i;
 const FOUND_ONLINE_YOUTUBE_THUMB_RE = /i\.ytimg\.com|img\.youtube\.com|(?:^|\/\/)(?:www\.)?youtube\.com\/vi\//i;
-const FOUND_ONLINE_OWN_STILL_SLOT_RE = /^(?:video_key_frame_|video_still_|video_recovery_still_)/i;
-const FOUND_ONLINE_HOSTED_STILL_URL_RE = /\/(?:staff-video-cover|video-key-frame|whatsapp-employee-intake)\//i;
+const FOUND_ONLINE_OWN_STILL_SLOT_RE = /^(?:video_key_frame_|video_still_|video_recovery_still_|harvest_cover)/i;
+const FOUND_ONLINE_HOSTED_STILL_URL_RE = /\/(?:staff-video-cover|video-key-frame|whatsapp-employee-intake|source-previews|tiktok-covers)\//i;
 function isFoundOnlineConsentedPhotoUrl(url = "") {
   const value = String(url || "").trim();
   return !!value && !FOUND_ONLINE_SOURCE_MEDIA_RE.test(value) && !FOUND_ONLINE_YOUTUBE_THUMB_RE.test(value) && /\/staff-images\//i.test(value);
@@ -53822,6 +53824,7 @@ function isFoundOnlinePublishablePhoto(item) {
   const url = String(item.url || item.img || item.src || "").trim();
   if (!url || FOUND_ONLINE_SOURCE_MEDIA_RE.test(url) || FOUND_ONLINE_YOUTUBE_THUMB_RE.test(url)) return false;
   const slot = String(item.slot_key || item.slot || "").trim();
+  if (slot === "source_primary_image") return /\/source-previews\//i.test(url) && isFoundOnlineHostedStillUrl(url);
   if (/^source_/i.test(slot)) return false;
   if (slot === "x_post_photo") return isHostedXPostPhotoUrl(url);
   if (slot === "staff_upload" || FOUND_ONLINE_OWN_STILL_SLOT_RE.test(slot)) return true;
@@ -56495,6 +56498,10 @@ function landTitleAvailabilityBadgeHtml(property = {}, options = {}) {
 	      return `${translateListingLabel("Available From")}: ${display}`;
 	    }
 
+function isThirdPartyLegalBoilerplate(text = "") {
+  return /third-party property result found from|has not verified ownership, availability, price, land title/i.test(String(text || ""));
+}
+
 function propertyCardDescriptionText(p = {}) {
   const extra = p?.extra_fields && typeof p.extra_fields === "object" ? p.extra_fields : {};
   const sourceDescription = propertyCardSourceDescriptionText(extra);
@@ -56505,10 +56512,15 @@ function propertyCardDescriptionText(p = {}) {
     : currentLang === "en" && isFoundOnlineListing(p) && sourceDescription
     ? sourceDescription
     : getLocalizedPropertyDescription(p, Array.isArray(p.nearby_places) ? p.nearby_places : []);
-  return sanitizePublicListingCopyForUi(localized)
+  const text = sanitizePublicListingCopyForUi(localized)
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 900);
+  // The public API description is a long legal disclaimer. Keep that off the
+  // card (a short "Source: TikTok" chip is already on the tile) and off the
+  // hover overlay.
+  if (isThirdPartyLegalBoilerplate(text)) return "";
+  return text;
 }
 
 function propertyDescriptionHoverHtml(p = {}) {
@@ -70605,7 +70617,10 @@ async function openDetail(id, options = {}) {
   const detailNearby = mergeNearbyPlacesForUi(savedNearbyRaw, suggestedNearbyRaw);
   const displayTitle = getLocalizedPropertyTitle(p);
   setPropertyDetailDocumentTitle(p, displayTitle);
-  const localizedDescription = getLocalizedPropertyDescription(p, detailNearby);
+  const localizedDescriptionRaw = getLocalizedPropertyDescription(p, detailNearby);
+  const localizedDescription = isThirdPartyLegalBoilerplate(sanitizePublicListingCopyForUi(localizedDescriptionRaw))
+    ? ""
+    : localizedDescriptionRaw;
   const localizedHighlights = getLocalizedPropertyHighlights(p, detailNearby);
 	      const addedMeta = listingDateMeta(p);
 	      const availability = propertyAvailabilityText(p);
@@ -70813,7 +70828,7 @@ async function openDetail(id, options = {}) {
               <button type="button" onclick="openOwnerPreviewEdit(${detailIdArg})" class="mt-2 border border-amber-300 text-amber-800 hover:bg-amber-100 px-3 py-1.5 rounded-lg text-xs font-semibold">${translateListingLabel("Edit Title / Description")}</button>
             </div>
             ` : ""}
-            <div class="mt-4 text-sm text-gray-700">${localizedDescription}</div>
+            ${localizedDescription ? `<div class="mt-4 text-sm text-gray-700">${localizedDescription}</div>` : ""}
             ${detailVideoGalleryHtml}
             <div class="mt-4 bg-green-50 border border-green-100 rounded-xl p-3">
               <div class="text-xs uppercase tracking-wide text-green-700 font-semibold mb-1">${translateListingLabel("Area Highlights")}</div>

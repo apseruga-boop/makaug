@@ -1,16 +1,19 @@
 'use strict';
 
-// Found-online listings never republish the source's media (TikTok covers,
-// YouTube i.ytimg thumbnails, byteimg links, source_* slots, evidence cards,
-// raw pbs.twimg.com links): that rule stays. Pictures published, in the same
-// order the editor uses (primary, then sort order, then oldest):
+// Found-online listings never republish the source's media (TikTok CDN covers,
+// YouTube i.ytimg thumbnails, byteimg links, evidence cards, raw pbs.twimg.com
+// links, or a source_* slot that is not our own hosted copy). Pictures
+// published, in the same order the editor uses (primary, then sort order,
+// then oldest):
 //   - photos staff uploaded from the review screen after ticking the
 //     owner/agent consent box (#377), slot_key 'staff_upload';
 //   - photos copied from the X post onto our media host
 //     (slot_key x_post_photo, path /x-post-photos/). A twimg URL in that slot
 //     is not published;
 //   - stills from the listing's own video stored on our media host
-//     (video_key_frame_ / video_still_ / video_recovery_still_).
+//     (video_key_frame_ / video_still_ / video_recovery_still_ / harvest_cover*);
+//   - the saved source preview copy on our media host
+//     (slot_key source_primary_image, path /source-previews/).
 // The upload also writes extra_fields.staff_image_upload / image_rights_confirmed
 // for staff photos. A primary video still stays first even when a staff photo
 // is also present.
@@ -55,8 +58,10 @@ function isConsentedStaffImage(image, extraFields) {
 // agent's branding stays on them (never cropped or blurred). YouTube i.ytimg
 // thumbnails (source_video_*_still) are not ours and stay hidden until Arthur
 // decides otherwise.
-const VIDEO_STILL_SLOT_RE = /^(?:video_key_frame_|video_still_|video_recovery_still_)/i;
-const VIDEO_STILL_SLOT_SQL = '^(video_key_frame_|video_still_|video_recovery_still_)';
+const VIDEO_STILL_SLOT_RE = /^(?:video_key_frame_|video_still_|video_recovery_still_|harvest_cover)/i;
+const VIDEO_STILL_SLOT_SQL = '^(video_key_frame_|video_still_|video_recovery_still_|harvest_cover)';
+const SOURCE_PREVIEW_SLOT = 'source_primary_image';
+const SOURCE_PREVIEW_PATH_SQL = '/source-previews/';
 
 function isOwnVideoStillImage(image) {
   if (!image || typeof image !== 'object') return false;
@@ -71,6 +76,16 @@ function isHostedXPostPhoto(image) {
   if (String(image.slot_key || '').trim() !== X_POST_PHOTO_SLOT) return false;
   const url = String(image.url || '').trim();
   if (!url || SOURCE_MEDIA_URL_RE.test(url) || !/\/x-post-photos\//i.test(url)) return false;
+  return realPhotoRejection(image) === null;
+}
+
+// Our saved copy of the source listing image (media.makaug.com/source-previews/),
+// not the live TikTok/YouTube URL and not a grey evidence card.
+function isHostedSourcePreviewImage(image) {
+  if (!image || typeof image !== 'object') return false;
+  if (String(image.slot_key || '').trim() !== SOURCE_PREVIEW_SLOT) return false;
+  const url = String(image.url || '').trim();
+  if (!url || SOURCE_MEDIA_URL_RE.test(url) || !/\/source-previews\//i.test(url)) return false;
   return realPhotoRejection(image) === null;
 }
 
@@ -90,7 +105,7 @@ function foundOnlinePublicImages(images = [], extraFields = {}) {
   const all = Array.isArray(images) ? images : [];
   const publishable = all
     .map((image, index) => ({ image, index }))
-    .filter(({ image }) => isConsentedStaffImage(image, extraFields) || isHostedXPostPhoto(image) || isOwnVideoStillImage(image));
+    .filter(({ image }) => isConsentedStaffImage(image, extraFields) || isHostedXPostPhoto(image) || isOwnVideoStillImage(image) || isHostedSourcePreviewImage(image));
   publishable.sort((left, right) => {
     const primary = Number(right.image?.is_primary === true) - Number(left.image?.is_primary === true);
     if (primary) return primary;
@@ -132,6 +147,11 @@ function consentedStaffPrimaryImageLateralSql(alias = 'p') {
                 COALESCE(si.slot_key, '') ~* '${VIDEO_STILL_SLOT_SQL}'
                 AND si.url ~* '${hostedUrlSql}'
               )
+              OR (
+                si.slot_key = '${SOURCE_PREVIEW_SLOT}'
+                AND si.url ~* '${SOURCE_PREVIEW_PATH_SQL}'
+                AND si.url ~* '${hostedUrlSql}'
+              )
             )
           ORDER BY si.is_primary DESC, si.sort_order ASC, si.created_at ASC
           LIMIT 1
@@ -151,6 +171,7 @@ module.exports = {
   VIDEO_STILL_SLOT_RE,
   isOwnVideoStillImage,
   isHostedXPostPhoto,
+  isHostedSourcePreviewImage,
   staffImageConsentGiven,
   isConsentedStaffImage,
   foundOnlinePublicImages,
