@@ -1475,8 +1475,9 @@ const MAIN_ROAD_CORRIDORS = [
     name: 'Hoima Road',
     aliases: ['Hoima Road', 'Hoima Rd', 'Kampala-Hoima Road', 'Kampala Hoima Road'],
     areas: [
-      ['Busega', 'Kampala'], ['Nansana', 'Wakiso'], ['Nabweru', 'Wakiso'], ['Bulenga', 'Wakiso'],
-      ['Sentema', 'Wakiso'], ['Buloba', 'Wakiso'], ['Nkoowe', 'Wakiso'], ['Kakiri', 'Wakiso']
+      ['Busega', 'Kampala'], ['Nansana', 'Wakiso'], ['Nabweru', 'Wakiso'], ['Kayunga', 'Wakiso'],
+      ['Bulenga', 'Wakiso'], ['Sentema', 'Wakiso'], ['Buloba', 'Wakiso'], ['Nkoowe', 'Wakiso'],
+      ['Kakiri', 'Wakiso']
     ]
   },
   {
@@ -1505,6 +1506,25 @@ const MAIN_ROAD_CORRIDORS = [
       ['Ntinda', 'Kampala'], ['Bukoto', 'Kampala'], ['Naguru', 'Kampala'], ['Kiwatule', 'Kampala'],
       ['Naalya', 'Wakiso'], ['Namugongo', 'Wakiso'], ['Najjera', 'Wakiso'], ['Kyaliwajjala', 'Wakiso'],
       ['Kira', 'Wakiso']
+    ]
+  },
+  // Kayunga Road and Mukono–Kayunga Road are the same tarmac corridor from
+  // the Kampala side (Gayaza–Kalagi–Nakifuma–Kayunga) and the Mukono side
+  // (Mukono–Kiyunga, joining that highway). They are search corridors, not
+  // neighbourhoods: staff still pick a place along the road, never the road
+  // name itself.
+  {
+    key: 'road:kayunga-road',
+    name: 'Kayunga Road',
+    aliases: [
+      'Kayunga Road', 'Kayunga Rd', 'Mukono-Kayunga Road', 'Mukono Kayunga Road',
+      'Mukono–Kayunga Road', 'Kampala-Kayunga Road', 'Kampala Kayunga Road',
+      'Gayaza-Kayunga Road', 'Gayaza Kayunga Road'
+    ],
+    areas: [
+      ['Gayaza', 'Wakiso'], ['Kalagi', 'Mukono'], ['Kiyunga', 'Mukono'],
+      ['Nakifuma', 'Mukono'], ['Kasawo', 'Mukono'], ['Kabembe', 'Mukono'],
+      ['Kayunga Central', 'Kayunga'], ['Kangulumira', 'Kayunga'], ['Nazigo', 'Kayunga']
     ]
   }
 ];

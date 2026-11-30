@@ -383,7 +383,7 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
   },
 
   ...rows([
-    'Nakifuma', 'Kasawo', 'Kyampisi', 'Bukerere', 'Namilyango', 'Namataba',
+    'Kyampisi', 'Bukerere', 'Namilyango', 'Namataba',
     'Kasenge', 'Kabembe', 'Kojja', 'Kibuye'
   ], 'Mukono', 'Mukono'),
 
@@ -462,7 +462,7 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
   ...rows(['Kinkiizi'], 'Kanungu'),
   ...rows(['Chua'], 'Kitgum'),
   ...rows(['Kyaka'], 'Kyegegwa'),
-  ...rows(['Bamunanika', 'Butuntumula', 'Zirobwe', 'Kamira', 'Nyimbwa', 'Makulubita'], 'Luwero'),
+  ...rows(['Bamunanika', 'Butuntumula', 'Kamira', 'Nyimbwa', 'Makulubita'], 'Luwero'),
   ...rows(['Kashari', 'Rwebikoona', 'Bwizibwera'], 'Mbarara'),
   ...rows(['Lwemiyaga', 'Mawogola', 'Ntuusi', 'Lugusulu', 'Lwebitakuli'], 'Sembabule'),
   ...rows(['Busembatya'], 'Bugweri'),
@@ -585,6 +585,77 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     aliases: ['Bussi', 'BUSSI', 'Bussi Island'],
     lat: 0.04917, lng: 32.32667,
     source: 'geonames_234034'
+  },
+
+  // 30 Nov 2026: Fisher could not pin about 14 held cards because some
+  // well-known places were missing from the neighbourhood list, or were in
+  // it under the wrong town and with no coordinates (so the pin fell back
+  // to the district headquarters).
+  //
+  // Kasawo, Nakifuma and Zirobwe were already in this file, but the bulk
+  // helper parented the Mukono ones under town Mukono and none had a pin.
+  // Coordinates: Wikipedia town articles, checked against OpenStreetMap
+  // Nominatim (2026-11-30). Ziroobwe is the Luganda spelling used on the
+  // Wikipedia article and on the Gayaza–Ziroobwe road.
+  {
+    name: 'Kasawo', district: 'Mukono', town: 'Kasawo', level: 'town',
+    aliases: ['Kasawo', 'KASAWO', 'KASAWO WARD', 'KASAWO TOWN COUNCIL', 'Kasawo Town'],
+    lat: 0.6800, lng: 32.8250,
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Nakifuma', district: 'Mukono', town: 'Nakifuma', level: 'town',
+    aliases: ['Nakifuma', 'NAKIFUMA', 'NAKIFUMA WARD', 'Nakifuma Town'],
+    lat: 0.5408, lng: 32.7900,
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Zirobwe', district: 'Luwero', town: 'Zirobwe', level: 'town',
+    aliases: ['Zirobwe', 'Ziroobwe', 'ZIROBWE', 'Zirobwe Town', 'Ziroobwe Town'],
+    lat: 0.6831, lng: 32.7011,
+    source: 'makaug_verified_location_override'
+  },
+
+  // Kayunga the district headquarters cannot be saved as a neighbourhood
+  // under the key kayunga:kayunga — that key is the district node. The
+  // gazetteer already has Kayunga Central (the town-council ward). Give it
+  // a pin and the everyday "Kayunga Town" spellings so staff can pick it.
+  // Coordinates: Wikipedia "Kayunga", checked against Nominatim (0.7012,
+  // 32.9035) on 2026-11-30.
+  {
+    name: 'Kayunga Central', district: 'Kayunga', town: 'Kayunga', level: 'neighborhood',
+    aliases: [
+      'Kayunga Central', 'KAYUNGA CENTRAL WARD',
+      'Kayunga Town', 'Kayunga Town Council', 'Kayunga TC'
+    ],
+    lat: 0.7033, lng: 32.9036,
+    source: 'makaug_verified_location_override'
+  },
+
+  // Village on the Mukono–Kayunga road, about 13 km north of Mukono town.
+  // Not in the UBOS gazetteer under Mukono (other Kiyungas are in Kaliro,
+  // Kamuli and Luuka). Coordinates: OpenStreetMap Nominatim village
+  // "Kiyunga, Mukono" (0.4677, 32.7510) on 2026-11-30.
+  {
+    name: 'Kiyunga', district: 'Mukono', town: 'Kiyunga', level: 'area',
+    aliases: ['Kiyunga', 'Kiyunga Mukono', 'Mukono Kiyunga', 'Mukono-Kiyunga'],
+    lat: 0.4677, lng: 32.7510,
+    source: 'makaug_verified_location_override'
+  },
+
+  // A different Kayunga: the settlement on the Nansana–Busunju / Hoima
+  // Road approach, just before Wakiso town ("Kayunga - Before Wakiso
+  // Town"). Bare "Kayunga" without a district still resolves to Kayunga
+  // district, not this village. Coordinates: OpenStreetMap Nominatim
+  // town "Kayunga, Wakiso" (0.3966, 32.4987) on 2026-11-30.
+  {
+    name: 'Kayunga', district: 'Wakiso', town: 'Wakiso', level: 'area',
+    aliases: [
+      'Kayunga', 'Kayunga Wakiso', 'Kayunga before Wakiso',
+      'Kayunga Before Wakiso Town', 'Kayunga Kumbuzi'
+    ],
+    lat: 0.3966, lng: 32.4987,
+    source: 'makaug_verified_location_override'
   }
 ];
 

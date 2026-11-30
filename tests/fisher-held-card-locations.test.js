@@ -1,0 +1,188 @@
+'use strict';
+
+// 30 Nov 2026: Fisher held about 14 cards because these places were missing
+// from the neighbourhood picker, parented under the wrong town, or had no
+// pin. Roads stay corridors, not neighbourhoods.
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const {
+  canonicalizeUgandaLocation,
+  resolveCanonicalUgandaLocation,
+  isExcludedLocationOnly,
+  mainRoadCorridorByQuery
+} = require('../utils/ugandaLocationRegistry');
+const { isOnUgandaLand } = require('../utils/ugandaLand');
+const {
+  getDistrictLocationTree,
+  normalizeReviewLocationHierarchy
+} = require('../utils/ugandaLocationHierarchy');
+
+function almostEqual(actual, expected, delta = 0.0005) {
+  assert.ok(Math.abs(Number(actual) - expected) < delta, `${actual} !~ ${expected}`);
+}
+
+function assertPlace(place, expected, query) {
+  assert.ok(place, `${query} should resolve`);
+  assert.equal(place.name, expected.name, query);
+  assert.equal(place.district, expected.district, query);
+  assert.equal(place.town, expected.town, query);
+  assert.equal(place.level, expected.level, query);
+  assert.equal(place.key, expected.key, query);
+  almostEqual(place.lat, expected.lat);
+  almostEqual(place.lng, expected.lng);
+  assert.equal(isOnUgandaLand(place.lat, place.lng), true, `${query} pin should be on land`);
+}
+
+function assertInPicker(district, town, neighborhood) {
+  const node = getDistrictLocationTree(district).find((item) => item.city === town);
+  assert.ok(node, `${town} should be a town in ${district}`);
+  assert.ok(
+    (node.neighborhoods || []).some((item) => item.name === neighborhood),
+    `${neighborhood} should appear under ${district} / ${town}`
+  );
+}
+
+const PLACES = {
+  kasawo: {
+    name: 'Kasawo', district: 'Mukono', town: 'Kasawo', level: 'town',
+    key: 'mukono:kasawo', lat: 0.6800, lng: 32.8250
+  },
+  nakifuma: {
+    name: 'Nakifuma', district: 'Mukono', town: 'Nakifuma', level: 'town',
+    key: 'mukono:nakifuma', lat: 0.5408, lng: 32.7900
+  },
+  zirobwe: {
+    name: 'Zirobwe', district: 'Luwero', town: 'Zirobwe', level: 'town',
+    key: 'luwero:zirobwe', lat: 0.6831, lng: 32.7011
+  },
+  kiyunga: {
+    name: 'Kiyunga', district: 'Mukono', town: 'Kiyunga', level: 'area',
+    key: 'mukono:kiyunga', lat: 0.4677, lng: 32.7510
+  },
+  kayungaCentral: {
+    name: 'Kayunga Central', district: 'Kayunga', town: 'Kayunga', level: 'neighborhood',
+    key: 'kayunga:kayunga central', lat: 0.7033, lng: 32.9036
+  },
+  kayungaWakiso: {
+    name: 'Kayunga', district: 'Wakiso', town: 'Wakiso', level: 'area',
+    key: 'wakiso:kayunga', lat: 0.3966, lng: 32.4987
+  },
+  sonde: {
+    name: 'Sonde', district: 'Wakiso', town: 'Wakiso', level: 'area',
+    key: 'wakiso:sonde', lat: 0.378, lng: 32.698
+  }
+};
+
+test('Kasawo, Nakifuma and Zirobwe are pickable towns with pins, not Mukono/Luwero headquarters', () => {
+  assertPlace(canonicalizeUgandaLocation('Kasawo', 'Mukono'), PLACES.kasawo, 'Kasawo');
+  assertPlace(canonicalizeUgandaLocation('Nakifuma', 'Mukono'), PLACES.nakifuma, 'Nakifuma');
+  assertPlace(canonicalizeUgandaLocation('Zirobwe', 'Luwero'), PLACES.zirobwe, 'Zirobwe');
+  assertPlace(canonicalizeUgandaLocation('Ziroobwe', 'Luwero'), PLACES.zirobwe, 'Ziroobwe');
+
+  assertInPicker('Mukono', 'Kasawo', 'Kasawo');
+  assertInPicker('Mukono', 'Nakifuma', 'Nakifuma');
+  assertInPicker('Luwero', 'Zirobwe', 'Zirobwe');
+
+  for (const [area, district, expected] of [
+    ['Kasawo', 'Mukono', PLACES.kasawo],
+    ['Nakifuma', 'Mukono', PLACES.nakifuma],
+    ['Zirobwe', 'Luwero', PLACES.zirobwe]
+  ]) {
+    const hierarchy = normalizeReviewLocationHierarchy({ area, district, neighborhood: area });
+    assert.deepEqual(hierarchy.errors, [], `${area}: ${hierarchy.errors.join('; ')}`);
+    assert.equal(hierarchy.neighborhood, expected.name);
+    assert.equal(hierarchy.city, expected.town);
+    assert.equal(hierarchy.canonical.key, expected.key);
+    assert.equal(hierarchy.region, 'Central');
+  }
+});
+
+test('Kiyunga in Mukono is a new pickable area on the Mukono-Kayunga road', () => {
+  assertPlace(canonicalizeUgandaLocation('Kiyunga', 'Mukono'), PLACES.kiyunga, 'Kiyunga');
+  assertPlace(canonicalizeUgandaLocation('Mukono Kiyunga', 'Mukono'), PLACES.kiyunga, 'Mukono Kiyunga');
+  assertInPicker('Mukono', 'Kiyunga', 'Kiyunga');
+
+  const hierarchy = normalizeReviewLocationHierarchy({
+    area: 'Kiyunga, Mukono',
+    district: 'Mukono'
+  });
+  assert.deepEqual(hierarchy.errors, []);
+  assert.equal(hierarchy.neighborhood, 'Kiyunga');
+  assert.equal(hierarchy.city, 'Kiyunga');
+  assert.equal(hierarchy.canonical.key, 'mukono:kiyunga');
+});
+
+test('Kayunga Town and Kayunga Central resolve to the town ward, not the district', () => {
+  assertPlace(canonicalizeUgandaLocation('Kayunga Town', 'Kayunga'), PLACES.kayungaCentral, 'Kayunga Town');
+  assertPlace(canonicalizeUgandaLocation('Kayunga Central', 'Kayunga'), PLACES.kayungaCentral, 'Kayunga Central');
+  assertPlace(canonicalizeUgandaLocation('Kayunga Town Council'), PLACES.kayungaCentral, 'Kayunga Town Council');
+  assertInPicker('Kayunga', 'Kayunga', 'Kayunga Central');
+
+  const district = resolveCanonicalUgandaLocation('Kayunga');
+  assert.equal(district.status, 'matched');
+  assert.equal(district.match.key, 'kayunga:kayunga');
+  assert.equal(district.match.level, 'district');
+
+  const withDistrict = resolveCanonicalUgandaLocation('Kayunga', 'Kayunga');
+  assert.equal(withDistrict.match.level, 'district');
+  assert.equal(withDistrict.match.key, 'kayunga:kayunga');
+});
+
+test('Kayunga before Wakiso town is a Wakiso village, and only when Wakiso is named', () => {
+  assertPlace(canonicalizeUgandaLocation('Kayunga', 'Wakiso'), PLACES.kayungaWakiso, 'Kayunga, Wakiso');
+  assertPlace(canonicalizeUgandaLocation('Kayunga before Wakiso'), PLACES.kayungaWakiso, 'Kayunga before Wakiso');
+  assertPlace(canonicalizeUgandaLocation('Kayunga Kumbuzi', 'Wakiso'), PLACES.kayungaWakiso, 'Kayunga Kumbuzi');
+  assertInPicker('Wakiso', 'Wakiso', 'Kayunga');
+
+  const bare = resolveCanonicalUgandaLocation('Kayunga');
+  assert.equal(bare.match.district, 'Kayunga');
+  assert.equal(bare.match.level, 'district');
+});
+
+test('Sonde is already in the Wakiso neighbourhood list', () => {
+  assertPlace(canonicalizeUgandaLocation('Sonde', 'Wakiso'), PLACES.sonde, 'Sonde');
+  assertInPicker('Wakiso', 'Wakiso', 'Sonde');
+});
+
+test('Karangi is not a known place, and roads cannot be saved as neighbourhoods', () => {
+  const karangi = resolveCanonicalUgandaLocation('Karangi', 'Wakiso');
+  assert.equal(karangi.status, 'unmatched');
+  assert.equal(karangi.match, null);
+
+  for (const road of ['Kayunga Road', 'Mukono-Kayunga Road', 'Hoima Road', 'Gayaza Road']) {
+    assert.equal(isExcludedLocationOnly(road), true, road);
+    const resolution = resolveCanonicalUgandaLocation(road, 'Mukono');
+    assert.equal(resolution.status, 'unmatched', road);
+  }
+});
+
+test('Kayunga Road and Mukono-Kayunga Road are one search corridor of places along the road', () => {
+  const road = mainRoadCorridorByQuery('Mukono-Kayunga Road');
+  assert.ok(road);
+  assert.equal(road.name, 'Kayunga Road');
+  assert.equal(mainRoadCorridorByQuery('Kayunga Road').key, 'road:kayunga-road');
+  const names = (road.areas || []).map((area) => area.name);
+  for (const expected of ['Kalagi', 'Kiyunga', 'Nakifuma', 'Kasawo', 'Kayunga Central']) {
+    assert.ok(names.includes(expected), `${expected} should be on Kayunga Road`);
+  }
+});
+
+test('the existing Kayunga district Find still accepts Kayunga Town as the city label', () => {
+  const hierarchy = normalizeReviewLocationHierarchy({
+    canonical_location_id: 'kayunga:kayunga',
+    region: 'Central',
+    district: 'Kayunga',
+    city: 'Kayunga Town',
+    neighborhood: 'Kayunga',
+    area: 'Kayunga'
+  }, {
+    allowDistrictNode: true,
+    allowCanonicalHierarchy: true
+  });
+  assert.deepEqual(hierarchy.errors, []);
+  assert.equal(hierarchy.city, 'Kayunga Town');
+  assert.equal(hierarchy.neighborhood, 'Kayunga');
+  assert.equal(hierarchy.canonical.key, 'kayunga:kayunga');
+});
