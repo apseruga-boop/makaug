@@ -126,9 +126,12 @@ test('migration 260: new table only, seeds Ronald by email, rollback drops the t
   assert.ok(rb.includes(escaped));
 });
 
-test('desk banner: Message from Arthur, Got it, Arthur\'s text is not translated, no WhatsApp', () => {
+test('desk banner: title uses from_label as Message from {name}, body is not translated, no WhatsApp', () => {
   const sd = read('assets/staff-desk.js');
-  assert.match(sd, /Message from Arthur/);
+  assert.match(sd, /function noticeTitle\(label\)/);
+  assert.match(sd, /return 'Message from ' \+ name/);
+  assert.match(sd, /esc\(noticeTitle\(n\.from_label\)\)/);
+  assert.doesNotMatch(sd, /sd-arthur-notice-title">Message from Arthur/);
   assert.match(sd, />Got it</);
   assert.match(sd, /data-no-translate/);
   assert.match(sd, /id = 'sd-arthur-notice'/);
@@ -136,12 +139,29 @@ test('desk banner: Message from Arthur, Got it, Arthur\'s text is not translated
   assert.match(sd, /\/desk\/notices\/' \+ encodeURIComponent\(/);
   assert.match(sd, /\/ack'/);
   assert.doesNotMatch(sd, /wa\.me|whatsapp\/send|\/send-sms/i);
-  assert.match(read('index.html'), /staff-desk\.js\?v=20261130-arthurmsg1/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=20261130-philipmsg1/);
   const langs = ['ac', 'am', 'ar', 'lg', 'ny', 'rn', 'sm', 'sw'];
   for (const lang of langs) {
     const pack = JSON.parse(read(`assets/i18n/site-${lang}.json`));
-    assert.ok(pack.phrases['Message from Arthur'] && pack.phrases['Message from Arthur'] !== 'Message from Arthur', lang);
+    const pat = pack.patterns.find((row) => row[0] === '^Message from (.+)$');
+    assert.ok(pat && pat[1].includes('{1}'), `${lang} must translate "Message from {name}"`);
+    assert.equal(Object.prototype.hasOwnProperty.call(pack.phrases, 'Message from Arthur'), false, lang);
     assert.ok(pack.phrases['Got it'] && pack.phrases['Got it'] !== 'Got it', lang);
-    assert.equal(Object.prototype.hasOwnProperty.call(pack.phrases, ARTHUR_TEXT), false, `${lang} must not translate Arthur's wording`);
+    assert.equal(Object.prototype.hasOwnProperty.call(pack.phrases, ARTHUR_TEXT), false, `${lang} must not translate the notice body`);
   }
+});
+
+test("migration 261: backs up Ronald's unacknowledged notice and signs it Philip", () => {
+  const sql = read('db/migrations/261_staff_notice_from_philip.sql');
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS migration_261_staff_notice_backup/);
+  assert.match(sql, /lower\(u\.email\) = 'ronald@staff\.makaug\.internal'/);
+  assert.match(sql, /n\.from_label = 'Arthur'/);
+  assert.match(sql, /SET from_label = 'Philip'/);
+  assert.match(sql, /catch up\. Arthur/);
+  assert.match(sql, /catch up\. Philip/);
+  assert.doesNotMatch(sql, /Phillip/);
+  assert.doesNotMatch(sql, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i, 'look up Ronald by email');
+  const rb = read('scripts/rollback-261-staff-notice-from-philip.sql');
+  assert.match(rb, /FROM migration_261_staff_notice_backup/);
+  assert.match(rb, /DELETE FROM schema_migrations WHERE filename = '261_staff_notice_from_philip\.sql'/);
 });
