@@ -31,7 +31,7 @@ test('public search endpoints use a 3-minute list cache and a 5-minute suggest c
   assert.match(propertiesSource, /res\.set\('Cloudflare-CDN-Cache-Control', value\)/);
   assert.match(propertiesSource, /res\.removeHeader\('CDN-Cache-Control'\)/);
   assert.match(propertiesSource, /res\.removeHeader\('Cloudflare-CDN-Cache-Control'\)/);
-  assert.match(propertiesSource, /router\.get\('\/locations\/catalog',[\s\S]*setPublicPropertiesCacheHeaders\(res, true\)/);
+  assert.match(propertiesSource, /router\.get\('\/locations\/catalog',[\s\S]*setPublicPropertiesCacheHeaders\(res, false\)/);
   assert.match(propertiesSource, /router\.get\('\/locations\/resolve',[\s\S]*setPublicPropertiesCacheHeaders\(res, true\)/);
 });
 
