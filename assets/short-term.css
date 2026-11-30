@@ -931,18 +931,33 @@
     object-position: 58% 72%;
   }
   #page-short-term .mk-house-band--st .mk-house-band__scrim {
+    /* Keep the top of the stadium visible. Darken only toward the copy
+       at the bottom, and lean on text-shadow for the headline above it. */
     background:
       linear-gradient(180deg,
-        rgba(8,6,4,.28) 0%,
-        rgba(8,6,4,.72) 22%,
-        rgba(8,6,4,.90) 48%,
-        rgba(8,6,4,.94) 100%);
+        rgba(8,6,4,.08) 0%,
+        rgba(8,6,4,.22) 28%,
+        rgba(8,6,4,.52) 58%,
+        rgba(8,6,4,.78) 82%,
+        rgba(8,6,4,.84) 100%);
   }
   #page-short-term .mk-house-band--st.mk-house-band--vibe-week .mk-house-band__scrim {
     background: linear-gradient(180deg,
-      rgba(16,4,38,.4) 0%,
-      rgba(16,4,38,.82) 32%,
-      rgba(16,4,38,.94) 100%);
+      rgba(16,4,38,.12) 0%,
+      rgba(16,4,38,.32) 28%,
+      rgba(16,4,38,.62) 58%,
+      rgba(16,4,38,.84) 100%);
+  }
+  #page-short-term .mk-house-band--st .mk-house-band__headline,
+  #page-short-term .mk-house-band--st .st-ad-sub,
+  #page-short-term .mk-house-band--st .st-cd-kicker,
+  #page-short-term .mk-house-band--st .st-cd-date,
+  #page-short-term .mk-house-band--st .st-cd-unit b,
+  #page-short-term .mk-house-band--st .st-cd-unit span {
+    text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 16px rgba(0,0,0,.55);
+  }
+  #page-short-term .mk-house-band--st .st-cd-btn:not(.st-cd-btn-primary) {
+    background: rgba(8,6,4,.4);
   }
   #page-short-term .mk-house-band--st .mk-house-band__copy {
     position: relative;

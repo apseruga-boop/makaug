@@ -195,8 +195,8 @@ test('short-stay pin labels are USh 150k/night, POA, or never a bare currency', 
 });
 
 test('cache-bust versions were bumped with this change', () => {
-  assert.match(index, /short-term\.js\?v=20261130-st-banner-a/);
+  assert.match(index, /short-term\.js\?v=20261130-st-banner-a2/);
   assert.match(index, /short-term-options\.js\?v=20261116-st-review/);
   assert.match(index, /short-term-options\.css\?v=20261116-st-review/);
-  assert.match(index, /short-term\.css\?v=20261130-st-banner-a/);
+  assert.match(index, /short-term\.css\?v=20261130-st-banner-a2/);
 });
