@@ -123,7 +123,9 @@ test('anything less sure is still asked about', () => {
 });
 
 test('wired in where a listing is started', () => {
-  assert.match(source, /const \{ listing_type: _listingTypeHint, \.\.\.draftHintPatch \} = draftHints;\s+placeListingStartArea\(draftHintPatch\);\s+const directPrice = parseListingPriceDraft\(cleanBody\);/);
+  // The price and bedrooms are read from the visitor's own words since
+  // 30 Nov 2026 (whatsapp-website-listing-1130).
+  assert.match(source, /const \{ listing_type: _listingTypeHint, \.\.\.draftHintPatch \} = draftHints;\s+placeListingStartArea\(draftHintPatch\);\s+const directPrice = parseListingPriceDraft\(startText\);/);
 });
 
 // ── 4. The numbers on a title ───────────────────────────────────────────────
