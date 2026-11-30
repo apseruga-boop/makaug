@@ -87,3 +87,24 @@ test('video covers prefer our hosted still, then the primary photo, and the play
   assert.match(app, /loading="eager" decoding="async" referrerpolicy="no-referrer" data-social-video-cover="1"/);
   assert.match(app, /onerror="socialVideoCoverFailed\(this\)"/);
 });
+
+test('a YouTube video with no hosted still always gets the YouTube thumbnail as its cover', () => {
+  const vm = require('node:vm');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'assets', 'makaug-app.js'), 'utf8');
+  const grab = (name) => {
+    const start = app.indexOf(`function ${name}(`);
+    let depth = 0;
+    for (let i = app.indexOf(') {', start) + 2; i < app.length; i += 1) {
+      if (app[i] === '{') depth += 1;
+      else if (app[i] === '}' && --depth === 0) return app.slice(start, i + 1);
+    }
+    throw new Error(name);
+  };
+  const sandbox = { URL };
+  vm.runInNewContext(['isMakaugHostedMediaUrl', 'isStockOrPlaceholderPhoto', 'getYouTubeVideoId', 'youtubeCoverUrls', 'propertyVideoCoverCandidates'].map(grab).join('\n') + '\nthis.f = propertyVideoCoverCandidates;', sandbox);
+  // Real shape of MK-20261121-7D4FC6 from /api/properties: no images, YouTube source only.
+  const covers = sandbox.f({ images: [], primary_image_url: null, extra_fields: { thumbnail_url: 'https://i.ytimg.com/vi/nT5t6gNHrTI/maxresdefault.jpg' } }, 'https://www.youtube.com/watch?v=nT5t6gNHrTI');
+  assert.equal(covers[0], 'https://i.ytimg.com/vi/nT5t6gNHrTI/hqdefault.jpg');
+  assert.ok(covers.includes('https://img.youtube.com/vi/nT5t6gNHrTI/hqdefault.jpg'));
+  assert.match(app, /background-image:\$\{adminAttr\(coverBackground\)\}/);
+});
