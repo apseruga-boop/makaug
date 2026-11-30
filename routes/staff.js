@@ -1432,7 +1432,57 @@ async function staffNotifyReporterOutcome(row = {}, status = '', note = '') {
   ]);
 }
 
+// Staff dashboard load fans out ~20 panel/summary queries. The web pool is
+// small (DB_POOL_MAX, 8 by default), so without a cap one dashboard load takes
+// every connection and the reports list, review queue and public pages time out
+// ("Staff database client acquisition timed out"). Dashboard queries (labels
+// staff_panel_* / staff_dashboard_*) share a few slots across all requests;
+// everything else is untouched.
+const STAFF_DASHBOARD_DB_CONCURRENCY = Math.max(1, parseInt(process.env.STAFF_DASHBOARD_DB_CONCURRENCY || '3', 10) || 3);
+const STAFF_DASHBOARD_SLOT_WAIT_MS = Math.max(1000, parseInt(process.env.STAFF_DASHBOARD_SLOT_WAIT_MS || '8000', 10) || 8000);
+const staffDashboardDbLane = { active: 0, waiting: [] };
+
+function isStaffDashboardQueryLabel(label) {
+  return /^staff_(panel|dashboard)_/.test(String(label || ''));
+}
+
+function acquireStaffDashboardSlot() {
+  if (staffDashboardDbLane.active < STAFF_DASHBOARD_DB_CONCURRENCY) {
+    staffDashboardDbLane.active += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const waiter = { resolve, timer: null };
+    waiter.timer = setTimeout(() => {
+      const index = staffDashboardDbLane.waiting.indexOf(waiter);
+      if (index >= 0) staffDashboardDbLane.waiting.splice(index, 1);
+      const error = new Error('Staff database client acquisition timed out');
+      error.code = 'POOL_TIMEOUT';
+      reject(error);
+    }, STAFF_DASHBOARD_SLOT_WAIT_MS);
+    staffDashboardDbLane.waiting.push(waiter);
+  });
+}
+
+function releaseStaffDashboardSlot() {
+  const next = staffDashboardDbLane.waiting.shift();
+  if (next) {
+    clearTimeout(next.timer);
+    next.resolve();
+    return;
+  }
+  staffDashboardDbLane.active = Math.max(0, staffDashboardDbLane.active - 1);
+}
+
 async function staffQuery(sql, params = [], options = {}) {
+  if (isStaffDashboardQueryLabel(options.label) && !options.dashboardSlotHeld) {
+    await acquireStaffDashboardSlot();
+    try {
+      return await staffQuery(sql, params, { ...options, dashboardSlotHeld: true });
+    } finally {
+      releaseStaffDashboardSlot();
+    }
+  }
   const timeoutMs = Math.max(0, Number(options.timeoutMs || 0) || 0);
   if (!timeoutMs) return db.query(sql, params);
   let acquireTimedOut = false;
@@ -6491,6 +6541,7 @@ router.get('/video-caption-conflicts', async (req, res, next) => {
   }
 });
 
+router._dashboardLane = { staffQuery, staffDashboardDbLane, STAFF_DASHBOARD_DB_CONCURRENCY };
 module.exports = router;
 // King → Agents → Manage → Edit reuses the staff live-edit save (routes/adminAgentManager.js).
 module.exports.updateStaffEditableListing = updateStaffEditableListing;
