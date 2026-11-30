@@ -471,6 +471,8 @@
   <link rel="stylesheet" href="/assets/off-plan.css?v=20261107-off-plan-v6">
   <link rel="stylesheet" href="/assets/short-term.css?v=20261130-st-banner-a2">
   <link rel="stylesheet" href="/assets/design-refresh-1104.css?v=20261110-st-lead-guide">
+  <link rel="preload" as="image" type="image/webp" href="/assets/hero/kampala-evening-desktop.webp" media="(min-width: 768px)" fetchpriority="high" data-home-hero-preload>
+  <link rel="preload" as="image" type="image/webp" href="/assets/hero/kampala-evening-mobile.webp" media="(max-width: 767px)" fetchpriority="high" data-home-hero-preload>
   <link rel="preload" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
   <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"></noscript>
   <link rel="preload" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'">
@@ -509,9 +511,37 @@
     .hero-bg {
       position: relative;
       min-height: 54vh;
+      overflow: hidden;
+      isolation: isolate;
       background-image: linear-gradient(145deg, #041521 0%, #134e4a 100%);
       background-size: cover;
       background-position: center;
+    }
+    .hero-bg-media,
+    .hero-bg-photo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .hero-bg-photo {
+      display: block;
+      object-fit: cover;
+      object-position: center 40%;
+    }
+    .hero-bg::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(4, 21, 33, 0.50) 0%, rgba(6, 32, 30, 0.32) 38%, rgba(12, 52, 48, 0.40) 72%, rgba(19, 78, 74, 0.50) 100%);
+    }
+    .hero-bg > :not(.hero-bg-media) {
+      position: relative;
+      z-index: 1;
     }
     .hero-shell {
       background: rgba(10, 24, 38, 0.36);
@@ -3630,6 +3660,12 @@
         background-position: center top;
         background-image: linear-gradient(145deg, #041521 0%, #134e4a 100%);
       }
+      .hero-bg-photo {
+        object-position: center 30%;
+      }
+      .hero-bg::after {
+        background: linear-gradient(180deg, rgba(4, 21, 33, 0.54) 0%, rgba(6, 32, 30, 0.36) 38%, rgba(12, 52, 48, 0.44) 72%, rgba(19, 78, 74, 0.54) 100%);
+      }
       .hero-tab {
         font-size: 12px;
         padding: 7px 12px;
@@ -4226,6 +4262,11 @@
 
   <div id="page-home" class="page active">
     <section class="hero-bg text-white pt-10 md:pt-12 pb-12 md:pb-14">
+      <picture class="hero-bg-media" aria-hidden="true">
+        <source media="(max-width: 767px)" type="image/webp" srcset="/assets/hero/kampala-evening-mobile.webp">
+        <source media="(min-width: 768px)" type="image/webp" srcset="/assets/hero/kampala-evening-desktop.webp">
+        <img class="hero-bg-photo" src="/assets/hero/kampala-evening-desktop.webp" alt="" width="2400" height="1350" decoding="async" fetchpriority="high">
+      </picture>
       <div class="max-w-7xl mx-auto px-4 w-full">
         <div class="text-center mb-6 md:mb-7">
           <div id="hero-badge" class="inline-flex items-center gap-2 bg-white/15 border border-white/30 rounded-full px-4 py-1.5 text-xs font-bold tracking-wide uppercase mb-4">
