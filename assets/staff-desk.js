@@ -677,17 +677,23 @@
   }
 
 
-  // Message from Arthur: a prominent banner at the top of the desk until Got it.
-  // Loaded once on mount (no polling). Arthur's wording is never translated.
+  // Message from the notice's from_label (e.g. Message from Philip): a prominent
+  // banner at the top of the desk until Got it. Loaded once on mount (no polling).
+  // The sender's wording is never translated. The title is "Message from {name}".
+  function noticeTitle(label) {
+    var name = String(label || '').trim() || 'Philip';
+    return 'Message from ' + name;
+  }
   function paintArthurNotices(items) {
     var host = q('#sd-arthur-notice');
     if (!host) return;
     items = (items || []).filter(function (n) { return n && n.body && !n.acknowledged_at; });
     if (!items.length) { host.innerHTML = ''; host.hidden = true; return; }
     host.hidden = false;
+    host.setAttribute('aria-label', noticeTitle(items[0].from_label));
     host.innerHTML = items.map(function (n) {
       return '<div class="sd-arthur-notice-card" data-sd-notice-id="' + esc(n.id) + '">'
-        + '<p class="sd-arthur-notice-title">Message from Arthur</p>'
+        + '<p class="sd-arthur-notice-title">' + esc(noticeTitle(n.from_label)) + '</p>'
         + '<p class="sd-arthur-notice-body" data-no-translate>' + esc(n.body) + '</p>'
         + '<button type="button" class="sd-btn" data-sd-notice-ack="' + esc(n.id) + '">Got it</button>'
         + '</div>';
@@ -717,7 +723,7 @@
     var body = q('#staff-body');
     var top = document.createElement('div'); top.id = 'sd-top'; top.innerHTML = '<button type="button" data-sd-menu aria-label="Open menu">☰</button><span id="sd-top-title">Dashboard</span>';
     var pages = document.createElement('div'); pages.id = 'sd-pages';
-    var notice = document.createElement('aside'); notice.id = 'sd-arthur-notice'; notice.setAttribute('aria-label', 'Message from Arthur'); notice.hidden = true;
+    var notice = document.createElement('aside'); notice.id = 'sd-arthur-notice'; notice.setAttribute('aria-label', 'Message from Philip'); notice.hidden = true;
     body.parentNode.insertBefore(top, body); body.parentNode.insertBefore(notice, body); body.parentNode.insertBefore(pages, body);
     q('[data-sd-menu]', top).onclick = openDrawer;
     var placing = false; var onMove = function () { if (placing) return; placing = true; requestAnimationFrame(function () { placing = false; if (document.body.classList.contains('sd-on')) placeSide(); }); };
