@@ -146,10 +146,10 @@ function forSaleCopy(snapshot) {
     ? 'Najjera and Nansana (**{najjera_count}** each)'
     : 'Najjera (**{najjera_count}**), Nansana (**{nansana_count}**)';
   return {
-    title: fill('Houses for Sale in Uganda: {count} Listings, One Search | makaug.com', tokens),
+    title: fill('Houses and Property for Sale in Uganda: {count} Listings | makaug.com', tokens),
     description: fill('Houses for sale in Uganda: {count} homes from agents, owners and TikTok, YouTube & X posts in one search. Search free, contact the lister direct.', tokens),
     h1: 'Houses for sale in Uganda',
-    intro: ["Instead of scrolling dozens of agents' pages, TikTok accounts and WhatsApp groups, search every house for sale in Uganda we can find online, in one place.", 'makaug.com brings together **{count}** homes for sale, from Kira and Kyanja to Entebbe and Mbarara, and checks each one before it goes live.'],
+    intro: ["Instead of scrolling dozens of agents' pages, TikTok accounts and WhatsApp groups, search every house for sale in Uganda we can find online, in one place.", 'makaug.com also brings together property for sale in Uganda — **{count}** homes, from Kira and Kyanja to Entebbe and Mbarara — and checks each one before it goes live.'],
     body: [
       { heading: 'Every listing, one search', sentences: [
         'makaug finds property posted publicly on TikTok, YouTube, X and the web, and adds homes listed directly by owners and agents.',

@@ -1528,7 +1528,12 @@ const METRICS_STORAGE_KEY = "makaug_metrics_v1";
 const USER_ACTIVITY_STORAGE_KEY = "makaug_user_activity_v1";
 const I18N_UI = {
   en: {
-    siteTitle: "makaug.com | Uganda Property Portal",
+    siteTitle: "makaug.com – Property for sale & rent in Uganda | Houses, Land, Rentals",
+    siteDescription: "makaug.com lists houses for sale and rent, land and student rooms across Uganda. Search free and contact the owner or agent directly.",
+    seoForSaleTitle: "Houses and Property for Sale in Uganda | makaug.com",
+    seoForSaleH1: "Houses for sale in Uganda",
+    seoLandTitle: "Land for Sale in Uganda | makaug.com",
+    seoLandH1: "Land for sale in Uganda",
     brandSubtitle: "UGANDA PROPERTY",
     saved: "Saved",
     signIn: "Sign In",
@@ -1697,7 +1702,12 @@ const I18N_UI = {
     languageSet: "Language set"
   },
   lg: {
-    siteTitle: "makaug.com | Eby'obugagga eby'ettaka mu Uganda",
+    siteTitle: "makaug.com – Eby'obugagga ebitundibwa n'ebipangisibwa mu Uganda | Ennyumba, Ettaka, Okupangisa",
+    siteDescription: "makaug.com eraga ennyumba ezitundibwa n'ezipangisibwa, ettaka n'ebisulo by'abayizi mu Uganda. Noonya bwereere era tuukirira nnannyini oba agent butereevu.",
+    seoForSaleTitle: "Ennyumba n'ebintu ebitundibwa mu Uganda | makaug.com",
+    seoForSaleH1: "Ennyumba ezitundibwa mu Uganda",
+    seoLandTitle: "Ettaka eryatundibwa mu Uganda | makaug.com",
+    seoLandH1: "Ettaka eryatundibwa mu Uganda",
     brandSubtitle: "EBY'OBUGAGGA BY'ETTAKA",
     saved: "Byaterekedwa",
     signIn: "Yingira",
@@ -1827,7 +1837,12 @@ const I18N_UI = {
     languageSet: "Olulimi lulondeddwa"
   },
   sw: {
-    siteTitle: "makaug.com | Jukwaa la Mali Uganda",
+    siteTitle: "makaug.com – Mali ya kuuza na kukodisha nchini Uganda | Nyumba, Ardhi, Kukodisha",
+    siteDescription: "makaug.com inaorodhesha nyumba za kuuza na kukodisha, ardhi na vyumba vya wanafunzi nchini Uganda. Tafuta bure na wasiliana moja kwa moja na mmiliki au wakala.",
+    seoForSaleTitle: "Nyumba na mali ya kuuza nchini Uganda | makaug.com",
+    seoForSaleH1: "Nyumba za kuuza nchini Uganda",
+    seoLandTitle: "Ardhi ya kuuza nchini Uganda | makaug.com",
+    seoLandH1: "Ardhi ya kuuza nchini Uganda",
     brandSubtitle: "MALI ZA UGANDA",
     saved: "Zilizohifadhiwa",
     signIn: "Ingia",
@@ -2191,7 +2206,12 @@ const I18N_UI_HARDENING = {
     heroCounterOther: "Mukene",
     heroCounterSocial: "Kakare me social",
     heroCounterTooltipNote: "Kit listing magi medo romo wel ma onyuto.",
-    siteTitle: "makaug.com | Jami me gangi i Uganda",
+    siteTitle: "makaug.com – Jami me cato ki cato deo i Uganda | Ot, Ngom, Cato deo",
+    siteDescription: "makaug.com nyuto ot ma wile ki ma cato deo, ngom ki ot pa lupwonye i Uganda. Yenyo nono ka iwok atir ki rwot gang onyo agent.",
+    seoForSaleTitle: "Ot ki jami me cato i Uganda | makaug.com",
+    seoForSaleH1: "Ot me cato i Uganda",
+    seoLandTitle: "Ngom me cato i Uganda | makaug.com",
+    seoLandH1: "Ngom me cato i Uganda",
     brandSubtitle: "GANGI ME UGANDA",
     saved: "Ma iketo",
     advertiseProperty: "Ket Gang",
@@ -2285,7 +2305,12 @@ const I18N_UI_HARDENING = {
     heroCounterOther: "Ebindi",
     heroCounterSocial: "Okuva kuri social",
     heroCounterTooltipNote: "Ebika bya listing nibigaita kumara omubare ogurikworekwa.",
-    siteTitle: "makaug.com | Pulatifoomu ya Property omu Uganda",
+    siteTitle: "makaug.com – Property etundwa n'epangisibwa omu Uganda | Enju, Ettaka, Okupangisa",
+    siteDescription: "makaug.com eraga enju ezitundwa n'ezipangisibwa, ettaka n'ebisulo by'abayizi omu Uganda. Noonya bwereere kandi oshuubire nnannyini nari agent.",
+    seoForSaleTitle: "Enju n'eby'obugagga ebitundwa omu Uganda | makaug.com",
+    seoForSaleH1: "Enju ezitundwa omu Uganda",
+    seoLandTitle: "Ettaka eryatundwa omu Uganda | makaug.com",
+    seoLandH1: "Ettaka eryatundwa omu Uganda",
     brandSubtitle: "PROPERTY ZA UGANDA",
     saved: "Ebiwatirweho",
     advertiseProperty: "Teka Property",
@@ -2379,7 +2404,12 @@ const I18N_UI_HARDENING = {
     heroCounterOther: "Ibindi",
     heroCounterSocial: "Ku mbuga nkoranyambaga",
     heroCounterTooltipNote: "Ubwoko bwa listing buhuza umubare werekanwe.",
-    siteTitle: "makaug.com | Omukutu gwa Property omuri Uganda",
+    siteTitle: "makaug.com – Property etundwa n'epangisibwa omuri Uganda | Enju, Ettaka, Okupangisa",
+    siteDescription: "makaug.com eraga enju ezitundwa n'ezipangisibwa, ettaka n'ebisulo by'abayizi omuri Uganda. Noonya bwereere kandi oshuubire nnannyini nari agent.",
+    seoForSaleTitle: "Enju n'eby'obugagga ebitundwa omuri Uganda | makaug.com",
+    seoForSaleH1: "Enju ezitundwa omuri Uganda",
+    seoLandTitle: "Ettaka eryatundwa omuri Uganda | makaug.com",
+    seoLandH1: "Ettaka eryatundwa omuri Uganda",
     brandSubtitle: "PROPERTY ZA UGANDA",
     saved: "Ebiwabikiirwe",
     advertiseProperty: "Taho Property",
@@ -2473,7 +2503,12 @@ const I18N_UI_HARDENING = {
     heroCounterOther: "Ebirala",
     heroCounterSocial: "Okuva ku social",
     heroCounterTooltipNote: "Ebika bya listing bigatta ku muwendo ogulaga.",
-    siteTitle: "makaug.com | Pulatifoomu ya Property mu Uganda",
+    siteTitle: "makaug.com – Eby'obugagga ebitundibwa n'ebipangisibwa mu Uganda | Ennyumba, Ettaka, Okupangisa",
+    siteDescription: "makaug.com eraga ennyumba ezitundibwa n'ezipangisibwa, ettaka n'ebisulo by'abayizi mu Uganda. Noonya bwereere era tuukirira nnannyini oba agent butereevu.",
+    seoForSaleTitle: "Ennyumba n'ebintu ebitundibwa mu Uganda | makaug.com",
+    seoForSaleH1: "Ennyumba ezitundibwa mu Uganda",
+    seoLandTitle: "Ettaka eryatundibwa mu Uganda | makaug.com",
+    seoLandH1: "Ettaka eryatundibwa mu Uganda",
     brandSubtitle: "PROPERTY ZA UGANDA",
     saved: "Ebikuumiddwa",
     advertiseProperty: "Teka Property",
@@ -2558,7 +2593,12 @@ Object.keys(I18N_UI_HARDENING).forEach((lang) => {
 });
 
 I18N_UI.am = Object.assign({}, I18N_UI.en, {
-  siteTitle: "makaug.com | የኡጋንዳ ንብረት ፖርታል",
+  siteTitle: "makaug.com – በኡጋንዳ ለሽያጭ እና ለኪራይ የሚውል ንብረት | ቤቶች፣ መሬት፣ ኪራይ",
+  siteDescription: "makaug.com በኡጋንዳ ለሽያጭ እና ለኪራይ የሚውሉ ቤቶችን፣ መሬትን እና የተማሪ ክፍሎችን ያቀርባል። በነጻ ይፈልጉ እና ከባለቤቱ ወይም ከወኪሉ በቀጥታ ይገናኙ።",
+  seoForSaleTitle: "በኡጋንዳ ለሽያጭ የሚውሉ ቤቶች እና ንብረት | makaug.com",
+  seoForSaleH1: "በኡጋንዳ ለሽያጭ የሚውሉ ቤቶች",
+  seoLandTitle: "በኡጋንዳ ለሽያጭ የሚውል መሬት | makaug.com",
+  seoLandH1: "በኡጋንዳ ለሽያጭ የሚውል መሬት",
   brandSubtitle: "የኡጋንዳ ንብረት",
   saved: "የተቀመጡ",
   signIn: "ግባ",
@@ -2686,7 +2726,12 @@ I18N_UI.am = Object.assign({}, I18N_UI.en, {
 });
 
 I18N_UI.ar = Object.assign({}, I18N_UI.en, {
-  siteTitle: "makaug.com | بوابة عقارات أوغندا",
+  siteTitle: "makaug.com – عقارات للبيع والإيجار في أوغندا | منازل، أراضٍ، إيجارات",
+  siteDescription: "makaug.com يعرض منازل للبيع والإيجار وأراضي وغرف طلاب في أوغندا. ابحث مجانًا وتواصل مباشرة مع المالك أو الوكيل.",
+  seoForSaleTitle: "منازل وعقارات للبيع في أوغندا | makaug.com",
+  seoForSaleH1: "منازل للبيع في أوغندا",
+  seoLandTitle: "أراضٍ للبيع في أوغندا | makaug.com",
+  seoLandH1: "أراضٍ للبيع في أوغندا",
   brandSubtitle: "عقارات أوغندا",
   saved: "المحفوظات",
   signIn: "تسجيل الدخول",
@@ -5793,6 +5838,10 @@ function applyFooterLanguageUI() {
   setTextById("footer-link-short-term", footerTr("shortStays"));
   setTextById("footer-link-commercial", footerTr("commercial"));
   setTextById("footer-link-land", footerTr("land"));
+  document.querySelectorAll("[data-ssr-hub-link]").forEach((el) => {
+    const label = footerTr(el.getAttribute("data-ssr-hub-link"));
+    if (label) el.textContent = label;
+  });
   setTextById("footer-link-mortgage", footerTr("mortgage"));
   setTextById("footer-link-list-free", footerTr("list"));
   setTextById("footer-link-looking", footerTr("looking"));
@@ -9549,10 +9598,32 @@ function applyLanguageUI() {
   const hasOwnDocumentTitle = /^\/short-term(?:\/|$)/i.test(pathname) || pathname === '/list-property';
   const serverRenderedSeoHeading = document.querySelector('.page.active [data-ssr-seo-h1="1"]');
   const hasServerRenderedSeoTitle = preserveServerRenderedSeoHeading(serverRenderedSeoHeading);
+  const isForSaleHub = pathname === "/for-sale" || pathname === "/sale";
+  const isLandHub = pathname === "/land";
   if (hasServerRenderedSeoTitle && serverRenderedSeoHeading.dataset.ssrSeoTitle) {
     document.title = serverRenderedSeoHeading.dataset.ssrSeoTitle;
+  } else if (isForSaleHub && tr("seoForSaleTitle") !== "seoForSaleTitle") {
+    document.title = tr("seoForSaleTitle");
+  } else if (isLandHub && tr("seoLandTitle") !== "seoLandTitle") {
+    document.title = tr("seoLandTitle");
   } else if (!hasCanonicalAreaSeoTitle && !hasCanonicalPropertySeoTitle && !hasOwnDocumentTitle) {
     document.title = tr("siteTitle");
+  }
+  if (isForSaleHub && tr("seoForSaleH1") !== "seoForSaleH1") {
+    const saleH1 = document.querySelector("#page-sale h1, [data-ssr-seo-h1='1']");
+    if (saleH1 && (pathname === "/for-sale" || pathname === "/sale")) saleH1.textContent = tr("seoForSaleH1");
+  }
+  if (isLandHub && tr("seoLandH1") !== "seoLandH1") {
+    const landH1 = document.querySelector("#page-land h1, [data-ssr-seo-h1='1']");
+    if (landH1) landH1.textContent = tr("seoLandH1");
+  }
+  const homePath = pathname === "/" || pathname === "";
+  const homeDescription = homePath ? tr("siteDescription") : "";
+  if (homePath && homeDescription && homeDescription !== "siteDescription") {
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) metaDesc.setAttribute("content", homeDescription);
+    const ogDesc = document.querySelector('meta[property="og:description"]');
+    if (ogDesc) ogDesc.setAttribute("content", homeDescription);
   }
   setTextById("brand-subtitle", tr("brandSubtitle"));
 
