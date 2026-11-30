@@ -6,6 +6,7 @@ const leadsDesk = require('../services/staffLeads');
 const teamHub = require('../services/teamHub');
 const teamLearnings = require('../services/teamLearnings');
 const staffNotices = require('../services/staffNotices');
+const owesMoney = require('../services/owesMoneyPage');
 
 /**
  * Staff desk pages (Arthur, 21 Nov 2026). Shared with staff logins through
@@ -51,7 +52,7 @@ function registerStaffDeskRoutes(router) {
   router.get('/desk/approve', wrap(async (req, res) => res.json({ ok: true, data: await pipe.toApprove(personFor(req), { caller: !isKing(req) && scopeOf(req) === 'caller' }) })));
   // Opened on a call, waiting for their Hi (Arthur, 25 Nov 2026: King listed them, the staff desk said 0).
   router.get('/desk/approve/awaiting-hi', wrap(async (req, res) => res.json({ ok: true, data: await pipe.toApprove(personFor(req), { caller: !isKing(req) && scopeOf(req) === 'caller', awaitingHi: true }) })));
-  router.get('/desk/owes', wrap(async (req, res) => res.json({ ok: true, data: await pipe.owes(personFor(req)) })));
+  router.get('/desk/owes', wrap(async (req, res) => res.json({ ok: true, data: await owesMoney.enrich(await pipe.owes(personFor(req))) })));
   router.post('/desk/owes/:id/chase', wrap(async (req, res) => res.json({ ok: true, data: await pipe.chase(needMe(req), req.params.id, { note: req.body?.note }) })));
   router.get('/desk/missed', wrap(async (req, res) => res.json({ ok: true, data: await pipe.missed(personFor(req)) })));
   router.post('/desk/missed/wa/:id/call-back', wrap(async (req, res) => res.json({ ok: true, data: await pipe.takeWhatsappMissed(needMe(req), req.params.id) })));

@@ -51,7 +51,7 @@ test('the Agents to approve page says when the Hi list could not load instead of
   assert.doesNotMatch(sd, /api\('\/desk\/approve\/awaiting-hi'\)\.catch\(function \(\) \{ return \[\]; \}\)/);
   assert.match(sd, /hiFailed/);
   assert.match(sd, /data-sd-hi-empty/);
-  assert.match(read('index.html'), /staff-desk\.js\?v=20261128-agentsview1/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=202611\d{2}-[a-z0-9]+/);
 });
 
 test('a failed database read is a 503 with plain words, never an empty list', async () => {

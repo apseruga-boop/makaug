@@ -25,7 +25,7 @@
   // made of parts of the existing tabs; the chips at the top switch between the parts. Nothing is deleted:
   // every old tab is still reachable from a chip, and "Full calling desk" shows the old page whole.
   var NAV = [
-    ['King', [['k-overview', '👑', 'Overview'], ['v:team', '👥', 'Team & calls'], ['v:staff', '🧾', 'Staff, pay & targets'], ['v:hub', '📣', 'Team hub', 'lessons_waiting'], ['v:money', '💳', 'Money in', 'momo_unmatched']]],
+    ['King', [['k-overview', '👑', 'Overview'], ['k-owes', '💸', 'Owes us money', 'owes'], ['v:team', '👥', 'Team & calls'], ['v:staff', '🧾', 'Staff, pay & targets'], ['v:hub', '📣', 'Team hub', 'lessons_waiting'], ['v:money', '💳', 'Money in', 'momo_unmatched']]],
     ['To review', [['review:found', '🌐', 'Found online to review', 'found_online'], ['review:agent', '🏠', 'Agent properties to review', 'agent_props'], ['review:stays', '🛏️', 'Short stays', 'short_stays'], ['k-removals', '🗑️', 'Removal requests', 'removal_requests'], ['agent-reports', '🚩', 'Agent reports']]],
     ['Agents & listings', [['v:agents', '👩‍💼', 'Agents & owners'], ['listings', '📋', 'All listings'], ['live', '⭐', 'Live & featured']]],
     ['Leads & calls', [['v:leads', '💬', 'Leads & WhatsApp'], ['v:lists', '📞', 'Calling lists']]],
@@ -37,7 +37,7 @@
     'v:team': [['Team', 'k-team', null], ['Calls today', 'performance', 'team']],
     'v:staff': [['Staff & pay', 'k-staff', null], ['Commission, targets & logins', 'performance', 'staff'], ['Staff logins (advanced)', 'staff', null]],
     'v:hub': [['Messages, rules & videos', 'k-hub', null], ['Rejections & lessons', 'k-lessons', null]],
-    'v:money': [['Payments & MoMo', 'k-payments', null], ['Cash check & payment SMS proofs', 'performance', 'money'], ['Sales', 'revenue', null], ['Ad slots', 'revenue', 'ads']],
+    'v:money': [['Payments & MoMo', 'k-payments', null], ['Owes us money', 'k-owes', null], ['Cash check & payment SMS proofs', 'performance', 'money'], ['Sales', 'revenue', null], ['Ad slots', 'revenue', 'ads']],
     'v:agents': [['Agents', 'agents', null], ['Owners', 'public', null], ['Find a person', 'accounts', null]],
     'v:leads': [['WhatsApp inbox', 'whatsapp', null], ['Lead desk & CRM', 'notifications', 'leads'], ['Find a person', 'accounts', null], ['Home seekers & consent', 'whatsapp', 'seekers']],
     'v:lists': [['Numbers & call-backs', 'performance', 'lists'], ['Outreach', 'outreach', null], ['Full calling desk', 'performance', null]],
@@ -78,6 +78,13 @@
     '.kd-table{width:100%;border-collapse:collapse;font-size:13px}.kd-table th{text-align:left;font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.05em;padding:6px 4px;border-bottom:1px solid #e2e8f0}.kd-table td{padding:8px 4px;border-bottom:1px solid #f1f5f9;vertical-align:middle}',
     '.kd-bar{height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;min-width:70px}.kd-bar i{display:block;height:100%;background:#15603f}',
     '.kd-btn{border:0;border-radius:10px;padding:8px 12px;font-weight:800;font-size:13px;cursor:pointer;background:#15603f;color:#fff}.kd-btn.ghost{background:#f1f5f9;color:#0f172a}.kd-btn.red{background:#be123c}',
+    '.kd-owes-person{border:1px solid #e2e8f0;border-radius:16px;background:#fff;margin:0 0 12px;overflow:hidden}',
+    '.kd-owes-person summary{list-style:none;cursor:pointer;padding:14px;display:block}',
+    '.kd-owes-person summary::-webkit-details-marker{display:none}',
+    '.kd-owes-person .kd-owes-body{padding:0 14px 14px;border-top:1px solid #f1f5f9}',
+    '.kd-owes-flag{background:#fef3c7;color:#92400e;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:800;margin:8px 0}',
+    '.kd-copybox{width:100%;min-height:78px;border:1px solid #e2e8f0;border-radius:10px;padding:8px;font:13px/1.4 Inter,system-ui,sans-serif}',
+    '.kd-trail{font-size:13px;margin:0;padding:0;list-style:none}.kd-trail li{padding:6px 0;border-bottom:1px solid #f1f5f9}',
     '.kd-scroll{overflow-x:auto}.kd-muted{color:#64748b}.kd-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}',
     // Pages made of parts of old tabs (see VIEWS)
     'body.kd-on[data-kd-part="team"] [data-kpart]:not([data-kpart~="team"]){display:none!important}',
@@ -124,8 +131,9 @@
     try { window.scrollTo({ top: 0 }); } catch (x) { window.scrollTo(0, 0); }
   }
   function itemOn(id, tab) {
+    if (id === 'k-owes') return tab === 'k-owes';
     if (/^review:/.test(id)) return tab === 'review' && !S.view && id === 'review:' + (S.reviewKind || 'found');
-    if (VIEWS[id]) return S.view === id;
+    if (VIEWS[id]) return S.view === id && tab !== 'k-owes';
     return !S.view && id === tab;
   }
   // The old code sometimes switches tab by itself (after an approval it opens Live & featured):
@@ -173,12 +181,13 @@
           return '<button type="button" class="kd-i' + (itemOn(i[0], tab) ? ' on' : '') + '" data-kd-go="' + i[0] + '"><span>' + i[1] + '</span><span>' + esc(i[2]) + '</span>' + (n ? '<span class="kd-b" data-kd-badge="' + i[3] + '">' + n + '</span>' : '') + '</button>';
         }).join('');
       }).join('')
-      + '<div class="kd-foot"><button type="button" class="kd-i" data-kd-refresh><span>🔄</span><span>Refresh</span></button><button type="button" class="kd-i" data-kd-account><span>⚙️</span><span>Account settings</span></button></div>';
+      + '<div class="kd-foot"><button type="button" class="kd-i" data-kd-staff-desk><span>🧭</span><span>Open staff desk</span></button><button type="button" class="kd-i" data-kd-refresh><span>🔄</span><span>Refresh</span></button><button type="button" class="kd-i" data-kd-account><span>⚙️</span><span>Account settings</span></button></div>';
   }
   function drawSide() {
     var side = q('#kd-side'); if (!side) return;
     side.innerHTML = sideHtml();
     qa('[data-kd-go]', side).forEach(function (b) { b.onclick = function () { go(b.getAttribute('data-kd-go')); }; });
+    var sd = q('[data-kd-staff-desk]', side); if (sd) sd.onclick = function () { closeDrawer(); window.location.href = '/staff-dashboard#sd=owes'; };
     var rf = q('[data-kd-refresh]', side); if (rf) rf.onclick = function () { closeDrawer(); if (typeof window.renderAdminDashboard === 'function') window.renderAdminDashboard(); onTab(currentTab(), true); };
     var ac = q('[data-kd-account]', side); if (ac) ac.onclick = function () { closeDrawer(); if (typeof window.showPage === 'function') window.showPage('account'); };
     var top = q('#kd-top-title'); if (top) top.textContent = (S.view ? LABEL[S.view] : currentTab() === 'review' ? LABEL['review:' + (S.reviewKind || 'found')] : LABEL[currentTab()]) || 'King';
@@ -205,7 +214,14 @@
     if (!/[?&#](tab|section)=/.test(location.search + location.hash) && (t === 'review' || !t)) go('k-overview'); else onTab(t);
   }
   function refreshCounts() {
-    return api('/king/overview').then(function (o) { S.counts = o.counts || {}; if (window.kingReview) window.kingReview.counts(S.counts); S.overview = o; drawSide(); if (currentTab() === 'k-overview') drawOverview(o); }, function () { drawSide(); });
+    return api('/king/overview').then(function (o) {
+      S.counts = o.counts || {};
+      if (window.kingReview) window.kingReview.counts(S.counts);
+      S.overview = o;
+      return api('/desk/badges').then(function (b) { if (b && b.owes != null) S.counts.owes = b.owes; }, function () {}).then(function () {
+        drawSide(); if (currentTab() === 'k-overview') drawOverview(o);
+      });
+    }, function () { drawSide(); });
   }
   function onTab(tab, force) {
     syncView(tab);
@@ -213,6 +229,7 @@
     clearInterval(S.timer); S.timer = null;
     if (tab === 'k-overview') { if (S.overview && !force) drawOverview(S.overview); refreshCounts(); S.timer = setInterval(function () { if (!document.hidden) refreshCounts(); }, 60000); }
     if (tab === 'k-payments') { loadPayments(); S.timer = setInterval(function () { if (!document.hidden) loadPayments(true); }, 30000); }
+    if (tab === 'k-owes') { loadOwesMoney(); S.timer = setInterval(function () { if (!document.hidden) loadOwesMoney(true); }, 60000); }
     if (tab === 'k-removals') loadRemovals();
     if (tab === 'whatsapp' && document.body.getAttribute('data-kd-part') === 'seekers' && typeof window.loadKingHomeSeekers === 'function') window.loadKingHomeSeekers();
     if (tab === 'review') { setReviewKind(S.reviewKind || 'found'); if (window.kingReview) window.kingReview.show(S.reviewKind); }
@@ -302,6 +319,112 @@
       bindOpen(el);
     }, function (e) { if (!silent) el.innerHTML = '<div class="kd-page"><div class="kd-card" style="color:#be123c">' + esc(e.message) + '</div></div>'; });
   }
+
+  // -------------------------------------------------------------- owes money --
+  // Staff never send WhatsApp from here. Copy text is for their own phone.
+  // Click-to-chat opens wa.me on that phone; hidden when nobody messaged in 7 days.
+  function currentCopyLang() {
+    try { return (window.currentLang || localStorage.getItem('makaug_lang') || 'en'); } catch (x) { return 'en'; }
+  }
+  function bindOwesActions(root, data) {
+    var langs = (data && data.languages) || [];
+    qa('[data-kd-owes-lang]', root).forEach(function (sel) {
+      sel.onchange = function () {
+        var card = sel.closest('[data-kd-owes-code]');
+        var ta = card && q('[data-kd-owes-text]', card);
+        var map = {};
+        try { map = JSON.parse(card.getAttribute('data-kd-texts') || '{}'); } catch (x) { map = {}; }
+        if (ta) ta.value = map[sel.value] || map.en || '';
+        var a = card && q('[data-kd-owes-chat]', card);
+        if (a && a.getAttribute('data-kd-chat-base') === '1') {
+          /* chat_url is pre-built in English; copy still switches. */
+        }
+      };
+    });
+    qa('[data-kd-owes-copy]', root).forEach(function (b) {
+      b.onclick = function () {
+        var card = b.closest('[data-kd-owes-code]');
+        var ta = card && q('[data-kd-owes-text]', card);
+        var text = ta ? ta.value : '';
+        var done = function () { var was = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = was; }, 1500); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { window.prompt('Copy text', text); });
+        else window.prompt('Copy text', text);
+      };
+    });
+  }
+  function trailList(rows, empty) {
+    if (!rows || !rows.length) return '<p class="kd-muted">' + esc(empty) + '</p>';
+    return '<ul class="kd-trail">' + rows.map(function (r) {
+      return '<li><b>' + esc(when(r.at || r.created_at || r.sent_at || r.paid_at)) + '</b> · ' + esc(r.action || r.kind || r.status || r.method || '') + (r.by || r.recorded_by || r.created_by || r.channel ? ' · ' + esc(r.by || r.recorded_by || r.created_by || r.channel) : '') + (r.preview ? '<div class="kd-muted">' + esc(r.preview) + '</div>' : '') + (r.reason ? '<div class="kd-muted">' + esc(r.reason) + '</div>' : '') + (r.amount_ugx ? ' · ' + ugxFull(r.amount_ugx) : '') + (r.code ? ' · ' + esc(r.code) : '') + '</li>';
+    }).join('') + '</ul>';
+  }
+  function owesPersonCard(x, langs, lang) {
+    var texts = x.copy_texts || {};
+    var text = texts[lang] || texts.en || '';
+    var origin = x.origin || {};
+    var flag = x.call_first ? '<div class="kd-owes-flag" data-kd-call-first>Call first, ask them to message Hi</div>' : '';
+    var chat = (!x.call_first && x.chat_url) ? '<a class="kd-btn" data-kd-owes-chat data-kd-chat-base="1" href="' + esc(x.chat_url) + '" target="_blank" rel="noopener">Click to chat</a>' : '';
+    var callBtn = x.dial ? '<a class="kd-btn ghost" href="tel:' + esc(x.dial) + '">Call</a>' : '';
+    var langOpts = (langs || []).map(function (l) { return '<option value="' + esc(l.code) + '"' + (l.code === lang ? ' selected' : '') + '>' + esc(l.name) + '</option>'; }).join('');
+    var payments = (x.payments || []);
+    var paySum = x.payments_ugx != null ? x.payments_ugx : payments.reduce(function (s, p) { return s + Number(p.amount_ugx || 0); }, 0);
+    return '<details class="kd-owes-person" data-kd-owes-code="' + esc(x.pay_code || x.chase_id || '') + '" data-kd-texts="' + esc(JSON.stringify(texts)) + '" data-no-translate>'
+      + '<summary><div class="kd-row"><div><b>' + esc(x.name || 'No name') + '</b> <span class="kd-muted">' + esc(x.phone || '') + '</span>'
+      + ' <span class="kd-tag ' + (x.call_first ? 'amber' : 'ok') + '">' + esc(x.state_label || x.state || '') + '</span>'
+      + '<div class="kd-muted" style="font-size:12px">' + esc((origin.label || '') + (origin.created_by_name ? ' · ' + origin.created_by_name : '')) + '</div></div>'
+      + '<div style="text-align:right"><b>' + ugxFull(x.owed_ugx) + '</b><div class="kd-muted" style="font-size:12px">Received ' + ugxFull(paySum) + '</div></div></div></summary>'
+      + '<div class="kd-owes-body">'
+      + flag
+      + '<div class="kd-row" style="margin:8px 0"><label class="kd-muted">Copy text in <select data-kd-owes-lang>' + langOpts + '</select></label></div>'
+      + '<textarea class="kd-copybox" data-kd-owes-text readonly>' + esc(text) + '</textarea>'
+      + '<div class="kd-row" style="margin-top:8px"><div class="kd-chips" style="gap:8px"><button type="button" class="kd-btn" data-kd-owes-copy>Copy text</button>' + chat + callBtn + (x.pay_url ? '<button type="button" class="kd-btn ghost" data-kd-copy-link="' + esc(x.pay_url) + '">Copy pay link</button>' : '') + '</div></div>'
+      + '<h3 style="margin:16px 0 6px;font-size:14px">How they got on makaug</h3>'
+      + '<p style="margin:0;font-size:13px">' + esc(origin.label || 'Unknown') + (origin.detail && origin.detail !== origin.label ? ' · ' + esc(origin.detail) : '') + (origin.created_by_name ? ' · ' + esc(origin.created_by_name) : '') + '</p>'
+      + ((x.listings || []).length ? '<ul class="kd-trail">' + x.listings.map(function (l) { return '<li>' + esc(l.title || '') + ' · ' + esc(l.label || '') + (l.created_at ? ' · listed ' + esc(when(l.created_at)) : '') + (l.approved_by_name ? ' · approved by ' + esc(l.approved_by_name) : '') + (l.approved_at ? ' ' + esc(when(l.approved_at)) : '') + '</li>'; }).join('') + '</ul>' : '')
+      + '<h3 style="margin:16px 0 6px;font-size:14px">Payments received</h3>'
+      + trailList(payments, 'No payments recorded yet.')
+      + '<h3 style="margin:16px 0 6px;font-size:14px">Moderation trail</h3>'
+      + trailList(x.moderation, 'No moderation events recorded.')
+      + '<h3 style="margin:16px 0 6px;font-size:14px">Pay-link history</h3>'
+      + trailList((x.links || []).map(function (l) { return { at: l.created_at, kind: 'created ' + (l.code || ''), by: l.created_by, amount_ugx: l.amount_ugx, preview: (l.sent_at ? ('Sent ' + when(l.sent_at) + (l.channel ? ' via ' + l.channel : '')) : 'Not sent') + (l.opened_at ? ' · opened ' + when(l.opened_at) : '') + (l.paid_at ? ' · paid ' + when(l.paid_at) + (l.paid_method ? ' · ' + l.paid_method : '') : '') }; }), 'No pay links.')
+      + '<h3 style="margin:16px 0 6px;font-size:14px">Messages sent</h3>'
+      + trailList(x.messages, 'No billing or WhatsApp send is on record.')
+      + '</div></details>';
+  }
+  function loadOwesMoney(silent) {
+    var el = q('#king-owes'); if (!el) return;
+    if (!silent) el.innerHTML = '<div class="kd-page" data-no-translate><p class="kd-muted">Loading who owes us money…</p></div>';
+    api('/desk/owes').then(function (o) {
+      o = o || {};
+      var items = o.items || [];
+      var langs = o.languages || [];
+      var lang = currentCopyLang();
+      if (langs.every(function (l) { return l.code !== lang; })) lang = 'en';
+      S.counts.owes = items.length; drawSide();
+      var morning = ((o.morning && o.morning.groups) || []).map(function (g) {
+        return '<div class="kd-card" style="margin-bottom:10px" data-kd-morning="' + esc(g.state) + '"><h3>' + esc(g.label) + ' (' + g.items.length + ')</h3>'
+          + g.items.map(function (it) {
+            return '<div class="kd-need"><span class="kd-tag ' + (it.call_first ? 'amber' : 'ok') + '">' + esc(it.state_label || g.label) + '</span><span class="t"><b>' + esc(it.name || it.title || '') + '</b> ' + (it.owed_ugx ? ugxFull(it.owed_ugx) : '') + '<div class="kd-muted" style="font-size:12px">' + esc((it.origin && it.origin.label) || '') + '</div></span></div>';
+          }).join('') + '</div>';
+      }).join('');
+      el.innerHTML = '<div class="kd-page" data-kd-owes data-no-translate><div class="kd-row"><div><h1 class="kd-h1">💸 Owes us money</h1><p class="kd-sub">' + items.length + ' ' + (items.length === 1 ? 'person' : 'people') + ' · ' + ugxFull(o.total_ugx) + ' outstanding. Copy the text and send it from your own phone. The system never sends WhatsApp.</p></div>'
+        + '<a class="kd-btn ghost" href="/staff-dashboard#sd=owes">Open staff desk view</a></div>'
+        + (morning ? '<h2 style="font-size:16px;margin:18px 0 8px">This morning</h2><p class="kd-muted" style="margin:0 0 8px">New listings since yesterday 17:00 Kampala, then everyone still waiting to pay, by stage.</p>' + morning : '')
+        + '<h2 style="font-size:16px;margin:18px 0 8px">Everyone who owes</h2>'
+        + (items.map(function (x) { return owesPersonCard(x, langs, lang); }).join('') || '<div class="kd-card"><p class="kd-muted">Nobody owes money right now.</p></div>')
+        + '</div>';
+      bindOwesActions(el, o);
+      qa('[data-kd-copy-link]', el).forEach(function (b) {
+        b.onclick = function () {
+          var url = b.getAttribute('data-kd-copy-link') || '';
+          var done = function () { var was = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = was; }, 1500); };
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { window.prompt('Copy pay link', url); });
+          else window.prompt('Copy pay link', url);
+        };
+      });
+    }, function (e) { if (!silent) el.innerHTML = '<div class="kd-page"><div class="kd-card" style="color:#be123c">' + esc(e.message) + '</div></div>'; });
+  }
+
   // -------------------------------------------------------------- removals --
   function loadRemovals() {
     var el = q('#king-removals'); if (!el) return;
