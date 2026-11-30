@@ -30,10 +30,11 @@ const MODERATOR = {
   profile_data: {}
 };
 const ROW = { id: '9d1f3a2b-1111-4222-8333-444455556666', title: 'Pending listing', status: 'pending', extra_fields: {} };
+const ROW_B = { id: '8c0e2b1a-2222-4333-8444-555566667777', title: 'Second pending listing', status: 'pending', extra_fields: {} };
 
-function stubDb({ countError = null, rowsError = null } = {}) {
+function stubDb({ countError = null, rowsError = null, returnTwo = false } = {}) {
   const original = { query: db.query, getClient: db.getClient };
-  const seen = { count: 0, rows: 0, acquireTimeouts: [] };
+  const seen = { count: 0, rows: 0, acquireTimeouts: [], returnTwo };
   db.query = async (sql) => {
     if (/FROM users WHERE id = \$1/i.test(sql)) return { rows: [MODERATOR] };
     return { rows: [] };
@@ -49,7 +50,7 @@ function stubDb({ countError = null, rowsError = null } = {}) {
       if (/paged_review_queue/.test(sql)) {
         seen.rows += 1;
         if (rowsError) throw rowsError;
-        return { rows: [ROW] };
+        return { rows: seen.returnTwo ? [ROW, ROW_B] : [ROW] };
       }
       return { rows: [] };
     },
@@ -69,9 +70,9 @@ const token = () => jwt.sign({ sub: MODERATOR.id, role: 'moderator' }, process.e
 
 test('a count that times out still returns the list, marked stale', async () => {
   const poolTimeout = Object.assign(new Error('Staff database client acquisition timed out'), { code: 'POOL_TIMEOUT' });
-  const stub = stubDb({ countError: poolTimeout });
+  const stub = stubDb({ countError: poolTimeout, returnTwo: true });
   try {
-    const res = await request(app()).get('/api/staff/properties/review-queue').set('Authorization', `Bearer ${token()}`);
+    const res = await request(app()).get('/api/staff/properties/review-queue?limit=1').set('Authorization', `Bearer ${token()}`);
     assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 400));
     assert.equal(res.body.ok, true);
     assert.equal(res.body.count, null);
@@ -118,4 +119,19 @@ test('the review queue waits up to 3 s for a connection, not 900 ms', () => {
 
 test.after(async () => {
   await db.pool.end().catch(() => {});
+});
+
+test('a complete first page does not run a second COUNT query', async () => {
+  const stub = stubDb();
+  try {
+    const res = await request(app()).get('/api/staff/properties/review-queue').set('Authorization', `Bearer ${token()}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.count, 1);
+    assert.equal(res.body.count_status, 'exact');
+    assert.equal(res.body.pagination.total, 1);
+    assert.equal(stub.seen.count, 0, 'the page already held every row');
+    assert.equal(stub.seen.rows, 1);
+  } finally {
+    stub.restore();
+  }
 });

@@ -4765,7 +4765,7 @@ router.get('/properties/review-queue', async (req, res, next) => {
          ) img ON true`
       : '';
     const rowLimit = limit + 1;
-    const rowPromise = safeRowsResult(
+    const rawResult = await safeRowsResult(
       `WITH paged_review_queue AS MATERIALIZED (
          SELECT p.id
          FROM properties p
@@ -4790,16 +4790,6 @@ router.get('/properties/review-queue', async (req, res, next) => {
       [...values, rowLimit, offset],
       { timeoutMs: STAFF_REVIEW_QUEUE_QUERY_TIMEOUT_MS, acquireTimeoutMs: STAFF_REVIEW_QUEUE_ACQUIRE_TIMEOUT_MS, label: 'staff_review_queue_page' }
     );
-    const countPromise = includeTotal
-      ? staffQuery(
-        `SELECT COUNT(*)::int AS total FROM properties p ${where}`,
-        values,
-        { timeoutMs: STAFF_REVIEW_QUEUE_QUERY_TIMEOUT_MS, acquireTimeoutMs: STAFF_REVIEW_QUEUE_ACQUIRE_TIMEOUT_MS }
-      )
-        .then((result) => ({ ok: true, row: result.rows[0] || { total: 0 } }))
-        .catch((error) => ({ ok: false, error }))
-      : Promise.resolve({ ok: true, row: null });
-    const [rawResult, countResult] = await Promise.all([rowPromise, countPromise]);
     if (!rawResult.ok) {
       return res.status(503).json({
         ok: false,
@@ -4818,6 +4808,24 @@ router.get('/properties/review-queue', async (req, res, next) => {
     const rawRows = rawResult.rows;
     const rows = rawRows.slice(0, limit);
     const hasMore = rawRows.length > limit;
+    // The three staff-lane connections used to run the page and COUNT at
+    // once, and the desk also asked for main and broker together (four
+    // queries). When the page already holds every remaining row, the total
+    // is just offset + rows, so COUNT does not need another connection.
+    let countResult;
+    if (!includeTotal) {
+      countResult = { ok: true, row: null };
+    } else if (!hasMore) {
+      countResult = { ok: true, row: { total: offset + rows.length } };
+    } else {
+      countResult = await staffQuery(
+        `SELECT COUNT(*)::int AS total FROM properties p ${where}`,
+        values,
+        { timeoutMs: STAFF_REVIEW_QUEUE_QUERY_TIMEOUT_MS, acquireTimeoutMs: STAFF_REVIEW_QUEUE_ACQUIRE_TIMEOUT_MS }
+      )
+        .then((result) => ({ ok: true, row: result.rows[0] || { total: 0 } }))
+        .catch((error) => ({ ok: false, error }));
+    }
     const countRow = countResult.row;
     // When only the count fails (a busy pool, a slow COUNT), moderators still
     // get the list: the count comes back null and marked stale instead of the
