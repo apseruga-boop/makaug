@@ -1094,6 +1094,7 @@ if (require.main === module) {
 
 module.exports = {
   FRAME_CANDIDATE_COUNT,
+  MAX_DOWNLOAD_BYTES,
   TimeBudgetExceeded,
   killLiveChildren,
   lowPriorityCommand,
