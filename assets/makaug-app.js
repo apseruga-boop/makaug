@@ -39429,6 +39429,20 @@ async function refreshStaffReportsQueue(options = {}) {
   const wrap = document.getElementById("staff-reports-queue");
   if (!wrap || !authState?.token) return;
   if (!options.silent) wrap.innerHTML = staffEmpty("Reports loading...");
+  if (!options.retried) {
+    try {
+      const res = await staffApiRequestWithTimeout("/api/staff/reports?status=open&limit=20", {}, STAFF_DASHBOARD_PANEL_TIMEOUT_MS, "Staff reports");
+      const rows = Array.isArray(res?.data) ? res.data : [];
+      wrap.innerHTML = rows.length
+        ? rows.map((row) => reportQueueCardHtml(row, { prefix: "staff" })).join("")
+        : staffEmpty("No open reports or claims are waiting.");
+      return;
+    } catch (error) {
+      // Busy dashboard load: try once more after the other panels finish.
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      return refreshStaffReportsQueue({ ...options, silent: true, retried: true });
+    }
+  }
   try {
     const res = await staffApiRequestWithTimeout("/api/staff/reports?status=open&limit=20", {}, STAFF_DASHBOARD_PANEL_TIMEOUT_MS, "Staff reports");
     const rows = Array.isArray(res?.data) ? res.data : [];
