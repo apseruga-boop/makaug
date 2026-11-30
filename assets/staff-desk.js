@@ -402,35 +402,77 @@
     api('/desk/owes').then(function (o) {
       if (S.page !== 'owes') return;
       var items = o.items || [];
-      var total = items.reduce(function (a, x) { return a + n(x.owed_ugx); }, 0);
+      var langs = o.languages || [];
+      var total = o.total_ugx != null ? o.total_ugx : items.reduce(function (a, x) { return a + n(x.owed_ugx); }, 0);
+      var lang = 'en';
+      try { lang = window.currentLang || localStorage.getItem('makaug_lang') || 'en'; } catch (x) { lang = 'en'; }
+      if (langs.every(function (l) { return l.code !== lang; })) lang = 'en';
+      function bindRow(root) {
+        qa('[data-sd-owes-lang]', root).forEach(function (sel) {
+          sel.onchange = function () {
+            var row = sel.closest('[data-sd-owes-row]');
+            var ta = row && q('[data-sd-owes-text]', row);
+            var map = {};
+            try { map = JSON.parse(row.getAttribute('data-sd-texts') || '{}'); } catch (e) { map = {}; }
+            if (ta) ta.value = map[sel.value] || map.en || '';
+          };
+        });
+        qa('[data-sd-copy-text]', root).forEach(function (b) {
+          b.onclick = function () {
+            var row = b.closest('[data-sd-owes-row]');
+            var ta = row && q('[data-sd-owes-text]', row);
+            var text = ta ? ta.value : '';
+            var done = function () { var was = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = was; }, 1500); };
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { window.prompt('Copy text', text); });
+            else window.prompt('Copy text', text);
+          };
+        });
+        qa('[data-sd-chase]', root).forEach(function (b) { b.onclick = function () {
+          b.disabled = true; b.textContent = 'Chasing…';
+          api('/desk/owes/' + encodeURIComponent(b.getAttribute('data-sd-chase')) + '/chase', { method: 'POST', body: {} }).then(function (r) {
+            b.textContent = r.queued ? 'In your calls ✓' : 'Already in your calls ✓';
+          }, function (e) { b.disabled = false; b.textContent = 'Chase'; window.alert(e.message); });
+        }; });
+        qa('[data-sd-copy]', root).forEach(function (b) { b.onclick = function () {
+          var url = b.getAttribute('data-sd-copy') || '';
+          var done = function () { var was = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = was; }, 1500); };
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { window.prompt('Copy pay link', url); });
+          else window.prompt('Copy pay link', url);
+        }; });
+      }
+      var morning = ((o.morning && o.morning.groups) || []).map(function (g) {
+        return '<div class="sd-card" style="margin-bottom:10px" data-sd-morning="' + esc(g.state) + '"><h3 style="margin:0 0 8px">' + esc(g.label) + ' (' + g.items.length + ')</h3>'
+          + g.items.map(function (it) {
+            return '<div class="sd-pitem"><b>' + esc(it.name || it.title || '') + '</b> ' + (it.owed_ugx ? ugx(it.owed_ugx) : '') + '<div class="sd-muted" style="font-size:12px">' + esc((it.origin && it.origin.label) || it.state_label || '') + (it.call_first ? ' · Call first, ask them to message Hi' : '') + '</div></div>';
+          }).join('') + '</div>';
+      }).join('');
       var rows = items.map(function (x) {
         var sent = x.never_sent ? 'Never sent' : (x.sent_at ? ('Sent ' + when(x.sent_at) + (n(x.days_waiting) ? ' · ' + n(x.days_waiting) + ' day' + (n(x.days_waiting) === 1 ? '' : 's') : '') + (x.opened ? ' · opened' : '')) : (x.never_paid ? 'Never paid' : 'Paid until ' + niceDay(x.paid_until)));
         var last = x.last_chase ? 'Chased ' + when(x.last_chase.at) + ' by ' + (x.last_chase.mine ? 'you' : esc(x.last_chase.by)) : 'Not chased yet';
         var status = x.agent_status && x.agent_status !== 'approved' ? ' <span class="sd-chip">' + esc(String(x.agent_status).replace(/_/g, ' ')) + '</span>' : '';
+        var origin = (x.origin && x.origin.label) ? '<div class="sd-muted" style="font-size:12px">' + esc(x.origin.label) + (x.origin.created_by_name ? ' · ' + x.origin.created_by_name : '') + '</div>' : '';
         var link = x.pay_url ? '<div class="sd-link"><span class="sd-muted">Pay link</span> ' + esc(x.pay_url) + '</div>' : '';
         var callBtn = x.dial ? '<a class="sd-btn sm" href="tel:' + esc(x.dial) + '">Call</a>' : '';
         var copyBtn = x.pay_url ? '<button type="button" class="sd-btn ghost sm" data-sd-copy="' + esc(x.pay_url) + '">Copy link</button>' : '';
         var chaseId = x.chase_id || x.id || '';
         var chaseBtn = chaseId ? '<button type="button" class="sd-btn sm" data-sd-chase="' + esc(chaseId) + '">Chase</button>' : '';
-        return '<tr data-sd-owes-row="' + esc(chaseId) + '"><td><b>' + esc(x.name || 'No name') + '</b> <span class="sd-muted">' + esc(x.phone) + '</span>' + status + (x.remove_flag ? ' <span class="sd-chip warn" data-sd-remove-flag title="Unpaid 30+ days. King decides.">Remove? · ' + n(x.unpaid_days) + ' days unpaid</span>' : '') + '<div class="sd-muted" style="font-size:12px">' + esc(sent) + '</div>' + link + '</td><td><b>' + ugx(x.owed_ugx) + '</b></td><td style="font-size:12px">' + last + '</td>'
+        var chatBtn = (!x.call_first && x.chat_url) ? '<a class="sd-btn sm" data-sd-owes-chat href="' + esc(x.chat_url) + '" target="_blank" rel="noopener">Click to chat</a>' : '';
+        var flag = x.call_first ? '<div class="sd-banner info" data-sd-call-first style="margin-top:8px">Call first, ask them to message Hi</div>' : '';
+        var texts = x.copy_texts || {};
+        var text = texts[lang] || texts.en || '';
+        var langOpts = langs.map(function (l) { return '<option value="' + esc(l.code) + '"' + (l.code === lang ? ' selected' : '') + '>' + esc(l.name) + '</option>'; }).join('');
+        var copyBlock = '<div class="sd-card" style="margin-top:8px;padding:10px" data-no-translate><div class="sd-muted" style="font-size:12px;margin-bottom:4px">Copy text in <select data-sd-owes-lang>' + langOpts + '</select> — send it from your own phone. Nothing is sent on WhatsApp.</div>'
+          + '<textarea readonly data-sd-owes-text style="width:100%;min-height:70px;border:1px solid #e2e8f0;border-radius:8px;padding:8px;font:13px/1.4 Inter,system-ui,sans-serif">' + esc(text) + '</textarea>'
+          + '<div class="sd-actions" style="margin-top:6px"><button type="button" class="sd-btn sm" data-sd-copy-text>Copy text</button>' + chatBtn + '</div>' + flag + '</div>';
+        return '<tr data-sd-owes-row="' + esc(chaseId) + '" data-sd-texts="' + esc(JSON.stringify(texts)) + '"><td><b>' + esc(x.name || 'No name') + '</b> <span class="sd-muted">' + esc(x.phone) + '</span>' + status + (x.remove_flag ? ' <span class="sd-chip warn" data-sd-remove-flag title="Unpaid 30+ days. King decides.">Remove? · ' + n(x.unpaid_days) + ' days unpaid</span>' : '') + '<div class="sd-muted" style="font-size:12px">' + esc(sent) + (x.payments_ugx ? ' · received ' + ugx(x.payments_ugx) : '') + '</div>' + origin + link + copyBlock + '</td><td><b>' + ugx(x.owed_ugx) + '</b></td><td style="font-size:12px">' + last + '</td>'
           + '<td><div class="sd-actions">' + callBtn + copyBtn + chaseBtn + '</div></td></tr>';
       }).join('');
-      host.innerHTML = pageWrap('Owes us money', items.length + ' ' + (items.length === 1 ? 'person' : 'people') + ' · ' + ugx(o.total_ugx != null ? o.total_ugx : total) + ' outstanding. <b>Copy link</b> copies the pay URL. <b>Call</b> opens the number on the company phone. <b>Chase</b> also puts them at the top of your “Get payments in” calls. Nothing is sent on WhatsApp.',
-        '<div class="sd-card"><div class="sd-scroll"><table class="sd-table" data-sd-owes><tr><th>Who</th><th>Owes</th><th>Last chase</th><th></th></tr>' + (rows || '<tr><td colspan="4" class="sd-muted">Nobody owes money right now.</td></tr>') + '</table></div></div>');
-      qa('[data-sd-chase]', host).forEach(function (b) { b.onclick = function () {
-        b.disabled = true; b.textContent = 'Chasing…';
-        api('/desk/owes/' + encodeURIComponent(b.getAttribute('data-sd-chase')) + '/chase', { method: 'POST', body: {} }).then(function (r) {
-          b.textContent = r.queued ? 'In your calls ✓' : 'Already in your calls ✓';
-        }, function (e) { b.disabled = false; b.textContent = 'Chase'; window.alert(e.message); });
-      }; });
-      qa('[data-sd-copy]', host).forEach(function (b) { b.onclick = function () {
-        var url = b.getAttribute('data-sd-copy') || '';
-        var done = function () { var was = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = was; }, 1500); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { window.prompt('Copy pay link', url); });
-        else window.prompt('Copy pay link', url);
-      }; });
+      host.innerHTML = pageWrap('Owes us money', items.length + ' ' + (items.length === 1 ? 'person' : 'people') + ' · ' + ugx(total) + ' outstanding. <b>Copy text</b> is ready to send from your own phone. <b>Click to chat</b> opens WhatsApp on your phone — the system never sends. If they have not messaged us in 7 days, <b>Call first, ask them to message Hi</b>. <b>Copy link</b> copies the pay URL. <b>Call</b> opens the number on the company phone. <b>Chase</b> also puts them at the top of your “Get payments in” calls.',
+        morning + '<div class="sd-card"><div class="sd-scroll"><table class="sd-table" data-sd-owes><tr><th>Who</th><th>Owes</th><th>Last chase</th><th></th></tr>' + (rows || '<tr><td colspan="4" class="sd-muted">Nobody owes money right now.</td></tr>') + '</table></div></div>');
+      bindRow(host);
     }, function (e) { failed(host, 'Owes us money', e); });
   }
+
   function loadMissed(host) {
     host.innerHTML = pageWrap('Missed calls', '', '<div class="sd-card">Loading…</div>');
     api('/desk/missed').then(function (list) {

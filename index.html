@@ -9079,6 +9079,7 @@
         <div id="king-overview" data-admin-tab-panel="k-overview" data-king-page="k-overview" class="admin-tab-panel hidden"></div>
         <div id="king-team" data-admin-tab-panel="k-team" data-king-page="k-team" class="admin-tab-panel hidden"></div>
         <div id="king-payments" data-admin-tab-panel="k-payments" data-king-page="k-payments" class="admin-tab-panel hidden"></div>
+        <div id="king-owes" data-admin-tab-panel="k-owes" data-king-page="k-owes" class="admin-tab-panel hidden"></div>
         <div id="king-removals" data-admin-tab-panel="k-removals" data-king-page="k-removals" class="admin-tab-panel hidden"></div>
         <div id="king-staff" data-admin-tab-panel="k-staff" data-king-page="k-staff" class="admin-tab-panel hidden"></div>
         <div id="king-hub" data-admin-tab-panel="k-hub" data-king-page="k-hub" class="admin-tab-panel hidden"></div>
@@ -11354,7 +11355,7 @@
           }
           if (document.getElementById("staff-calling-card")) {
             var staffDeskScript = document.createElement("script");
-            staffDeskScript.src = "/assets/staff-desk.js?v=20261130-agentreview1";
+            staffDeskScript.src = "/assets/staff-desk.js?v=20261130-owesb1";
             document.body.appendChild(staffDeskScript);
           }
           // Team hub (messages from King, Rules, T&Cs, Working hours, how-to videos): staff and King.
@@ -11369,7 +11370,7 @@
           // King's sidebar desk (Overview, Payments & MoMo, Removal requests, Staff).
           if (document.getElementById("king-overview")) {
             var kingDeskScript = document.createElement("script");
-            kingDeskScript.src = "/assets/king-desk.js?v=20261122-rules1";
+            kingDeskScript.src = "/assets/king-desk.js?v=20261130-owesb1";
             document.body.appendChild(kingDeskScript);
             var kingReviewScript = document.createElement("script");
             kingReviewScript.src = "/assets/king-review.js?v=20261121-kr1";
