@@ -35008,6 +35008,8 @@ function applyAdminReviewCanonicalLocation(location = {}, options = {}) {
       adminReviewSetOptions("admin-review-city-edit", adminReviewCityOptionsHtml(canonicalDistrict, current), current);
       adminReviewExtraTowns(location).forEach((name) => ensureSelectHasValue("admin-review-city-edit", name, name));
       ensureSelectHasValue("admin-review-city-edit", current, current);
+      const neighborhood = document.getElementById("admin-review-neighborhood-edit")?.value || location.name || "";
+      adminReviewSetOptions("admin-review-neighborhood-edit", adminReviewNeighborhoodOptionsHtml(canonicalDistrict, current, neighborhood), neighborhood);
     }).catch(() => {});
   }
   adminReviewClearStaleUnrecognisedLocation();
@@ -51848,7 +51850,10 @@ async function loadSharedLocationCatalogForDistrict(district = "") {
     return UG_LOCATION_TREE[cleanDistrict];
   }
   if (sharedLocationCatalogRequests.has(cleanDistrict)) return sharedLocationCatalogRequests.get(cleanDistrict);
-  const request = apiRequest(`/api/properties/locations/catalog?district=${encodeURIComponent(cleanDistrict)}`, { skipAuth: true })
+  const params = new URLSearchParams({ district: cleanDistrict });
+  const appVersion = (typeof window !== "undefined" && window.__makaugAppVersion) ? String(window.__makaugAppVersion) : "";
+  if (appVersion) params.set("v", appVersion);
+  const request = apiRequest(`/api/properties/locations/catalog?${params.toString()}`, { skipAuth: true, cache: "no-store" })
     .then((response) => {
       const rows = Array.isArray(response?.data) ? response.data : [];
       if (!rows.length) return UG_LOCATION_TREE[cleanDistrict] || [];

@@ -2500,7 +2500,11 @@ router.get('/locations/catalog', (req, res) => {
       meta: { canonical: true, district: null, count: 0, requested: String(req.query.district || '').slice(0, 80) || null }
     });
   }
-  setPublicPropertiesCacheHeaders(res, true);
+  // Location registry changes on deploy. Caching this the same way as listing
+  // search left staff on a stale neighbourhood list (Kyaninga missing under
+  // Fort Portal, 30 Nov 2026): fetch() follows the HTTP cache even after a
+  // hard reload. The catalogue is small and loaded once per district per page.
+  setPublicPropertiesCacheHeaders(res, false);
   const locations = canonicalLocationOptions()
     .filter((item) => (IS_SOUTH_AFRICA ? item.province === district : item.district === district))
     .filter((item) => !['district', 'region', 'province'].includes(item.level))

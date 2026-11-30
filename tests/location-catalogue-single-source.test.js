@@ -98,6 +98,39 @@ test('the dropdown for Wakiso lists every catalogue town (server wins, browser-o
   assert.match(APP, /if \(district && !options\.catalogLoaded && !serverLocationCatalogDistricts\.has\(district\)\) \{/);
 });
 
+test('the staff editor loads the catalogue without HTTP cache and Fort Portal includes Kyaninga', async () => {
+  assert.match(APP, /cache: "no-store"/);
+  assert.match(APP, /params\.set\("v", appVersion\)/);
+  assert.match(APP, /\/api\/properties\/locations\/catalog\?\$\{params\.toString\(\)\}/);
+  const res = await request(catalogApp()).get('/api/properties/locations/catalog?district=Kabarole');
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers['cache-control'] || ''), /no-store/);
+  const start = APP.indexOf('function mergeLocationTreeWithServerRows(');
+  const end = APP.indexOf('\nasync function loadSharedLocationCatalogForDistrict', start);
+  const sandbox = {};
+  vm.runInNewContext(`${APP.slice(start, end)}; this.merge = mergeLocationTreeWithServerRows;`, sandbox);
+  const tree = sandbox.merge('Kabarole', res.body.data, []);
+  const fortPortal = tree.find((node) => node.city === 'Fort Portal');
+  assert.ok(fortPortal, 'Fort Portal should be a town in Kabarole');
+  const names = fortPortal.neighborhoods.map((item) => item.name);
+  for (const name of ['Bukuuku', 'Fort Portal', 'Kabundaire', 'Kagote', 'Kyaninga', 'Mpanga']) {
+    assert.ok(names.includes(name), `${name} should appear under Fort Portal, got ${names.join(', ')}`);
+  }
+  const kyaninga = fortPortal.neighborhoods.find((item) => item.name === 'Kyaninga');
+  assert.equal(Number(kyaninga.lat).toFixed(4), '0.7015');
+  assert.equal(Number(kyaninga.lng).toFixed(4), '30.2971');
+  const hoima = await request(catalogApp()).get('/api/properties/locations/catalog?district=Hoima');
+  assert.equal(hoima.status, 200);
+  const hoimaTree = sandbox.merge('Hoima', hoima.body.data, []);
+  const hoimaTown = hoimaTree.find((node) => node.city === 'Hoima Town');
+  assert.ok(hoimaTown, 'Hoima Town should be a town in Hoima');
+  const busisi = hoimaTown.neighborhoods.find((item) => item.name === 'Busisi');
+  assert.ok(busisi, `Busisi should appear under Hoima Town, got ${hoimaTown.neighborhoods.map((item) => item.name).join(', ')}`);
+  assert.ok(!hoimaTown.neighborhoods.some((item) => item.name === 'Busiisi'), 'the old Busiisi spelling should not be a separate dropdown row');
+  assert.equal(Number(busisi.lat).toFixed(4), '1.4176');
+  assert.equal(Number(busisi.lng).toFixed(4), '31.3395');
+});
+
 test('a town staff pick in this save is kept; a stored one follows the catalogue', () => {
   const picked = normalizeReviewLocationHierarchy({ area: 'Nsangi', district: 'Wakiso', city: 'Kira' }, { preferChosenCity: true });
   assert.equal(picked.city, 'Kira');
