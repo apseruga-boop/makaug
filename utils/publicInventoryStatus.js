@@ -1,3 +1,5 @@
+const { publicNotStaleFoundOnlineSql } = require('./foundOnlineSql');
+
 const PUBLIC_LIVE_PROPERTY_STATUSES = ['approved', 'live', 'published'];
 
 function sqlLiteral(value = '') {
@@ -12,7 +14,7 @@ function publicLivePropertyStatusSql(alias = 'p') {
   const column = alias ? `${alias}.status` : 'status';
   const soldAt = alias ? `${alias}.sold_at` : 'sold_at';
   const statuses = PUBLIC_LIVE_PROPERTY_STATUSES.map((status) => `'${sqlLiteral(status)}'`).join(', ');
-  return `(LOWER(COALESCE(${column}, '')) IN (${statuses}) OR (LOWER(COALESCE(${column}, '')) = 'sold' AND ${soldAt} >= NOW() - INTERVAL '${SOLD_PUBLIC_WINDOW_DAYS} days'))`;
+  return `((LOWER(COALESCE(${column}, '')) IN (${statuses}) OR (LOWER(COALESCE(${column}, '')) = 'sold' AND ${soldAt} >= NOW() - INTERVAL '${SOLD_PUBLIC_WINDOW_DAYS} days')) AND ${publicNotStaleFoundOnlineSql(alias)})`;
 }
 
 function isPublicLivePropertyStatus(value = '') {
