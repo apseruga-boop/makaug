@@ -1,4 +1,4 @@
-const { keepPendingModerationFields } = require('../utils/keepPendingModeration');
+const { keepPendingModerationFields, keepPendingBlockedReason } = require('../utils/keepPendingModeration');
 const {
   evaluatePendingAgentApproval,
   loadLinkedAgentStatus,
@@ -5404,6 +5404,14 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
     // to replace them, or be dropped), and the hold reason already on the row
     // is kept when no new reason was typed, instead of "Staff moderation update".
     if (nextStatus === 'pending') {
+      const blocked = keepPendingBlockedReason(current.status);
+      if (blocked.blocked) {
+        return res.status(blocked.httpStatus).json({
+          ok: false,
+          error: blocked.error,
+          code: blocked.code
+        });
+      }
       const held = keepPendingModerationFields(current, {
         reason: moderationReason,
         notes: reviewNotes,

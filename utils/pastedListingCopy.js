@@ -223,11 +223,29 @@ function shouldRewriteListingCopy(row = {}) {
     || looksLikePastedWhatsAppCopy(row.description);
 }
 
+// A staff typo or Price line in Preview & edit must not be replaced by the
+// pasted-copy rewriter. That rewriter can rebuild the public blurb from the
+// title and source caption, so a Save returned 200 and F5 showed the old text
+// (D09D85, 2F85EF, 30 Nov 2026).
+function staffTypedDescriptionChanged(existing = {}, patch = {}) {
+  if (!Object.prototype.hasOwnProperty.call(patch, 'description')) return false;
+  const next = String(patch.description == null ? '' : patch.description).trim();
+  if (!next) return false;
+  return next !== String(existing.description == null ? '' : existing.description).trim();
+}
+
+function nextStaffDescriptionAfterCleanup(existing = {}, patch = {}, cleanedDescription = '') {
+  if (staffTypedDescriptionChanged(existing, patch)) return patch.description;
+  return cleanedDescription || patch.description;
+}
+
 module.exports = {
   looksLikePastedWhatsAppCopy,
   stripPastedMarkup,
   parseOfferBlocks,
   cleanPastedListingCopy,
   shouldRewriteListingCopy,
-  withoutRepeatedLead
+  withoutRepeatedLead,
+  staffTypedDescriptionChanged,
+  nextStaffDescriptionAfterCleanup
 };

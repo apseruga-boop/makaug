@@ -25,4 +25,30 @@ function keepPendingModerationFields(current = {}, { reason = null, notes = null
   return { reason: nextReason, notes: nextNotes || null };
 }
 
-module.exports = { keepPendingModerationFields };
+// Keep pending is for a listing already in review. It must not silently take a
+// live or rejected listing back to pending (71A073 and 73968B, 30 Nov 2026).
+const KEEP_PENDING_BLOCKED_STATUSES = ['approved', 'live', 'published', 'sold', 'rejected'];
+
+function keepPendingBlockedReason(status = '') {
+  const current = String(status || '').trim().toLowerCase();
+  if (['approved', 'live', 'published', 'sold'].includes(current)) {
+    return {
+      blocked: true,
+      httpStatus: 409,
+      code: 'use_unpublish_for_live_listing',
+      error: 'This listing is already live. Use Unpublish, and type a reason, to take it off the site.'
+    };
+  }
+  if (current === 'rejected') {
+    return {
+      blocked: true,
+      httpStatus: 409,
+      code: 'rejected_not_kept_pending',
+      error: 'This listing is rejected. Use Return to review if it should be looked at again.'
+    };
+  }
+  return { blocked: false };
+}
+
+module.exports = { keepPendingModerationFields, keepPendingBlockedReason, KEEP_PENDING_BLOCKED_STATUSES };
+

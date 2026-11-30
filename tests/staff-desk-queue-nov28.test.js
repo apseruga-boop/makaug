@@ -44,7 +44,8 @@ test('found-online paging does not stop at 200 and uses the review-queue endpoin
   assert.doesNotMatch(app, /STAFF_FOUND_ONLINE_MAX_ROWS/);
   const fill = grab(app, 'staffFillFoundOnlineQueue', 'staffFoundOnlineSettleCount');
   assert.match(fill, /staffFoundOnlineSettleCount\(\)/);
-  assert.match(fill, /guard < 4/);
+  assert.match(fill, /guard < 40/);
+  assert.doesNotMatch(fill, /guard < 4;/);
 });
 
 test('a footer never prints more rows than its own total', () => {
