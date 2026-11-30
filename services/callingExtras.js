@@ -23,6 +23,8 @@ const scripts = require('./callingScripts');
 const perf = require('./staffPerformance');
 const { maskPhoneLast3 } = require('./outreachSenderName');
 const { phoneKey9, canonicalUgPhone } = require('../utils/ugPhone');
+const { isoDay } = require('./revenueService');
+const { isFortune } = require('../utils/leaveFortuneAlone');
 
 const { httpError, kampalaDay, cleanKey } = calling;
 const SETUP_HOURS = 48;
@@ -314,10 +316,12 @@ async function pipeline({ includeArchived = false, now = new Date() } = {}) {
   }
   for (const a of agents) {
     const key = phoneKey9(a.phone);
-    const paid = a.paid_until && String(a.paid_until).slice(0, 10) >= today;
+    if (isFortune(a)) { byKey.delete(key); continue; }
+    const until = isoDay(a.paid_until);
+    const paid = until && until >= today;
     if (paid || a.fee_exempt) { byKey.delete(key); continue; } // paid (or never charged): off the list
     const pay = pays.find((x) => String(x.agent_id) === String(a.id));
-    put(key, { kind: 'agent', name: a.full_name, phone: a.phone, stage: a.paid_until ? `Agent · payment lapsed ${String(a.paid_until).slice(0, 10)}` : 'Agent · signed up, not paid', payment: pay ? `Last paid ${new Date(pay.paid_at).toISOString().slice(0, 10)}` : 'Never paid', since: a.created_at });
+    put(key, { kind: 'agent', name: a.full_name, phone: a.phone, stage: until ? `Agent · payment lapsed ${until}` : 'Agent · signed up, not paid', payment: pay ? `Last paid ${new Date(pay.paid_at).toISOString().slice(0, 10)}` : 'Never paid', since: a.created_at });
   }
   const out = [];
   for (const [key, it] of byKey) {

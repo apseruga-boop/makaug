@@ -15,6 +15,8 @@ const calling = require('./callingScreen');
 const rules = require('./callingRules');
 const { canonicalUgPhone, phoneKey9 } = require('../utils/ugPhone');
 const { buildPayChase } = require('./payChaseService');
+const { isoDay } = require('./revenueService');
+const { isFortune } = require('../utils/leaveFortuneAlone');
 
 const logger = require('../config/logger');
 
@@ -272,9 +274,9 @@ async function owes(personKey) {
   const { people } = buildPayChase(adjusted, { now });
   const waiting = people.filter((p) => {
     if (p.status !== 'opened' && p.status !== 'never_opened') return false;
-    const until = (rawByCode.get(p.code) || {}).paid_until;
-    const day = until ? String(until).slice(0, 10) : '';
-    return !(day && day >= today);
+    if (isFortune(p) || isFortune(rawByCode.get(p.code) || {})) return false;
+    const until = isoDay((rawByCode.get(p.code) || {}).paid_until);
+    return !(until && until >= today);
   });
   const keys = [];
   const items = waiting.map((p) => {
@@ -301,7 +303,7 @@ async function owes(personKey) {
       overdue_days: Number(p.days_waiting || 0),
       owed_ugx: Number(p.outstanding_ugx || p.amount_ugx || 0),
       never_paid: !raw.paid_until,
-      paid_until: raw.paid_until ? String(raw.paid_until).slice(0, 10) : null,
+      paid_until: isoDay(raw.paid_until) || null,
       phone_key: k || '',
       last_chase: null
     };
@@ -336,6 +338,7 @@ async function chase(personKey, agentId, { note = '' } = {}) {
     if (l) a = { id: null, full_name: l.payer_name || l.description || '', phone: l.sent_to || l.payer_phone || '' };
   }
   if (!a || !a.phone) throw httpError(404, 'That agent was not found.');
+  if (isFortune(a)) throw httpError(409, 'Fortune is left alone.');
   const canon = canonicalUgPhone(a.phone) || a.phone;
   const k = key9(canon);
   const block = await calling.blockOf(k).catch(() => null);

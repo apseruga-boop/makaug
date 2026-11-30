@@ -20,6 +20,7 @@
 
 const crypto = require('crypto');
 const { openedByAPerson, payUrl } = require('./payLinkService');
+const { isFortune } = require('../utils/leaveFortuneAlone');
 
 const DAY = 86400000;
 const KAMPALA_MS = 3 * 3600000;
@@ -96,6 +97,7 @@ function buildPayChase(links = [], { now = Date.now(), money = {} } = {}) {
   const groups = new Map();
   for (const l of links) {
     if (l.status === 'cancelled') continue;
+    if (isFortune(l)) continue;
     if (!l.sent_at && l.status !== 'paid') continue; // made but never sent: nobody was asked
     const st = linkState(l, now);
     const key = personKey(l);

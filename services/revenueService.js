@@ -248,6 +248,13 @@ async function recordAgentPayment(db, { agent, payment: rawPayment, actor }) {
     [agent.id, periodEnd, feeUgx]
   );
   const matched = await matchEntryToSms(db, row);
+  try {
+    await require('./payLinkService').closeOpenPayLinksForPayment(db, {
+      agentId: agent.id, entryId: matched.id, method: matched.method
+    });
+  } catch (error) {
+    // The ledger and paid-until date already stand; the link can be closed by hand.
+  }
   return { entry: matched, months, period_start: periodStart, period_end: periodEnd };
 }
 

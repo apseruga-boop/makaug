@@ -26,7 +26,8 @@ const links = [
   agent('a-008', 'Paid Another Way', { code: 'MK9', created_at: ago(20), sent_at: ago(20), paid_elsewhere_at: ago(4) }),
   agent('a-009', 'Made Not Sent', { code: 'MK10', created_at: ago(3) }),
   agent('a-010', 'Cancelled', { code: 'MK11', status: 'cancelled', created_at: ago(3), sent_at: ago(3) }),
-  agent('a-011', 'Sent Today', { code: 'MK12', created_at: ago(0, 2), sent_at: ago(0, 2) })
+  agent('a-011', 'Sent Today', { code: 'MK12', created_at: ago(0, 2), sent_at: ago(0, 2) }),
+  agent('a-012', 'Fortune', { code: 'MK13', agent_status: 'suspended', created_at: ago(22), sent_at: ago(10), fee_offer_mode: 'free_period', fee_offer_until: '2026-11-08', paid_until: '2026-11-08' })
 ];
 const c = buildPayChase(links, { now });
 const byName = Object.fromEntries(c.people.map((p) => [p.name, p]));
@@ -50,6 +51,7 @@ test('one row per person, the status chip says what really happened', () => {
   assert.match(byName['Sent Today'].next_step, /Sent today/);
   assert.equal(byName['Sent Today'].next_action, 'copy');
   assert.equal(byName['Suspended Never Opened'].next_action, 'send_again');
+  assert.equal(byName.Fortune, undefined, 'Fortune is left alone');
 });
 
 test('the tiles are counted from the rows: they add up', () => {
@@ -77,7 +79,7 @@ test('requests vs paid over time, by day, week and month; tests left out', () =>
   assert.equal(c.series.week.length, 12);
   assert.equal(c.series.month.length, 12);
   const asked = c.series.month.reduce((s, b) => s + b.asked, 0);
-  assert.equal(asked, links.filter((l) => l.sent_at && l.status !== 'cancelled' && !l.is_test).length);
+  assert.equal(asked, links.filter((l) => l.sent_at && l.status !== 'cancelled' && !l.is_test && String(l.agent_name || l.payer_name || '') !== 'Fortune').length);
   assert.equal(c.series.month.reduce((s, b) => s + b.paid, 0), c.tiles.paid);
   assert.equal(c.series.week[c.series.week.length - 1].start, '2026-11-16', 'weeks start on Monday, Kampala time');
 });

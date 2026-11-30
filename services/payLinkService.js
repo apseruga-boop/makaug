@@ -699,6 +699,53 @@ async function createMomoClaim(db, code, { reference, phone, name, businessName 
   return { claim_id: claim.id, updated: Boolean(open), matched: Boolean(matched?.sms_id) };
 }
 
+/**
+ * Close every still-open pay link for the person or listing that just paid,
+ * as recorded in Sales & Revenue. Card and claim paths already close the
+ * one link they know about; a hand-recorded payment did not, so the person
+ * stayed on "Owes us money". Does not send WhatsApp.
+ */
+async function closeOpenPayLinksForPayment(db, { agentId = null, propertyId = null, stListingId = null, entryId = null, method = '' } = {}) {
+  const paidMethod = String(method || '').trim().slice(0, 40) || 'mtn_momo';
+  let sql;
+  let params;
+  if (agentId) {
+    sql = `UPDATE pay_links
+              SET status = 'paid',
+                  paid_method = COALESCE(NULLIF($2, ''), paid_method, 'mtn_momo'),
+                  paid_at = COALESCE(paid_at, NOW()),
+                  entry_id = COALESCE(entry_id, $3::uuid),
+                  updated_at = NOW()
+            WHERE agent_id = $1::uuid AND status = 'open'
+            RETURNING code`;
+    params = [agentId, paidMethod, entryId || null];
+  } else if (propertyId) {
+    sql = `UPDATE pay_links
+              SET status = 'paid',
+                  paid_method = COALESCE(NULLIF($2, ''), paid_method, 'mtn_momo'),
+                  paid_at = COALESCE(paid_at, NOW()),
+                  entry_id = COALESCE(entry_id, $3::uuid),
+                  updated_at = NOW()
+            WHERE property_id = $1::uuid AND status = 'open'
+            RETURNING code`;
+    params = [propertyId, paidMethod, entryId || null];
+  } else if (stListingId) {
+    sql = `UPDATE pay_links
+              SET status = 'paid',
+                  paid_method = COALESCE(NULLIF($2, ''), paid_method, 'mtn_momo'),
+                  paid_at = COALESCE(paid_at, NOW()),
+                  entry_id = COALESCE(entry_id, $3::uuid),
+                  updated_at = NOW()
+            WHERE st_listing_id = $1::uuid AND status = 'open'
+            RETURNING code`;
+    params = [stListingId, paidMethod, entryId || null];
+  } else {
+    return { closed: 0, codes: [] };
+  }
+  const rows = (await db.query(sql, params)).rows || [];
+  return { closed: rows.length, codes: rows.map((r) => r.code) };
+}
+
 /** When a MoMo claim from a pay link is confirmed, close the link too. */
 async function closeLinkForClaim(db, claimId, entryId) {
   await db.query(
@@ -908,6 +955,7 @@ module.exports = {
   createMomoClaim,
   isPersonPayer,
   closeLinkForClaim,
+  closeOpenPayLinksForPayment,
   recordShortTermPayment,
   recordHostedPayment,
   notifyPaid,
