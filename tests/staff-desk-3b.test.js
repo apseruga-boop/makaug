@@ -125,15 +125,21 @@ test('owes is driven from the pay-link ledger, skips exempt and not-due, and sho
       link({ code: 'MKEXEMPT', agent_id: 'g3', agent_name: 'Exempt Agent (test)', agent_status: 'approved',
         agent_phone: '+256700900312', amount_ugx: 50000, sent_at: daysAgo(20), created_at: daysAgo(20), fee_exempt: true }),
       link({ code: 'MKNOTDUE', agent_id: 'g4', agent_name: 'Not Due Yet (test)', agent_status: 'approved',
-        agent_phone: '+256700900313', amount_ugx: 50000, sent_at: daysAgo(5), created_at: daysAgo(5), paid_until: nextMonth })
+        agent_phone: '+256700900313', amount_ugx: 50000, sent_at: daysAgo(5), created_at: daysAgo(5), paid_until: nextMonth }),
+      link({ code: 'MKLAPSED', agent_id: 'g5', agent_name: 'Trial Ended (test)', agent_status: 'suspended',
+        agent_phone: '+256700900314', amount_ugx: 50000, sent_at: daysAgo(20), created_at: daysAgo(20),
+        paid_until: new Date('2026-11-05T00:00:00.000Z') }),
+      link({ code: 'MKFORTUNE', agent_id: 'g6', agent_name: 'Fortune', agent_status: 'suspended',
+        agent_phone: '+256700900315', amount_ugx: 50000, sent_at: daysAgo(20), created_at: daysAgo(20),
+        paid_until: new Date('2026-11-08T00:00:00.000Z') })
     ];
     if (/call_payment_actions/.test(sql)) return [{ phone_key: '700900310', person_key: 'ronald', at: new Date(), note: 'Payment chase' }];
     return [];
   }, async () => {
     const o = await pipe.owes('ronald');
     assert.equal(o.fee_ugx, 50000);
-    assert.equal(o.items.length, 2);
-    assert.equal(o.total_ugx, 100000);
+    assert.equal(o.items.length, 3);
+    assert.equal(o.total_ugx, 150000);
     const a = o.items.find((x) => x.phone === '•••310');
     const b = o.items.find((x) => x.phone === '•••311');
     assert.ok(a && b);
@@ -146,8 +152,24 @@ test('owes is driven from the pay-link ledger, skips exempt and not-due, and sho
     assert.equal(b.never_paid, true);
     assert.equal(b.last_chase, null);
     assert.ok(!o.items.some((x) => /EXEMPT|NOTDUE/.test(x.pay_code || '')));
+    const lapsed = o.items.find((x) => x.pay_code === 'MKLAPSED');
+    assert.ok(lapsed, 'an expired free period must still show as owing');
+    assert.equal(lapsed.paid_until, '2026-11-05');
+    assert.ok(!o.items.some((x) => x.name === 'Fortune'), 'Fortune is left alone');
     assert.ok(today);
   });
+});
+
+test('chase refuses Fortune and does not queue a call', async () => {
+  const id = '11111111-2222-3333-4444-555555555555';
+  const origBlock = calling.blockOf;
+  calling.blockOf = async () => null;
+  try {
+    await withDb(async (sql) => (/FROM agents WHERE id/.test(sql) ? [{ id, full_name: 'Fortune', phone: '0700900316' }] : []), async (seen) => {
+      await assert.rejects(pipe.chase('ronald', id, {}), /left alone/);
+      assert.ok(!seen.some((s) => /INSERT/.test(s.sql)));
+    });
+  } finally { calling.blockOf = origBlock; }
 });
 
 test('chase logs it and queues the number on my own payments list once; never for do-not-contact', async () => {

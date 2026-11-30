@@ -918,6 +918,13 @@ async function recordListingPayment(db, { propertyId, payment, actor }) {
       WHERE id = $1::uuid`,
     [propertyId, end]
   );
+  try {
+    await require('./payLinkService').closeOpenPayLinksForPayment(db, {
+      propertyId, entryId: row.id, method: entry.method
+    });
+  } catch (error) {
+    // The ledger and paid-until date already stand; the link can be closed by hand.
+  }
   return { entry: row, months, period_start: start, period_end: end };
 }
 
