@@ -2168,10 +2168,10 @@ app.get(['/', '/index.html'], async (req, res, next) => {
     const html = patchPublicPageSeoMeta(renderedSeo.html, {
       title: IS_SOUTH_AFRICA
         ? 'seshaikhaya.com | Property for Sale and Rent in South Africa'
-        : 'makaug: Houses for Sale & Rent and Land in Uganda | makaug.com',
+        : 'makaug.com – Property for sale & rent in Uganda | Houses, Land, Rentals',
       description: IS_SOUTH_AFRICA
         ? "Find reviewed homes for sale, rentals, land, commercial property and student accommodation across South Africa on seshaikhaya.com."
-        : "Find houses for rent, homes for sale, land, commercial property and student accommodation across Uganda on makaug.com.",
+        : "makaug.com lists houses for sale and rent, land and student rooms across Uganda. Search free and contact the owner or agent directly.",
       canonical: absolutePublicUrl('/'),
       image: absolutePublicUrl(shareImagePath('home', null, requestShareLang(req))),
       imageAlt: shareCardAlt('home', requestShareLang(req)),

@@ -1038,6 +1038,18 @@ function renderBreadcrumbs(items = []) {
   return `<nav aria-label="Breadcrumb" class="mb-4 text-sm text-gray-600" data-ssr-breadcrumbs="1"><ol class="flex flex-wrap gap-2">${items.map((item, index) => `<li>${index ? '<span aria-hidden="true">/</span> ' : ''}<a href="${escapeHtml(item.url)}" class="hover:text-green-700 hover:underline">${escapeHtml(item.name)}</a></li>`).join('')}</ol></nav>`;
 }
 
+
+function renderHubSearchLinks(meta = {}) {
+  const links = [
+    { href: '/for-sale', label: 'Houses for Sale in Uganda', key: 'sale' },
+    { href: '/land', label: 'Land for Sale in Uganda', key: 'land' }
+  ].filter((link) => !(meta.key === link.key && !meta.location));
+  if (!links.length) return '';
+  return `<nav aria-label="Houses and land for sale in Uganda" class="mb-6 rounded-2xl border border-green-100 bg-green-50 p-4" data-ssr-hub-links="1">
+    <div class="flex flex-wrap gap-2">${links.map((link) => `<a href="${escapeHtml(link.href)}" data-ssr-hub-link="${escapeHtml(link.key)}" class="rounded-full border border-green-200 bg-white px-3 py-1.5 text-sm font-semibold text-green-800 hover:bg-green-100">${escapeHtml(link.label)}</a>`).join('')}</div>
+  </nav>`;
+}
+
 function renderCategorySeoHtml(html, options = {}) {
   const meta = options.meta;
   if (!meta) return { html, structuredData: null };
@@ -1053,7 +1065,7 @@ function renderCategorySeoHtml(html, options = {}) {
   const universityNav = meta.key === 'students' && (!meta.location || meta.universitySlug)
     ? renderUniversityLinks(universityLinks(options.snapshot, meta.universitySlug), meta.universitySlug ? 'Browse other universities' : 'Hostels by university')
     : '';
-  const intro = `${renderRouteState(meta.routeState)}${renderBreadcrumbs(items)}${summary}${universityNav}${renderAreaLinks(facetLinks, 'Refine this area')}${renderAreaLinks(areaLinks, meta.location ? 'Nearby and popular areas' : 'Popular areas')}`;
+  const intro = `${renderRouteState(meta.routeState)}${renderBreadcrumbs(items)}${summary}${renderHubSearchLinks(meta)}${universityNav}${renderAreaLinks(facetLinks, 'Refine this area')}${renderAreaLinks(areaLinks, meta.location ? 'Nearby and popular areas' : 'Popular areas')}`;
   const cards = listings.length
     ? listings.map((listing, index) => renderSeoListingCard(listing, { categoryKey: meta.key, baseUrl: options.baseUrl, eager: index < 2 })).join('')
     : `<div class="col-span-full rounded-2xl border border-gray-200 bg-gray-50 p-5"><h2 class="font-black">No live listings in this exact area yet</h2><p class="mt-2 text-sm text-gray-600">Browse nearby areas or return to ${escapeHtml(meta.config.label)} across ${escapeHtml(ACTIVE_COUNTRY_NAME)}.</p></div>`;
@@ -1298,6 +1310,7 @@ module.exports = {
   facetLinksForArea,
   neighborhoodAreaLinks,
   renderAreaLinks,
+  renderHubSearchLinks,
   renderFooterAreaLinks,
   universityLinks,
   renderUniversityLinks,
