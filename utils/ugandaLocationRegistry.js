@@ -1600,6 +1600,33 @@ function mainRoadSearchScope(keysOrQueries = []) {
   };
 }
 
+
+function inAreaKeysForSelectedLocations(selected = []) {
+  const keys = new Set();
+  const prefixes = new Set();
+  const { basePlaceName, isNumberedChildName } = require('./publicLocationTypeahead');
+  (Array.isArray(selected) ? selected : []).forEach((location) => {
+    if (!location) return;
+    if (location.key) keys.add(location.key);
+    const district = location.district || (location.level === 'district' ? location.name : '');
+    if (location.level === 'district' && district) {
+      const prefix = normalizeLocationKey(district);
+      if (prefix) prefixes.add(`${prefix}:`);
+      return;
+    }
+    const parentName = location.name || location.location || '';
+    const parentBase = basePlaceName(parentName);
+    if (!parentBase || !district) return;
+    const pool = registryEntriesByDistrict.get(district) || [];
+    pool.forEach((entry) => {
+      if (!isNumberedChildName(entry.name)) return;
+      if (basePlaceName(entry.name) !== parentBase) return;
+      if (entry.key) keys.add(entry.key);
+    });
+  });
+  return { keys: Array.from(keys), prefixes: Array.from(prefixes) };
+}
+
 module.exports = {
   CANONICAL_LOCATION_COUNT: registry.length,
   canonicalTownName,
@@ -1617,6 +1644,7 @@ module.exports = {
   canonicalLocationOptions,
   canonicalLocationRollupCounts,
   canonicalLocationSearchScope,
+  inAreaKeysForSelectedLocations,
   canonicalLocationSuggestions,
   crossDistrictStaffLocationHints,
   aliasesForCanonicalLocation,

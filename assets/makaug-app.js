@@ -56832,6 +56832,46 @@ function syncFeaturedSectionVisibility(id, list) {
   else section.setAttribute("hidden", "");
 }
 
+
+function isInAreaLocationMatch(p = {}) {
+  const type = propertyLocationMatchForUi(p)?.type;
+  return type === "exact" || type === "descendant";
+}
+
+function nearbyResultsDividerLabel(locationSearch = {}) {
+  const km = Number(locationSearch.nearby_km);
+  const names = (locationSearch.selected || []).map((item) => item && item.name).filter(Boolean);
+  if (!Number.isFinite(km) || km <= 0 || !names.length) return "";
+  return translateListingLabel("More within {km} km of {place}")
+    .replace("{km}", String(km))
+    .replace("{place}", names.join(", "));
+}
+
+function nearbyResultsDividerHtml(locationSearch = {}, options = {}) {
+  if (locationSearch.in_area_first !== true) return "";
+  const label = nearbyResultsDividerLabel(locationSearch);
+  if (!label) return "";
+  const inAreaCount = Number(locationSearch.in_area_count);
+  const page = Math.max(1, Number(options.page) || 1);
+  const pageSize = Math.max(1, Number(options.pageSize) || PUBLIC_RESULTS_PAGE_SIZE);
+  const pageStart = ((page - 1) * pageSize) + 1;
+  const leading = Number.isFinite(inAreaCount) && inAreaCount > 0 && pageStart > inAreaCount;
+  if (options.leading === true) return leading ? `<div class="col-span-full nearby-results-divider" role="separator"><span>${adminEscape(label)}</span></div>` : "";
+  return `<div class="col-span-full nearby-results-divider" role="separator"><span>${adminEscape(label)}</span></div>`;
+}
+
+function publicCategoryCardsHtml(list = [], options = {}, renderCard) {
+  const locationSearch = options.locationSearch || {};
+  const leading = nearbyResultsDividerHtml(locationSearch, { ...options, leading: true });
+  const mid = nearbyResultsDividerHtml(locationSearch, options);
+  return `${leading}${list.map((p, index) => {
+    const prev = index > 0 ? list[index - 1] : null;
+    const split = mid && prev && isInAreaLocationMatch(prev) && !isInAreaLocationMatch(p);
+    const card = renderCard(p, index);
+    return `${split ? mid : ""}${card}`;
+  }).join("")}`;
+}
+
 function renderGrid(id, list, options = {}) {
   const el = document.getElementById(id);
   if (!el) return;
@@ -56851,7 +56891,7 @@ function renderGrid(id, list, options = {}) {
     return;
   }
   syncFeaturedSectionVisibility(id, list);
-  setHtmlIfChanged(el, list.map((p, index) => propCard(p, { ...(options.cardOptions || options), imageLoading: index === 0 ? "eager" : "lazy" })).join(""));
+  setHtmlIfChanged(el, publicCategoryCardsHtml(list, options, (p, index) => propCard(p, { ...(options.cardOptions || options), imageLoading: index === 0 ? "eager" : "lazy" })));
 }
 
 function studentTypeKey(p) {
@@ -56901,7 +56941,7 @@ function studentCard(p, options = {}) {
   return propCard(p, { ...options, student: true });
 }
 
-function renderStudentGrid(list) {
+function renderStudentGrid(list, options = {}) {
   const el = document.getElementById("student-grid");
   if (!el) return;
   if (!list.length) {
@@ -56912,7 +56952,7 @@ function renderStudentGrid(list) {
       </div>`;
     return;
   }
-  el.innerHTML = list.map((p, index) => studentCard(p, { categoryPage: "students", imageLoading: index === 0 ? "eager" : "lazy" })).join("");
+  el.innerHTML = publicCategoryCardsHtml(list, options, (p, index) => studentCard(p, { categoryPage: "students", imageLoading: index === 0 ? "eager" : "lazy" }));
 }
 
 function updateStudentHeader(list, options = {}) {
@@ -61838,11 +61878,14 @@ function renderPublicCategoryPage(category, list = [], options = {}) {
     ? options.rowsOverride
     : (authoritative ? authoritative.rows
     : (Array.isArray(cachedRows) ? cachedRows : list.slice((state.page - 1) * PUBLIC_RESULTS_PAGE_SIZE, state.page * PUBLIC_RESULTS_PAGE_SIZE)));
+  const locationSearch = options.response?.meta?.location_search || state.locationSearch || null;
+  if (locationSearch) state.locationSearch = locationSearch;
+  const cardOptions = { categoryPage: key, locationSearch: locationSearch || {}, page: state.page, pageSize: PUBLIC_RESULTS_PAGE_SIZE };
   if (key === "students") {
-    renderStudentGrid(pageRows);
+    renderStudentGrid(pageRows, cardOptions);
     updateStudentHeader(pageRows, { total, page: state.page, pageSize: PUBLIC_RESULTS_PAGE_SIZE });
   } else {
-    renderGrid(publicPaginationGridId(key), pageRows, { categoryPage: key });
+    renderGrid(publicPaginationGridId(key), pageRows, cardOptions);
     setPublicCategoryCount(key, total, { filtered: true });
   }
   const mapId = publicPaginationMapId(key);

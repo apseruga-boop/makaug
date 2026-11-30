@@ -177,6 +177,7 @@ const {
   canonicalLocationOptions,
   canonicalLocationRollupCounts,
   canonicalLocationSearchScope,
+  inAreaKeysForSelectedLocations,
   canonicalLocationSuggestions,
   crossDistrictStaffLocationHints,
   resolveCanonicalUgandaLocation,
@@ -184,6 +185,11 @@ const {
   normalizeLocationKey
 } = require('../utils/locationRegistry');
 const { simplifyPublicTypeaheadSuggestions } = require('../utils/publicLocationTypeahead');
+const {
+  shouldRankInAreaFirst,
+  inAreaPredicateSql,
+  publicInAreaFirstOrderSql
+} = require('../utils/publicInAreaFirstRank');
 const { regionForDistrict } = require('../utils/ugandaLocationHierarchy');
 const { kampalaTownsForArea } = require('../utils/kampalaDivisions');
 
@@ -606,6 +612,11 @@ function publicLocationMatchForRow(row = {}, scope = {}) {
   if (selectedKeys.has(canonical.key)) {
     return { type: 'exact', label: canonical.name, canonical_location_id: canonical.key };
   }
+  const inAreaKeys = new Set(scope.in_area_keys || []);
+  const inAreaPrefixes = Array.isArray(scope.in_area_prefixes) ? scope.in_area_prefixes : [];
+  if (inAreaKeys.has(canonical.key) || inAreaPrefixes.some((prefix) => String(canonical.key || '').startsWith(prefix))) {
+    return { type: 'exact', label: canonical.name, canonical_location_id: canonical.key };
+  }
   const parent = (scope.selected || []).find((location) => {
     if (!IS_SOUTH_AFRICA) return false;
     if (location.level === 'province') return canonical.province === location.province;
@@ -629,6 +640,30 @@ function publicLocationMatchForRow(row = {}, scope = {}) {
     return { type: 'descendant', label: canonical.name, canonical_location_id: canonical.key };
   }
   return null;
+}
+
+
+function publicLocationSearchMeta(scope = {}, nearbyKm = 0, extras = {}) {
+  if (!scope.selected || !scope.selected.length) return null;
+  return {
+    canonical: true,
+    selected: scope.selected.map((location) => ({
+      id: location.key,
+      name: location.name,
+      district: location.district,
+      level: location.level
+    })),
+    nearby_km: nearbyKm,
+    ...(Array.isArray(scope.nearby) ? {
+      nearby_locations: scope.nearby.map((location) => ({
+        id: location.key,
+        name: location.name,
+        district: location.district,
+        distance_km: location.distance_km
+      }))
+    } : {}),
+    ...extras
+  };
 }
 
 function isLaunchSeedListing(row = {}) {
@@ -2919,6 +2954,9 @@ async function listPropertiesHandler(req, res, next) {
         area_districts: roadScope.area_districts
       }
       : placeScope;
+    const inArea = inAreaKeysForSelectedLocations(canonicalLocationScope.selected);
+    canonicalLocationScope.in_area_keys = inArea.keys;
+    canonicalLocationScope.in_area_prefixes = inArea.prefixes;
     if (canonicalLocationKeys.length !== placeScope.selected.length) {
       return res.status(400).json({
         ok: false,
@@ -3274,16 +3312,7 @@ async function listPropertiesHandler(req, res, next) {
           marker: PUBLIC_INVENTORY_METRICS_MARKER,
           ...(area ? { search_count_marker: PUBLIC_LOCATION_SEARCH_PERFORMANCE_MARKER } : {}),
           ...(canonicalLocationScope.selected.length ? {
-            location_search: {
-              canonical: true,
-              selected: canonicalLocationScope.selected.map((location) => ({
-                id: location.key,
-                name: location.name,
-                district: location.district,
-                level: location.level
-              })),
-              nearby_km: nearbyKm
-            }
+            location_search: publicLocationSearchMeta(canonicalLocationScope, nearbyKm)
           } : {}),
           count_cache: opportunitySummaryMeta?.cache || 'unknown',
           ...(opportunitySummaryMeta?.fallback_reason ? { count_fallback_reason: opportunitySummaryMeta.fallback_reason } : {})
@@ -3353,9 +3382,49 @@ async function listPropertiesHandler(req, res, next) {
     // Recently sold listings keep their place on the site for a week, but
     // behind everything still for sale.
     const soldLastSql = "(CASE WHEN LOWER(COALESCE(p.status, '')) = 'sold' THEN 1 ELSE 0 END) ASC";
-    const orderBy = `${soldLastSql}, ${hasRadiusSearch
-      ? `${distanceSql} ASC NULLS LAST, p.created_at DESC, p.id DESC`
-      : (sortMap[sortBy] || sortMap.newest)}`;
+    const useInAreaFirst = shouldRankInAreaFirst({
+      nearbyKm,
+      selectedCount: canonicalLocationScope.selected.length,
+      sortBy,
+      hasRadiusSearch
+    });
+    let inAreaCount = null;
+    if (useInAreaFirst) {
+      const inAreaCountValues = [...values];
+      const inAreaSql = inAreaPredicateSql('p', inAreaCountValues, inArea);
+      if (inAreaSql) {
+        try {
+          const counted = await db.query(
+            `SELECT COUNT(*)::int AS n FROM properties p ${where} AND ${inAreaSql}`,
+            inAreaCountValues
+          );
+          inAreaCount = Number(counted.rows[0]?.n || 0);
+        } catch (countError) {
+          logger.warn('Unable to count in-area listings for nearby search', { message: countError.message });
+        }
+      } else {
+        inAreaCount = 0;
+      }
+    }
+    const locationSearchExtras = useInAreaFirst ? {
+      in_area_first: true,
+      in_area_count: inAreaCount,
+      nearby_count: Number.isFinite(Number(total)) && inAreaCount != null
+        ? Math.max(0, Number(total) - inAreaCount)
+        : null
+    } : {};
+    const orderBy = useInAreaFirst
+      ? publicInAreaFirstOrderSql({
+        alias: 'p',
+        values,
+        inArea,
+        nearbyLocations: canonicalLocationScope.nearby,
+        soldLastSql,
+        newestSql: sortMap.newest
+      })
+      : `${soldLastSql}, ${hasRadiusSearch
+        ? `${distanceSql} ASC NULLS LAST, p.created_at DESC, p.id DESC`
+        : (sortMap[sortBy] || sortMap.newest)}`;
 
     const publicExtraFieldsSql = `(COALESCE(p.extra_fields, '{}'::jsonb)
         - 'raw_source_post'
@@ -3751,22 +3820,7 @@ async function listPropertiesHandler(req, res, next) {
         marker: PUBLIC_INVENTORY_METRICS_MARKER,
         ...(area ? { search_count_marker: PUBLIC_LOCATION_SEARCH_PERFORMANCE_MARKER } : {}),
         ...(canonicalLocationScope.selected.length ? {
-          location_search: {
-            canonical: true,
-            selected: canonicalLocationScope.selected.map((location) => ({
-              id: location.key,
-              name: location.name,
-              district: location.district,
-              level: location.level
-            })),
-            nearby_km: nearbyKm,
-            nearby_locations: canonicalLocationScope.nearby.map((location) => ({
-              id: location.key,
-              name: location.name,
-              district: location.district,
-              distance_km: location.distance_km
-            }))
-          }
+          location_search: publicLocationSearchMeta(canonicalLocationScope, nearbyKm, locationSearchExtras)
         } : {}),
         ...(includeSummary ? { count_cache: opportunitySummaryMeta?.cache || 'unknown' } : {}),
         ...(opportunitySummaryMeta?.fallback_reason ? { count_fallback_reason: opportunitySummaryMeta.fallback_reason } : {})
