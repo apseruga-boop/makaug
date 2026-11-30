@@ -14,6 +14,7 @@ const db = require('../config/database');
 const calling = require('./callingScreen');
 const rules = require('./callingRules');
 const { canonicalUgPhone, phoneKey9 } = require('../utils/ugPhone');
+const { buildPayChase } = require('./payChaseService');
 
 const logger = require('../config/logger');
 
@@ -194,10 +195,42 @@ async function toApprove(personKey, { caller = false, awaitingHi = false } = {})
       `SELECT DISTINCT ON (phone_key) phone_key, person_key, COALESCE(wrapped_at, tapped_at) AS at FROM call_attempts
         WHERE phone_key = ANY($1::text[]) AND status = 'done' ORDER BY phone_key, COALESCE(wrapped_at, tapped_at) DESC`, [keys])) calledBy.set(c.phone_key, c);
   }
-  return list
+  const out = list
     .map((a) => ({ id: a.id, name: a.full_name || '', agency: a.agency_name || '', phone: last3(a.phone), signed_up_at: a.created_at,
       waiting_days: Math.floor((Date.now() - new Date(a.created_at).getTime()) / DAY_MS), called_by: calledBy.get(a.k)?.person_key || '', mine: calledBy.get(a.k)?.person_key === personKey }))
     .filter((a) => !caller || a.mine);
+  await attachListings(out);
+  return out;
+}
+
+/** Listings for the Agents to approve tables (title, area, status, thumbnail, public link). */
+async function attachListings(agents) {
+  for (const a of agents) a.listings = [];
+  const ids = agents.map((a) => a.id).filter(Boolean);
+  if (!ids.length) return;
+  const props = await rows(
+    `SELECT p.agent_id, p.id, p.title, COALESCE(NULLIF(p.area, ''), p.district, '') AS area, p.status,
+            (SELECT i.url FROM property_images i
+              WHERE i.property_id = p.id
+              ORDER BY i.is_primary DESC NULLS LAST, i.sort_order ASC, i.created_at ASC
+              LIMIT 1) AS thumbnail
+       FROM properties p
+      WHERE p.agent_id = ANY($1::uuid[]) AND COALESCE(p.status, '') <> 'deleted'
+      ORDER BY p.created_at`, [ids]);
+  const by = new Map();
+  for (const p of props) {
+    const row = {
+      id: p.id,
+      title: p.title || 'Listing',
+      area: p.area || '',
+      status: p.status || '',
+      thumbnail: p.thumbnail || '',
+      url: `/p/${String(p.id).slice(0, 8)}`
+    };
+    if (!by.has(String(p.agent_id))) by.set(String(p.agent_id), []);
+    by.get(String(p.agent_id)).push(row);
+  }
+  for (const a of agents) a.listings = by.get(String(a.id)) || [];
 }
 
 // ------------------------------------------------------------ owes us money --
@@ -208,43 +241,100 @@ async function feeUgx() {
   return Number.isFinite(n) && n > 0 ? n : 50000;
 }
 
-/** Approved agents past their paid-until date (or never paid), with the last chase. */
+/**
+ * Who owes us money, from the pay-link ledger (the same grouping as King's
+ * "Asked for money" board). Open links on approved or suspended agents are
+ * included. Fee-exempt and "not due yet" are skipped. Unsent open links still
+ * appear so staff can copy the URL and call. Phones leave this function masked
+ * except `dial`, which is only for a tel: button on the desk.
+ */
 async function owes(personKey) {
   const fee = await feeUgx();
-  const list = await rows(
-    `SELECT a.id, a.full_name, COALESCE(NULLIF(a.phone, ''), a.whatsapp) AS phone, a.paid_until, COALESCE(a.approved_at, a.created_at) AS since,
-            RIGHT(REGEXP_REPLACE(COALESCE(NULLIF(a.phone, ''), a.whatsapp, ''), '[^0-9]', '', 'g'), 9) AS k
-       FROM agents a
-      WHERE a.removed_at IS NULL AND a.status = 'approved' AND COALESCE(a.fee_exempt, false) = false
-        AND (a.paid_until IS NULL OR a.paid_until < (NOW() AT TIME ZONE 'Africa/Kampala')::date)
-      ORDER BY a.paid_until NULLS FIRST, a.created_at LIMIT 300`);
-  const keys = list.map((a) => a.k).filter(Boolean);
+  const links = await rows(
+    `SELECT l.code, l.purpose, l.status, l.description, l.amount_ugx, l.payer_name, l.payer_phone, l.sent_to,
+            l.sent_at, l.opened_at, l.paid_at, l.paid_method, l.entry_id, l.created_at, COALESCE(l.is_test, FALSE) AS is_test,
+            l.agent_id, l.property_id, l.st_listing_id,
+            a.full_name AS agent_name, a.status AS agent_status, a.fee_exempt, a.fee_exempt_reason,
+            a.fee_offer_mode, a.fee_offer_until, a.billing_reminder_log, a.last_payment_on,
+            a.paid_until, COALESCE(NULLIF(a.phone, ''), a.whatsapp) AS agent_phone,
+            p.title AS property_title,
+            (SELECT MIN(e.paid_at) FROM revenue_entries e
+              WHERE l.agent_id IS NOT NULL AND e.agent_id = l.agent_id AND e.direction = 'in' AND e.voided_at IS NULL
+                AND e.paid_at >= COALESCE(l.sent_at, l.created_at) - INTERVAL '1 day') AS paid_elsewhere_at
+       FROM pay_links l
+       LEFT JOIN agents a ON a.id = l.agent_id
+       LEFT JOIN properties p ON p.id = l.property_id
+      WHERE l.status <> 'cancelled'`);
+  const rawByCode = new Map(links.map((l) => [l.code, l]));
+  const adjusted = links.map((l) => ((!l.sent_at && l.status === 'open') ? { ...l, sent_at: l.created_at, unsent: true } : l));
+  const now = Date.now();
+  const today = new Date(now + 3 * 3600000).toISOString().slice(0, 10);
+  const { people } = buildPayChase(adjusted, { now });
+  const waiting = people.filter((p) => {
+    if (p.status !== 'opened' && p.status !== 'never_opened') return false;
+    const until = (rawByCode.get(p.code) || {}).paid_until;
+    const day = until ? String(until).slice(0, 10) : '';
+    return !(day && day >= today);
+  });
+  const keys = [];
+  const items = waiting.map((p) => {
+    const raw = rawByCode.get(p.code) || {};
+    const full = raw.agent_phone || raw.sent_to || raw.payer_phone || '';
+    const canon = canonicalUgPhone(String(full).trim()) || '';
+    const k = phoneKey9(canon) || key9(full);
+    if (k) keys.push(k);
+    const neverSent = Boolean(raw && !raw.sent_at && raw.status === 'open');
+    return {
+      id: raw.agent_id || null,
+      chase_id: raw.agent_id || (p.code ? `pay:${p.code}` : ''),
+      name: p.name || '',
+      phone: last3(full),
+      dial: canon,
+      agent_status: p.agent_status || '',
+      purpose: raw.purpose || '',
+      pay_url: p.url || '',
+      pay_code: p.code || '',
+      sent_at: neverSent ? null : (p.last_sent_at || p.first_asked_at || null),
+      never_sent: neverSent,
+      opened: Boolean(p.opened),
+      days_waiting: Number(p.days_waiting || 0),
+      overdue_days: Number(p.days_waiting || 0),
+      owed_ugx: Number(p.outstanding_ugx || p.amount_ugx || 0),
+      never_paid: !raw.paid_until,
+      paid_until: raw.paid_until ? String(raw.paid_until).slice(0, 10) : null,
+      phone_key: k || '',
+      last_chase: null
+    };
+  });
   const chase = new Map();
   if (keys.length) {
     for (const c of await rows(
       `SELECT DISTINCT ON (phone_key) phone_key, person_key, at, note FROM call_payment_actions
         WHERE phone_key = ANY($1::text[]) AND kind = 'chase' ORDER BY phone_key, at DESC`, [keys])) chase.set(c.phone_key, c);
   }
-  const today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
-  return {
-    fee_ugx: fee,
-    items: list.map((a) => {
-      const from = a.paid_until ? String(a.paid_until instanceof Date ? a.paid_until.toISOString().slice(0, 10) : a.paid_until).slice(0, 10) : null;
-      const overdueDays = from ? Math.max(0, Math.round((new Date(`${today}T00:00:00Z`) - new Date(`${from}T00:00:00Z`)) / DAY_MS)) : null;
-      const months = from ? Math.max(1, Math.ceil(overdueDays / 30)) : 1;
-      const c = chase.get(a.k);
-      const rf = rules.removeFlag({ paid_until: from, since: a.since });
-      return { id: a.id, name: a.full_name || '', phone: last3(a.phone), paid_until: from, never_paid: !from, overdue_days: overdueDays, unpaid_days: rf.unpaid_days, remove_flag: rf.remove,
-        owed_ugx: months * fee, last_chase: c ? { at: c.at, by: c.person_key, note: c.note || '', mine: c.person_key === personKey } : null };
-    })
-  };
+  for (const it of items) {
+    const c = it.phone_key ? chase.get(it.phone_key) : null;
+    it.last_chase = c ? { at: c.at, by: c.person_key, note: c.note || '', mine: c.person_key === personKey } : null;
+    delete it.phone_key;
+  }
+  const total = items.reduce((s, x) => s + Number(x.owed_ugx || 0), 0);
+  return { fee_ugx: fee, total_ugx: total, items };
 }
 
 /** Chase one agent: log it and put the number at the top of my "Get payments in" list. */
 async function chase(personKey, agentId, { note = '' } = {}) {
   if (!personKey) throw httpError(403, 'Your login has no calling name.');
-  if (!/^[0-9a-f-]{36}$/i.test(String(agentId || ''))) throw httpError(400, 'Invalid agent id.');
-  const a = (await rows(`SELECT id, full_name, COALESCE(NULLIF(phone, ''), whatsapp) AS phone FROM agents WHERE id = $1 AND removed_at IS NULL AND status = 'approved'`, [agentId]))[0];
+  const chaseKey = String(agentId || '');
+  if (!/^[0-9a-f-]{36}$/i.test(chaseKey) && !/^pay:MK[A-Z0-9]+$/i.test(chaseKey) && !/^MK[A-Z0-9]+$/i.test(chaseKey)) throw httpError(400, 'Invalid agent id.');
+  const id = String(agentId || '');
+  let a = null;
+  if (/^[0-9a-f-]{36}$/i.test(id)) {
+    a = (await rows(`SELECT id, full_name, COALESCE(NULLIF(phone, ''), whatsapp) AS phone FROM agents WHERE id = $1 AND removed_at IS NULL AND status IN ('approved', 'suspended')`, [id]))[0];
+  } else if (/^pay:MK[A-Z0-9]+$/i.test(id) || /^MK[A-Z0-9]+$/i.test(id)) {
+    const code = id.replace(/^pay:/i, '');
+    const l = (await rows(`SELECT payer_name, payer_phone, sent_to, description FROM pay_links WHERE code = $1 AND status <> 'cancelled'`, [code]))[0];
+    if (l) a = { id: null, full_name: l.payer_name || l.description || '', phone: l.sent_to || l.payer_phone || '' };
+  }
   if (!a || !a.phone) throw httpError(404, 'That agent was not found.');
   const canon = canonicalUgPhone(a.phone) || a.phone;
   const k = key9(canon);

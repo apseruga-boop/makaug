@@ -86,15 +86,25 @@ test('ownOnly strips other staff from the performance payload', () => {
   assert.equal(ownOnly({ people: [{ key: 'a' }] }, '').people.length, 0);
 });
 
-test('callers may reach /desk and /calling only; desk routes are wired and shared', () => {
+test('callers may reach /desk, /calling and the listings review queue; desk routes are wired and shared', () => {
   const auth = read('middleware/auth.js');
-  const m = auth.match(/CALLER_ALLOWED\s*=\s*(\/.+\/)\s*;/);
-  assert.ok(m, 'CALLER_ALLOWED regex present');
-  const re = eval(m[1]); // eslint-disable-line no-eval
-  assert.ok(re.test('/api/admin/desk/home'));
-  assert.ok(re.test('/api/admin/calling/today?x=1'));
-  assert.ok(!re.test('/api/admin/properties'));
-  assert.ok(!re.test('/api/admin/desktop'));
+  const desk = auth.match(/const CALLER_ALLOWED = (\/.+\/);/);
+  const review = auth.match(/const CALLER_REVIEW_ALLOWED = (\/.+\/i);/);
+  assert.ok(desk, 'CALLER_ALLOWED regex present');
+  assert.ok(review, 'CALLER_REVIEW_ALLOWED regex present');
+  const deskRe = eval(desk[1]); // eslint-disable-line no-eval
+  const reviewRe = eval(review[1]); // eslint-disable-line no-eval
+  const allowed = (url) => deskRe.test(url) || reviewRe.test(String(url).split('?')[0]);
+  assert.ok(allowed('/api/admin/desk/home'));
+  assert.ok(allowed('/api/admin/calling/today?x=1'));
+  assert.ok(allowed('/api/staff/properties/review-counts'));
+  assert.ok(allowed('/api/staff/properties/review-queue?segment=all'));
+  assert.ok(allowed('/api/staff/properties/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/preview'));
+  assert.ok(allowed('/api/staff/properties/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/review'));
+  assert.ok(!allowed('/api/admin/properties'));
+  assert.ok(!allowed('/api/admin/desktop'));
+  assert.ok(!allowed('/api/staff/properties'));
+  assert.ok(!allowed('/api/staff/leads'));
   const admin = read('routes/admin.js');
   assert.match(admin, /registerStaffDeskRoutes\(router/);
   assert.match(admin, /router\.use\('\/calling', ownPersonOnly\)/);

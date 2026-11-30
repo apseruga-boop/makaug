@@ -36,7 +36,7 @@
   var NAV = [
     ['Today', [['home', '🏠', 'Dashboard'], ['calls', '📞', 'Calls', ['staff-calling-card']], ['perf', '📈', 'My performance']]],
     ['Pipeline', [['pipeline', '🧭', 'My pipeline'], ['approve', '✅', 'Agents to approve'], ['owes', '💸', 'Owes us money'], ['missed', '📵', 'Missed calls']]],
-    ['Work', [['review', '🏡', 'Agent properties to review', ['staff-booking-escalations', 'staff-review-grid'], 1], ['found', '🌐', 'Found online to review', ['staff-source-panel'], 1], ['stays', '🛏️', 'Short stays', ['staff-short-term-control', 'staff-video-caption-conflicts'], 1],
+    ['Work', [['review', '🏡', 'Agent properties to review', ['staff-booking-escalations', 'staff-review-grid']], ['found', '🌐', 'Found online to review', ['staff-source-panel'], 1], ['stays', '🛏️', 'Short stays', ['staff-short-term-control', 'staff-video-caption-conflicts'], 1],
       ['leads', '💬', 'Leads & WhatsApp', [], 1], ['harvest', '🔎', 'Harvest', ['staff-source-panel'], 1], ['tools', '🧰', 'Desk tools', ['staff-king-tools'], 1], ['howto', '🎓', 'How to', ['staff-training-panel'], 1]]],
     ['Team', [['msgs', '📣', 'Messages from King'], ['rules', '📘', 'Rules, T&Cs & hours'], ['videos', '🎬', 'How-to videos'], ['lessons', '💡', 'Rejections & lessons']]],
     ['Me', [['pay', '💰', 'My pay'], ['connect', '📱', 'Connect your phone'], ['profile', '🪪', 'Profile'], ['settings', '⚙️', 'Settings', ['staff-settings-panel']]]]
@@ -76,7 +76,7 @@
       '#sd-scrim{display:none}body.sd-on.sd-drawer #sd-scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:38}}',
       '.sd-page{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}',
       '.sd-h1{font-size:26px;font-weight:900;margin:0;line-height:1.2}.sd-sub{color:#64748b;font-size:13px;margin:4px 0 0}',
-      '.sd-stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:6px}@media(max-width:1100px){.sd-stages{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){.sd-stages{grid-template-columns:1fr}}.sd-pitem{border-top:1px solid #f1f5f9;padding:8px 0}.sd-count{background:#ecfdf5;color:#15603f;border-radius:999px;padding:1px 8px;font-size:12px;margin-left:4px}.sd-btn.sm{padding:5px 10px;font-size:12px;margin-top:4px}',
+      '.sd-stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:6px}@media(max-width:1100px){.sd-stages{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){.sd-stages{grid-template-columns:1fr}}.sd-pitem{border-top:1px solid #f1f5f9;padding:8px 0}.sd-count{background:#ecfdf5;color:#15603f;border-radius:999px;padding:1px 8px;font-size:12px;margin-left:4px}.sd-btn.sm{padding:5px 10px;font-size:12px;margin-top:4px}.sd-listings{margin-top:8px}.sd-listing{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12px}.sd-listing img{width:48px;height:48px;object-fit:cover;border-radius:8px;background:#e2e8f0;flex:0 0 48px}.sd-listing a{font-weight:700;color:#15603f;text-decoration:none}.sd-chip{display:inline-block;background:#f1f5f9;color:#334155;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;margin-left:4px}.sd-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.sd-actions .sd-btn.sm{margin-top:0}.sd-link{font-size:12px;word-break:break-all}',
       '.sd-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:14px}.sd-card h3{font-size:16px;font-weight:900;margin:0 0 10px}',
       '.sd-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}@media(max-width:900px){.sd-kpis{grid-template-columns:repeat(2,1fr)}}',
       '.sd-kpi{display:flex;gap:12px;align-items:center}.sd-kpi .l{font-size:12px;color:#64748b;font-weight:700}.sd-kpi .v{font-size:24px;font-weight:900}.sd-kpi .t{font-size:12px;color:#64748b}',
@@ -153,7 +153,7 @@
   function loadBadges() {
     if (S.badgesBusy) return; S.badgesBusy = true;
     var jobs = [api('/desk/badges').then(function (d) { var b = S.badges || {}; ['to_call', 'follow_ups_due', 'approve', 'owes', 'missed', 'missed_whatsapp', 'outcome_owed'].forEach(function (k) { b[k] = d[k]; }); S.badges = b; }, function () { /* badges only */ })];
-    if (S.scope !== 'caller') jobs.push(api('/properties/review-counts', { root: '/api/staff' }).then(function (d) { var b = S.badges || {}; b.review_agent = d.agent; b.review_found = d.found_online; S.badges = b; }, function () { /* badges only */ }));
+    jobs.push(api('/properties/review-counts', { root: '/api/staff' }).then(function (d) { var b = S.badges || {}; b.review_agent = d.agent; if (S.scope !== 'caller') b.review_found = d.found_online; S.badges = b; }, function () { /* badges only */ }));
     return Promise.all(jobs).then(function () { S.badgesBusy = false; S.badgesAt = Date.now(); drawSide(); if (S.page === 'home' && S.home && S.home.king_view) drawHome(); if (S.page === 'pipeline') duePipelineNote(); }, function () { S.badgesBusy = false; });
   }
   function drawSide() {
@@ -361,8 +361,19 @@
       if (S.page !== 'approve') return;
       var list = both[0], hi = both[1] || [];
       var caller = S.scope === 'caller';
+      var listingBlock = function (a) {
+        var list = a.listings || [];
+        if (!list.length) return '<div class="sd-muted sd-listings">No listings yet</div>';
+        return '<div class="sd-listings">' + list.map(function (l) {
+          var thumb = l.thumbnail ? '<img alt="" src="' + esc(l.thumbnail) + '">' : '<span class="sd-listing-ph" style="width:48px;height:48px;border-radius:8px;background:#e2e8f0;display:inline-block;flex:0 0 48px"></span>';
+          var href = l.url || '#';
+          return '<div class="sd-listing">' + thumb + '<div><a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(l.title || 'Listing') + '</a>'
+            + (l.area ? '<div class="sd-muted">' + esc(l.area) + '</div>' : '')
+            + '<span class="sd-chip">' + esc(String(l.status || '').replace(/_/g, ' ') || 'unknown') + '</span></div></div>';
+        }).join('') + '</div>';
+      };
       var row = function (a) {
-        return '<tr data-sd-approve-row><td><b>' + esc(a.name || 'No name') + '</b>' + (a.agency && a.agency !== a.name ? '<div class="sd-muted" style="font-size:12px">' + esc(a.agency) + '</div>' : '') + '</td><td>' + esc(a.phone) + '</td><td>' + esc(niceDay(String(a.signed_up_at || '').slice(0, 10))) + '<div class="sd-muted" style="font-size:12px">' + n(a.waiting_days) + ' day' + (n(a.waiting_days) === 1 ? '' : 's') + ' waiting</div></td><td>' + (a.mine ? 'You' : esc(a.called_by || '–')) + '</td></tr>';
+        return '<tr data-sd-approve-row><td><b>' + esc(a.name || 'No name') + '</b>' + (a.agency && a.agency !== a.name ? '<div class="sd-muted" style="font-size:12px">' + esc(a.agency) + '</div>' : '') + listingBlock(a) + '</td><td>' + esc(a.phone) + '</td><td>' + esc(niceDay(String(a.signed_up_at || '').slice(0, 10))) + '<div class="sd-muted" style="font-size:12px">' + n(a.waiting_days) + ' day' + (n(a.waiting_days) === 1 ? '' : 's') + ' waiting</div></td><td>' + (a.mine ? 'You' : esc(a.called_by || '–')) + '</td></tr>';
       };
       var rows = (list || []).map(row).join('');
       var hiRows = hi.map(row).join('');
@@ -382,18 +393,30 @@
       var items = o.items || [];
       var total = items.reduce(function (a, x) { return a + n(x.owed_ugx); }, 0);
       var rows = items.map(function (x) {
-        var due = x.never_paid ? 'Never paid' : 'Paid until ' + niceDay(x.paid_until) + ' · ' + n(x.overdue_days) + ' days late';
+        var sent = x.never_sent ? 'Never sent' : (x.sent_at ? ('Sent ' + when(x.sent_at) + (n(x.days_waiting) ? ' · ' + n(x.days_waiting) + ' day' + (n(x.days_waiting) === 1 ? '' : 's') : '') + (x.opened ? ' · opened' : '')) : (x.never_paid ? 'Never paid' : 'Paid until ' + niceDay(x.paid_until)));
         var last = x.last_chase ? 'Chased ' + when(x.last_chase.at) + ' by ' + (x.last_chase.mine ? 'you' : esc(x.last_chase.by)) : 'Not chased yet';
-        return '<tr data-sd-owes-row="' + esc(x.id) + '"><td><b>' + esc(x.name || 'No name') + '</b> <span class="sd-muted">' + esc(x.phone) + '</span>' + (x.remove_flag ? ' <span class="sd-chip warn" data-sd-remove-flag title="Unpaid 30+ days. King decides.">Remove? · ' + n(x.unpaid_days) + ' days unpaid</span>' : '') + '<div class="sd-muted" style="font-size:12px">' + esc(due) + '</div></td><td><b>' + ugx(x.owed_ugx) + '</b></td><td style="font-size:12px">' + last + '</td>'
-          + '<td><button type="button" class="sd-btn sm" data-sd-chase="' + esc(x.id) + '">Chase</button></td></tr>';
+        var status = x.agent_status && x.agent_status !== 'approved' ? ' <span class="sd-chip">' + esc(String(x.agent_status).replace(/_/g, ' ')) + '</span>' : '';
+        var link = x.pay_url ? '<div class="sd-link"><span class="sd-muted">Pay link</span> ' + esc(x.pay_url) + '</div>' : '';
+        var callBtn = x.dial ? '<a class="sd-btn sm" href="tel:' + esc(x.dial) + '">Call</a>' : '';
+        var copyBtn = x.pay_url ? '<button type="button" class="sd-btn ghost sm" data-sd-copy="' + esc(x.pay_url) + '">Copy link</button>' : '';
+        var chaseId = x.chase_id || x.id || '';
+        var chaseBtn = chaseId ? '<button type="button" class="sd-btn sm" data-sd-chase="' + esc(chaseId) + '">Chase</button>' : '';
+        return '<tr data-sd-owes-row="' + esc(chaseId) + '"><td><b>' + esc(x.name || 'No name') + '</b> <span class="sd-muted">' + esc(x.phone) + '</span>' + status + (x.remove_flag ? ' <span class="sd-chip warn" data-sd-remove-flag title="Unpaid 30+ days. King decides.">Remove? · ' + n(x.unpaid_days) + ' days unpaid</span>' : '') + '<div class="sd-muted" style="font-size:12px">' + esc(sent) + '</div>' + link + '</td><td><b>' + ugx(x.owed_ugx) + '</b></td><td style="font-size:12px">' + last + '</td>'
+          + '<td><div class="sd-actions">' + callBtn + copyBtn + chaseBtn + '</div></td></tr>';
       }).join('');
-      host.innerHTML = pageWrap('Owes us money', items.length + ' agent' + (items.length === 1 ? '' : 's') + ' · about ' + ugx(total) + ' at ' + ugx(o.fee_ugx) + ' a month. <b>Chase</b> puts the number at the top of your “Get payments in” calls.',
-        '<div class="sd-card"><div class="sd-scroll"><table class="sd-table" data-sd-owes><tr><th>Agent</th><th>Owes</th><th>Last chase</th><th></th></tr>' + (rows || '<tr><td colspan="4" class="sd-muted">Nobody owes money right now.</td></tr>') + '</table></div></div>');
+      host.innerHTML = pageWrap('Owes us money', items.length + ' ' + (items.length === 1 ? 'person' : 'people') + ' · ' + ugx(o.total_ugx != null ? o.total_ugx : total) + ' outstanding. <b>Copy link</b> copies the pay URL. <b>Call</b> opens the number on the company phone. <b>Chase</b> also puts them at the top of your “Get payments in” calls. Nothing is sent on WhatsApp.',
+        '<div class="sd-card"><div class="sd-scroll"><table class="sd-table" data-sd-owes><tr><th>Who</th><th>Owes</th><th>Last chase</th><th></th></tr>' + (rows || '<tr><td colspan="4" class="sd-muted">Nobody owes money right now.</td></tr>') + '</table></div></div>');
       qa('[data-sd-chase]', host).forEach(function (b) { b.onclick = function () {
         b.disabled = true; b.textContent = 'Chasing…';
         api('/desk/owes/' + encodeURIComponent(b.getAttribute('data-sd-chase')) + '/chase', { method: 'POST', body: {} }).then(function (r) {
           b.textContent = r.queued ? 'In your calls ✓' : 'Already in your calls ✓';
         }, function (e) { b.disabled = false; b.textContent = 'Chase'; window.alert(e.message); });
+      }; });
+      qa('[data-sd-copy]', host).forEach(function (b) { b.onclick = function () {
+        var url = b.getAttribute('data-sd-copy') || '';
+        var done = function () { var was = b.textContent; b.textContent = 'Copied'; setTimeout(function () { b.textContent = was; }, 1500); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { window.prompt('Copy pay link', url); });
+        else window.prompt('Copy pay link', url);
       }; });
     }, function (e) { failed(host, 'Owes us money', e); });
   }

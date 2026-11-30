@@ -243,14 +243,24 @@ async function requireAuthenticatedUser(req, res, next) {
 }
 
 // A 'caller' staff login (set in profile_data.staff_scope) may use the
-// calling screen only: /api/admin/calling/*, plus their own desk pages
-// (/api/admin/desk/*: home, performance, pay, profile). Every other staff route says no.
+// calling screen, their own desk pages, and the pending-listings review
+// queue (Arthur, 30 Nov 2026). Every other staff route says no.
 const CALLER_ALLOWED = /^\/api\/admin\/(calling|desk)(\/|\?|$)/;
+// Review tools staff already use on Agent properties to review. Not the
+// general /api/staff/properties list. ID photos stay on this allow-list
+// because the review card loads them; they are still staff-auth only.
+const CALLER_REVIEW_ALLOWED = /^\/api\/staff\/properties\/(review-counts|review-queue|bulk-review|bulk-reject|[0-9a-f-]{36}\/(preview|id-document|review|unpublish|republish|return-to-review|video-cover|video-stills\/dedupe|video-caption-ocr|videos\/(move|remove)|images(\/[0-9a-f-]{36}(\/restore)?)?))(\/|\?|$)/i;
 function isCallerOnly(user) {
   return Boolean(user && user.role === 'moderator' && user.profile_data && user.profile_data.staff_scope === 'caller');
 }
+function isCallerPathAllowed(url) {
+  const raw = String(url || '');
+  if (CALLER_ALLOWED.test(raw)) return true;
+  const path = raw.split('?')[0];
+  return CALLER_REVIEW_ALLOWED.test(path);
+}
 function callerBlocked(req, user) {
-  return isCallerOnly(user) && !CALLER_ALLOWED.test(String(req.originalUrl || req.url || ''));
+  return isCallerOnly(user) && !isCallerPathAllowed(req.originalUrl || req.url || '');
 }
 const CALLER_ONLY_ERROR = 'Your login is for the calling screen only.';
 
@@ -314,6 +324,7 @@ async function requireStaffOrAdminAccess(req, res, next) {
 
 module.exports = {
   isCallerOnly,
+  isCallerPathAllowed,
   isTransientDbError,
   hasAdminAccess,
   hasStaffOrAdminAccess,
