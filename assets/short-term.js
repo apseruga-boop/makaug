@@ -2495,15 +2495,17 @@
     var headline = vibe ? 'Stay in Vibe City this week.' : t('adHeadline');
     var sub = vibe ? 'Find a short stay on makaug.com, or list your place.' : t('adSub');
     var bandClass = vibe ? 'mk-house-band mk-house-band--st mk-house-band--vibe-week' : 'mk-house-band mk-house-band--st';
+    var textDir = stLang() === 'ar' ? 'rtl' : 'ltr';
     return '<div class="mk-house-band-wrap max-w-7xl mx-auto st-ad-wrap">'
-      + '<section class="' + bandClass + '" id="st-countdown" data-copy-side="left" data-house-placement="short-term" aria-label="' + esc(label) + '">'
+      + '<section class="' + bandClass + '" id="st-countdown" dir="' + textDir + '" data-copy-side="left" data-house-placement="short-term" aria-label="' + esc(label) + '">'
       + '<picture>'
       + '<source media="(max-width: 640px)" srcset="' + esc(imgMobile) + '">'
       + '<img class="mk-house-band__image" src="' + esc(img) + '" alt="' + esc(alt) + '" '
-      + 'style="object-position:center 42%" loading="lazy" decoding="async">'
+      + 'loading="lazy" decoding="async">'
       + '</picture>'
       + '<div class="mk-house-band__scrim" aria-hidden="true"></div>'
       + '<div class="mk-house-band__copy">'
+      + '<p class="st-cd-kicker"><span class="st-cd-mini-flag" aria-hidden="true"><i></i><i></i><i></i></span> ' + esc(label) + '</p>'
       + '<h2 class="mk-house-band__headline">' + esc(headline) + '</h2>'
       + '<p class="st-ad-sub">' + esc(sub) + '</p>'
       + '<div class="st-cd-units" id="st-countdown-units"></div>'
