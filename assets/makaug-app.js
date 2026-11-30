@@ -43335,6 +43335,13 @@ function isMakaugHostedMediaUrl(value) {
 // stills, key frames, harvest covers from migrations 255/256), then the
 // listing's primary/first real photo, then the platform thumbnail. The player
 // shows the first one and steps down the list if a picture fails to load.
+function youtubeCoverUrls(url = "") {
+  const id = getYouTubeVideoId(url);
+  if (!id) return [];
+  const safeId = encodeURIComponent(id);
+  return [`https://i.ytimg.com/vi/${safeId}/hqdefault.jpg`, `https://img.youtube.com/vi/${safeId}/hqdefault.jpg`, `https://i.ytimg.com/vi/${safeId}/mqdefault.jpg`];
+}
+
 function propertyVideoCoverCandidates(p = {}, url = "") {
   const images = Array.isArray(p?.images) ? p.images : [];
   const imageUrl = (item) => String(typeof item === "string" ? item : (item?.url || item?.image_url || "")).trim();
@@ -43351,7 +43358,7 @@ function propertyVideoCoverCandidates(p = {}, url = "") {
   ordered.map(imageUrl).filter(isMakaugHostedMediaUrl).forEach(add);
   [p?.primary_image_url, p?.image, extra.primary_image_url].filter(isMakaugHostedMediaUrl).forEach(add);
   const youtubeId = getYouTubeVideoId(url);
-  if (youtubeId) add(`https://img.youtube.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg`);
+  if (youtubeId) youtubeCoverUrls(url).forEach(add);
   ordered.map(imageUrl).forEach(add);
   [p?.primary_image_url, p?.image].forEach(add);
   if (typeof foundOnlineSourceThumbnailUrl === "function") {
@@ -43375,8 +43382,7 @@ function videoCoverCandidatesForUrl(url = "") {
       candidates.push(...propertyVideoCoverCandidates(review, safeUrl));
     }
   } catch (error) { /* no open listing */ }
-  const youtubeId = getYouTubeVideoId(safeUrl);
-  if (youtubeId) candidates.push(`https://img.youtube.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg`);
+  candidates.push(...youtubeCoverUrls(safeUrl));
   return [...new Set(candidates)];
 }
 
@@ -43409,8 +43415,11 @@ function socialVideoPlayerHtml(url, options = {}) {
       ? `<div class="absolute inset-0" data-social-cover-slot="1" data-tiktok-oembed-thumb="${adminAttr(safeUrl)}"></div>`
       : "");
   const xProbe = kind === "x" ? `<div class="absolute inset-0" data-x-poster-id="${adminAttr(xPostIdFromUrl(safeUrl))}" data-has-cover="${cover ? "1" : "0"}"></div>` : "";
+  // The same covers sit behind the <img> as a background, so the box is never
+  // blank while the picture loads or if the <img> itself is dropped.
+  const coverBackground = covers.slice(0, 4).filter((value) => /^https:\/\/[^\s"'()\\]+$/i.test(value)).map((value) => `url('${value}')`).join(",");
   return `
-    <div class="social-video-player relative mx-auto w-full overflow-hidden bg-slate-950" style="aspect-ratio:${ratio};max-height:80vh;${tall ? "max-width:min(100%, 24rem);" : ""}" data-social-video="${kind}" data-video-src="${adminAttr(safeUrl)}" data-video-cover="${adminAttr(cover)}">
+    <div class="social-video-player relative mx-auto w-full overflow-hidden bg-slate-950" style="aspect-ratio:${ratio};max-height:80vh;${tall ? "max-width:min(100%, 24rem);" : ""}${coverBackground ? `background-image:${adminAttr(coverBackground)};background-size:cover;background-position:center;` : ""}" data-social-video="${kind}" data-video-src="${adminAttr(safeUrl)}" data-video-cover="${adminAttr(cover)}">
       ${coverHtml}${xProbe}
       <button type="button" data-social-video-play="1" onclick="event.stopPropagation(); return playSocialVideo(this);" class="${kind === "x" ? "hidden " : ""}absolute inset-0 z-10 grid w-full place-items-center bg-gradient-to-t from-black/45 via-black/10 to-transparent text-white" aria-label="${adminAttr(label)}">
         <span class="grid h-16 w-16 place-items-center rounded-full bg-black/65 ring-2 ring-white/90 shadow-lg"><i class="fas fa-play text-2xl" style="margin-inline-start:4px"></i></span>
@@ -43463,6 +43472,7 @@ async function playSocialVideo(button) {
   const url = wrap.getAttribute("data-video-src") || "";
   const cover = wrap.getAttribute("data-video-cover") || wrap.querySelector("img")?.getAttribute("src") || "";
   wrap.setAttribute("data-social-video-state", "loading");
+  wrap.style.backgroundImage = "none";
   button.setAttribute("aria-busy", "true");
   button.querySelector("span:last-child")?.replaceChildren(document.createTextNode(socialVideoLabel("Loading video…")));
   const iframe = (src, allow) => `<iframe src="${adminAttr(src)}" title="${adminAttr(socialVideoLabel("Play video"))}" class="absolute inset-0 h-full w-full border-0" allow="${allow}" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
