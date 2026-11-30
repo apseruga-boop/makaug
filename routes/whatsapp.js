@@ -4719,6 +4719,135 @@ function employeeMediaTooLargeKeptMessage(caption = '', tooLarge = {}) {
   ].join('\n');
 }
 
+/*
+ * 26 Nov 2026, 23:55 in Kampala: an agent sent a video and a photo of one
+ * plot together. The video was too big: "⚠️ Not saved yet — that video is
+ * over 25 MB". The photo, right behind it in line, saved the plot four seconds
+ * later: "✅ Saved". Two answers that contradict each other.
+ *
+ * While more of the agent's photos or videos wait in line behind a video that
+ * was too big, and no new description is among them, the note about it waits
+ * too. When they save the property, it is a line in that "Saved". When they
+ * do not, and nothing more is in line, the "Not saved yet" is said then, if
+ * the description is still waiting. One phone's messages are handled one at a
+ * time on this server (whatsappSendOrder), so the note is kept here as well;
+ * one older than half an hour is dropped rather than said late.
+ */
+const heldAgentTooLargeNotes = new Map();
+const AGENT_TOO_LARGE_NOTE_TTL_MS = 30 * 60 * 1000;
+
+/** More of this phone's media is in line behind this message, and no new description. */
+function agentTooLargeNoteCanWait(phone = '', runtime = {}) {
+  const key = whatsappLineKey(phone);
+  const media = Math.max(Number(runtime.mediaWaiting || 0), Number(sendOrder.mediaWaiting(key) || 0));
+  const described = Math.max(Number(runtime.describedWaiting || 0), Number(sendOrder.describedWaiting(key) || 0));
+  return media > 0 && described === 0;
+}
+
+function holdAgentTooLargeNote(phone = '', { caption = '', tooLarge = {} } = {}) {
+  heldAgentTooLargeNotes.set(whatsappLineKey(phone), {
+    caption: normalizeInput(caption),
+    limitMb: Number(tooLarge.limitMb) || 25,
+    isVideo: tooLarge.isVideo !== false,
+    at: Date.now()
+  });
+}
+
+function liveAgentTooLargeNote(phone = '') {
+  const key = whatsappLineKey(phone);
+  const note = heldAgentTooLargeNotes.get(key);
+  if (!note) return null;
+  if (Date.now() - Number(note.at || 0) > AGENT_TOO_LARGE_NOTE_TTL_MS) {
+    heldAgentTooLargeNotes.delete(key);
+    return null;
+  }
+  return note;
+}
+
+/**
+ * "⚠️ The video of your property in Matugga was over 100 MB, so I couldn't
+ * take it. A shorter clip, under 2 minutes, will go through." Named, because
+ * in a burst it is a note in the summary of several properties.
+ */
+function agentTooLargeLine(note = {}, { place = '' } = {}) {
+  const where = normalizeInput(place) ? ` your property in ${normalizeInput(place)}` : '';
+  const video = note.isVideo !== false;
+  const what = video ? `The video${where ? ` of${where}` : ''}` : `One file${where ? ` for${where}` : ''}`;
+  return `⚠️ ${what} was over ${Number(note.limitMb) || 25} MB, so I couldn't take it. ${video ? 'A shorter clip, under 2 minutes, will go through.' : 'A smaller copy will go through.'}`;
+}
+
+const AGENT_TOO_LARGE_LINE_RE = /^⚠️ (?:The video|One file)\b[^\n]*\bwas over \d+ MB, so I couldn't take it\.[^\n]*$/gm;
+
+/** The too-big lines in a reply, to keep as notes when the reply itself is held. */
+function agentTooLargeLinesIn(message = '') {
+  return String(message || '').match(AGENT_TOO_LARGE_LINE_RE) || [];
+}
+
+/** The held note's line for the "Saved" of the property it is about ('' when none); the note is spent. */
+function takeAgentTooLargeLine(phone = '', caption = '', { place = '' } = {}) {
+  const note = liveAgentTooLargeNote(phone);
+  const saved = normalizeInput(caption);
+  if (!note || !saved || saved !== note.caption) return '';
+  heldAgentTooLargeNotes.delete(whatsappLineKey(phone));
+  return agentTooLargeLine(note, { place });
+}
+
+/** A held note about another description, said now ('' when none). */
+function takeOtherAgentTooLargeNote(phone = '', caption = '', data = {}) {
+  const note = liveAgentTooLargeNote(phone);
+  if (!note || note.caption === normalizeInput(caption)) return '';
+  heldAgentTooLargeNotes.delete(whatsappLineKey(phone));
+  return agentCaptionStillWaitingForMedia(data, note.caption) ? employeeMediaTooLargeKeptMessage(note.caption, note) : '';
+}
+
+function dropHeldAgentTooLargeNote(phone = '') {
+  heldAgentTooLargeNotes.delete(whatsappLineKey(phone));
+}
+
+/** Still waiting for its photos: the description in hand, or one in line with none. */
+function agentCaptionStillWaitingForMedia(data = {}, caption = '') {
+  const wanted = normalizeInput(caption);
+  if (!wanted) return false;
+  if (normalizeInput(data.pending_property_caption || '') === wanted) return true;
+  return employeePendingSubmissionQueue(data).some((entry) => entry.caption === wanted && !entry.media.length);
+}
+
+/**
+ * After an agent's turn, once nothing more of theirs is in line.
+ *
+ * A "Saved" held for the photos behind it (holdAgentSavedReply) goes now if
+ * they went elsewhere. 30 Nov 2026, replayed: a plot was saved from the first
+ * video of a burst and its "Saved" waited for the next two files; those were
+ * held as photos with no description, and the "Saved" was never sent. Only the
+ * paths that attach a photo to the property, or save another one, let it go.
+ *
+ * And a too-big note still held (holdAgentTooLargeNote) is said, if its
+ * description is still waiting for photos.
+ */
+async function withAgentHeldReplies(phone = '', message = '', { mediaWaiting = 0 } = {}) {
+  const key = whatsappLineKey(phone);
+  if (Math.max(Number(mediaWaiting || 0), Number(sendOrder.mediaWaiting(key) || 0)) > 0) return message;
+  const note = liveAgentTooLargeNote(phone);
+  if (note) heldAgentTooLargeNotes.delete(key);
+  const row = await db.query(
+    `SELECT session_data FROM whatsapp_sessions
+      WHERE phone = $1 AND ($2::boolean OR session_data ? 'agent_saved_reply_waiting')`,
+    [phone, Boolean(note)]
+  ).then((result) => result.rows[0] || null).catch(() => null);
+  if (!row) return message;
+  const data = row.session_data || {};
+  let saved = '';
+  if (data.agent_saved_reply_waiting) {
+    saved = releaseAgentSavedReply(data, { force: true });
+    await db.query(`UPDATE whatsapp_sessions SET session_data = session_data - 'agent_saved_reply_waiting' WHERE phone = $1`, [phone])
+      .catch(() => null);
+  }
+  const notSaved = note && agentCaptionStillWaitingForMedia(data, note.caption)
+    ? employeeMediaTooLargeKeptMessage(note.caption, note)
+    : '';
+  return [saved, message, notSaved].filter(Boolean).join('\n\n');
+}
+
 function employeeMediaCandidates(runtime = {}, mediaUrl = '') {
   const collected = [];
   const append = (candidate = {}, fallbackMime = '') => {
@@ -4900,6 +5029,30 @@ async function fetchEmployeeMediaWithRetry(url, init = {}) {
   throw lastError || new Error('WhatsApp media download failed');
 }
 
+/*
+ * 26 Nov 2026, 23:55 in Kampala: plots in Matugga reached review with no
+ * picture. Their video was over 25 MB, and 25 MB was our own limit, not
+ * WhatsApp's: the bridge had handed the video over and we stopped reading it.
+ * The listing's cover pictures would have come from that video; the only photo
+ * left was of the title, which is kept private. Eight videos were turned away
+ * like this between 14 and 29 Nov, four of them that agent's, in four days.
+ *
+ * A video from the bridge is streamed to disk and on to storage, never held in
+ * memory, and the cover job reads videos up to 100 MiB, so a video is taken up
+ * to 100 MB. A video that arrives as a data URL is held in memory, inside a
+ * JSON body of at most 40 MB, so it keeps the 25 MB limit.
+ */
+const EMPLOYEE_IMAGE_MAX_BYTES = 6_000_000;
+const EMPLOYEE_VIDEO_MAX_BYTES = 100_000_000;
+const EMPLOYEE_VIDEO_DATA_URL_MAX_BYTES = 25_000_000;
+const EMPLOYEE_DOCUMENT_MAX_BYTES = 15_000_000;
+
+function employeeMediaMaxBytes(kind = '', { dataUrl = false } = {}) {
+  if (kind === 'image') return EMPLOYEE_IMAGE_MAX_BYTES;
+  if (kind === 'video') return dataUrl ? EMPLOYEE_VIDEO_DATA_URL_MAX_BYTES : EMPLOYEE_VIDEO_MAX_BYTES;
+  return EMPLOYEE_DOCUMENT_MAX_BYTES;
+}
+
 async function storeEmployeeMediaCandidate(candidate, {
   privateMedia = false,
   profilePhoto = false,
@@ -4924,7 +5077,7 @@ async function storeEmployeeMediaCandidate(candidate, {
     throw new Error(`Unsupported employee intake media type: ${mimeType || 'unknown'}`);
   }
   const kind = employeeMediaKind(mimeType);
-  const maxBytes = kind === 'image' ? 6_000_000 : (kind === 'video' ? 25_000_000 : 15_000_000);
+  const maxBytes = employeeMediaMaxBytes(kind, { dataUrl: Boolean(candidate.dataUrl) });
   const safeMessage = normalizeInput(inboundMessageId || crypto.randomUUID()).replace(/[^a-z0-9_-]+/gi, '-').slice(-80);
   const safePhone = String(phone || '').replace(/\D/g, '').slice(-8) || 'employee';
   const filename = `${safePhone}-${safeMessage}-${index + 1}.${employeeMediaExtension(mimeType)}`;
@@ -10291,7 +10444,7 @@ function agentPropertyDetailLines(facts = {}, caption = '') {
  * Returns null when this is not an agent's own session, so staff copy is
  * untouched.
  */
-function agentSelfIntakeSavedReply({ data = {}, facts = {}, storedMedia = [], openedAgentSelfIntake = false, caption = '', albumCount = 0 } = {}) {
+function agentSelfIntakeSavedReply({ data = {}, facts = {}, storedMedia = [], openedAgentSelfIntake = false, caption = '', albumCount = 0, notes = [] } = {}) {
   if (data.whatsapp_agent_self_intake !== true) return null;
   const missing = employeePropertyMissing(facts);
   const what = normalizeInput(facts.locationPatch?.area || facts.locationPatch?.district || '');
@@ -10351,6 +10504,8 @@ function agentSelfIntakeSavedReply({ data = {}, facts = {}, storedMedia = [], op
   if (Number(albumCount) > photos + videos + privateDocs + floorPlans.length) lines.push(`📸 Your ${Number(albumCount)} photos are being added to this property`);
   else if (bits.length) lines.push(`📸 ${bits.join(' · ')} saved${photos + videos === 1 ? ' — send more and I will add them to this one' : ''}`);
   if (privateDocs) lines.push(privateDocumentLine(privateDocs));
+  // A video of it that was too big to take (agentTooLargeLine).
+  (Array.isArray(notes) ? notes : []).filter(Boolean).forEach((note) => lines.push(String(note)));
   if (!(Number(albumCount) > photos + videos + privateDocs + floorPlans.length) && !photos && !videos) {
     lines.push(facts.offPlan
       ? '📸 *Still needed:* renders or site photos of the project — the page cannot go live without one.'
@@ -10411,7 +10566,7 @@ function agentAlsoSavedReply({ facts = {}, storedMedia = [], caption = '' } = {}
  * videos wait in line, the "Saved" message waits too, counting what arrives,
  * and goes once the last of them is in.
  */
-function holdAgentSavedReply(data = {}, { propertyId = '', caption = '', storedMedia = [], openedAgentSelfIntake = false } = {}) {
+function holdAgentSavedReply(data = {}, { propertyId = '', caption = '', storedMedia = [], openedAgentSelfIntake = false, notes = [] } = {}) {
   data.agent_saved_reply_waiting = {
     property_id: String(propertyId || ''),
     caption: String(caption || '').slice(0, 2000),
@@ -10419,6 +10574,7 @@ function holdAgentSavedReply(data = {}, { propertyId = '', caption = '', storedM
     documents: storedMedia.filter(isPrivateDocumentMedia).length,
     videos: storedMedia.filter((item) => item.kind === 'video').length,
     opened: Boolean(openedAgentSelfIntake),
+    ...(Array.isArray(notes) && notes.filter(Boolean).length ? { notes: notes.filter(Boolean).map(String) } : {}),
     at: Date.now()
   };
 }
@@ -10515,7 +10671,7 @@ function releaseAgentSavedReply(data = {}, { force = false, mediaWaiting = 0 } =
     ...Array.from({ length: Number(waiting.videos || 0) }, () => ({ kind: 'video' }))
   ];
   const facts = employeePropertyFacts(waiting.caption || '', data);
-  return agentSelfIntakeSavedReply({ data, facts, storedMedia, openedAgentSelfIntake: waiting.opened, caption: waiting.caption || '' }) || '';
+  return agentSelfIntakeSavedReply({ data, facts, storedMedia, openedAgentSelfIntake: waiting.opened, caption: waiting.caption || '', notes: waiting.notes || [] }) || '';
 }
 
 /**
@@ -15188,7 +15344,19 @@ async function handleEmployeeWhatsappIntake({
       if (tooLarge && shouldStartProperty && caption) {
         keepEmployeeCaptionForMedia(data, { caption, inboundMessageId, senderMs: mediaSenderMs });
         await replaceEmployeeSession(phone, currentStep, data);
-        return { handled: true, nextStep: currentStep, message: employeeMediaTooLargeKeptMessage(caption, tooLarge) };
+        // An earlier description's note still held is said now; this one waits
+        // for the photos already in line behind it (26 Nov 2026, Matugga).
+        const earlierNote = data.whatsapp_agent_self_intake === true ? takeOtherAgentTooLargeNote(phone, caption, data) : '';
+        if (data.whatsapp_agent_self_intake === true && agentTooLargeNoteCanWait(phone, runtime)) {
+          holdAgentTooLargeNote(phone, { caption, tooLarge });
+          return { handled: true, nextStep: currentStep, message: earlierNote };
+        }
+        if (data.whatsapp_agent_self_intake === true) dropHeldAgentTooLargeNote(phone);
+        return {
+          handled: true,
+          nextStep: currentStep,
+          message: [earlierNote, employeeMediaTooLargeKeptMessage(caption, tooLarge)].filter(Boolean).join('\n\n')
+        };
       }
       if (propertyAttemptRecorded) await replaceEmployeeSession(phone, currentStep, data);
       return { handled: true, nextStep: currentStep, message: employeeMediaFailureMessage(error) };
@@ -15255,11 +15423,17 @@ async function handleEmployeeWhatsappIntake({
           await settleEmployeeOrphanMedia({ phone, data, currentStep, inboundMessageId });
         }
         if (data.whatsapp_agent_self_intake === true) alertTeamAgentPropertySubmitted({ agent: data.agent || {}, propertyId, facts, caption });
+        // Its video that was too big, held while these photos were in line, is
+        // a line in this "Saved", not a "Not saved yet" before it (26 Nov 2026).
+        const tooLargeLine = data.whatsapp_agent_self_intake === true
+          ? takeAgentTooLargeLine(phone, caption, { place: facts.locationPatch?.area || facts.locationPatch?.district || '' })
+          : '';
+        const savedNotes = tooLargeLine ? [tooLargeLine] : [];
         // More of the agent's photos are already in line: the "Saved" waits for
         // them, so it counts them all (23 Nov 2026).
         const earlierHeld = data.whatsapp_agent_self_intake === true ? releaseAgentSavedReply(data, { force: true }) : '';
         const holdSaved = data.whatsapp_agent_self_intake === true && Number(runtime.mediaWaiting || 0) > 0;
-        if (holdSaved) holdAgentSavedReply(data, { propertyId, caption, storedMedia, openedAgentSelfIntake });
+        if (holdSaved) holdAgentSavedReply(data, { propertyId, caption, storedMedia, openedAgentSelfIntake, notes: savedNotes });
         // Staff, one property: the same, so a property sent with seven photos
         // gets one "Saved" that counts them all (24 Nov 2026).
         const holdStaffSaved = employeeOnePropertyStaffBatch(data) && Number(runtime.mediaWaiting || 0) > 0;
@@ -15267,7 +15441,7 @@ async function handleEmployeeWhatsappIntake({
         await replaceEmployeeSession(phone, currentStep, data);
         if (holdSaved) return { handled: true, nextStep: currentStep, propertyId, message: earlierHeld };
         if (holdStaffSaved) return { handled: true, nextStep: currentStep, propertyId, message: '' };
-        const agentSaved = agentSelfIntakeSavedReply({ data, facts, storedMedia, openedAgentSelfIntake, caption, albumCount: Number(runtime.mediaCount || 0) });
+        const agentSaved = agentSelfIntakeSavedReply({ data, facts, storedMedia, openedAgentSelfIntake, caption, albumCount: Number(runtime.mediaCount || 0), notes: savedNotes });
         return {
           handled: true,
           nextStep: currentStep,
@@ -28656,7 +28830,14 @@ async function processInboundRuntimeUnlocked({
             logger.warn('Agent confirmation could not be held:', error.message || String(error));
             return [];
           });
-        if (held.length) employeeIntake.message = '';
+        // The summary is written from the saved properties, so a video that
+        // was too big to take goes with it as a note (30 Nov 2026).
+        if (held.length) {
+          for (const line of agentTooLargeLinesIn(employeeIntake.message)) {
+            await holdAgentNote(phone, line).catch(() => false);
+          }
+          employeeIntake.message = '';
+        }
       } else if (/^📸 Thank you — I have added /.test(String(employeeIntake.message || ''))
         && sessionForMessage.session_data?.whatsapp_agent_self_intake === true
         && await agentAdvertBurst(phone)) {
@@ -28668,6 +28849,9 @@ async function processInboundRuntimeUnlocked({
         if (kept) employeeIntake.message = '';
       }
     }
+    // Once nothing more is in line: a "Saved" still held for photos that went
+    // elsewhere, and a too-big video's note whose property is still waiting.
+    employeeIntake.message = await withAgentHeldReplies(phone, employeeIntake.message);
     await logIntent({
       userPhone: phone,
       waMessageId: inboundMessageId,
@@ -30595,6 +30779,18 @@ module.exports.__test = {
   keepEmployeeCaptionForMedia,
   releaseEmployeePendingCaption,
   employeeMediaTooLargeKeptMessage,
+  employeeMediaMaxBytes,
+  EMPLOYEE_VIDEO_MAX_BYTES,
+  EMPLOYEE_VIDEO_DATA_URL_MAX_BYTES,
+  heldAgentTooLargeNotes,
+  agentTooLargeNoteCanWait,
+  holdAgentTooLargeNote,
+  takeAgentTooLargeLine,
+  agentTooLargeLine,
+  agentTooLargeLinesIn,
+  takeOtherAgentTooLargeNote,
+  agentCaptionStillWaitingForMedia,
+  withAgentHeldReplies,
   pickShownListing,
   handleShownListingPick,
   readJourneyQuestion,
