@@ -2444,6 +2444,112 @@ function websitePrefillSearchText(input = '') {
   return own ? `${search}. ${own}` : search;
 }
 
+// ---------------------------------------------------------------------------
+// The "List via WhatsApp" button on makaug.com/list-property (30 Nov 2026)
+// ---------------------------------------------------------------------------
+// The button types this for the visitor (assets/makaug-app.js,
+// buildListPropertyWhatsAppMessage):
+//   Hi makaug, I would like to list a property[ for sale| for rent| as land|
+//   as student accommodation| as commercial property] on makaug.com.
+//   [The property is called <name>.] [It is in <place>.]
+//   Please guide me through the WhatsApp listing process.
+// On 29 Nov 2026 a listing started this way was saved with the title "Hi
+// Makaug, I Would Like To List A Property For Sale On Makaug.com. the Property
+// Is Called" and the page's whole message as its description, so it was never
+// asked for either. Only the words the visitor typed are theirs.
+const WEBSITE_LISTING_REQUEST = /^hi makaug,?\s+i would like to list a property(?:\s+(for sale|for rent|as land|as student accommodation|as commercial property))?\s+on makaug\.com\.?\s*(?:the property is called\s+([\s\S]+?)\.\s*(?=it is in\b|please guide\b))?(?:it is in\s+([\s\S]+?)\.\s*(?=please guide\b))?please guide me through the whatsapp listing process\.?$/i;
+const WEBSITE_LISTING_KINDS = {
+  'for sale': 'sale',
+  'for rent': 'rent',
+  'as land': 'land',
+  'as student accommodation': 'student',
+  'as commercial property': 'commercial'
+};
+
+/** The button's message, read: { type, title, place, ownWords }, or null. */
+function parseWebsiteListingRequest(input = '') {
+  const text = normalizeInput(input).replace(/\s+/g, ' ');
+  const match = text.match(WEBSITE_LISTING_REQUEST);
+  if (!match) return null;
+  const tidy = (value) => normalizeInput(value).replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').replace(/[\s.]+$/g, '').trim();
+  const title = tidy(match[2]).slice(0, 90);
+  const place = tidy(match[3]).slice(0, 160);
+  return {
+    type: WEBSITE_LISTING_KINDS[String(match[1] || '').toLowerCase()] || '',
+    title,
+    place,
+    // The visitor's own words, in sentences the place and price readers know.
+    ownWords: [title ? `The property is called ${title}.` : '', place ? `It is in ${place}.` : ''].filter(Boolean).join(' ')
+  };
+}
+
+/** The name as they typed it; only all-capitals or all-lowercase is tidied. */
+function websiteListingTitle(title = '') {
+  const clean = normalizeInput(title);
+  if (!clean) return '';
+  return clean === clean.toLowerCase() || clean === clean.toUpperCase() ? toSellerAreaTitle(clean) : clean;
+}
+
+/** What the button's message gives a new listing draft. */
+function websiteListingHints(site, raw = '') {
+  const hints = {
+    website_listing_request: true,
+    whatsapp_listing_recovery: true,
+    // Nothing here describes the property, so nothing stands in for its
+    // description: they are asked for one. The message is kept as it came.
+    source_description_hint: null,
+    whatsapp_seller_statement: normalizeInput(raw).slice(0, 700)
+  };
+  if (site.title) hints.title = websiteListingTitle(site.title);
+  // The kind picked on the page, except that a plot picked "for sale" is land.
+  const ownKind = site.ownWords ? inferListingTypeFromStartRequest(site.ownWords, {}) : null;
+  const kind = site.type === 'sale' && ownKind === 'land' ? 'land' : (site.type || ownKind || '');
+  if (kind) hints.listing_type = kind;
+  return hints;
+}
+
+/**
+ * Drafts started from the button before 30 Nov 2026 carry the page's words as
+ * their title and description. The name the visitor typed is put back, and the
+ * description is asked for. Returns the patch, or null.
+ */
+function websiteTemplateDraftRepair(draft = {}) {
+  const site = parseWebsiteListingRequest(draft.whatsapp_seller_statement || draft.source_description_hint || '');
+  if (!site) return null;
+  const patch = {};
+  if (/^hi makaug\b/i.test(normalizeInput(draft.title))) patch.title = site.title ? websiteListingTitle(site.title) : null;
+  if (parseWebsiteListingRequest(draft.description || '')) patch.description = null;
+  if (parseWebsiteListingRequest(draft.source_description_hint || '')) patch.source_description_hint = null;
+  return Object.keys(patch).length ? patch : null;
+}
+
+// ---------------------------------------------------------------------------
+// Answering a listing question (30 Nov 2026)
+// ---------------------------------------------------------------------------
+// A lister asked to describe her land answered "2 acres of fenced land with a
+// title, 1 km from the Masaka road". The words "land" and "title" made it a
+// question about title checks: she got the land-safety answer, her listing
+// dropped to the menu, and her photos, her name and her "YES" were read as a
+// property search. Somebody answering one of the listing questions is
+// answering it. A question is still a question, and the words that steer the
+// assistant (MENU, CANCEL, STOP ...) still steer it.
+const LISTING_ANSWER_STEPS = new Set(['title', 'district', 'area', 'price', 'bedrooms', 'description', 'ask_deposit', 'ask_contract', 'ask_university', 'ask_distance', 'ask_public_name']);
+
+function isListingAnswer(step = '', text = '') {
+  if (!LISTING_ANSWER_STEPS.has(String(step || ''))) return false;
+  const clean = normalizeInput(text);
+  if (!clean || isResumeControlReply(clean)) return false;
+  return !/\?\s*$/.test(clean) && !/^(?:how|what|why|who|where|when|which|is|are|can|could|do|does|should|will|would)\b/i.test(clean);
+}
+
+// A choice sent as the number's emoji, "1️⃣", is the number (a lister from the
+// page answered the owner-or-agent question with "1️⃣" on 25 Oct 2026, and the
+// question was asked again).
+function keycapChoiceToDigit(text = '') {
+  const match = String(text || '').trim().match(/^([0-9])️?⃣$/u);
+  return match ? match[1] : text;
+}
+
 function inferListingTypeFromStartRequest(input, entities = {}) {
   const text = normalizeInput(input).toLowerCase();
   const entityType = normalizeListingType(entities?.listing_type || entities?.listingType || '');
@@ -2705,13 +2811,22 @@ function buildNaturalListingDetailDraft(input, draft = {}) {
   if (!isNaturalListingDetailReply(clean)) return null;
 
   const hints = extractSellerListingDraftHints(clean, {});
-  const patch = {
-    ...hints,
-    whatsapp_natural_detail_captured: true,
-    whatsapp_natural_detail_captured_at: new Date().toISOString()
-  };
+  // What the lister has already told us stays as they told it. 30 Nov 2026: a
+  // description saying "1 km from the Masaka road" moved a plot already placed
+  // in Kayabwe, Mpigi to "the Masaka Road", Masaka, and at AGREE the lister
+  // was asked for the area all over again. Only what is still missing is
+  // filled in, and a place already given is not replaced by one mentioned on
+  // the way.
+  const placeKnown = Boolean(normalizeInput(draft.canonical_location_id) || normalizeInput(draft.area) || normalizeInput(draft.district));
+  const patch = {};
+  for (const [key, value] of Object.entries(hints)) {
+    if ((key === 'area' || key === 'district') && placeKnown) continue;
+    if (isDraftMissingValue(draft, key)) patch[key] = value;
+  }
+  patch.whatsapp_natural_detail_captured = true;
+  patch.whatsapp_natural_detail_captured_at = new Date().toISOString();
   const district = firstDistrictFromText(clean);
-  if (!patch.district && district && !normalizeInput(draft.district)) {
+  if (!patch.district && district && !placeKnown) {
     patch.district = district;
   }
   const price = parseListingPriceDraft(clean);
@@ -2729,7 +2844,7 @@ function buildNaturalListingDetailDraft(input, draft = {}) {
   if (!normalizeInput(draft.description) && clean.length >= 10) {
     patch.description = clean.slice(0, 1000);
   }
-  if (hints.area && !normalizeInput(draft.area)) {
+  if (hints.area && !placeKnown) {
     patch.area = hints.area;
   }
 
@@ -3427,6 +3542,8 @@ async function buildWhatsappListingEnquiryResponse(enquiry = {}, { phone = '', l
 function listingStartReply(lang, listingType, hints = {}) {
   const code = resolveLangCode(lang);
   const savedBits = [];
+  // The name they typed on the page, so they see it was read (30 Nov 2026).
+  if (hints.website_listing_request && hints.title) savedBits.push(`name: ${hints.title}`);
   if (hints.area) savedBits.push(`area: ${hints.area}`);
   if (hints.land_size_text) savedBits.push(`size: ${hints.land_size_text}`);
   if (hints.land_title_mentioned) savedBits.push('land title mentioned');
@@ -25453,6 +25570,20 @@ function isActionableStepReply(step, value = '') {
   if (currentStep === 'search_type') return Boolean(mapSearchTypeInput(clean)) || isAnyAreaReply(clean);
   if (currentStep === 'search_area') return isAnyAreaReply(clean) || clean.length >= 2;
   if (currentStep === 'agent_area') return isAnyAreaReply(clean) || clean.length >= 2;
+  // The listing questions (30 Nov 2026). A lister asked "What area or
+  // neighbourhood?" answered "Kayabwe" a day later and was asked whether to
+  // carry on or start again; answering "Kayabwe" once more sent him to a
+  // property search. An answer that fits the question is that answer.
+  if (currentStep === 'area' || currentStep === 'district') {
+    const place = resolveWhatsappLocation(clean, { allowText: true });
+    return place.status === 'matched' || place.status === 'ambiguous';
+  }
+  if (currentStep === 'price' || currentStep === 'ask_deposit') return Boolean(parseListingPriceDraft(clean));
+  if (currentStep === 'bedrooms') return /^\d{1,2}$/.test(clean) || Boolean(parseBedroomDraft(clean));
+  if (currentStep === 'ask_contract') return /^\d{1,2}\b/.test(clean);
+  if (currentStep === 'ask_id_number') return isValidWhatsappUgNin(normalizeWhatsappNin(clean));
+  if (currentStep === 'ask_terms') return /^(?:i\s+)?(?:agree|agreed|accept|no)\b/.test(clean) || isAffirmativeReply(clean) || isNegativeReply(clean);
+  if (currentStep === 'photos') return clean === 'done';
 
   return false;
 }
@@ -25625,11 +25756,18 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   const lang = resolveLangCode(runtime.language || session.language || 'en');
   let step = session.current_step;
   const draft = session.listing_draft || {};
+  const repairedDraft = websiteTemplateDraftRepair(draft);
+  if (repairedDraft) {
+    await patchDraft(phone, repairedDraft);
+    Object.assign(draft, repairedDraft);
+  }
   const sessionData = session.session_data || {};
   const intentResult = runtime.intent || null;
-  const cleanBody = websitePrefillSearchText(body) || normalizeInput(body);
+  const cleanBody = keycapChoiceToDigit(websitePrefillSearchText(body) || normalizeInput(body));
   const bodyUpper = normUpper(body);
   const compactUpper = normalizeOptKeyword(bodyUpper);
+  // Answering a listing question is answering it (isListingAnswer).
+  const answeringListing = isListingAnswer(step, cleanBody);
 
   const respond = (msg, nextStep) => ({ message: msg, nextStep });
   if (step === 'off_plan_where' && cleanBody && !['MENU', 'HOME', 'CANCEL', 'STOP', 'BACK'].includes(compactUpper)) {
@@ -25641,7 +25779,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   if (step === 'investment_brief' && cleanBody && !['MENU', 'HOME', 'CANCEL', 'STOP', 'BACK'].includes(compactUpper)) {
     return respond(await investmentBriefReply({ phone, lang, text: cleanBody }), 'main_menu');
   }
-  if (isOffPlanRequest(cleanBody, intentResult?.intent)) {
+  if (!answeringListing && isOffPlanRequest(cleanBody, intentResult?.intent)) {
     const listingRequest = isOffPlanListingRequest(cleanBody, intentResult?.intent);
     if (listingRequest) {
       const enquiry = await createOffPlanEnquiry(db, {
@@ -25757,16 +25895,20 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   const globalRoute = contextualRoute || intentMenuRoute(intentResult?.intent);
   const globalIntentConfidence = contextualRoute ? 1 : Number(intentResult?.confidence || 0);
   const routeExplicitListingStart = async () => {
-    const naturalDetailDraft = buildNaturalListingDetailDraft(cleanBody, draft) || {};
+    // The page's own message: only what the visitor typed is read (30 Nov 2026).
+    const website = parseWebsiteListingRequest(cleanBody);
+    const startText = website ? website.ownWords : cleanBody;
+    const naturalDetailDraft = website ? {} : (buildNaturalListingDetailDraft(cleanBody, draft) || {});
     const draftHints = {
-      ...extractSellerListingDraftHints(cleanBody, intentResult?.entities || {}),
-      ...naturalDetailDraft
+      ...extractSellerListingDraftHints(startText, intentResult?.entities || {}),
+      ...naturalDetailDraft,
+      ...(website ? websiteListingHints(website, cleanBody) : {})
     };
     const inferredListingType = draftHints.listing_type || inferListingTypeFromStartRequest(cleanBody, intentResult?.entities || {});
     const { listing_type: _listingTypeHint, ...draftHintPatch } = draftHints;
     placeListingStartArea(draftHintPatch);
-    const directPrice = parseListingPriceDraft(cleanBody);
-    const directBedroomDraft = parseBedroomDraft(cleanBody);
+    const directPrice = parseListingPriceDraft(startText);
+    const directBedroomDraft = parseBedroomDraft(startText);
     const mediaPatch = isListingPhotoMedia(runtime.mediaType, mediaUrl)
       ? await validateAndStoreListingPhotos({ phone, lang, draft, runtime, mediaUrl })
       : {
@@ -25907,7 +26049,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond('✅ You are now subscribed for makaug updates. Reply MENU to continue.', 'main_menu');
   }
 
-  if (isUgNlisLandVerificationIntent(cleanBody)) {
+  if (!answeringListing && isUgNlisLandVerificationIntent(cleanBody)) {
     await patchSessionData(phone, { ugnlis_official_info_requested_at: new Date().toISOString() });
     return respond(buildUgNlisAssistantReply({ language: lang, baseUrl: HOME_URL }), 'main_menu');
   }
@@ -25935,7 +26077,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond('', step);
   }
 
-  if (!explicitListingStart && isLandSafetyQuestion(cleanBody)) {
+  if (!explicitListingStart && !answeringListing && isLandSafetyQuestion(cleanBody)) {
     await patchSessionData(phone, {
       land_safety_requested_at: new Date().toISOString(),
       idle_resume_prompt: null
@@ -25943,7 +26085,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond(landSafetyReply(lang), 'main_menu');
   }
 
-  const trustKind = !explicitListingStart && !isEmployeeIntakeStep(step) && !['verify_otp', 'ask_phone', 'ask_id_number', 'ask_selfie', 'ask_terms'].includes(step)
+  const trustKind = !explicitListingStart && !answeringListing && !isEmployeeIntakeStep(step) && !['verify_otp', 'ask_phone', 'ask_id_number', 'ask_selfie', 'ask_terms'].includes(step)
     ? trustQuestionKind(cleanBody)
     : '';
   if (trustKind) {
@@ -26108,9 +26250,12 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     }
   }
 
+  // A hello, an "ok" or a "thank you" after a while is them picking up where
+  // they left off: they are asked the question again, not whether to carry on
+  // (30 Nov 2026).
   if (
     isIdleResumeDue(session)
-    && isGreetingText(cleanBody)
+    && (isGreetingText(cleanBody) || (!actionableStepReply && (isAffirmativeReply(cleanBody) || isCourtesyOnly(cleanBody))))
     && !['greeting', 'main_menu', 'submitted', 'choose_language'].includes(step)
     && !mediaUrl
     && !sharedLocation
@@ -27408,7 +27553,12 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     const compactDigits = cleanBody.replace(/[^0-9]/g, '');
     const fallbackPrice = compactDigits.length >= 5 ? parseInt(compactDigits, 10) : null;
     const price = directPrice || fallbackPrice;
-    if ((!price || price < 10000) && bedroomDraft && isDraftMissingValue(draft, 'bedrooms')) {
+    // Only a count of bedrooms is saved as bedrooms, and land has none
+    // (30 Nov 2026: "Kayabwe" at the price question of a plot was answered
+    // "Saved bedrooms").
+    if ((!price || price < 10000) && Object.keys(bedroomDraft).length
+      && !['land', 'commercial'].includes(normalizeInput(draft.listing_type))
+      && isDraftMissingValue(draft, 'bedrooms')) {
       await patchDraft(phone, bedroomDraft);
       const mergedDraft = { ...draft, ...bedroomDraft };
       const fastReply = fastListingProgressReply(lang, bedroomDraft, mergedDraft, 'Saved bedrooms');
@@ -30833,5 +30983,13 @@ module.exports.__test = {
   EMPLOYEE_BATCH_MEDIA_LIMIT,
   isTitleDetailsOnly,
   statedAreaWithoutDistrict,
-  setAsideAgentSubmissions
+  setAsideAgentSubmissions,
+  parseWebsiteListingRequest,
+  websiteListingHints,
+  websiteTemplateDraftRepair,
+  keycapChoiceToDigit,
+  isActionableStepReply,
+  listingStartReply,
+  isListingAnswer,
+  buildNaturalListingDetailDraft
 };

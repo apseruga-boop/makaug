@@ -48,8 +48,12 @@ assert(
   source.includes("bedroomDraft && isDraftMissingValue(draft, 'bedrooms')"),
   'Natural seller details must save bedrooms when the draft has null/empty bedrooms'
 );
+// The first message is read as the visitor wrote it; from the makaug.com
+// button, only the words they typed (whatsapp-website-listing-1130).
 assert(
-  source.includes('const directBedroomDraft = parseBedroomDraft(cleanBody)') && source.includes('...(directBedroomDraft || {})'),
+  source.includes('const startText = website ? website.ownWords : cleanBody;')
+    && source.includes('const directBedroomDraft = parseBedroomDraft(startText)')
+    && source.includes('...(directBedroomDraft || {})'),
   'Explicit listing-start routing must patch bedrooms from the first message before asking follow-up questions'
 );
 assert(
