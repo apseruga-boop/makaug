@@ -171,3 +171,38 @@ test('the built bundles carry the new client code', () => {
   assert.ok(read('assets/build/makaug-app.min.js').includes('agent_first_homes'));
   assert.ok(read('assets/build/makaug-app.min.js').includes('footer-link-rent-kampala'));
 });
+
+test('district and area pages link to the national sale and land hubs', () => {
+  const shell = '<div id="page-sale"><h1>x</h1><div id="sale-grid"></div></div><footer></footer>';
+  const location = locationForRouteSlug('kira-wakiso');
+  const meta = {
+    key: 'sale',
+    config: { label: 'For Sale', route: '/for-sale', subject: 'Houses and property for sale' },
+    location,
+    title: 'Houses and property for sale in Kira, Wakiso | makaug.com',
+    description: 'Browse houses and property for sale in Kira, Wakiso.',
+    h1: 'Houses and property for sale in Kira, Wakiso',
+    canonical: 'https://makaug.com/for-sale/kira-wakiso'
+  };
+  const { html } = render.renderCategorySeoHtml(shell, { meta, listings: [], snapshot: null, baseUrl: 'https://makaug.com/' });
+  assert.ok(html.includes('data-ssr-hub-links="1"'), 'area pages include the hub-link nav');
+  assert.ok(html.includes('href="/for-sale"') && html.includes('>Houses for Sale in Uganda</a>'), 'links to /for-sale');
+  assert.ok(html.includes('href="/land"') && html.includes('>Land for Sale in Uganda</a>'), 'links to /land');
+});
+
+test('the national /for-sale hub links to land for sale, not to itself', () => {
+  const shell = '<div id="page-sale"><h1>x</h1><div id="sale-grid"></div></div><footer></footer>';
+  const meta = {
+    key: 'sale',
+    config: { label: 'For Sale', route: '/for-sale', subject: 'Houses and property for sale' },
+    location: null,
+    title: 'Houses and Property for Sale in Uganda | makaug.com',
+    description: 'Houses for sale in Uganda: listings.',
+    h1: 'Houses for sale in Uganda',
+    canonical: 'https://makaug.com/for-sale'
+  };
+  const { html } = render.renderCategorySeoHtml(shell, { meta, listings: [], snapshot: null, baseUrl: 'https://makaug.com/' });
+  assert.ok(html.includes('href="/land"') && html.includes('>Land for Sale in Uganda</a>'), 'national sale hub links to /land');
+  const selfLinks = [...html.matchAll(/data-ssr-hub-link="sale"/g)];
+  assert.strictEqual(selfLinks.length, 0, 'national sale hub does not self-link in the hub nav');
+});

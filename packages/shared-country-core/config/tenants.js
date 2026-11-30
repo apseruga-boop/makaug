@@ -23,8 +23,8 @@ const TENANTS = Object.freeze({
     // Tenant config so Uganda's brand entity never leaks into another country.
     schemaOrg: Object.freeze({
       types: Object.freeze(["Organization", "RealEstateAgent"]),
-      name: "MakaUG",
-      alternateName: Object.freeze(["makaug.com", "MakaUG"]),
+      name: "makaug.com",
+      alternateName: Object.freeze(["MakaUG", "makaug"]),
       logoPath: "/assets/icons/makaug-mark.svg",
       areaServed: Object.freeze(["Kampala", "Wakiso", "Entebbe", "Mukono", "Uganda"]),
       parentOrganization: "WHISPERS GLOBAL LTD",

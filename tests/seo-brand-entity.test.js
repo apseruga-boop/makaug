@@ -35,8 +35,8 @@ test('Organization has the brand entity: name, alternate names, logo, sameAs, co
   const org = homepageGraph().find((node) => [].concat(node['@type']).includes('Organization'));
   assert.deepStrictEqual(org['@type'], ['Organization', 'RealEstateAgent']);
   assert.strictEqual(org['@id'], 'https://makaug.com/#organization');
-  assert.strictEqual(org.name, 'MakaUG');
-  assert.deepStrictEqual(org.alternateName, ['makaug.com', 'MakaUG']);
+  assert.strictEqual(org.name, 'makaug.com');
+  assert.deepStrictEqual(org.alternateName, ['MakaUG', 'makaug']);
   assert.strictEqual(org.url, 'https://makaug.com');
   assert.strictEqual(org.logo, 'https://makaug.com/assets/icons/makaug-mark.svg');
   assert.ok(fs.existsSync(path.join(root, 'assets/icons/makaug-mark.svg')), 'the logo file exists');
@@ -56,8 +56,8 @@ test('Organization has the brand entity: name, alternate names, logo, sameAs, co
 test('WebSite points at the Organization and keeps the search action', () => {
   const site = homepageGraph().find((node) => node['@type'] === 'WebSite');
   assert.strictEqual(site['@id'], 'https://makaug.com/#website');
-  assert.strictEqual(site.name, 'MakaUG');
-  assert.deepStrictEqual(site.alternateName, ['makaug.com', 'MakaUG']);
+  assert.strictEqual(site.name, 'makaug.com');
+  assert.deepStrictEqual(site.alternateName, ['MakaUG', 'makaug']);
   assert.deepStrictEqual(site.publisher, { '@id': 'https://makaug.com/#organization' });
   assert.match(site.potentialAction.target, /\/for-sale\?area=\{search_term_string\}/);
 });
@@ -73,7 +73,7 @@ test('public route schemas retain their nodes and one canonical MakaUG organizat
   assert.strictEqual(merged['@context'], 'https://schema.org');
   assert.strictEqual(merged['@graph'].filter((node) => node['@id'] === staleOrganization['@id']).length, 1);
   assert.deepStrictEqual(merged['@graph'].slice(1), [website, listing]);
-  assert.strictEqual(merged['@graph'][0].name, 'MakaUG');
+  assert.strictEqual(merged['@graph'][0].name, 'makaug.com');
   assert.deepStrictEqual(merged['@graph'][0]['@type'], ['Organization', 'RealEstateAgent']);
   assert.deepStrictEqual(merged['@graph'][0].sameAs, SAME_AS);
   assert.deepStrictEqual(mergePublicOrganizationSchema(merged), merged, 'repeated metadata patching does not duplicate the organization');
@@ -94,11 +94,12 @@ test('public pages without a route graph still receive the same brand schema', (
 
 test('the homepage title starts with the brand', () => {
   const server = read('server.js');
-  const match = server.match(/: 'makaug: ([^']+)',/);
+  const match = server.match(/: '(makaug\.com – [^']+)',/);
   assert.ok(match, 'the Uganda homepage title is set in server.js');
-  const title = `makaug: ${match[1]}`;
-  assert.strictEqual(title, 'makaug: Houses for Sale & Rent and Land in Uganda | makaug.com');
-  assert.ok(title.length <= 65, `title is ${title.length} chars`);
+  const title = match[1];
+  assert.strictEqual(title, 'makaug.com – Property for sale & rent in Uganda | Houses, Land, Rentals');
+  assert.ok(title.startsWith('makaug.com'), 'title leads with makaug.com');
+  assert.ok(title.length <= 80, `title is ${title.length} chars`);
 });
 
 test('a South Africa render has no makaug values', () => {
