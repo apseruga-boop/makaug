@@ -1,0 +1,936 @@
+-- 257: put Ronald's 30 Nov follow-up call-backs and this week's lists
+-- on his Get new agents / call backs screen.
+--
+-- Arthur, 30 Nov 2026 05:36 UK, approved in Ronald's Companion chat: set the
+-- backend up so Ronald can call these lists from his staff calling screen.
+-- Must be live before 07:00 UK today.
+--
+-- List 1 (follow-ups he already called, latest outcome interested or call
+-- back): retarget the latest done new_agents call_attempts row by setting
+-- callback_at and next_step. Eight people who said Hi on WhatsApp are due
+-- first at 10:00 Kampala (07:00 UK), then the rest from 10:01 Kampala in
+-- oldest-due order. The script is a reminder to sign up, with no film.
+-- Callbacks are first-class on the calling screen (they appear ahead of an
+-- own-list or outreach-list row for the same number). This does not invent
+-- call attempts and does not insert call_number_submissions.
+--
+-- List 2 (this week's outreach list, Monday 30 Nov to Friday 4 Dec):
+-- UPDATE Ronald's existing accepted outreach_list_numbers row to the planned
+-- list_day and list_order, or INSERT a new accepted row when the number is
+-- already in the database but not on any accepted list. Reserve numbers are
+-- not in this file and are held back. Day-scheduling uses list_day, which
+-- the calling screen already filters as list_day <= today.
+--
+-- Phone-call only. This file does not write to any SMS log, any WhatsApp
+-- table, or any send queue. Nothing is sent, texted or WhatsApped.
+--
+-- The repo is public: people are identified only by sha256(phone_key). This
+-- file has no phone numbers and no names. phone_key is resolved at apply
+-- time from existing people / contacts / leads / call history. A hash with
+-- no matching database row is recorded as not_found and skipped.
+--
+-- Do-not-contact, fee-exempt agents, and already-signed-up / approved
+-- agents are skipped. A non-Ugandan (international) number is skipped
+-- because the staff calling screen treats it as WhatsApp-only. A number
+-- already accepted on someone else's outreach list is skipped (unique
+-- index ux_outreach_list_numbers_accepted).
+--
+-- Rollback: scripts/rollback-257-ronald-30nov-lists.sql
+
+SET LOCAL lock_timeout = '8s';
+SET LOCAL statement_timeout = '120s';
+
+CREATE TABLE IF NOT EXISTS migration_257_ronald_lists_backup (
+  phone_hash TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  planned_list_day DATE,
+  planned_list_order INTEGER,
+  planned_callback_at TIMESTAMPTZ,
+  pre_skip TEXT,
+  phone_key TEXT,
+  attempt_id UUID,
+  old_callback_at TIMESTAMPTZ,
+  old_next_step TEXT,
+  outreach_id UUID,
+  old_list_day DATE,
+  old_list_order INTEGER,
+  inserted_outreach_id UUID,
+  skipped TEXT,
+  applied TEXT,
+  backed_up_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (phone_hash)
+);
+
+INSERT INTO migration_257_ronald_lists_backup (
+  phone_hash, kind, planned_list_day, planned_list_order, planned_callback_at, pre_skip
+)
+VALUES
+    ('0888a4906ac8e8dd4c482ca0adb20d35f8a81b29820ba6d6311cdd266fbffcf3', 'hi', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:00:00+03', NULL),
+    ('4373bef56e977bb5cf4ac06308452ec36fafee1bafacaabbb055698ba1d648d1', 'hi', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:00:01+03', NULL),
+    ('59e48346df9037a048bccba6baddc7e6bea400fc4d01da5ed1c9a786899f2c18', 'hi', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:00:02+03', NULL),
+    ('52d3e137ac717f67effad2af5b80d1540e63b049b64403373e4c7775452ba563', 'hi', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:00:03+03', NULL),
+    ('d2e01d9f47f0d2045f036edf0311ef22367d5a37d4085f3c916fe980cfe0f587', 'hi', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:00:04+03', NULL),
+    ('04ee156b2abc89c1400e93be0880424a1a64adfce7a497950763ad1d31d8ddfc', 'hi', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:00:05+03', NULL),
+    ('ca039c9450bda61f20f7b91f033f8816f180c3738890f84d8d2a65374bf4b23f', 'hi', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:00:06+03', NULL),
+    ('ad0f685c95d87583d7a041ddfdba7324ebe3a03bcd6c6bdfe68f8a78c889d223', 'hi', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:00:07+03', NULL),
+    ('028acfdebc705f4f9f7b1b15fa8c2ebee7136bbe36de280520e6159b18114f63', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:00+03', 'international'),
+    ('99aacc3c3e6fddd81776c67a86de1d8c56285613970e8f1ffa706dfcab6b318d', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:01+03', NULL),
+    ('15c2950eb708d6d062a6a07467855a37ab44aa410b1c985f01b37227f8b12396', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:02+03', NULL),
+    ('f15132f2dab793a97061d6a35a11608d2937420b363a51ef9fb10bd2ea27c978', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:03+03', NULL),
+    ('6d53c28202f107cefb924b3ea0498199bc9ae433d743d46efbbc43942abae2d1', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:04+03', NULL),
+    ('13e980dfe07ec4b5af8894f84f8e6c56c984d6c4ad3566c0bd875974ace6d91d', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:05+03', NULL),
+    ('163c65c45f17e316a6494f5ae9840717cc8faa2dcb3649becd5c36e94d00df1f', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:06+03', NULL),
+    ('ee1a351a4892c6e2d4cd83e0a2d6ab54d327dfd79d6016b785d65a568a702d0f', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:07+03', NULL),
+    ('e123639f1892086b76feedecdf62d74914e1b2cb900d3b26cae7396996986edb', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:08+03', NULL),
+    ('f4b04706e8f619e33886ebad06556f994f65759f6e1c96ac6a9f0f623488221b', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:09+03', NULL),
+    ('5274f94a0c0b0e197364eaf2ee69726426b13532e12abbb34f5dfd8fc27d41d1', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:10+03', NULL),
+    ('4f39cfb7a63282421871e5ab9c559c1d434e4df8ca0c7f843de004594cd25980', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:11+03', NULL),
+    ('079e3be5e74841c9772df08d755da1319c0deabf284bd42b5e63abb15d7d1ced', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:12+03', NULL),
+    ('7a72252953e8f60aa14616b18744d19fdf5011f4af1cf8c87018f6007a534ace', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:13+03', NULL),
+    ('f63a7f628e2e3ac6f8c700475b6ce0b2ece3ce8c3ca4f2e11bbcfb7c5963ead0', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:14+03', NULL),
+    ('e7d8195b1cd089e031d0e3aa720e7a8df7e12d8d9fc1e357b1b98667ea56109b', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:15+03', NULL),
+    ('112b1aeabd7dd4ce5bbe98bee9b83b68cdc33edc823e1e8fd578ea86f30e863f', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:16+03', NULL),
+    ('dc7579c557cc010e0409c1fee926fd99c46d594569ec1f6c9d1465a2a97d0677', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:17+03', NULL),
+    ('353d9fa496a6e7a775c4b508cb14f1d35bff839d6cd8b76deb03bc37b4be9c1c', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:18+03', NULL),
+    ('0ab5cbc1c3fb36484b3a34cd94368e89fa0b70a2aa4729ab6c2e2793ac9b326c', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:19+03', NULL),
+    ('4e1f8c6fb6d757b55a7370f7e0972aeb4b7e4a88610b7e8ba08339219d73261f', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:20+03', NULL),
+    ('ab246911796be95d9501f4ba8445e85746e000303bb918d9e1b74a0e90fc5a68', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:21+03', NULL),
+    ('69acdfed1042cd781783246766cdf73f8aaf8c2d5712fc1d6e44f251458251b1', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:22+03', NULL),
+    ('56b1fcdaf9cd1628d929ef66718d96c309b24c647dfe67e4cd48678c7ee91bfe', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:23+03', NULL),
+    ('55f60a40621820bdd4b219c3a8d2ef125f425f117adeb144abd51e030601d221', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:24+03', NULL),
+    ('b3d043e38a3458d0678f6779dafa8c876c7d88ccc0ee6906f00c03e4c945673c', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:25+03', NULL),
+    ('46cc2ea581fbac6d1bd7ee51834656888d3961ed4484f1256d4345f1688adca7', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:26+03', NULL),
+    ('6578ef5e52fc7d302f5a4dc1f0f3abfca5737593079feee53bb7f3a90e1e18ad', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:27+03', NULL),
+    ('40d491e9268a585eb8dafe61e02719c320bf85a9e17fed8d7342fb8b8d6e24af', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:28+03', NULL),
+    ('af348cabab73464b23d781fb8ec1061a793d518766c102eb830b678e17408fde', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:29+03', NULL),
+    ('2e66334ea80bdee4e08033b173176357ba421f4dd0316ced65918e1a3393b6a3', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:30+03', NULL),
+    ('288e542e4f1b6a897604e7060685498d2ceadb1e460485d9de5a1ccf4d5a7a76', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:31+03', NULL),
+    ('f82c6ed49fc598de96fbc6f35a888de40601ebd7f7131967ae47281114661221', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:32+03', NULL),
+    ('b31d4b7eb558641b01cd26c78be05484883fbdc90c2cca6249935a87b83e1132', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:33+03', NULL),
+    ('3809817d8a8d4011d70be006800b5caf303dd2f1b8d3a8dac70a8dbe9f9eb4cb', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:34+03', NULL),
+    ('8795aca527c40ffa4605381a24bf2236d1bdf380b05022632acc95af8702c49b', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:35+03', NULL),
+    ('a2fd42f57d4643880c997c73e58ca817c10930b623490fe6a7b30d35d163c4a2', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:36+03', NULL),
+    ('0b7480495abaa649c6c1bca0848f9ff698d7e099dba4244df22b623e3abb7bd7', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:37+03', NULL),
+    ('8da9cd58e46336457d742a41e03f864c9f3143517a96569b61bde8e3dd6aa808', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:38+03', NULL),
+    ('78947372a109c6da9b68e42a4c537ef8ef1d0dd2871347d90a2133b4e46f2346', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:39+03', NULL),
+    ('4d0e85900f65ef996fc656b4a3d7c12b6c0ff584db1580a7a571ceb55442e559', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:40+03', NULL),
+    ('291387abfaaac01573647b753aae1ec7d6e12d22c2096c14bb4c70d2bf2de1c7', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:41+03', NULL),
+    ('f897fcaed948d8e4bd7529c1ec0b6394b7ef98bd87cd1cf88e1bd0e69e3a7b4d', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:42+03', NULL),
+    ('67a0d864d4a8446ec6e4ad4d732b2a35e58f2a22127ff9f444c89e9e3a6e2934', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:43+03', NULL),
+    ('73627062cb9ddc02b432e4157a3536e8e449bb4f045ed4d1d0488ed028909d29', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:44+03', NULL),
+    ('20b5ab9e706c5b8d63916d59144305c64e4209c652d825395fdf2da6c64f8c4f', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:45+03', NULL),
+    ('c9917d344711aad9989b8340656fc44516307f71310a7ae0b67a862a8c77a601', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:46+03', NULL),
+    ('ff099726c8b00a5c62de8832720c52b0914b58113ba81eadfd3346fd15bc2cb5', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:47+03', NULL),
+    ('c7d338ac0d09a83664d6ad4659a0509759b9996d2f469289478de54a0cddbb01', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:48+03', NULL),
+    ('bc83e2dbbb382ae7691a7c816219183f34e3ec79a20691ec36a59c95a49eb41c', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:49+03', NULL),
+    ('d0ed868f6662d2d7d3d381394a3df82ccc714bd77051b95ce1934df790d26329', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:50+03', NULL),
+    ('ca35408f02024a3f1ee29ed8e902f6ba3f5633aee4afc2f925cabffb192c06e9', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:51+03', NULL),
+    ('30ef67e7dd0ed5659b715930995ef090d9cba1d4cb4ebda7735e3574142badd5', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:52+03', NULL),
+    ('ccb2d0da12585e6667a753f1b8ab1bd9e7f1ff6a77d14795dcbdd7612bf49a96', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:53+03', NULL),
+    ('5293bc4ae48803c25784cb19ce1c04f013046c80837a8ac09cab2eb20ebe9e5f', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:54+03', NULL),
+    ('4e7777c08a2c625d05f27feb53b93b73a680b6ef15df10a36b7a3d9c530e09f5', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:55+03', NULL),
+    ('110f391e5612b57d93db8f8f93e6dce77df6205a46a0c300d59a7346e4f001b5', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:56+03', NULL),
+    ('fbf774cbf83063f67a10d566a5ef007177c69a99af241962334f675c4117dc09', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:57+03', NULL),
+    ('15225277246b6258ee2feef10e889763309fde2e36d7ff66cf3cc97fdff4e470', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:58+03', NULL),
+    ('495a5672d8eebd68078a7282fecd161e5a4a27c89ea1b0375b3620efbe34ca29', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:01:59+03', NULL),
+    ('a1ff4d18fee9ad95436b617f68206661bd81062bce795990d1a5d598af92f239', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:00+03', NULL),
+    ('b66a4d080d8a13971cbaec59bdfd05008e30b685e302b12d7be189458964f6c3', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:01+03', NULL),
+    ('98902f6b9b81499bceb974a85f5982d3fc81b4847a251229b8e25ea66ccd30d4', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:02+03', NULL),
+    ('80f3c648fcae08c7fbc6199b25ae828f3bd7029af32d9958d0e54d5cf5170f9c', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:03+03', NULL),
+    ('c386f6d18890ab9267f0f4453b1b49aed93e6b06e97918e1ed84318623c2c5c6', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:04+03', NULL),
+    ('3d38e1358c2bfad3ccade152464b6be98307df7118de65c0c86343dc99c260de', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:05+03', NULL),
+    ('3b59a5d25d0b8d88691d673ba6fbdd4b5e6d5207d02539e1b6387b683764769d', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:06+03', NULL),
+    ('0dde819ea22980ce7d45c59a4c2070dc89364a253c73abd4db03b31ca0b62914', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:07+03', NULL),
+    ('af19fdd2247be69576c5b5df317f325fcc52cf56eb81f5e38785a331c5262c39', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:08+03', NULL),
+    ('599d15bba2cb97f91939e35c0fef29a0beb64b08186f4caa74e999240605a498', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:09+03', NULL),
+    ('cb4dd6def558c729db002985441d0c955b5383bf05134a7b3a3df17c7fa9c8b8', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:10+03', NULL),
+    ('fc75a2d069bd7164bda72444b4a6765de19d9f57fbeb36da2e2fddbbdd45b93a', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:11+03', NULL),
+    ('aede2cb9e9f5514b0c02642b0a9dcfc852276e481bba2275dd120a5452b9f10e', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:12+03', NULL),
+    ('5a70741dfb9de44c300abf4fba1823705b2efbd2cec971ec2e58479cce901c70', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:13+03', NULL),
+    ('968598c971950959576fbab9ba96d97eef09901497363ec6a754ef4e053d5b80', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:14+03', NULL),
+    ('a7ed1996cfb24abf9f1d1459ac3ad8e876fd08ac4bec99917784af7f127e20c2', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:15+03', NULL),
+    ('48568e4b176751a3f64403dbfacc91e942386fbd782fea1174c662ed24cad2b6', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:16+03', NULL),
+    ('2f396fef93273658b700c9ecab917149ea1681d38edc2369751c14443562e23d', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:17+03', NULL),
+    ('e6e126cab5e3d5ef52eacec873102ea13092ddfef0b9f05d494c33c077fde4b3', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:18+03', NULL),
+    ('cdb2302169eeb7cbd998ce4d0630658775dd08a88aa614e87e5058d5babadb7a', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:19+03', NULL),
+    ('e9776559630a76ac2f9853c40ecce1a9c7e990d322b76b7fcf547781a51ed0e6', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:20+03', NULL),
+    ('bb332df3d9d58bd7ec91703e6204a924b9e4311afb92e5d6f00f4c07fd9f2504', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:21+03', NULL),
+    ('5ddf913e8fbebc05dc912725be6b4cd1fb81317d774c7b01707e299004ccb045', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:22+03', NULL),
+    ('f53413b4a083a8c661d0c1d74f018f37e713f83b26164913a3a9063a258e9ea2', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:23+03', NULL),
+    ('b71734d223edf225eee9f10acd514e39a0aec2b929c80a94d04ce04388528a2b', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:24+03', NULL),
+    ('e2a9d16a4776c40dccbe5c42438c9fe65289d1b69dab01f41fe77652bd1803be', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:25+03', NULL),
+    ('5a9e18d55f6bf8e9ab77e0db104995afd6aa672ecba36ae57d6ebfe99557486d', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:26+03', NULL),
+    ('4b0e3a96c932d235dbb10e1fba31fe4f91c5764db527d0d008a0274292508fad', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:27+03', NULL),
+    ('fdc29c30fca1186f0e8d04dc2ecf6a44fa4e5f8691d40d6732cbd9cce4e5caa1', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:28+03', NULL),
+    ('5b3ae21c471481cd20e7ab2999696182eac270b70c751c5a38d9810d8805b4f7', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:29+03', NULL),
+    ('8e7c29f7e2d9091bb137740131e4a48eed1b48d4eb9fdaa81350d4f1691b5cc6', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:30+03', NULL),
+    ('eaa4b6306faf202ff310537939d52803f832530c5cd9e910032854e7420a6ace', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:31+03', NULL),
+    ('ba0eda46ef14221a84ea1fbab1bb14a17fea404e7a366f723b49c2b68aa17f4d', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:32+03', NULL),
+    ('757509d35f63bf5568c15db5a82c2e3810b223e942714ed2ea2ec062d95f2b99', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:33+03', NULL),
+    ('0842d21b58ac06a0135f5224bec00171a7491c3f0c16bc3a2becae46caa295d1', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:34+03', NULL),
+    ('a51ab6e30b2f26ad5473b44b22abbd0b94c49489690995b6046cb44e340fc84a', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:35+03', NULL),
+    ('f8a20cf1e3fcd84f55edd302687710aec2d70f967b2ec4fb60a520b27e1f5414', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:36+03', NULL),
+    ('e49282a389100a2d1f979b4d8f21a8e8751021433714b681764ecc94e02e5c46', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:37+03', NULL),
+    ('4833fcb5d3756621011f84fceb73c0b8fa1b0f17b7caf2ced44c31f2714f419c', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:38+03', NULL),
+    ('2ea5612ae012bfa0b2fe31e5f3703eda4de1d6cd94be80cfd634fe3f4e2b2f98', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:39+03', NULL),
+    ('1eaab88e7472787f81e616f002c95d5fcc272bb03b3a72c3ed5b272ddc128e1f', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:40+03', NULL),
+    ('6242db1c8d3a8dcc8808afa3796904d3076aef4a3429286a170051487cb51838', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:41+03', NULL),
+    ('48bd3014491556794864ac5a15eb0063288435f84ad1e151bec3908fbace3976', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:42+03', NULL),
+    ('abd693d9113322d78b2ff267a2ca23f409bd280b2c0f3beef910d45f43c55096', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:43+03', NULL),
+    ('4085be35db87688013d9998a97a45d102028af47c72f54bfd61b4a77017ccf8d', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:44+03', NULL),
+    ('72d4d94263f0759631c68e908a19744b2f5f826f43fd3ace008411f173371648', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:45+03', NULL),
+    ('0817b4fc9417aee664f59c241724b5c86a1acce1e995ac438fe00b965f10f045', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:46+03', NULL),
+    ('a5369db29fbb8f948193fc7c546b0e34ab67d2476b548b3d42c43da53e0fe6cd', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:47+03', NULL),
+    ('530478fc079eae0c80b761e6352e05c2cf865512f03f3120fe72b630c25af752', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:48+03', NULL),
+    ('98a713f1cbe813846cc92644b5f5685f55f2f1e3f00a162779eb5d76ad92d21d', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:49+03', NULL),
+    ('44e19f02a853098c37b8c3baa088563646502051f22a001edd22aba73a9c4154', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:50+03', NULL),
+    ('9c3f5fff742fe44f990115ef077641a9fb0b5bc920ebd8f7e252254a2903d2f4', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:51+03', NULL),
+    ('7809122c7c1b5a08cc0c77e9680abf381d19c15139beff287d2e7ab4f355aed4', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:52+03', NULL),
+    ('2cd2a5490facd62b876484e7a10fb1bb56e76024af45d5ae4e0edbed5d8a7aa6', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:53+03', NULL),
+    ('8f38eb72dcfb63b7b71507af8e03f66bd0e323162bd8bc6cbae500c9750f2374', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:54+03', NULL),
+    ('58c403627e0013f8ee455498e35340d721da8dd9f65572282a9c4a9d90736df4', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:55+03', NULL),
+    ('81ed19ac7361ab01f5778c8b7d93743a5cd59b63643b0e21d538205788b8c444', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:56+03', NULL),
+    ('23bea71078876588030adf8cebb638ec61e678b1f3b79644151b82270975634e', 'followup', NULL, NULL, TIMESTAMPTZ '2026-11-30 10:02:57+03', NULL),
+    ('09b481fed6ec1cee8b60f1b4fd03c5032bc24575c8bd147a41385bb2a6e91102', 'list_mon', DATE '2026-11-30', 1, NULL, NULL),
+    ('e971cd57cb24d096f59fe6377964537e6ac1b13528abdb28f25b60082ff9758e', 'list_mon', DATE '2026-11-30', 2, NULL, NULL),
+    ('88f415be1e6bf971fbe5b57a863d7322227e933acba3f1cd8c06ca027ad40bc3', 'list_mon', DATE '2026-11-30', 3, NULL, NULL),
+    ('28da8aacc7733b8c7b938ed10a44ad5352b0832a6e2999828da0e9c70b829748', 'list_mon', DATE '2026-11-30', 4, NULL, NULL),
+    ('c28a5050fc85f42d74d4927c5ba7f36f5c8d7d04cc27d5e296c2f8cedb4cc50c', 'list_mon', DATE '2026-11-30', 5, NULL, NULL),
+    ('fedbcdb6b8f1f12a438bf17a3a1fbe9b7b4bd9eee9c891608291aec7976aeaec', 'list_mon', DATE '2026-11-30', 6, NULL, NULL),
+    ('7d3777f279a9e6a2c4e529ee92975ce3bbfbde1cc1c5d870e5bc8c65152b3e4d', 'list_mon', DATE '2026-11-30', 7, NULL, NULL),
+    ('aa962211a33e3f2d48dc5162f24d329de534e768a74f18e154df64b69fc7e779', 'list_mon', DATE '2026-11-30', 8, NULL, NULL),
+    ('19b0e3009e50ec6dfba35aa0e9192310bb72768afc4c4314c6bec4025ef8f00b', 'list_mon', DATE '2026-11-30', 9, NULL, NULL),
+    ('53b16fceb52156c77e9c72582d4a91a3d944dff853fc55b05e151d7ca0f3ef82', 'list_mon', DATE '2026-11-30', 10, NULL, NULL),
+    ('e424ede9630e74e987c8141e5efe289ec56a4e6dfe75def7fff8e90b162b7935', 'list_mon', DATE '2026-11-30', 11, NULL, NULL),
+    ('95a0c2d9b1087c977ea7fefe2a4def06e0f38827eeeca9a106a3353550a309c4', 'list_mon', DATE '2026-11-30', 12, NULL, NULL),
+    ('73f476048b7c8134591ff9ace57515250f64993a9ee18b9d83b4c47b15884de2', 'list_mon', DATE '2026-11-30', 13, NULL, NULL),
+    ('9a3a6385e8272b0cda7b7e6ca573b10c0e71370c505f01dbb8c1ca71daac3b1d', 'list_mon', DATE '2026-11-30', 14, NULL, NULL),
+    ('3846739501323f14463b3238bcbcc3a93a8c1e9263819cd65a28538773cd3b62', 'list_mon', DATE '2026-11-30', 15, NULL, NULL),
+    ('d3231759e051ba785271d1c344ddc63e91a4cde20e36228b8a5b0f0dbbe43f28', 'list_mon', DATE '2026-11-30', 16, NULL, NULL),
+    ('7e8a2675c0b10decf98ca4b9fc4c1135ee5f8e9b05b94c37c3909e722a1a958a', 'list_mon', DATE '2026-11-30', 17, NULL, NULL),
+    ('6bdba35d69a323f10633c847e183207d0dfa3659b3340dd467203c079124cf91', 'list_mon', DATE '2026-11-30', 18, NULL, NULL),
+    ('5acefcce22bfea72d700123a23dfbf9ebac63d506a7515b9ceba13890065157c', 'list_mon', DATE '2026-11-30', 19, NULL, NULL),
+    ('d9cfa382353f95089bede2c623d50867cfc08d2c48ddc7af7f1cbcc7af65f3ce', 'list_mon', DATE '2026-11-30', 20, NULL, NULL),
+    ('adf0916f65ea4f04ac82e4bb924c542ea7a061ae601d84f3d87d84f393c7cbbb', 'list_mon', DATE '2026-11-30', 21, NULL, NULL),
+    ('15f8e806924f8f1e803bbca13d6a2559dea0d483678c0d4c53843ae90704a1bc', 'list_mon', DATE '2026-11-30', 22, NULL, NULL),
+    ('9a07b36701c2afcf60114f56c2bfefc04033298bbfad2b2abc275d3c6de52e0d', 'list_mon', DATE '2026-11-30', 23, NULL, NULL),
+    ('0c0d4c084978ac4c258d0de6b16e77b8166dfc108a1ffa382fdd6c04ca6ceb3a', 'list_mon', DATE '2026-11-30', 24, NULL, NULL),
+    ('142d036672e4d6e468296fef7acdf4dc115fb2167b35d7b95fdeb181a84a160c', 'list_mon', DATE '2026-11-30', 25, NULL, NULL),
+    ('db1614271e04b25c48666d54e08fa32592a8f69049b6c0a08aac4c780773814e', 'list_mon', DATE '2026-11-30', 26, NULL, NULL),
+    ('2c39cfae3a7ebc07862f4987da8b4de9b7cf959a293081454df96c105e318040', 'list_mon', DATE '2026-11-30', 27, NULL, NULL),
+    ('1cd4a9767a6e46ef19efc6938d09dc49fcb86e1ba0bb07b3432aa59eda3a65db', 'list_mon', DATE '2026-11-30', 28, NULL, NULL),
+    ('c5a07c9a87aa1232b810b09ac349157b0db69a868fb641f0f46378727f450faf', 'list_mon', DATE '2026-11-30', 29, NULL, NULL),
+    ('41cddc4ae14bd7f26d4950624526ed2bd29b64f461c059f8f7b249d50d654779', 'list_mon', DATE '2026-11-30', 30, NULL, NULL),
+    ('c40b1874e0c9eb3f2951af5fd6b4cb030a73a068cb932a92d603f6de00d38abd', 'list_mon', DATE '2026-11-30', 31, NULL, NULL),
+    ('749ff9cbcd9492f2caaab76a064f897a6e187509e54b9e743a40ffc51623b7ee', 'list_mon', DATE '2026-11-30', 32, NULL, NULL),
+    ('f2613aaa52dc6521777910bdce4b6319f63c6badd04b4e76b483d575c2590253', 'list_mon', DATE '2026-11-30', 33, NULL, NULL),
+    ('8c0584066520b6edd1111dd29ee73bf21149db3810c4355d6e3974e9d3588299', 'list_mon', DATE '2026-11-30', 34, NULL, NULL),
+    ('b129567839fcdc293744ff315f3f6b1c4ea27099e4e15adefcf3212f4d44ee93', 'list_mon', DATE '2026-11-30', 35, NULL, NULL),
+    ('813dbf634980a74c04b7c0174de4d9c091819b6bce4eac1d6ec9beadcdad2909', 'list_mon', DATE '2026-11-30', 36, NULL, NULL),
+    ('c414b0529dc4e9b6ad19bb70fe0f10fd53e8d938d0977bacf6deee3c20435289', 'list_mon', DATE '2026-11-30', 37, NULL, NULL),
+    ('94fdf76a8e1fe15e99e3c8499fef0774b6ea805cafd09e436cdfa0a938283dbf', 'list_mon', DATE '2026-11-30', 38, NULL, NULL),
+    ('210c836eb0d69e3db73432074423efa1d58a99cc7b48fe4992f674a5fdb81f87', 'list_mon', DATE '2026-11-30', 39, NULL, NULL),
+    ('2ff38bd22f8c2d9194e82a13cb452e0c4e8601c48af9988b0a2b224c02ec27b1', 'list_mon', DATE '2026-11-30', 40, NULL, NULL),
+    ('709f20d8a4dbeef7b5fa99eb58ccbe3fb8dc1421202d7f3267308b5f485cf33f', 'list_mon', DATE '2026-11-30', 41, NULL, NULL),
+    ('fe3e112150ca9de1c3482794568bb5b51ccf38245b827d56fcf5fda59ab1331e', 'list_mon', DATE '2026-11-30', 42, NULL, NULL),
+    ('efb2ea0b41dd47156d0468437a9278caf696e3305f95122164dcfad7bba82680', 'list_mon', DATE '2026-11-30', 43, NULL, NULL),
+    ('dd29a8667f5522d98bb81b4120c8496106dc21b1f188162f5e762f4f0b5d7cf2', 'list_mon', DATE '2026-11-30', 44, NULL, NULL),
+    ('cc9579016a139a69e4f856337bf5710a7aa370e58b006a557b8d34e0dc4282c7', 'list_mon', DATE '2026-11-30', 45, NULL, NULL),
+    ('678a8e2c3f3295f6b9f09879abf7eeb2a2fb94b24675c00162547a366688e79e', 'list_mon', DATE '2026-11-30', 46, NULL, NULL),
+    ('2fe6ec59058c153ea2b28a4478fbf8e793aea913d609f46d541c31221c4db6ef', 'list_mon', DATE '2026-11-30', 47, NULL, NULL),
+    ('dc689279dd718373b846308036d85cb1b013d1066acb00761fbd52a79224723d', 'list_mon', DATE '2026-11-30', 48, NULL, NULL),
+    ('74a0a741b53380ffc8ab80b0ce509199a2f2a9955e6450ae3fe6cec4b39d8179', 'list_mon', DATE '2026-11-30', 49, NULL, NULL),
+    ('600e15dfb7dd4f6edd3b7ab6a4d602576753d6e4f19d8a8821b621be414dde0e', 'list_mon', DATE '2026-11-30', 50, NULL, NULL),
+    ('6b8b74cf32142665d5c6245e9abe418a91b61a95f8bc04618f902826f473dd3a', 'list_mon', DATE '2026-11-30', 51, NULL, NULL),
+    ('7235e99417408b13b5f0d7b9ef1e6eec1dd60664a2f6c6eca0d42713e1d2f9d9', 'list_mon', DATE '2026-11-30', 52, NULL, NULL),
+    ('da2b070a85eabae3210bc3ca4934492f9f8c67ae1ddc9ab96d28f185c49a0a8a', 'list_mon', DATE '2026-11-30', 53, NULL, NULL),
+    ('0d013e011bcd1f4cab2ee8478ede8c6912df0ce763fb7caa140b781c5682822b', 'list_mon', DATE '2026-11-30', 54, NULL, NULL),
+    ('404b7235b2cf73630fa2635f869431c52215ffb6d24c460a1399cb52baa9e671', 'list_mon', DATE '2026-11-30', 55, NULL, NULL),
+    ('8e563b63ce29437606cd65d73166eb18ef67d9dc0e482433c6362ce68374e525', 'list_mon', DATE '2026-11-30', 56, NULL, NULL),
+    ('7a094b44ab5805e054cd6681940b2482aa2e792c1e538251d0b0c2b79e4691e7', 'list_mon', DATE '2026-11-30', 57, NULL, NULL),
+    ('9a47baaa4c044b389a6f6116890f2901dba39693b54f91f2d10b4d0d915329ae', 'list_mon', DATE '2026-11-30', 58, NULL, NULL),
+    ('4878378ae484c2ed4b9c6d8ba940c33d70266d72450dabe817df0e0497ba9c0c', 'list_mon', DATE '2026-11-30', 59, NULL, NULL),
+    ('803d4b2afb53aa4da565b426265ac8cb7a4d6b64893d20e3c588baea904d1a6f', 'list_mon', DATE '2026-11-30', 60, NULL, NULL),
+    ('e4d487ed716755c22ab925c0e83301e99eef9dda6a600101f1107a29d4938f02', 'list_mon', DATE '2026-11-30', 61, NULL, NULL),
+    ('fe4e4f7d01d7d8d2fdcaf245a8ddc6dd5f5b3a2bc48ff844643a2db8ed2a4dde', 'list_mon', DATE '2026-11-30', 62, NULL, NULL),
+    ('f67a999d68da696c15bc4a27a3d899800bbce60cdfdcf25da38fcfda5d0bde0b', 'list_mon', DATE '2026-11-30', 63, NULL, NULL),
+    ('14d95bb07a1266677c2c397003d96d8345f4001c31be82f8b2033495d921f262', 'list_mon', DATE '2026-11-30', 64, NULL, NULL),
+    ('b629da93e75592ea76717541768216084dde12fcaace71423cbf8583fba1d41d', 'list_mon', DATE '2026-11-30', 65, NULL, NULL),
+    ('4a6405d65f8be0331faee6d6a636d646efcde6723a4b684278be5203a3a6a0f3', 'list_mon', DATE '2026-11-30', 66, NULL, NULL),
+    ('e791db0f5877e31f206264d4b53fb58b1ba28c24226341b224e11e8d69f0d347', 'list_mon', DATE '2026-11-30', 67, NULL, NULL),
+    ('f93d4d8f04bf7729ad727b91df65883e036d7b2b84395c5d104b7a9b5c50881e', 'list_mon', DATE '2026-11-30', 68, NULL, NULL),
+    ('0c0a4eb39c56a04fd9f05c3ff7c73ac93ec12156a4d7f9651efc9a108616f2a7', 'list_mon', DATE '2026-11-30', 69, NULL, NULL),
+    ('a6cc1d5def602e49005a77ba5690eb446545632b857cefb59333d18707e1c9d2', 'list_mon', DATE '2026-11-30', 70, NULL, NULL),
+    ('64719de3adaedd512e2bae7334e56495d77c0ea7293be71e2f0a6e5c8d53c066', 'list_mon', DATE '2026-11-30', 71, NULL, NULL),
+    ('e942f4dc435713c06482c85e144d4c5ecc667fb8d1ce75a01fe5d001dbb195e2', 'list_mon', DATE '2026-11-30', 72, NULL, NULL),
+    ('0345e037b18a649d4c387db3facea05140f221eaa2c6a2a6ede701fafe3d5f85', 'list_mon', DATE '2026-11-30', 73, NULL, NULL),
+    ('9d5a584e7a540fbef4f92ae60ccd9b26338cb5ff2c3552a56c5855ccffcdb392', 'list_mon', DATE '2026-11-30', 74, NULL, NULL),
+    ('376be7de39be2896b3ae2a2b2b6daff75cb499c6995aa1d161bd3689ef19d18a', 'list_mon', DATE '2026-11-30', 75, NULL, NULL),
+    ('b7937a6f67374cd0121bb8885747b68a390f1ae5518d4f5ea7b06954a046ab5f', 'list_mon', DATE '2026-11-30', 76, NULL, NULL),
+    ('fd79e08f6f27c1bbbbbb334940c09013a26719734394b347442d7b7679483767', 'list_mon', DATE '2026-11-30', 77, NULL, NULL),
+    ('65a896451df73e584b957525f28344ed621e5621a8b693db4dd8e8f795fe2009', 'list_mon', DATE '2026-11-30', 78, NULL, NULL),
+    ('4434e0a0f9efcbe8ed4dd396f36939a764dd30971704b7ee393b717c70f71106', 'list_mon', DATE '2026-11-30', 79, NULL, NULL),
+    ('9c5d5cc126f36cf45af135ff155886a789f29a1b0ac7303639c8c6b0b6d0839c', 'list_mon', DATE '2026-11-30', 80, NULL, NULL),
+    ('a36bb45876a5c49445d8e25a82cdbe661a7e2f66434cd4c006f1283e8aa3c0cb', 'list_mon', DATE '2026-11-30', 81, NULL, NULL),
+    ('4984736c8da4a7561d68a08f9b86f68a6d8cc4c94d1d6543cd3051d6043fc55e', 'list_mon', DATE '2026-11-30', 82, NULL, NULL),
+    ('5c743583137e91916982e3df9a4a790f80a89844da7a78acb247c7915cd7a79e', 'list_mon', DATE '2026-11-30', 83, NULL, NULL),
+    ('200af49e72df61c4027567c986dc2c9042103e3e79ad9aa028f95a46c568bea8', 'list_mon', DATE '2026-11-30', 84, NULL, NULL),
+    ('d771cd01f31a3f02c7c770c41af073ff8e729220fa86dd69fb118e4ff8a0fab9', 'list_mon', DATE '2026-11-30', 85, NULL, NULL),
+    ('1ed895199e2dfc0f8264344da3392687faf86a7ce521f5e4965f54f04477453e', 'list_mon', DATE '2026-11-30', 86, NULL, NULL),
+    ('3e1823b8dd23cee2c377e4a58b9c50f467acf2deeb349cc87aff61420290bdc2', 'list_mon', DATE '2026-11-30', 87, NULL, NULL),
+    ('7cbb4a51a7ab024b0ace78bef03f362516ec338a2db55d8886bf0e9c4138622d', 'list_mon', DATE '2026-11-30', 88, NULL, NULL),
+    ('eb2c1e78b0e829af8c34a1ec0f2118d50d74e2ccefa8fc7c6d7d11a27264a26c', 'list_mon', DATE '2026-11-30', 89, NULL, NULL),
+    ('dc4050a83513cb9e23e396b8fa60428f01510654f28b0ec8acf73ea01cfff718', 'list_mon', DATE '2026-11-30', 90, NULL, NULL),
+    ('0cdce81bb612b92d08f47cf8fa701136e0618c5ad017298a49a152fc814322ba', 'list_mon', DATE '2026-11-30', 91, NULL, NULL),
+    ('1fe491c7c6113f47edc375612db13be99593b7adb1f67ec72569564d2597fc63', 'list_mon', DATE '2026-11-30', 92, NULL, NULL),
+    ('19150ef8fbd3d2a95838dc6c8b72ef287d2e84aebc3d2697215a4d8b60a0ae45', 'list_mon', DATE '2026-11-30', 93, NULL, NULL),
+    ('4f11e8831e40a8dce2816ac20f358bc6273cc29608c09b2feca985413b8f9206', 'list_mon', DATE '2026-11-30', 94, NULL, NULL),
+    ('b29a30596af1c9b48ae5c51a7a7b27d7f4b79851fc7d145fa9c92cd26bc89ebc', 'list_mon', DATE '2026-11-30', 95, NULL, NULL),
+    ('9b724d467a026e7e13d9017e5845ce62d564d10f7fc3b346b448c06312de675c', 'list_mon', DATE '2026-11-30', 96, NULL, NULL),
+    ('586c87de550477bd1c1ee813d24d728bf7e58128ef7ab9f765c4d650d261581a', 'list_mon', DATE '2026-11-30', 97, NULL, NULL),
+    ('1a720a5d176a967638d59238bf54dbf6d0cfa4d8009817c0492c50537d534063', 'list_mon', DATE '2026-11-30', 98, NULL, NULL),
+    ('d1a1df60b0e16303418737633fefcc72e1e8c472b356c9c09343dd48629bc0fb', 'list_mon', DATE '2026-11-30', 99, NULL, NULL),
+    ('0fff2be01a1d485c32a0182036b3a9df0d84593377dd1c36ebb7d23ad0e64b73', 'list_mon', DATE '2026-11-30', 100, NULL, NULL),
+    ('be19bea61b87ea58bb22d5679c136a71e6a45cddda130c4bda8d05d58039a089', 'list_tue', DATE '2026-12-01', 1, NULL, NULL),
+    ('acf164e4e76d2fde59a0fbff6f6a7e5d4d72c9e924495ba7d76baea3c5361dd5', 'list_tue', DATE '2026-12-01', 2, NULL, NULL),
+    ('c937c821fc5c7adaa23767990e489bfb6ffed624640ef11f354a26378ff21c3f', 'list_tue', DATE '2026-12-01', 3, NULL, NULL),
+    ('a7ae865639dbcf84a34f68e519cd863776d4daea8de2d70d2d8aff377e200078', 'list_tue', DATE '2026-12-01', 4, NULL, NULL),
+    ('f4d2c32c09c0c6808ac4b440eb7f2ee785cc345766319f47693dad045c059d72', 'list_tue', DATE '2026-12-01', 5, NULL, NULL),
+    ('5bdfc4a1b76b67e8f5e3a62964807b6b7024ca21c308b34f00cbe6d0ff6c7a03', 'list_tue', DATE '2026-12-01', 6, NULL, NULL),
+    ('37560c8d969b694abfe752b58e4d75b443c445bf10fd88d949c3f3a77b1f5e68', 'list_tue', DATE '2026-12-01', 7, NULL, NULL),
+    ('5931af3762cf35f0564c4273ab31832589f94aea7798d1bfd95808355b55a51d', 'list_tue', DATE '2026-12-01', 8, NULL, NULL),
+    ('b205410e1dcc6e56d13b04e95ad0330e2986b1d222e3f87e3a2476fd7c4521d2', 'list_tue', DATE '2026-12-01', 9, NULL, NULL),
+    ('fb6a1b62a5148990a8f4c2f9e1f4ca3990381b7f400324ae2d4a66e694bec19c', 'list_tue', DATE '2026-12-01', 10, NULL, NULL),
+    ('d56a4a434bd5e7a691622220b2d9a20f90d0aa3aefa1f162f044c6ffb59e9f24', 'list_tue', DATE '2026-12-01', 11, NULL, NULL),
+    ('57459a85f833a619046d54a192d5b497b67238e64f8d049eb853a7003e7d1c56', 'list_tue', DATE '2026-12-01', 12, NULL, NULL),
+    ('dcbae4dfbfef6fa27154afce5116c72e45a2ca1b15980e2b23b8a1486129316e', 'list_tue', DATE '2026-12-01', 13, NULL, NULL),
+    ('49903a02b5afb193d2e97c971b23681705f648b9e2e5081d5852fef0552ed479', 'list_tue', DATE '2026-12-01', 14, NULL, NULL),
+    ('59f95e5a2307057819369539679ce57bdf897eb869a3a78d389fbf63537d37c2', 'list_tue', DATE '2026-12-01', 15, NULL, NULL),
+    ('3f09a13a8c3de15e236ba55b003a14ba771d3a13420981f5cc09dc00ef087e9d', 'list_tue', DATE '2026-12-01', 16, NULL, NULL),
+    ('b0a2211826da1289341b73120e77906810258705e52574e0460fcd91fc5afe75', 'list_tue', DATE '2026-12-01', 17, NULL, NULL),
+    ('ebbd4db9cf4bc323a5969f259f5b7a6ea31c9398e1be2be817179c1cfee5f8c9', 'list_tue', DATE '2026-12-01', 18, NULL, NULL),
+    ('118fa954ab4d0724ad5315a964d0edfb933b284241dd94649df7b92e3a62513c', 'list_tue', DATE '2026-12-01', 19, NULL, NULL),
+    ('98ecca6022604a32d96ec0a16bb252f5fe6293ceae03ac4ddc8c152eeb09968a', 'list_tue', DATE '2026-12-01', 20, NULL, NULL),
+    ('5b7f7cbaff363d569a0920c27dcf68b44e88a80a51a4c6d2e99bdee9c3a5f9e6', 'list_tue', DATE '2026-12-01', 21, NULL, NULL),
+    ('86c15615a67e02ddbe250853df1c2061a8d95f6f50d03bfe39fe7a600a4b6db6', 'list_tue', DATE '2026-12-01', 22, NULL, NULL),
+    ('dc2c12acd56a43416e2bc4472bb8c409b316b15a921ccc2d3c7793f1f379584a', 'list_tue', DATE '2026-12-01', 23, NULL, NULL),
+    ('b422ac06ad56947d24b8acc41b029759fcb19860235fa61cb05304ee77339c9b', 'list_tue', DATE '2026-12-01', 24, NULL, NULL),
+    ('a85f93a99fb3d57560f1f81129acda832864205d7224ca7dee3ebcef5817dc15', 'list_tue', DATE '2026-12-01', 25, NULL, NULL),
+    ('53717686e670e0d79ce0c224153d0292c98598e28334e0a6a351864688cfdf58', 'list_tue', DATE '2026-12-01', 26, NULL, NULL),
+    ('d3e0a6e3357986d6c69e1adfcfb4d7814a5e004a50f3c0b2ca98d1c4ce6aabe5', 'list_tue', DATE '2026-12-01', 27, NULL, NULL),
+    ('bd8bd1baba1b23a9ed59cd85c248a68cf6124f3c40c7b9c458d2f43feb39eac0', 'list_tue', DATE '2026-12-01', 28, NULL, NULL),
+    ('2180815c5ada0f2c110635def1469e0ccc10e6802e8ef2639fd271d6ca209bfb', 'list_tue', DATE '2026-12-01', 29, NULL, NULL),
+    ('d405f33aa4579526fa9ca026652217013254d724581151157292a733c78ec186', 'list_tue', DATE '2026-12-01', 30, NULL, NULL),
+    ('2d7f23a8b1ded9ad35b88268ea5a450069e2cef86f61ae58f13b1b77b361772f', 'list_tue', DATE '2026-12-01', 31, NULL, NULL),
+    ('814e5c6ca2289f297c5ae86ca0c5b37dd444b52ee1515aa10fa93fff102a7e9d', 'list_tue', DATE '2026-12-01', 32, NULL, NULL),
+    ('c7c060563a785a9d287f7538d1fd447042117f49579e5d288287d2dfe7921eb9', 'list_tue', DATE '2026-12-01', 33, NULL, NULL),
+    ('5031dcfc015f22f2c1ac38a3cdbfa63dac5de57ae0457db26f05989c8f4498b4', 'list_tue', DATE '2026-12-01', 34, NULL, NULL),
+    ('db4fa7d4a307a608bb13cfd547e7edfeeceeadf18f426a200314bc7d4b85319e', 'list_tue', DATE '2026-12-01', 35, NULL, NULL),
+    ('83df9df10f76c3ff8fdf77eca50425cf646ab2044e2bafcc809ba9df8a99261d', 'list_tue', DATE '2026-12-01', 36, NULL, NULL),
+    ('4b203fd50baa4de359d1e8f0b4b08ff4a8806a065437a0167d694088779fe494', 'list_tue', DATE '2026-12-01', 37, NULL, NULL),
+    ('dff9d702f1094292273fbc8c0eaa9bcbe4792edc91c2923473e78cc059bad12c', 'list_tue', DATE '2026-12-01', 38, NULL, NULL),
+    ('97cc9de8d0e09f0299db342304a1c2d9eb967b21d57c60fe09edd0d06b26dc85', 'list_tue', DATE '2026-12-01', 39, NULL, NULL),
+    ('51b2d26d8c9c506b6c49e574cda41f0feb3a84a98250b1e3b34ced047bf49b1a', 'list_tue', DATE '2026-12-01', 40, NULL, NULL),
+    ('b2e5c286545096ed6108b49066caf7d520428642f601d784becbb3ccb540430f', 'list_tue', DATE '2026-12-01', 41, NULL, NULL),
+    ('f9e5693d824587f172ecc5d6480e317483958da66edc5c1050344ca90bbcf6ec', 'list_tue', DATE '2026-12-01', 42, NULL, NULL),
+    ('baac04213f7296739d76c929d941e3258a6c1716f0e1773fcb6a39f9c584b6f6', 'list_tue', DATE '2026-12-01', 43, NULL, NULL),
+    ('6109e6bd1fced82a377d13f710362246e9f60ee509fa5986a5c30f88e73ab4e6', 'list_tue', DATE '2026-12-01', 44, NULL, NULL),
+    ('9f9de7db9a2ab55f485184f2887c6e8ebb6dbbbee75d7fe6a15daba7250c7159', 'list_tue', DATE '2026-12-01', 45, NULL, NULL),
+    ('40c61479f6687e00d25c1eb71618ee6a31ceb444e710a8ced9cac25f10a9a6bb', 'list_tue', DATE '2026-12-01', 46, NULL, NULL),
+    ('e1067bef929f202910a5a5494d839516349b236e5e72db4fae230c06234a27de', 'list_tue', DATE '2026-12-01', 47, NULL, NULL),
+    ('2948817e14f1239fa9a4a94d1f7605d946c9b06b95c0a09fd90e0c985845ad5d', 'list_tue', DATE '2026-12-01', 48, NULL, NULL),
+    ('2607327cd5a80acbd6e70e38e34ef8c9c13b0a02ff166e58ac79d22e8d2a5f97', 'list_tue', DATE '2026-12-01', 49, NULL, NULL),
+    ('ea4fbd5bd5114665b12b6d63de43b32b949bb6da2f33805c853d4c40cf6fe406', 'list_tue', DATE '2026-12-01', 50, NULL, NULL),
+    ('29dce50428e165111d59d1f19b52d0a59685fbfbaccd1d1760c8fbcd8bea77f0', 'list_tue', DATE '2026-12-01', 51, NULL, NULL),
+    ('9351342cdc2ecdbdd9b14d0f4ded55d05fe1e00131258df24b2187a27ea56462', 'list_tue', DATE '2026-12-01', 52, NULL, NULL),
+    ('afdbe89a409b515dc772003034a6d11d2b990218c0d3f7be2f7822390081e174', 'list_tue', DATE '2026-12-01', 53, NULL, NULL),
+    ('d9c4431df7921c099d930c2db8cbf0846344e40dfaab2b5ae70f71429db0b363', 'list_tue', DATE '2026-12-01', 54, NULL, NULL),
+    ('af4a8767d694985b32eee9d4e4071431309b5387dbf67ef93c97dc2cdaaef183', 'list_tue', DATE '2026-12-01', 55, NULL, NULL),
+    ('e8178e38f65613264495ff0754e5254fa13c8cb96b861f951a2e92db5652ad9a', 'list_tue', DATE '2026-12-01', 56, NULL, NULL),
+    ('29f91255cde723e2561ab8716ffb262327ce6b3f2690627903a2ed7ec63e8095', 'list_tue', DATE '2026-12-01', 57, NULL, NULL),
+    ('525136014ecdfd5056bac1fe2da13d169d53d148cee36066372ab6fbc92633b5', 'list_tue', DATE '2026-12-01', 58, NULL, NULL),
+    ('b791f93e7e25127405d56a36ef8443d3222f39c7887ed198171b3ddec7ef78cd', 'list_tue', DATE '2026-12-01', 59, NULL, NULL),
+    ('bdc780024f0eb2b0fd2d9269c47f321d922392a97ce64cfdcb081d3adc01e056', 'list_tue', DATE '2026-12-01', 60, NULL, NULL),
+    ('0ab5152f8680b49b6d67595429f6edb446ee544457fbd4c15fabfd4f1dee84b8', 'list_tue', DATE '2026-12-01', 61, NULL, NULL),
+    ('df7d1636e8f4769e0154af5837d83f5ba4f0040f343449f6c87be9fe9b5451c1', 'list_tue', DATE '2026-12-01', 62, NULL, NULL),
+    ('2fbfacaf974ed89cf8d4c245a4e48333c09c23630b1cf998964950b2959c129f', 'list_tue', DATE '2026-12-01', 63, NULL, NULL),
+    ('98535923ea05e13455387b83cc110e6e8bf0beb78f8779a05195c79e55669aee', 'list_tue', DATE '2026-12-01', 64, NULL, NULL),
+    ('714d9a3d6747616e039e2e51c30d026fb6ca7cf6dece45de1605bcd262d35880', 'list_tue', DATE '2026-12-01', 65, NULL, NULL),
+    ('7794eaad9c5593129e96f32fbf01f93d88c785ccbd9c095b771c1d967683397d', 'list_tue', DATE '2026-12-01', 66, NULL, NULL),
+    ('5dd19fec99049d398fe66250e4eec63b4366eb54ce67059740fb2f9af7107ffa', 'list_tue', DATE '2026-12-01', 67, NULL, NULL),
+    ('3155c8fdd084876e04a7d83574f79d4bb530f34432bd85c22d8531426960e250', 'list_tue', DATE '2026-12-01', 68, NULL, NULL),
+    ('0a47b63e4cbd6f8fdce079a0dd4f4d25c00120c9d180353b12d24da83347aa7e', 'list_tue', DATE '2026-12-01', 69, NULL, NULL),
+    ('8a08630cb1b8f59678ab411676edccff31f22f1d93d85c6b1215daac44eedef1', 'list_tue', DATE '2026-12-01', 70, NULL, NULL),
+    ('ac7ca22379419282972fe7c023968bf9efed61f79d8b9afeb799acd3ca4a2c11', 'list_tue', DATE '2026-12-01', 71, NULL, NULL),
+    ('a4de12b2c42639b1b93e24bc6e7a3a99939b6921ad536a5ff4cf204f46481c10', 'list_tue', DATE '2026-12-01', 72, NULL, NULL),
+    ('192d7e3aa50aa46735db6eb10b443bbdcd3b1b342e5040b5d02d3fe913d72d92', 'list_tue', DATE '2026-12-01', 73, NULL, NULL),
+    ('0fa6d12a2c3b0b091db35e2bd0a0647e5874ac4d8e685f011472454966997603', 'list_tue', DATE '2026-12-01', 74, NULL, NULL),
+    ('a80e412b66e32b430479a22e25635ecc04475f2c25dc43981e4a3e7b8ede6f1d', 'list_tue', DATE '2026-12-01', 75, NULL, NULL),
+    ('a89022ecb63ff9b1e5b8cccf083e9818f0deeef4875e02bc9548413e836b9646', 'list_tue', DATE '2026-12-01', 76, NULL, NULL),
+    ('089b9bbe34a8bf09cd72b8885dc28c93f60c25b5fe013ada3d6df49277bba750', 'list_tue', DATE '2026-12-01', 77, NULL, NULL),
+    ('ec3af25027e553b2ea19b567f47eaa5908a846a51883d972b1b96b289f25b453', 'list_tue', DATE '2026-12-01', 78, NULL, NULL),
+    ('108a93d561c6348898508101e22ade47046d41dede933cbfab5fa3d98079810a', 'list_tue', DATE '2026-12-01', 79, NULL, NULL),
+    ('4cf58c8b5ffb2c663125258a5278bd52ae100555f7d8464cf65c197eeef6b470', 'list_tue', DATE '2026-12-01', 80, NULL, NULL),
+    ('8598dfb97bb020796533bd140d69d2b90bd307a7361db891b1a3aaad8b1c0691', 'list_tue', DATE '2026-12-01', 81, NULL, NULL),
+    ('afe697bc765225ffa5a76752751d157d20d1cd117547ff666eb1c2b15b3577e5', 'list_tue', DATE '2026-12-01', 82, NULL, NULL),
+    ('8fce32a8c5c342b7acfd02b51abd6b0996e84396b54e187af48724ec88b22052', 'list_tue', DATE '2026-12-01', 83, NULL, NULL),
+    ('e9162ae4de5544df4e681639dc5ab9654d73e7d818ac7649c86aafce0c29032a', 'list_tue', DATE '2026-12-01', 84, NULL, NULL),
+    ('cb7a71c01d45fc38cf6afa5c94e96624b1159754b6c4c68dde774b563ff90dc0', 'list_tue', DATE '2026-12-01', 85, NULL, NULL),
+    ('970bab21ce9e66f94afafaf4c0f874993150b27a7164c6eaf8a4b743a5e6bec4', 'list_tue', DATE '2026-12-01', 86, NULL, NULL),
+    ('06e5a43353a8863e267185b2e6c8a888d576b0175c8dc70e1584718178a2cf1e', 'list_tue', DATE '2026-12-01', 87, NULL, NULL),
+    ('75235d993c402d5406ee823dea607c9cc7241366a2367eb22645d91fafb18cb4', 'list_tue', DATE '2026-12-01', 88, NULL, NULL),
+    ('f19e26c4e553af22f8979f6e6731cbd11c2cc645a14f154c77e3e81ec81bffee', 'list_tue', DATE '2026-12-01', 89, NULL, NULL),
+    ('1a0b2e008cf26b25ad6e17c141f9f7fc64b9778e0273af18771dcead37935453', 'list_tue', DATE '2026-12-01', 90, NULL, NULL),
+    ('4a25d6222e6b2b71f4d5ec33c99f620d6137ce60d0aae747b1585a272c02eba3', 'list_tue', DATE '2026-12-01', 91, NULL, NULL),
+    ('bc41dce6a0e3e3c50b47c8f8466e9fc6b10847efd36d878a022ce38965ef0773', 'list_tue', DATE '2026-12-01', 92, NULL, NULL),
+    ('445d6239bad706c60f418e7b7ccf3eea211b0e8554d12651be19bb954b1ef673', 'list_tue', DATE '2026-12-01', 93, NULL, NULL),
+    ('0cf46d40ab6f84b0059f91e0d23a0f624d50fb3249f43fccfcfc098c5e7a97c2', 'list_tue', DATE '2026-12-01', 94, NULL, NULL),
+    ('df78c8794d743ad893f865f6ed45d591ada4dce8966b9df1bc8047bda91ef057', 'list_tue', DATE '2026-12-01', 95, NULL, NULL),
+    ('921a7bf67673ddb746344a363c986f16b3c0033e197b1510d5126cd434cdc31b', 'list_tue', DATE '2026-12-01', 96, NULL, NULL),
+    ('f393190715cd7e14f95a7b3be75cfa0bfb2d07278d232549285b5767697ef25c', 'list_tue', DATE '2026-12-01', 97, NULL, NULL),
+    ('2f36951faf33a500cc4b3ced0d453f273b8610d5b5cffc311620e76c8aca99ac', 'list_tue', DATE '2026-12-01', 98, NULL, NULL),
+    ('8143e4141bff11c092c2a4eda62becafdd72adbfb9f3d00b16540d191edc3e43', 'list_tue', DATE '2026-12-01', 99, NULL, NULL),
+    ('445c8e2da3b07c1146c323486ed0b37c0d16010603e4bb21e9c2a1b12879a1c6', 'list_tue', DATE '2026-12-01', 100, NULL, NULL),
+    ('f52c9174f1f00d58cb4d1400b544535c6735ff4fc42a0eace6b6203b4449d16b', 'list_wed', DATE '2026-12-02', 1, NULL, NULL),
+    ('99db4d27dd957b1b7e2f94307bd5f140e6a13c0cb2fd3c4c5992f6d633f6a97a', 'list_wed', DATE '2026-12-02', 2, NULL, NULL),
+    ('3ccebcb783740e98c404f7a4081054b705975d8e534abf4acbdf9144fcb14ed5', 'list_wed', DATE '2026-12-02', 3, NULL, NULL),
+    ('b92c04d30aed3ade93b99e5e66037c644fdac14abceb3b7676705f18d59cab7d', 'list_wed', DATE '2026-12-02', 4, NULL, NULL),
+    ('1f5525faf78a629c222db7f71f9e3a78dd04e80f680470076976313a6fe6995a', 'list_wed', DATE '2026-12-02', 5, NULL, NULL),
+    ('6858bc4883a292e1066df413ef06753db06f61603669d39aabab75e5a9d68201', 'list_wed', DATE '2026-12-02', 6, NULL, NULL),
+    ('14452a57e706603056e03ff1f1670a787f4ad1b2ab9638a2d6eda22b263901ed', 'list_wed', DATE '2026-12-02', 7, NULL, NULL),
+    ('7b7eba19bc2e5b6943b85d2a4776323807894a11134feab558e7ce9f7b5e19d9', 'list_wed', DATE '2026-12-02', 8, NULL, NULL),
+    ('702c78894bb15058dddd96bfaa784ac39fdf523eb158eaa4920883f619bd2d54', 'list_wed', DATE '2026-12-02', 9, NULL, NULL),
+    ('fa4c0ceaa27f8cf4f912c690e670a1b8d11f25a9f1224901cc71b29278ced703', 'list_wed', DATE '2026-12-02', 10, NULL, NULL),
+    ('9b4eb0033de3ce5f3f1e12ee21a40e26a99617533537d87b21465fa85705fe7e', 'list_wed', DATE '2026-12-02', 11, NULL, NULL),
+    ('4a1141b9f32986caf07396c266b0f560a72a1152764d317c7c07e37b5d874247', 'list_wed', DATE '2026-12-02', 12, NULL, NULL),
+    ('a2a443ffc4cd33ee26da12239ab96b1a9981c0c588ae86b14c97c284821381ee', 'list_wed', DATE '2026-12-02', 13, NULL, NULL),
+    ('0104506e643be151329047b7410efe8cb01ac007f789c00a718e7352ead2abae', 'list_wed', DATE '2026-12-02', 14, NULL, NULL),
+    ('8740fedfaa5051d0f367881895ac3b250b5c27c441af5093146ec4e285f9c793', 'list_wed', DATE '2026-12-02', 15, NULL, NULL),
+    ('882ec2e8eb184ef3c0790f7ce2ceb4101f19a3bfc907055914a8fe3d41e26200', 'list_wed', DATE '2026-12-02', 16, NULL, NULL),
+    ('2d1db49d0b3f7ab5c7351e94208f11f93cb6e4c3c05a3eaf0eeee604b9b9e71d', 'list_wed', DATE '2026-12-02', 17, NULL, NULL),
+    ('78206a53faab945e0f4495b7b11b013e247d344dbef45b0bb15397fc00e25130', 'list_wed', DATE '2026-12-02', 18, NULL, NULL),
+    ('7276f662e93fb377a0fcd3bd1bfc883829c31f51f4cc665f573652248757b4a9', 'list_wed', DATE '2026-12-02', 19, NULL, NULL),
+    ('4ea3449d421af43f747825555ee6251e52c00bc14c5778016ec28f077457e655', 'list_wed', DATE '2026-12-02', 20, NULL, NULL),
+    ('4f17437c9e97b28b91bd46ee7aad28024f303b26e0fe2acee0298842ea2ff3d2', 'list_wed', DATE '2026-12-02', 21, NULL, NULL),
+    ('5908b6ea2f37c36b61562811818733ab22091510eedd90383062212601732510', 'list_wed', DATE '2026-12-02', 22, NULL, NULL),
+    ('6057e144d5364e72ae975253c59552750f580e976be1ba551468249f78150a96', 'list_wed', DATE '2026-12-02', 23, NULL, NULL),
+    ('5ed50b4ae83f3aaae74094864f92a1b9cb372e1d64a6767076c335058fd016d0', 'list_wed', DATE '2026-12-02', 24, NULL, NULL),
+    ('d5bc0a4faead642dadfe7256d98a0661b5d8d66143698a12a096520168a52ee0', 'list_wed', DATE '2026-12-02', 25, NULL, NULL),
+    ('9f1e2145565d57cd4fd128a5d9d3037df0e89cf66be41eb3ee8db46c0b57516b', 'list_wed', DATE '2026-12-02', 26, NULL, NULL),
+    ('c5abf68aecd84478764d3bab1b03994247c99ee2156694e609e93d9d83d60ae1', 'list_wed', DATE '2026-12-02', 27, NULL, NULL),
+    ('b7c8a25088ec2b343dfe6cf68f154f68ccf808c176b2f94a2fccdc586f50174b', 'list_wed', DATE '2026-12-02', 28, NULL, NULL),
+    ('2a39b8fb34823e2398da252253eadee9b428d1a15a7d060b803f118b512bc01c', 'list_wed', DATE '2026-12-02', 29, NULL, NULL),
+    ('c4df739532a2acc388f507978d24c3edccae6ca63e7ac875e13ce9cb6dd12f74', 'list_wed', DATE '2026-12-02', 30, NULL, NULL),
+    ('78046f05cfdaa5478e682b65960fea08e8a13ba4850a07fc0c1575249c407d21', 'list_wed', DATE '2026-12-02', 31, NULL, NULL),
+    ('a9acb786cb4303da5e0be8451f3998f1a01952941b586d8c2bce5b22decf15dc', 'list_wed', DATE '2026-12-02', 32, NULL, NULL),
+    ('10b2df9b16a8ae218e2dfd98b61cc6833ded974fb454d6420dc36273105de480', 'list_wed', DATE '2026-12-02', 33, NULL, NULL),
+    ('91b4de385f081667593f1dade22f7727d1179e56e4cd60d77f55108a3f6989b5', 'list_wed', DATE '2026-12-02', 34, NULL, NULL),
+    ('fb2c8bd53d5e3f4e65d7ac8ce1684d7aedd0071f057b3499a2c473593ece3f50', 'list_wed', DATE '2026-12-02', 35, NULL, NULL),
+    ('211df74c94b36c7e694ee49412df8a2748b3b540850a0f73e21fd59920be42ba', 'list_wed', DATE '2026-12-02', 36, NULL, NULL),
+    ('e02639d12a8a7eba3325df7e30f90a25e507746ba578faeb800e47d8637c69e8', 'list_wed', DATE '2026-12-02', 37, NULL, NULL),
+    ('1d3b40911f9769cd0857a96c17ff5975ee77c418f65dedebe16dce308420e1fe', 'list_wed', DATE '2026-12-02', 38, NULL, NULL),
+    ('f1d66ec535c4c89bd4b51bdcfb5e51a4b67c7c82c3c250219fc927c4eea0de6c', 'list_wed', DATE '2026-12-02', 39, NULL, NULL),
+    ('37799229d3c9ad369b2ab461572b6b03de86d572eacd94434d38c18a4768f417', 'list_wed', DATE '2026-12-02', 40, NULL, NULL),
+    ('05fc15790146bd4c2c415b6acd4f225d98fbbca6d7876e0bec01d072cb9833d2', 'list_wed', DATE '2026-12-02', 41, NULL, NULL),
+    ('d12cd4f498058e69e978d1c598338238fbf24684aaaeb7b79b994a0b5bdb58a3', 'list_wed', DATE '2026-12-02', 42, NULL, NULL),
+    ('902227b2f236f560dd43843a404c99f24786bd831abc09b96f69678aca2b07c6', 'list_wed', DATE '2026-12-02', 43, NULL, NULL),
+    ('2c67c524b6769020d7c3653b26df7705d681a4318c8038c3f3bdee33cf310d25', 'list_wed', DATE '2026-12-02', 44, NULL, NULL),
+    ('cb6c24e943d9a6e9cc9a5401e7f14355f16e5827a8cab5781cd29b53793e88fc', 'list_wed', DATE '2026-12-02', 45, NULL, NULL),
+    ('d7722345b1f084539adc92ea637087a32e56dfd789bdafb40a57e8f71b533ada', 'list_wed', DATE '2026-12-02', 46, NULL, NULL),
+    ('3bf72829c5fe38c33b4cb567cf2ff37a8c740f4d34dca1f4a69b65eaa93f82f1', 'list_wed', DATE '2026-12-02', 47, NULL, NULL),
+    ('20aa704d867255323368853696dfe858643102186f9ac649967f7dd5fb995a90', 'list_wed', DATE '2026-12-02', 48, NULL, NULL),
+    ('2b637988a8236eb05a94997e8bf3e53b5876bd23069ce479547187da3fb9a4c5', 'list_wed', DATE '2026-12-02', 49, NULL, NULL),
+    ('8ed9e45d1178b49750060a87de98a29bafc8538ca55a6cfbb6bd04c723b69375', 'list_wed', DATE '2026-12-02', 50, NULL, NULL),
+    ('bea5eb34cb4a5226f043d70ea631e6b67ea9706c822b74a7981837e43a664a31', 'list_wed', DATE '2026-12-02', 51, NULL, NULL),
+    ('7dd6bc166d37cea6e0c8513baf13395230dfb4d01ae967c874143fdbb7ad9200', 'list_wed', DATE '2026-12-02', 52, NULL, NULL),
+    ('320e30ce2dd50749c23eb515e5922b3fe5fd7c8e4506587b3ddf6edb150c7987', 'list_wed', DATE '2026-12-02', 53, NULL, NULL),
+    ('5408e64192049a7b7b78e92b95bed52506739838b5b2c0cf76814e291016f596', 'list_wed', DATE '2026-12-02', 54, NULL, NULL),
+    ('7ca1fdb8f87b1583058ca7b0046cfcc09b737ec6cd8d0368ff6ea65e061fb7ce', 'list_wed', DATE '2026-12-02', 55, NULL, NULL),
+    ('ab1028f31010fad62a9bad5959d576a3ee1c2730639af5f73539289fad30addd', 'list_wed', DATE '2026-12-02', 56, NULL, NULL),
+    ('4d889ec916de116557effcf8afca1f2319bcc01392ef496af28e3b64a60b7818', 'list_wed', DATE '2026-12-02', 57, NULL, NULL),
+    ('3c8bc6b7d1cac05ac100a65f9aa070fb243512b58fcd65b7ba6c6ce1baeb32aa', 'list_wed', DATE '2026-12-02', 58, NULL, NULL),
+    ('5961df3fc88ddd1c002fcf2d86eecea3c5f2fc74fdf655b1c7f663452b7a386a', 'list_wed', DATE '2026-12-02', 59, NULL, NULL),
+    ('afb00f976f3cc89f68dda5516de0a26c35cc2810513060c8132958f0e8cdcec7', 'list_wed', DATE '2026-12-02', 60, NULL, NULL),
+    ('1e5197dd6cf67600f6a615c61040f781a8f75dd6e74e345bdd3afd5f80c75fae', 'list_wed', DATE '2026-12-02', 61, NULL, NULL),
+    ('5928ad4bff5435d006993f02e405ea76dec25495205ae24ff6156b32bd75056b', 'list_wed', DATE '2026-12-02', 62, NULL, NULL),
+    ('89dfe150db7fff7cf066972be69da5be4cb6fdffe29b65ed215632e32bd613cf', 'list_wed', DATE '2026-12-02', 63, NULL, NULL),
+    ('8e9c52ae422c935c3e0f95b5fa4116035e486c74e336f4c18479792353dd77aa', 'list_wed', DATE '2026-12-02', 64, NULL, NULL),
+    ('bb34430aa868a5c734327e0010324471e1439f15bd84fd4aadf4124efdeaeec5', 'list_wed', DATE '2026-12-02', 65, NULL, NULL),
+    ('8c6493688a06e0407ddd249f398dacdcf157d7be4c6b4cfe5fecb04c86dd300c', 'list_wed', DATE '2026-12-02', 66, NULL, NULL),
+    ('ad18f3757ae5a2fa2be3abef526004ff1e40491cb10aa137932482e48fabaf6a', 'list_wed', DATE '2026-12-02', 67, NULL, NULL),
+    ('e7b856ee06ccf0fbf3b52cdb5bec9aea1bd7af5cf110646add28fff0c86a330e', 'list_wed', DATE '2026-12-02', 68, NULL, NULL),
+    ('e957ad0059a8852f2dc8e96e5b794fb91cad32134e2ebf1dc9954808878c9ff0', 'list_wed', DATE '2026-12-02', 69, NULL, NULL),
+    ('77b87da0e41644e59bc742817df489ed8c299fb762870a9099e8be7760ebe0a1', 'list_wed', DATE '2026-12-02', 70, NULL, NULL),
+    ('b7a947c211529c1224525042849e2e86b83a879fd83c2c57310d670fe89b8030', 'list_wed', DATE '2026-12-02', 71, NULL, NULL),
+    ('c2cec214af0877752ff27d2cb342679456cf4807ba2dbfc33f0f93d8a138d24a', 'list_wed', DATE '2026-12-02', 72, NULL, NULL),
+    ('bccf74bbcb207cf588f852dc232a046e91524e9f77857de1a7f1c4c70cdb7374', 'list_wed', DATE '2026-12-02', 73, NULL, NULL),
+    ('c2da2c3453749d3f5bd7b8ba1b23977a22e12fcad4f7447b1bcf36155efcb4ec', 'list_wed', DATE '2026-12-02', 74, NULL, NULL),
+    ('ab9fba99dba2c5b441dc2f82b48223a71c509bb481c0bc9061ae6d04e8fa30e9', 'list_wed', DATE '2026-12-02', 75, NULL, NULL),
+    ('fc43a55200c67f76020d19e266b32bfde8c5bb16fe5ccb96a9f55da6ca405ca2', 'list_wed', DATE '2026-12-02', 76, NULL, NULL),
+    ('8c06b1b8e6dd77bc9219d73990138e86378159b24f97a4ee9608523b2f63f7d5', 'list_wed', DATE '2026-12-02', 77, NULL, NULL),
+    ('4bd68745764082a3ec6674f0230307e486c241ff2271f61b3bc81fa419da4b9a', 'list_wed', DATE '2026-12-02', 78, NULL, NULL),
+    ('4e765146d562f67887674360538dcb25871df4b391412f97e03071be3b67be52', 'list_wed', DATE '2026-12-02', 79, NULL, NULL),
+    ('01d40472be219593085d5ad8b0879f330b6f0f859f796e266d1cf9cfbff3b62b', 'list_wed', DATE '2026-12-02', 80, NULL, NULL),
+    ('33251636b4177471e0aaf67c93b902fabb238cecddeaa1d15f91bd9d8e01222c', 'list_wed', DATE '2026-12-02', 81, NULL, NULL),
+    ('6ea06c443e223c3aafe775ea4344f130b7784883a2af187d2dcb321228b662fc', 'list_wed', DATE '2026-12-02', 82, NULL, NULL),
+    ('f25f13a00d441f93ed5a11719e25072c10a7733ea35280eddc08fdd5f594ef8a', 'list_wed', DATE '2026-12-02', 83, NULL, NULL),
+    ('d5de43f3af2807ec37e28b50bd5b101098bed8f94fe2a3438206e5d80b4a2cda', 'list_wed', DATE '2026-12-02', 84, NULL, NULL),
+    ('94d5b9257492613e921990309a332322d1e391f9765be01f2b29f5f74fdaddd7', 'list_wed', DATE '2026-12-02', 85, NULL, NULL),
+    ('ccf6356b5e1a83c2c5929a4e841313a8c2b39c2f209208443861fe954bc4a4de', 'list_wed', DATE '2026-12-02', 86, NULL, NULL),
+    ('9579285c5bd0b37031460c8fb7e345df2ab999053ac1e13ca60fc6baa40a8cdc', 'list_wed', DATE '2026-12-02', 87, NULL, NULL),
+    ('dd01ca6abebff273799601082d6e922651229d5132112b7d4fc2a8aa976c48f0', 'list_wed', DATE '2026-12-02', 88, NULL, NULL),
+    ('9bad59dafefaecffc163404ee103198e2456aa8ac03f32320370d96e3f1b0c12', 'list_wed', DATE '2026-12-02', 89, NULL, NULL),
+    ('ae7b8265d031fde6d5b270975c1cf93a97177f955e31a6f64930e44312ddeb80', 'list_wed', DATE '2026-12-02', 90, NULL, NULL),
+    ('babf6dbf59d85f6d6c338aa05452214bfdd1ebe407eba7155a268d83f0371833', 'list_wed', DATE '2026-12-02', 91, NULL, NULL),
+    ('66eb76208d806dae82909e3524cb2efbb7fe65022af04176cb980fd8e4453a3c', 'list_wed', DATE '2026-12-02', 92, NULL, NULL),
+    ('26436593c9c2bb894f45d9f77f47d55c5959823f9179a3b2aea6c44361a8c0d1', 'list_wed', DATE '2026-12-02', 93, NULL, NULL),
+    ('8cb2be83e397c477433230a4e51d9d4e8221ae10ebaf4c72bd648ace1cf8c494', 'list_wed', DATE '2026-12-02', 94, NULL, NULL),
+    ('f24d6c42bbb594d2648a56af0f4eeb6e444a75f6dd1a95017db92eb0d7b1f35e', 'list_wed', DATE '2026-12-02', 95, NULL, NULL),
+    ('414d0bcda9d24186770a7f29c98e256de3eef5b71d700323cb4578be5dceb60e', 'list_wed', DATE '2026-12-02', 96, NULL, NULL),
+    ('aaa687ae0b58da021be8bfa4a314d48e815387baf80744ba8440d563f836ad4d', 'list_wed', DATE '2026-12-02', 97, NULL, NULL),
+    ('3bbe82b830acf36c7dcaa3bcac278c23bcbb670bdd5f389f16695336210435c6', 'list_wed', DATE '2026-12-02', 98, NULL, NULL),
+    ('d97b9788b87c51aca60f25906b46265c3c4ab28ad01ab5bb9dd85fb6130142d0', 'list_wed', DATE '2026-12-02', 99, NULL, NULL),
+    ('35e840105bc4ae3c16db3b951074c5709dc2a38787bc01b338190a38a74bf9b7', 'list_wed', DATE '2026-12-02', 100, NULL, NULL),
+    ('2b8743ea153d29cae3de4a823a6011646a9ac8081b7820461c450d14147cfa51', 'list_thu', DATE '2026-12-03', 1, NULL, NULL),
+    ('939cd1ff457af34691ac6f1c10de8340e75139643f27fbc0be904e2888aecb52', 'list_thu', DATE '2026-12-03', 2, NULL, NULL),
+    ('78d3bfd1fa61de122ee14dac84461bb3026a90d2f98dae2365e3fbc179ccda98', 'list_thu', DATE '2026-12-03', 3, NULL, NULL),
+    ('c4c78aa2f85c8e8460e74cd12a30a66237c5a5642446ea645423168252f7561b', 'list_thu', DATE '2026-12-03', 4, NULL, NULL),
+    ('276508b216454c2f78b9ac6b7a287c341cbef9699a7f70d4e3aafd6e68240a88', 'list_thu', DATE '2026-12-03', 5, NULL, NULL),
+    ('52d76658dd3a66045f1c733f333c60ca160fa400c4a320f78f9f5489a9d0078b', 'list_thu', DATE '2026-12-03', 6, NULL, NULL),
+    ('0f30d964547a3ec8afef6c3eee559ea78fdc146cce2b61f3857a67b6cfc3bb1e', 'list_thu', DATE '2026-12-03', 7, NULL, NULL),
+    ('307f56ffa05508ef90bab34c59f9280fb1153f5c3d66aa39e668fad014d008a6', 'list_thu', DATE '2026-12-03', 8, NULL, NULL),
+    ('338b05387cc68b5e3cb6551f4a433c9a769b39bd3cfbb4c8adacca19521d956e', 'list_thu', DATE '2026-12-03', 9, NULL, NULL),
+    ('5e2328e711f6597cbab5782f2188516838930926327b8c4f99845a9293c8b2d5', 'list_thu', DATE '2026-12-03', 10, NULL, NULL),
+    ('97f196f636fb2a293f91b5b5e49a7dc4cf27150dabb76b8dddd3060b715bbfb3', 'list_thu', DATE '2026-12-03', 11, NULL, NULL),
+    ('02ffbe5f607b275a4c3ffaa63fe848b83ed6a2a61944b9d7527ce00d4f6ae281', 'list_thu', DATE '2026-12-03', 12, NULL, NULL),
+    ('4126f6e962f3192cd46770160c825680ff17ad6249388420f961e0b98c9ebc9f', 'list_thu', DATE '2026-12-03', 13, NULL, NULL),
+    ('b40f200ce844f6a6eb482743b637e9c92104e5afba2fbf29a5cae34660067e9b', 'list_thu', DATE '2026-12-03', 14, NULL, NULL),
+    ('06fa9ced1acf6c759f82606d7b7e994fdbdc9a5869795ebdfe4a58ad5adfc718', 'list_thu', DATE '2026-12-03', 15, NULL, NULL),
+    ('3106ed3e511ba1c6f900a910a09c53f16314bc78b7ecd406db6aba7d0d4945fc', 'list_thu', DATE '2026-12-03', 16, NULL, NULL),
+    ('6b12c08e0315379db35080e5e33cea0fb626f1fdd5c0086162879d83df998faa', 'list_thu', DATE '2026-12-03', 17, NULL, NULL),
+    ('a51415902eb6ed6ba1c650e3202fd6f63c548a4de139ffef3c4a7eeda282254c', 'list_thu', DATE '2026-12-03', 18, NULL, NULL),
+    ('94ada8c9febb00cef1d70fd6aaba7ec0a1346e1ba4293324e19a0b3f76f57a79', 'list_thu', DATE '2026-12-03', 19, NULL, NULL),
+    ('902f89f25a405dae0a005647c068fbc3d5d649229b1f6eab5ab971f563438e70', 'list_thu', DATE '2026-12-03', 20, NULL, NULL),
+    ('0a13b9d613aec11415f614db7f2ea0af56f16d5aed16d37a6dbb505195837ad8', 'list_thu', DATE '2026-12-03', 21, NULL, NULL),
+    ('3c77ab93bcb84eaf7ad653ec3a4811b1764619f59523eefff201bea21e1b41f2', 'list_thu', DATE '2026-12-03', 22, NULL, NULL),
+    ('487985d2a9274faa877e035f2955cf0b9d58c028c629c80256b72538eee00ee6', 'list_thu', DATE '2026-12-03', 23, NULL, NULL),
+    ('e7ec0acda0e86c0594f10738fe7a1274dfe346881467bf055cc269209e02a1cc', 'list_thu', DATE '2026-12-03', 24, NULL, NULL),
+    ('a129769b063b9afea4b215cb8006593e92925698b9062319203162c33f108485', 'list_thu', DATE '2026-12-03', 25, NULL, NULL),
+    ('24203309ee9d2cdcbf7b7a2fe387e95e992e47cbe35836c1842379462c3465c5', 'list_thu', DATE '2026-12-03', 26, NULL, NULL),
+    ('7e3fb523690a785ec3c81f88e745f91f00a0324b1510acb0b0514463089846b2', 'list_thu', DATE '2026-12-03', 27, NULL, NULL),
+    ('cef419959299f2de317b8c1a83ae75c23c74f5d3c1235bfa99716a225f2a917d', 'list_thu', DATE '2026-12-03', 28, NULL, NULL),
+    ('41e656ca5a9941b9d5c19f76ee5ab320de3ecd3eacbee8ba8ae7b2d9ac2a8fea', 'list_thu', DATE '2026-12-03', 29, NULL, NULL),
+    ('6ab92464c87a24a8aeffe86ef8b88cf1e5553088efd4d96c18fb2f7755660b90', 'list_thu', DATE '2026-12-03', 30, NULL, NULL),
+    ('569eedc71dbd7b1c89f6af23c94aa4b6d2e92a49c1d68deb11c9e6b867ae1fe3', 'list_thu', DATE '2026-12-03', 31, NULL, NULL),
+    ('b59981bf068fd51c8be82f6d5d604cd43f84af7fd4ee100071783933a9584647', 'list_thu', DATE '2026-12-03', 32, NULL, NULL),
+    ('5727dff0db28107d093cd412729e606637a5330a8832fe379eef1aef3de5ec4f', 'list_thu', DATE '2026-12-03', 33, NULL, NULL),
+    ('d862812733285e66862c69a66bede72fe8746b44ad5096a2f63083dfc35b6d14', 'list_thu', DATE '2026-12-03', 34, NULL, NULL),
+    ('ac82e5fb73d153180f5c1cf742b8e0ff03831586d14afecce680b1f20262453c', 'list_thu', DATE '2026-12-03', 35, NULL, NULL),
+    ('6e146b44a39b2485cc24dede4f281d61e5a5ce83432b93e6d98b28737baf1f6c', 'list_thu', DATE '2026-12-03', 36, NULL, NULL),
+    ('b3ee25f9c6b2e810814e89cea963dfe46697d38e07a1c52c72fbead90e1ca2da', 'list_thu', DATE '2026-12-03', 37, NULL, NULL),
+    ('beac8d75aae6730161f352d4ad9bca628fefcbae5ce64175caf62c45694ceb55', 'list_thu', DATE '2026-12-03', 38, NULL, NULL),
+    ('28e839e7de84e93bf793fa7a7203bb49b7f9082f3b3c6de786d34139900121ce', 'list_thu', DATE '2026-12-03', 39, NULL, NULL),
+    ('a25be4e51d563d6e7ce398bf818644cc314878472f4b2d07093c0d2d28490c60', 'list_thu', DATE '2026-12-03', 40, NULL, NULL),
+    ('3065bebc7b832b01ed85cb30acabecd9c843c068903d211a268632e5cf8647b3', 'list_thu', DATE '2026-12-03', 41, NULL, NULL),
+    ('e05980f09c0395e2af1c1399737fbbbda0f9a5bf28f57a9fe7edf2b040e65d65', 'list_thu', DATE '2026-12-03', 42, NULL, NULL),
+    ('2e023160a63ab3783a7b6329c45844fd6470cd8e14c960e188f7ef49157179ca', 'list_thu', DATE '2026-12-03', 43, NULL, NULL),
+    ('09909d601bbb37b767c28fba1fb6701ae3c9cc904f7a1959681d73d162cae3a9', 'list_thu', DATE '2026-12-03', 44, NULL, NULL),
+    ('cfe65cc4bea7edf9fbce8b7709525d054be3f1cdfbf5c3b68d7dc65d1f465265', 'list_thu', DATE '2026-12-03', 45, NULL, NULL),
+    ('16d1f9eae21cba9d900ebd27434b46022c31f2a21fe7c4f1e7dcde2d51e9b426', 'list_thu', DATE '2026-12-03', 46, NULL, NULL),
+    ('4bd4126c2ba6d2d2ae360f3cafe4fb3bd14fd3d76b1919d6638a66a596e1fff8', 'list_thu', DATE '2026-12-03', 47, NULL, NULL),
+    ('541b32e9c36114d083c6bf1f13a8e766782ba4ef84f450bbf522b2779aaaac0a', 'list_thu', DATE '2026-12-03', 48, NULL, NULL),
+    ('3499916c5bd8d7cbe0ad7e464816a95cab6ec9ccb2e9e7ca5011bb3c4495713b', 'list_thu', DATE '2026-12-03', 49, NULL, NULL),
+    ('3998c444304ba646173ea4d8f5a3ea3d0c18a51be5861569dab002f0d1425505', 'list_thu', DATE '2026-12-03', 50, NULL, NULL),
+    ('724bd04e659ebf1b32b2ac60e21be4ecfb6b645dd00cde515a0b257fedd40089', 'list_thu', DATE '2026-12-03', 51, NULL, NULL),
+    ('5fc3ba3a63ec81caf00670574fc1016efae68cb37429f456b1efd08de3779037', 'list_thu', DATE '2026-12-03', 52, NULL, NULL),
+    ('5bcd2aca1c45757762c2648b71ae90de02ecb974fb857676df147e6bdcacf627', 'list_thu', DATE '2026-12-03', 53, NULL, NULL),
+    ('9bf134b1c775c0c26dd19716df60bb642f95e306bce33fe48c8e1ec30fdddd7e', 'list_thu', DATE '2026-12-03', 54, NULL, NULL),
+    ('59a53aaeb6bc07d3041991995217cf984293c8c6a6667df635cba0a6fc3a29d0', 'list_thu', DATE '2026-12-03', 55, NULL, NULL),
+    ('fae6afe224a1bbdfc1f0403c37eb19a8850bd65960340fcc096cfdf015e783a1', 'list_thu', DATE '2026-12-03', 56, NULL, NULL),
+    ('9d2a6c32c752234f90888714aece13656c95e52660191cf0533aa7dd2752a527', 'list_thu', DATE '2026-12-03', 57, NULL, NULL),
+    ('fc31d1ef423aefb739c20da52835f49a167ae8e15f54d5ef010ec88eda45edba', 'list_thu', DATE '2026-12-03', 58, NULL, NULL),
+    ('3336b2565aead0d69c8750ef029ae8181da455e84b5fbebe6987ceefcdb2abe9', 'list_thu', DATE '2026-12-03', 59, NULL, NULL),
+    ('c597da7bd4bd8dbff2f8671afd3931dbc0b046df4002193e8e8ad7f0f4a6e551', 'list_thu', DATE '2026-12-03', 60, NULL, NULL),
+    ('6c71f00493be487e45cded9215a28395dee8513fc0a48bbdc6f9d01ecd16fa8f', 'list_thu', DATE '2026-12-03', 61, NULL, NULL),
+    ('84b00d7f37b32c67734c40d7949b957566071c6869ff5f155e2609a4cd70199a', 'list_thu', DATE '2026-12-03', 62, NULL, NULL),
+    ('9047c9587df04cc09bac13ef989d8b3956966d7d9bfb5bd70e5551fe1ca80284', 'list_thu', DATE '2026-12-03', 63, NULL, NULL),
+    ('15f1931190669e13b977c7167a36a06cde1a86cb60e461c8ad7dc587f4c83f55', 'list_thu', DATE '2026-12-03', 64, NULL, NULL),
+    ('d861f04d6948465e69766c8c830e9399b452001fdc31c8463dc8daa8fbb93608', 'list_thu', DATE '2026-12-03', 65, NULL, NULL),
+    ('06616e66c79d3bf6edbf8b721b4f070cf065abfaa3857ab6ae8f0dbf8252abae', 'list_thu', DATE '2026-12-03', 66, NULL, NULL),
+    ('e61c1930448f59593e87fe5a114c21dff9251e9365c703024a4beb15ff928a12', 'list_thu', DATE '2026-12-03', 67, NULL, NULL),
+    ('87093813cb866e8ed9eae7ffd1887952718206dc47c9819ff321b0cb1887cdf0', 'list_thu', DATE '2026-12-03', 68, NULL, NULL),
+    ('482177e7e9a25119b2352c5a11d08826caef4fffb726f21704b21f8132c13f0f', 'list_thu', DATE '2026-12-03', 69, NULL, NULL),
+    ('6c4e7be5c19789ef7f4a9c419fe9b30e1c5808d193ec3867e8a07f91fae25e6c', 'list_thu', DATE '2026-12-03', 70, NULL, NULL),
+    ('9bdf4b725d1930613adaec35c9830c52aaa418f4598318fc2d13695b6f32635e', 'list_thu', DATE '2026-12-03', 71, NULL, NULL),
+    ('dc6498e5cc63b637dcf30a8f5d1eb5cf7ff6718c0400afb2fbbfa0543f9b2779', 'list_thu', DATE '2026-12-03', 72, NULL, NULL),
+    ('2c86c463ced657d1a507f9ffd0121800793dea7eda9a66e01071de443437964c', 'list_thu', DATE '2026-12-03', 73, NULL, NULL),
+    ('f85af1318fd351712f18d642ddb56e43f6a9c2c172f1463472e9e60cf90b95eb', 'list_thu', DATE '2026-12-03', 74, NULL, NULL),
+    ('7a82e1b0b7c2a9fea3876af13946bb3fbd530df0480c3cdb74c3a72889a846cd', 'list_thu', DATE '2026-12-03', 75, NULL, NULL),
+    ('1077e7f8eac872fbca75e3c1dc61060a13563424dd581883e0b96c5321a94c21', 'list_thu', DATE '2026-12-03', 76, NULL, NULL),
+    ('604f599a640ea4f4b1281c8ca9030e076915f2b6c40b8e2272b02fb09065472d', 'list_thu', DATE '2026-12-03', 77, NULL, NULL),
+    ('bc74c97cdf9413716639bf0c4efef48db586c8a1e8d44f7af93e4e6de7d5feba', 'list_thu', DATE '2026-12-03', 78, NULL, NULL),
+    ('154d846e4db418043074707ddb552cee37f6448fd2b0e9205c20d19785af70de', 'list_thu', DATE '2026-12-03', 79, NULL, NULL),
+    ('37d0a1596115491fd8f21ea394816ea9b77f7508de07433fd50949b0bb949ca9', 'list_thu', DATE '2026-12-03', 80, NULL, NULL),
+    ('f3033a01c48ebbe1de76716675fbe3c2f6fb24208c5a8a0425556075f836d2b2', 'list_thu', DATE '2026-12-03', 81, NULL, NULL),
+    ('e9e4051f5533584b3ab4db2942de199874d3e16241681c889ef13c1a2c8d1cce', 'list_thu', DATE '2026-12-03', 82, NULL, NULL),
+    ('374d825ae857a1b21b97c855e3231f70b09bab1f8607d0f0851c33b170fb42fc', 'list_thu', DATE '2026-12-03', 83, NULL, NULL),
+    ('dc8bef24d52f3ad959672b282b40d77b447397254c0eaf148dc88debab08ec2a', 'list_thu', DATE '2026-12-03', 84, NULL, NULL),
+    ('cc985777c2703dcaaa19cb45e58e9f1b03631d2d7c441dc8b540d832a14f3a13', 'list_thu', DATE '2026-12-03', 85, NULL, NULL),
+    ('fae90060eab654ec4a3795fcf810eda99e90ce49989b8937fa50427d86cd4986', 'list_thu', DATE '2026-12-03', 86, NULL, NULL),
+    ('d93f227feddb6d4b1b84ed4411b5a438ea8359c52d507424c688786065242260', 'list_thu', DATE '2026-12-03', 87, NULL, NULL),
+    ('e4b688114a463b9ea6b951a4cfd43d51a79ad2481c7e7d72f5e96601c449162b', 'list_thu', DATE '2026-12-03', 88, NULL, NULL),
+    ('24f85f35f91287cfbd1ac805aa4259c4e55f1f8f1b7dafe842120fb78e76c1a1', 'list_thu', DATE '2026-12-03', 89, NULL, NULL),
+    ('44961c01da954aaad22cc700f08ed759787be5897f55ada9a9bb0ef12f16f75f', 'list_thu', DATE '2026-12-03', 90, NULL, NULL),
+    ('dbdd13a3af93bd9ae8e644a21bdcbbb793e75374f02d2c5fd45443b300603ef0', 'list_thu', DATE '2026-12-03', 91, NULL, NULL),
+    ('4a226dd15074e74010c7c5bc82ff4fc3035e59ace4e786269ca0e28d049d5b4c', 'list_thu', DATE '2026-12-03', 92, NULL, NULL),
+    ('ea2bdcf95953ef09a96a392e29ee026af920761347178f8c49bcc0c8f2b211ec', 'list_thu', DATE '2026-12-03', 93, NULL, NULL),
+    ('b7f89290a3e12c176f1f5d001c4ff3359e74d5161d8debe1788868159f33c9ec', 'list_thu', DATE '2026-12-03', 94, NULL, NULL),
+    ('45f1c54e994db10e05e060cc4dbf8a0b0d96a3db62d37bab19e0a4348a22e93c', 'list_thu', DATE '2026-12-03', 95, NULL, NULL),
+    ('2e653830c7d46001402d28bd04662eecfb3bdad8f45f2d2694a77d2cd99a9373', 'list_thu', DATE '2026-12-03', 96, NULL, NULL),
+    ('c8662565bd37ca8ca24a98d69d6e2b752b83bfa178e70c277ffbc457012bd38c', 'list_thu', DATE '2026-12-03', 97, NULL, NULL),
+    ('6e0646747ed78622546a7398bacb0a65e5e902644e771a81c174addd65d2484b', 'list_thu', DATE '2026-12-03', 98, NULL, NULL),
+    ('903155a0597e20f54e4eb9783686c5984bd37e740e7d2f4edbfc198183aacc79', 'list_thu', DATE '2026-12-03', 99, NULL, NULL),
+    ('8818ae21e57ba0cd2ba3285075eda4981acbf42e149751fa6f5f4ff995fca371', 'list_thu', DATE '2026-12-03', 100, NULL, NULL),
+    ('7d7a496b4811595ae391ff02a8c1d52fa45f1af1c823ed0f3b1a262969f41d35', 'list_fri', DATE '2026-12-04', 1, NULL, NULL),
+    ('9bb5ef9189722bb5cdc9eb7f15c31098f33aa488c268260afa0abf23db5b6417', 'list_fri', DATE '2026-12-04', 2, NULL, NULL),
+    ('2e435112c68bc13ef49772d951631dc296bc4640b29dba8dc1f6d8e203ee0ad3', 'list_fri', DATE '2026-12-04', 3, NULL, NULL),
+    ('8e6982ee89e6b5407ffc45cc70a166582aa045ed1a0cae29a3cb258f546005cd', 'list_fri', DATE '2026-12-04', 4, NULL, NULL),
+    ('97b0b1bb8689619ab7d71bb6a180ba49026184abc3e202caa29e3d7db657c86d', 'list_fri', DATE '2026-12-04', 5, NULL, NULL),
+    ('372f21b5617d89e53f0c70a4e8edf7409a3273fe0db6be30e1602fe9a42ec85d', 'list_fri', DATE '2026-12-04', 6, NULL, NULL),
+    ('9cf8f7bbb688fd4d408a6672e31885df156e6ee4abd9ed0559ac86307aaf4cff', 'list_fri', DATE '2026-12-04', 7, NULL, NULL),
+    ('fc2c01129fb8d5f5fde5d9ad4d56418a4cbb4c2fca71e22e549abf4ac8390c60', 'list_fri', DATE '2026-12-04', 8, NULL, NULL),
+    ('6e1e5d0503b4418ea8889d87dcf0c816b7f75c18c32a5e008059e09e70b30de5', 'list_fri', DATE '2026-12-04', 9, NULL, NULL),
+    ('5ed122a3de9e905024fd490e6dc7768b4b7ac50e2d04fea83c4cf80581dfd694', 'list_fri', DATE '2026-12-04', 10, NULL, NULL),
+    ('99d6c56ff3ad69da2d3fc6d35c3aaad532f12cafbe6d8520174353df850ce1da', 'list_fri', DATE '2026-12-04', 11, NULL, NULL),
+    ('17bcf0e86ec5255a4989f346fa2b4f6df00fc04d0a9b4a509299f2acd8d9adf4', 'list_fri', DATE '2026-12-04', 12, NULL, NULL),
+    ('decbf49165e980da03a0297ba510ba43470d32e45b03ab1b10612b71da9082e4', 'list_fri', DATE '2026-12-04', 13, NULL, NULL),
+    ('3d6ec6225d7cfa271d57e5b89d7e85f2cc91a52ca76a5924e16d40091f882f4d', 'list_fri', DATE '2026-12-04', 14, NULL, NULL),
+    ('1224aedd983f0419dee8eb698ac13531d86dec437fb8fe9c2f00dbf4dbcff9fe', 'list_fri', DATE '2026-12-04', 15, NULL, NULL),
+    ('e509b1bdba5c22e4a124d34459d337ae3ae09c02e4a0e21fd75e9e1566ddc53a', 'list_fri', DATE '2026-12-04', 16, NULL, NULL),
+    ('bf75050da2760834b5a9893a943f91f489e20f0d69c78a5971e28e6e6400f391', 'list_fri', DATE '2026-12-04', 17, NULL, NULL),
+    ('ee74d3b9fae36bb2a90b23a510ef047f25775f8edf16e2822d93cdada2c47f3d', 'list_fri', DATE '2026-12-04', 18, NULL, NULL),
+    ('ea402b559406a4e91ff6cbe1b2b58b0db4f0ce7062647305ddfa1677cc3b4bae', 'list_fri', DATE '2026-12-04', 19, NULL, NULL),
+    ('ef2df8e53e424dd106c9b8611f04318e07d914e8d219fe4e0aef2b1bdb44054e', 'list_fri', DATE '2026-12-04', 20, NULL, NULL),
+    ('946a50e012de742fab5b1ed5120655815fae624d5f6440e27259a5db43b1f4a8', 'list_fri', DATE '2026-12-04', 21, NULL, NULL),
+    ('ca87cd926d3f3a3e6f42cf65f994a42d54b70b56a275cfc9b1fba7c52cecd41c', 'list_fri', DATE '2026-12-04', 22, NULL, NULL),
+    ('3aa033fa7dfc54ee24fc731fe37d36714ee6796f7ed6d746fee2ba745747227c', 'list_fri', DATE '2026-12-04', 23, NULL, NULL),
+    ('7bf2d841c8f3057f7f79b9c0746b2ac17a060711612515f76d9ac828fd82616f', 'list_fri', DATE '2026-12-04', 24, NULL, NULL),
+    ('928051e7e183b585edf93826ee73275678f5c8055710503f6ebd68eb872f6323', 'list_fri', DATE '2026-12-04', 25, NULL, NULL),
+    ('2a637bbd2e5dc7abf64cbc1e1ace7be72e6e262f6e99370df510c3ba87e9a85c', 'list_fri', DATE '2026-12-04', 26, NULL, NULL),
+    ('24de25b2e0d30d3cf3a99163c951679a1cf9a81d3be5b69b606b6c064f94abe6', 'list_fri', DATE '2026-12-04', 27, NULL, NULL),
+    ('ef2a7aa7230cf967b83c89476ab53cad6a563216e4bedc3afd795983e15c315f', 'list_fri', DATE '2026-12-04', 28, NULL, NULL),
+    ('2d28812a1b818b1ce535068cc591b90ba54ede27d6b6a349e103c5bac2797106', 'list_fri', DATE '2026-12-04', 29, NULL, NULL),
+    ('dd8d9473e8229b42d8869743fd7b9e897744e4379c70ca3b90d9061acb5db24a', 'list_fri', DATE '2026-12-04', 30, NULL, NULL),
+    ('6461024ea93a7d2959e44f2c56fe4f7755425e8b50fdd53527a6649c47638eaa', 'list_fri', DATE '2026-12-04', 31, NULL, NULL),
+    ('01011199e09689ef035af7b4bf403cda6aba70c3eb399a794be102717049f510', 'list_fri', DATE '2026-12-04', 32, NULL, NULL),
+    ('42a87c2a8006db841098f860641752c4e497812c3e6bf991d17f923ff53bb29f', 'list_fri', DATE '2026-12-04', 33, NULL, NULL),
+    ('6d58a49ae77abf1990dc7c2768dadad6e5508a2808c560314ae01a91e5848343', 'list_fri', DATE '2026-12-04', 34, NULL, NULL),
+    ('b40ed2f1dd0b13ec6c3fb02ae8b55bb0ceeb4da0a3e006f1ab84b10d60ad8d24', 'list_fri', DATE '2026-12-04', 35, NULL, NULL),
+    ('afb2c7b2574d1ee917a5a9406e6ee5d23e56187d46e08a164da6840e59fdebcc', 'list_fri', DATE '2026-12-04', 36, NULL, NULL),
+    ('7d0ac7d31248e9d8f6fce5183b9d12b11df687dff1bec90044fbeaa85df8f959', 'list_fri', DATE '2026-12-04', 37, NULL, NULL),
+    ('e9d1dace5c228a26a9da9f82c3111a6e174f2856c44e9ab895bc2fc8df783061', 'list_fri', DATE '2026-12-04', 38, NULL, NULL),
+    ('840a4c7af122a43eccc97cfcc5522dbf3b9edf79007a4ea83ab38cbbef39774b', 'list_fri', DATE '2026-12-04', 39, NULL, NULL),
+    ('f90641a087fca0a60ffa206016a7cc968eeebc1e6592d4ae9b349f2eb265bd85', 'list_fri', DATE '2026-12-04', 40, NULL, NULL),
+    ('dd7a2941981d8e255534f4b2c0444be96ef8ca9af462d25c5f52a7270fec7ebe', 'list_fri', DATE '2026-12-04', 41, NULL, NULL),
+    ('f3ca3f5fa125dbdc3b9caf09357aff95572f08644c0c757d911e4fd7e6eedee5', 'list_fri', DATE '2026-12-04', 42, NULL, NULL),
+    ('61d8dc06157141514d06353406d6c7ec34dd6ebe1401f94bd7103c30f5096aeb', 'list_fri', DATE '2026-12-04', 43, NULL, NULL),
+    ('baf05f4df30bf1bd5f7c3026fbf8c05e97956d7db4ed2e56e93ea69276c7836d', 'list_fri', DATE '2026-12-04', 44, NULL, NULL),
+    ('17193da9a2706b16dfa36b570471a8be75f56b1f0f8b62b0f8d7a0db10d1344e', 'list_fri', DATE '2026-12-04', 45, NULL, NULL),
+    ('d176d9351ff78b114a1e9c7f66f4260267b702961724c560c8adbc3533650fc2', 'list_fri', DATE '2026-12-04', 46, NULL, NULL),
+    ('32fbf5096dd9a0a774e395881d877be727237bdfb5cd9ca7b209d70907596fa6', 'list_fri', DATE '2026-12-04', 47, NULL, NULL),
+    ('4b3980dd3b6d0c5f301bddf0eefab43a0693863650231627ed70d338b35f2dec', 'list_fri', DATE '2026-12-04', 48, NULL, NULL),
+    ('3323076652c168997926dc4176df0b41d010dd57606ddf4f38ffb74995a9cdba', 'list_fri', DATE '2026-12-04', 49, NULL, NULL),
+    ('c2f215d664b3f5480a0f110ce7eacce7096b23d957707ffeb47b30d27ab41e14', 'list_fri', DATE '2026-12-04', 50, NULL, NULL),
+    ('55bf7a4e65677e6b0fcd853c1009be286e5b263768886b33257be496b518898d', 'list_fri', DATE '2026-12-04', 51, NULL, NULL),
+    ('2ee9698d5e604d05bc45313e486128aa199fd59d57920ecff9e7227aa980f0f4', 'list_fri', DATE '2026-12-04', 52, NULL, NULL),
+    ('10805dec8d43978c26574aef5e8b7a72c89c9036387b6b680d661c2bd586fd10', 'list_fri', DATE '2026-12-04', 53, NULL, NULL),
+    ('692a5532c75c7a71824c58e2f2e34d8698f269a5d7b8342fefa6d36dd69f8a68', 'list_fri', DATE '2026-12-04', 54, NULL, NULL),
+    ('a412b713905c1b66f045b279ea826202b8e5b97e1ecc36d9f2efac95a21bb902', 'list_fri', DATE '2026-12-04', 55, NULL, NULL),
+    ('ab7943332471bd6160c0d5ea02911eb8549e27f6eb4501bdabda889486898220', 'list_fri', DATE '2026-12-04', 56, NULL, NULL),
+    ('b69ed902fd1a49370bbeb6f1d180d387823920be7f5da10c8a1d5d5cc2bf247a', 'list_fri', DATE '2026-12-04', 57, NULL, NULL),
+    ('cbc573e94760c670ccf00acaa3aead5cdb25a69b281a44a9235734435986738b', 'list_fri', DATE '2026-12-04', 58, NULL, NULL),
+    ('21b2ff7d05ba2245e15f6f452c59743de01d9affe23f9080c5d832bdb9f9c61b', 'list_fri', DATE '2026-12-04', 59, NULL, NULL),
+    ('511fd5f744656775c7322e904bdd92f2f40574024ca77f1234f9e9927817d9d4', 'list_fri', DATE '2026-12-04', 60, NULL, NULL),
+    ('0162879408b55bd1937b21006c825b6bc943d39ab0987e2444785976b392a0e6', 'list_fri', DATE '2026-12-04', 61, NULL, NULL),
+    ('29242a04c78a4a0217637b51c218951b083ea012827f2ec2177b8f94873f0416', 'list_fri', DATE '2026-12-04', 62, NULL, NULL),
+    ('55ee9630a5637912d12d5368625f9a0cd8f016ba9d01edaadc72be43432dceda', 'list_fri', DATE '2026-12-04', 63, NULL, NULL),
+    ('b106e9799c3c04c055429821dfa3b0133af2edf622846a0615748f96c71531ca', 'list_fri', DATE '2026-12-04', 64, NULL, NULL),
+    ('233be782c55f9826023f83cab03f620d185eb586af159c01f0a9b34b5e797597', 'list_fri', DATE '2026-12-04', 65, NULL, NULL),
+    ('690fe17b839c04103e8d88ebea037819f4cee5e56c43c8538296695f2866e2c3', 'list_fri', DATE '2026-12-04', 66, NULL, NULL),
+    ('ae9d6a0ab4e1d999e8ab2f2e219fb15fa8f4f1f14ea67918779dbbce8bc2a7e1', 'list_fri', DATE '2026-12-04', 67, NULL, NULL),
+    ('722e246818fd2a8247764989b87d153696ed30c63cc948a4595126f5c775a017', 'list_fri', DATE '2026-12-04', 68, NULL, NULL),
+    ('66b21da58cca9f9447de259438577e288f726048bb82f5a1384d682e4b0a8a81', 'list_fri', DATE '2026-12-04', 69, NULL, NULL),
+    ('aa8cf6997419312fa3147ec4611a92073b4eafad53ae23d4a01f03a7ed2f9031', 'list_fri', DATE '2026-12-04', 70, NULL, NULL),
+    ('e3ea975f0ccf8458f96f9fc04718cea83461a450adc54f570c264f9247f849c9', 'list_fri', DATE '2026-12-04', 71, NULL, NULL),
+    ('fc5ca2f7d647c67f8bfd148dd5f83b5457f6a289240bb43c112b7b1f8109c5a9', 'list_fri', DATE '2026-12-04', 72, NULL, NULL),
+    ('e254437959dc762f981892177b8e719d9cdbc5e80c35812affcbc54d3081a80e', 'list_fri', DATE '2026-12-04', 73, NULL, NULL),
+    ('87e1b3602b13c0ba98799d03298b55a05c1689f54fae62e74f55d17d0cccb2fe', 'list_fri', DATE '2026-12-04', 74, NULL, NULL),
+    ('d71f78407eebe2341734c4d24f9535e00a5b1129f8a3600ac3740a06370d0f07', 'list_fri', DATE '2026-12-04', 75, NULL, NULL),
+    ('a091e694a89aab48c6226df0fa62423e2d87a9094eb88899459a8695ffb8df33', 'list_fri', DATE '2026-12-04', 76, NULL, NULL),
+    ('eefc68ee34bf3a732177558755b9d80872faf401674858be207c65ca78d040e0', 'list_fri', DATE '2026-12-04', 77, NULL, NULL),
+    ('86c59ea5dda71b005a4f863b9da57a9f192202f142982704b9c1b43514d24c6b', 'list_fri', DATE '2026-12-04', 78, NULL, NULL),
+    ('cc83940855220e9e116d5802ce780be35ee68eaabe14b1202ff011c4fff8c64b', 'list_fri', DATE '2026-12-04', 79, NULL, NULL),
+    ('c8b524038b2f1eff319374a8661850791f01a36778ca99e498998044f212746e', 'list_fri', DATE '2026-12-04', 80, NULL, NULL),
+    ('d2b0fa6807c5bc5ea7489635a823c1f3e0185629457ba520f59f654c0dd56e88', 'list_fri', DATE '2026-12-04', 81, NULL, NULL),
+    ('3cadd61152b8189f900a2b909c7165efe04b16ff247065c5bbc1ef07c3d0375e', 'list_fri', DATE '2026-12-04', 82, NULL, NULL),
+    ('0cd26a1c56a31e7f45735d25107a4e76abb0d8cffc55e893a943bc7c9e12fee9', 'list_fri', DATE '2026-12-04', 83, NULL, NULL),
+    ('78b49b99a103fc8f12979b970ab1232513761bd43c61879d8a28a23f5bd21daf', 'list_fri', DATE '2026-12-04', 84, NULL, NULL),
+    ('13356127dc8fd12ceacd5a64066e9f5c40eb872a7fe9cc136fe35a613b3819f6', 'list_fri', DATE '2026-12-04', 85, NULL, NULL),
+    ('a855ff9b6f4f240a4f56fa1e63d95db0d51187e7e890738c8a54adf98425461b', 'list_fri', DATE '2026-12-04', 86, NULL, NULL),
+    ('6b6fdb28d8fe9d4f02c4f53e2b2a140cf74a6eb3b275d9dcda9679fe3038dbb6', 'list_fri', DATE '2026-12-04', 87, NULL, NULL),
+    ('3d8b3d1feb3d4bffec0efc77001ac610a42e78f7d18bc2e853d7fcdf59f09f12', 'list_fri', DATE '2026-12-04', 88, NULL, NULL),
+    ('4d05867acb8ceb4c4ef9d0eccb8144912776f52ef1ba0e4916ba5c045ce6a2ed', 'list_fri', DATE '2026-12-04', 89, NULL, NULL),
+    ('89de881e653a2f1826550baf70fc3c890d4ea1d21aa3f773876e8cc6caa799d5', 'list_fri', DATE '2026-12-04', 90, NULL, NULL),
+    ('118ac7318805d68bf4e5be0cd911acaafe3b50e7d4bc2381fc59fe2a68be3121', 'list_fri', DATE '2026-12-04', 91, NULL, NULL),
+    ('333edc8c2d0693c5fb3925e89a6aa10a144c27141e473f98efa1bba294ea6a82', 'list_fri', DATE '2026-12-04', 92, NULL, NULL),
+    ('e8c3af3ff135a946befb5029930228ebb6b8bffbe86cb9af59da7d574eafdcf9', 'list_fri', DATE '2026-12-04', 93, NULL, NULL),
+    ('774f93c7aed40670230e205d14d940ebc2f3408d288f2431a3dbd52347c85aec', 'list_fri', DATE '2026-12-04', 94, NULL, NULL),
+    ('832f62c5233e49820e101175834a7807e3ca6fe43c05701b9b3cfbb1a0324661', 'list_fri', DATE '2026-12-04', 95, NULL, NULL),
+    ('1f045314a5a4e476b3fb279a972abeb25674020f36f5e547ec47b688bc955808', 'list_fri', DATE '2026-12-04', 96, NULL, NULL),
+    ('d59ae8ef8715c9da744d9c0dd53d224056c5bc24419a806c5cbe025211d23524', 'list_fri', DATE '2026-12-04', 97, NULL, NULL),
+    ('eaed4a3df5392eebb89b42e8093e3a58ccfe8f6d5b05966ab6d123a4e4ddd55c', 'list_fri', DATE '2026-12-04', 98, NULL, NULL),
+    ('e1b9501b56fc22e682372469df40cc08e2e614e796ed457865f1155f63247ecd', 'list_fri', DATE '2026-12-04', 99, NULL, NULL),
+    ('19fc5a9e4b072f7ffd0108d59ed67b6f292b6df577ac5b094ce9f4b628d9e4c5', 'list_fri', DATE '2026-12-04', 100, NULL, NULL)
+ON CONFLICT (phone_hash) DO NOTHING;
+
+-- Resolve phone_key from existing rows only. Hashes are of the 9-digit key.
+UPDATE migration_257_ronald_lists_backup b
+   SET phone_key = s.phone_key
+  FROM (
+    SELECT encode(sha256(convert_to(phone_key, 'UTF8')), 'hex') AS phone_hash,
+           MIN(phone_key) AS phone_key
+      FROM (
+        SELECT phone_key FROM call_attempts WHERE length(phone_key) = 9
+        UNION
+        SELECT phone_key FROM outreach_list_numbers WHERE length(phone_key) = 9
+        UNION
+        SELECT phone_key FROM call_number_submissions WHERE length(phone_key) = 9
+        UNION
+        SELECT phone_key FROM agent_prospects WHERE length(phone_key) = 9
+        UNION
+        SELECT right(regexp_replace(coalesce(nullif(phone, ''), whatsapp, ''), '\D', '', 'g'), 9)
+          FROM agents
+         WHERE removed_at IS NULL
+        UNION
+        SELECT right(regexp_replace(coalesce(lister_phone, ''), '\D', '', 'g'), 9)
+          FROM properties
+         WHERE coalesce(lister_phone, '') <> ''
+      ) src
+     WHERE length(phone_key) = 9
+     GROUP BY 1
+  ) s
+ WHERE s.phone_hash = b.phone_hash
+   AND b.phone_key IS NULL;
+
+-- Skip reasons, first match wins.
+UPDATE migration_257_ronald_lists_backup b
+   SET skipped = CASE
+     WHEN b.pre_skip IS NOT NULL THEN b.pre_skip
+     WHEN b.phone_key IS NULL THEN 'not_found'
+     WHEN EXISTS (
+       SELECT 1 FROM call_blocks x
+        WHERE x.phone_key = b.phone_key AND x.removed_at IS NULL
+     ) OR EXISTS (
+       SELECT 1 FROM agent_prospects p
+        WHERE p.phone_key = b.phone_key AND coalesce(p.do_not_contact, false)
+     ) THEN 'do_not_contact'
+     WHEN EXISTS (
+       SELECT 1 FROM agents a
+        WHERE a.removed_at IS NULL
+          AND coalesce(a.fee_exempt, false)
+          AND right(regexp_replace(coalesce(nullif(a.phone, ''), a.whatsapp, ''), '\D', '', 'g'), 9) = b.phone_key
+     ) THEN 'fee_exempt'
+     WHEN EXISTS (
+       SELECT 1 FROM agents a
+        WHERE a.removed_at IS NULL
+          AND right(regexp_replace(coalesce(nullif(a.phone, ''), a.whatsapp, ''), '\D', '', 'g'), 9) = b.phone_key
+          AND (
+            a.status = 'approved'
+            OR EXISTS (
+              SELECT 1 FROM revenue_entries r
+               WHERE r.agent_id = a.id
+                 AND r.direction = 'in'
+                 AND r.kind = 'agent_subscription'
+                 AND r.voided_at IS NULL
+            )
+          )
+     ) THEN 'signed_up'
+     WHEN EXISTS (
+       SELECT 1 FROM call_attempts a
+        WHERE a.phone_key = b.phone_key
+          AND a.phone IS NOT NULL
+          AND a.phone ~ '^\+?254'
+     ) THEN 'international'
+     WHEN b.kind LIKE 'list_%'
+      AND EXISTS (
+        SELECT 1 FROM outreach_list_numbers o
+         WHERE o.phone_key = b.phone_key
+           AND o.accepted IS TRUE
+           AND o.person_key IS DISTINCT FROM 'ronald'
+      ) THEN 'already_on_other_list'
+     ELSE b.skipped
+   END
+ WHERE b.skipped IS NULL;
+
+-- List 1: snapshot the latest done new_agents attempt the calling screen
+-- would read (DISTINCT ON phone_key, newest wrap / tap), then retarget it.
+UPDATE migration_257_ronald_lists_backup b
+   SET attempt_id = l.id,
+       old_callback_at = l.callback_at,
+       old_next_step = l.next_step
+  FROM (
+    SELECT DISTINCT ON (a.phone_key)
+           a.phone_key, a.id, a.callback_at, a.next_step
+      FROM call_attempts a
+     WHERE a.status = 'done'
+       AND a.task_key = 'new_agents'
+     ORDER BY a.phone_key,
+              COALESCE(a.wrapped_at, a.tapped_at, a.shown_at) DESC NULLS LAST,
+              a.id DESC
+  ) l
+ WHERE l.phone_key = b.phone_key
+   AND b.kind IN ('hi', 'followup')
+   AND b.skipped IS NULL;
+
+UPDATE migration_257_ronald_lists_backup b
+   SET skipped = 'no_done_attempt'
+ WHERE b.kind IN ('hi', 'followup')
+   AND b.skipped IS NULL
+   AND b.attempt_id IS NULL;
+
+UPDATE call_attempts a
+   SET callback_at = b.planned_callback_at,
+       next_step = 'Reminder: sign up. No film.'
+  FROM migration_257_ronald_lists_backup b
+ WHERE a.id = b.attempt_id
+   AND b.kind IN ('hi', 'followup')
+   AND b.skipped IS NULL
+   AND b.applied IS NULL;
+
+UPDATE migration_257_ronald_lists_backup b
+   SET applied = 'callback_updated'
+ WHERE b.kind IN ('hi', 'followup')
+   AND b.skipped IS NULL
+   AND b.attempt_id IS NOT NULL
+   AND b.applied IS NULL;
+
+-- List 2: snapshot Ronald's existing accepted outreach row, then reschedule.
+UPDATE migration_257_ronald_lists_backup b
+   SET outreach_id = o.id,
+       old_list_day = o.list_day,
+       old_list_order = o.list_order
+  FROM outreach_list_numbers o
+ WHERE o.phone_key = b.phone_key
+   AND o.accepted IS TRUE
+   AND o.person_key = 'ronald'
+   AND b.kind LIKE 'list_%'
+   AND b.skipped IS NULL;
+
+UPDATE outreach_list_numbers o
+   SET list_day = b.planned_list_day,
+       list_order = b.planned_list_order
+  FROM migration_257_ronald_lists_backup b
+ WHERE o.id = b.outreach_id
+   AND b.kind LIKE 'list_%'
+   AND b.skipped IS NULL
+   AND b.applied IS NULL;
+
+UPDATE migration_257_ronald_lists_backup b
+   SET applied = 'list_updated'
+ WHERE b.kind LIKE 'list_%'
+   AND b.skipped IS NULL
+   AND b.outreach_id IS NOT NULL
+   AND b.applied IS NULL;
+
+-- New accepted rows, phone and name copied from an existing database row.
+WITH ins AS (
+  INSERT INTO outreach_list_numbers (
+    campaign_key, person_key, list_day, full_name, phone, phone_key,
+    accepted, lead_source, added_by, added_by_person, list_source, list_order,
+    what_they_posted
+  )
+  SELECT 'road_to_1000',
+         'ronald',
+         b.planned_list_day,
+         COALESCE(
+           (SELECT a.full_name FROM call_attempts a
+             WHERE a.phone_key = b.phone_key AND coalesce(a.full_name, '') <> ''
+             ORDER BY a.shown_at DESC LIMIT 1),
+           (SELECT s.full_name FROM call_number_submissions s
+             WHERE s.phone_key = b.phone_key AND coalesce(s.full_name, '') <> ''
+             LIMIT 1),
+           (SELECT p.full_name FROM agent_prospects p
+             WHERE p.phone_key = b.phone_key AND coalesce(p.full_name, '') <> ''
+             LIMIT 1)
+         ),
+         COALESCE(
+           (SELECT a.phone FROM call_attempts a
+             WHERE a.phone_key = b.phone_key AND coalesce(a.phone, '') <> ''
+             ORDER BY a.shown_at DESC LIMIT 1),
+           (SELECT s.phone FROM call_number_submissions s
+             WHERE s.phone_key = b.phone_key AND coalesce(s.phone, '') <> ''
+             LIMIT 1),
+           (SELECT o.phone FROM outreach_list_numbers o
+             WHERE o.phone_key = b.phone_key AND coalesce(o.phone, '') <> ''
+             LIMIT 1),
+           '+256' || b.phone_key
+         ),
+         b.phone_key,
+         TRUE,
+         'staff_added',
+         'migration_257_week',
+         'migration 257',
+         'migration_257_week',
+         b.planned_list_order,
+         'Week list. Phone call only. No film.'
+    FROM migration_257_ronald_lists_backup b
+   WHERE b.kind LIKE 'list_%'
+     AND b.skipped IS NULL
+     AND b.applied IS NULL
+     AND b.phone_key IS NOT NULL
+     AND b.outreach_id IS NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM outreach_list_numbers o
+        WHERE o.phone_key = b.phone_key AND o.accepted IS TRUE
+     )
+  RETURNING id, phone_key
+)
+UPDATE migration_257_ronald_lists_backup b
+   SET inserted_outreach_id = ins.id,
+       outreach_id = ins.id,
+       applied = 'list_inserted'
+  FROM ins
+ WHERE ins.phone_key = b.phone_key
+   AND b.kind LIKE 'list_%'
+   AND b.applied IS NULL;
+
+UPDATE migration_257_ronald_lists_backup b
+   SET skipped = 'no_phone_to_copy'
+ WHERE b.kind LIKE 'list_%'
+   AND b.skipped IS NULL
+   AND b.applied IS NULL;
+
+-- Safety: if we resolved real rows, we must have applied the bulk of them.
+DO $$
+DECLARE
+  resolved int;
+  callbacks int;
+  lists int;
+BEGIN
+  SELECT count(*) INTO resolved
+    FROM migration_257_ronald_lists_backup
+   WHERE phone_key IS NOT NULL;
+  SELECT count(*) INTO callbacks
+    FROM migration_257_ronald_lists_backup
+   WHERE applied = 'callback_updated';
+  SELECT count(*) INTO lists
+    FROM migration_257_ronald_lists_backup
+   WHERE applied IN ('list_updated', 'list_inserted');
+  RAISE NOTICE 'migration 257: resolved %, callbacks %, lists %', resolved, callbacks, lists;
+  IF resolved >= 100 AND callbacks < 100 THEN
+    RAISE EXCEPTION 'migration 257 expected at least 100 callback updates, got % (resolved %)', callbacks, resolved;
+  END IF;
+  IF resolved >= 200 AND lists < 50 THEN
+    RAISE EXCEPTION 'migration 257 expected at least 50 list updates or inserts, got % (resolved %)', lists, resolved;
+  END IF;
+END $$;
