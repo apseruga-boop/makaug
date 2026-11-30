@@ -10567,14 +10567,17 @@ router.post('/whatsapp/conversations/:phone/settle-waiting-adverts', async (req,
     const phone = String(req.params.phone || '').replace(/\D/g, '');
     if (phone.length < 9) return res.status(400).json({ ok: false, error: 'Invalid phone' });
     const dryRun = parseBooleanLike(req.body?.dry_run, true);
-    const result = await whatsapp.settleAgentWaitingAdvertsForPhone(phone, { dryRun });
+    // Everything waiting set aside, so the agent can send it again cleanly.
+    const setAsideAll = parseBooleanLike(req.body?.set_aside_all, false);
+    const result = await whatsapp.settleAgentWaitingAdvertsForPhone(phone, { dryRun, setAsideAll });
     if (!result.found) return res.status(404).json({ ok: false, error: 'No agent listing session for that number' });
     if (!dryRun) {
       await writeAudit('whatsapp_agent_waiting_adverts_settled', {
         phone_suffix: phone.slice(-3),
         saved: result.saved,
         already_saved: result.already_saved,
-        retired: result.retired
+        retired: result.retired,
+        ...(setAsideAll ? { set_aside: result.set_aside } : {})
       }, adminActorId(req)).catch(() => null);
     }
     return res.json({ ok: true, data: result });

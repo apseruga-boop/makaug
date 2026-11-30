@@ -104,7 +104,8 @@ test('"Why", the batch summary and staff all settle first; staff can look before
   const admin = fs.readFileSync(path.join(__dirname, '../routes/admin.js'), 'utf8');
   const endpoint = admin.slice(admin.indexOf("'/whatsapp/conversations/:phone/settle-waiting-adverts'"), admin.indexOf("'/whatsapp/conversations/:phone/import-forwarded-adverts'"));
   assert.match(endpoint, /parseBooleanLike\(req\.body\?\.dry_run, true\)/, 'a dry run unless staff say otherwise');
-  assert.match(endpoint, /settleAgentWaitingAdvertsForPhone\(phone, \{ dryRun \}\)/);
+  // Staff may also set the whole list aside (whatsapp-chats-1129).
+  assert.match(endpoint, /settleAgentWaitingAdvertsForPhone\(phone, \{ dryRun, setAsideAll \}\)/);
   assert.match(endpoint, /whatsapp_agent_waiting_adverts_settled/);
   assert.doesNotMatch(endpoint, /outbound_message_queue|queueWhatsapp/);
 });

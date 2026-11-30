@@ -2791,6 +2791,29 @@ function isDraftMissingValue(draft = {}, key) {
   return false;
 }
 
+/**
+ * The place named in the first message of a listing, saved as the place itself.
+ *
+ * 29 Nov 2026, one in the morning: a listing started from the website ("It is
+ * in Kayabwe, Jandira Village") was told "I have saved the details you sent
+ * (area: Kayabwe)" and then, two answers later, "What area or neighbourhood?".
+ * The area had been kept as words only, and the listing went no further. A
+ * place found exactly is saved with its district. Anything less sure (a
+ * spelling it has to guess, a district alone, a district that does not match
+ * the one they gave) is asked about, as before.
+ */
+function placeListingStartArea(patch = {}) {
+  const area = normalizeInput(patch.area);
+  if (!area || normalizeInput(patch.canonical_location_id)) return patch;
+  const found = resolveWhatsappLocation(area, { allowText: true });
+  if (found.status !== 'matched' || ['district', 'region'].includes(found.match?.level)) return patch;
+  const place = canonicalWhatsappLocationPatch(found);
+  if (place.canonical_location_match !== 'exact_alias' || Number(place.canonical_location_confidence) !== 1) return patch;
+  const district = normalizeInput(patch.district).toLowerCase();
+  if (district && district !== normalizeInput(place.district).toLowerCase()) return patch;
+  return Object.assign(patch, place);
+}
+
 function nextListingDraftStep(draft = {}) {
   if (isDraftMissingValue(draft, 'listing_type')) return 'listing_type';
   if (isDraftMissingValue(draft, 'lister_type')) return 'ownership';
@@ -6837,6 +6860,26 @@ function statedAreaBesideDistrict(caption = '', districtMatch = {}) {
 // property in Northern Uganda…" once went live as *Land for sale in This*. The
 // candidate must survive the same stopword list, carry no digits, and not be a
 // place that already resolves.
+// The numbers on a land title: "Block 12", "PLOT NUMBER 345", "Plot no. 4321",
+// "LRV 4526 Folio 12". "Plot 50 by 100" is a size, and "plots" are for sale.
+const TITLE_REFERENCE = /\b(?:block|blk)\s*(?:no\.?|number|num|#)?\s*:?\s*\d{1,5}\b|\bplot\s*(?:no\.?|number|num|#)\s*:?\s*\d{1,6}\b|\bplot\s+\d{1,6}\b(?![\s,]*(?:by|x|\*)\s*\d)|\b(?:lrv|frv|folio|vol(?:ume)?\.?)\s*(?:no\.?|number)?\s*:?\s*\d{1,6}\b/i;
+
+/**
+ * A message that only gives the numbers and names on a land title, which an
+ * agent sends after the advert they belong to: "It's Block number … And PLOT
+ * NUMBER …, NAMES of …" (28 Nov 2026). It is not a property of its
+ * own. Anything that says what is on offer, its price, its size or where it is
+ * makes it an advert, and it is read as one.
+ */
+function isTitleDetailsOnly(text = '') {
+  const said = normalizeInput(text);
+  if (!said || said.length > 200 || !TITLE_REFERENCE.test(said)) return false;
+  if (/\b(?:sale|selling|sell|rent|rental|let|lease|price|asking|negotiable|ugx|ush|shs|million|billion|acres?|decimals?|hectares?|sq(?:uare)?\.?\s*(?:ft|feet|m|metres|meters)|bed(?:room)?s?|house|home|apartments?|flats?|shops?|offices?|warehouse|hostel|commercial|located|situated|location)\b/i.test(said)) return false;
+  if (/\d[\d,.]*\s*(?:m|k|bn|mn)\b/i.test(said)) return false;
+  if (/\b\d{2,4}\s*(?:by|x|\*)\s*\d{2,4}\b/i.test(said)) return false;
+  return true;
+}
+
 function statedAreaWithoutDistrict(caption = '', { allowLeadingToken = true } = {}) {
   const clean = normalizeInput(caption).replace(/[*_~`]+/g, ' ');
   if (!clean) return '';
@@ -6861,6 +6904,9 @@ function statedAreaWithoutDistrict(caption = '', { allowLeadingToken = true } = 
     const lower = word.toLowerCase();
     if (word.length < 4 || word.length > 40) continue;
     if (AREA_CANDIDATE_STOPWORDS.has(lower)) continue;
+    // "It's Block number …" (28 Nov 2026): the agent was asked "which
+    // district It's is in". A word cut short with an apostrophe is the word.
+    if (AREA_CANDIDATE_STOPWORDS.has(lower.replace(/['’](?:s|re|ll|ve|d|m|t)$/, ''))) continue;
     if (/\d/.test(word)) continue;
     // Anything we can already place would never have reached this fallback.
     if (resolveWhatsappLocation(word, { allowText: true })?.status === 'matched') continue;
@@ -6983,6 +7029,26 @@ function employeeShouldHoldUnassignedMedia(options = {}) {
 
 function employeeUnassignedMedia(data = {}) {
   return Array.isArray(data.employee_unassigned_media) ? data.employee_unassigned_media : [];
+}
+
+// A staff batch (Agent 007) holds at most this many photos and videos.
+const EMPLOYEE_BATCH_MEDIA_LIMIT = 100;
+
+/**
+ * The photos and videos that count towards that limit.
+ *
+ * A staff batch counts everything sent in it. An agent posting their own
+ * properties has no batch: each one is saved as it comes, so only what is held
+ * and not saved yet counts. 28 Nov 2026: an agent who had sent 100 photos over
+ * the weeks was told his batch was full, to type COMPLETE and to "start
+ * another batch with Agent 007" (the staff control room), and two plots never
+ * went in.
+ */
+function employeeMediaTowardsLimit(data = {}) {
+  if (data.whatsapp_agent_self_intake !== true) return Number(data.total_media_count || 0);
+  return employeePendingStoredMedia(data).length
+    + employeePendingSubmissionQueue(data).reduce((sum, entry) => sum + entry.media.length, 0)
+    + employeeUnassignedMedia(data).length;
 }
 
 function employeeMediaMessageCaption({ cleanBody = '', placeholderBody = false, pendingCaption = '' } = {}) {
@@ -10475,13 +10541,48 @@ function agentWaitingAdvertsReport(data = {}) {
 }
 
 /** Staff: settle one agent's waiting adverts now. Nothing is sent. */
-async function settleAgentWaitingAdvertsForPhone(phone = '', { dryRun = false } = {}) {
+/**
+ * Staff: everything an agent has waiting, set aside so they can send it again
+ * cleanly. 29 Nov 2026: an agent's list held the block and plot of one advert
+ * as a property of its own, with the video of another advert on it, and two
+ * descriptions behind it waiting for photos. Every message he sent listed all
+ * three as "not saved yet". Nothing is deleted: what is set aside is kept with
+ * the retired ones.
+ */
+function setAsideAgentSubmissions(data = {}, now = Date.now()) {
+  if (data.whatsapp_agent_self_intake !== true) return 0;
+  const at = new Date(now).toISOString();
+  const setAside = [];
+  const pendingCaption = normalizeInput(data.pending_property_caption || '');
+  const pendingMedia = employeePendingStoredMedia(data);
+  if (pendingCaption || pendingMedia.length) {
+    setAside.push({ caption: pendingCaption, media: pendingMedia, storedAt: data.pending_property_media_stored_at || null, retired_at: at, set_aside_by_staff: true });
+  }
+  for (const entry of employeePendingSubmissionQueue(data)) {
+    setAside.push({ caption: entry.caption, media: entry.media, storedAt: entry.storedAt || null, retired_at: at, set_aside_by_staff: true });
+  }
+  if (!setAside.length) return 0;
+  delete data.pending_property_caption;
+  delete data.pending_caption_sender_ms;
+  delete data.pending_caption_media_too_large;
+  delete data.pending_property_queue;
+  clearEmployeePendingMedia(data);
+  data.retired_agent_submissions = [...(Array.isArray(data.retired_agent_submissions) ? data.retired_agent_submissions : []), ...setAside].slice(-20);
+  return setAside.length;
+}
+
+async function settleAgentWaitingAdvertsForPhone(phone = '', { dryRun = false, setAsideAll = false } = {}) {
   const result = await db.query('SELECT phone, current_step, session_data FROM whatsapp_sessions WHERE phone = $1', [phone]);
   const session = result.rows[0];
   const data = session?.session_data && typeof session.session_data === 'object' ? session.session_data : null;
   if (!data || data.whatsapp_agent_self_intake !== true) return { found: false };
   const before = agentWaitingAdvertsReport(data);
   if (dryRun) return { found: true, dry_run: true, waiting: before };
+  if (setAsideAll) {
+    const setAside = setAsideAgentSubmissions(data);
+    if (setAside) await replaceEmployeeSession(phone, session.current_step || 'employee_property_media', data);
+    return { found: true, saved: [], already_saved: 0, retired: 0, set_aside: setAside, waiting: agentWaitingAdvertsReport(data) };
+  }
   const settled = await settleAgentWaitingAdverts({ phone, currentStep: session.current_step || 'employee_property_media', data });
   return {
     found: true,
@@ -11009,18 +11110,22 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   core = core.replace(/[\s,]+(?:but\s+|and\s+)?(?:not|instead of|rather than)\s+[^\d]{1,40}$/i, '').trim() || core;
   const facts = employeePropertyFacts(/^(?:price|bedrooms?)\b/i.test(text) ? text : (core || text), data);
   const looksLikeFix = /^(?:price|area|location|place|district|bedrooms?|rooms?|it'?s|its|it is|sorry|correction|correct|change|actually|not|no[, ]|wrong)\b/i.test(text);
+  // The block, plot and names on its title, sent after it was saved, are a note
+  // for the team on it: not a new property, and not a new place ("Kyadondo
+  // Block 244" names the county on the title) (whatsapp-chats-1129).
+  const titleDetails = isTitleDetailsOnly(text);
   // A full new caption (rent/sale + price + place) is a new property waiting for photos, not a fix.
-  if (facts.listingType && !looksLikeFix) return null;
-  const newPrice = Number(facts.price) > 0 ? facts : null;
-  const newPlace = facts.locationPatch?.area && facts.locationPatch?.district && facts.locationPatch?.canonical_location_id ? facts.locationPatch : null;
-  const newBedrooms = /\b(?:bed|bedroom|bedrooms|rooms?)\b/i.test(withEnglishPropertyTerms(text)) ? Number(facts.bedroomDraft?.bedrooms) || null : null;
+  if (facts.listingType && !looksLikeFix && !titleDetails) return null;
+  const newPrice = !titleDetails && Number(facts.price) > 0 ? facts : null;
+  const newPlace = !titleDetails && facts.locationPatch?.area && facts.locationPatch?.district && facts.locationPatch?.canonical_location_id ? facts.locationPatch : null;
+  const newBedrooms = !titleDetails && /\b(?:bed|bedroom|bedrooms|rooms?)\b/i.test(withEnglishPropertyTerms(text)) ? Number(facts.bedroomDraft?.bedrooms) || null : null;
   if (!newPrice && !newPlace && !newBedrooms) {
     // "Correction Over 50 Plots Of Land For Sale" — a fix we cannot apply field
     // by field. It was being stored as a new caption waiting for photos. Pass it
     // to the team on the property instead, and say so.
     // "Area is Mukono not nkaaseke" is a fix too, even when the place will not
     // resolve: the team gets it, rather than "I did not save that".
-    if (!/^(?:correction|correct|sorry|actually|wrong|change|price|area|location|place|district|bedrooms?|rooms?)\b/i.test(text)) return null;
+    if (!titleDetails && !/^(?:correction|correct|sorry|actually|wrong|change|price|area|location|place|district|bedrooms?|rooms?)\b/i.test(text)) return null;
     const noted = (await db.query(
       `UPDATE properties
           SET extra_fields = COALESCE(extra_fields, '{}'::jsonb) || jsonb_build_object(
@@ -11032,9 +11137,13 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
         WHERE id = $1::uuid AND agent_id = $2::uuid
           AND created_at >= NOW() - INTERVAL '48 hours'
         RETURNING title`,
-      [propertyId, data.agent.id, text, `Agent correction: "${text}"`]
+      [propertyId, data.agent.id, text, `${titleDetails ? 'Agent title details' : 'Agent correction'}: "${text}"`]
     )).rows[0];
     if (!noted) return null;
+    // Kept for whoever reviews it: there is nothing to change, so no alert.
+    if (titleDetails) {
+      return [`📝 *Noted* — I have added this to *${noted.title}* for our team:`, `_"${text}"_`, '', 'It stays with the team: buyers do not see it.'].join('\n');
+    }
     deferWhatsappWork('agent correction alert', async () => {
       const desk = require('../services/leadDeskService');
       const body = [`✏️ *Correction from ${data.agent.full_name || 'an agent'}*`, `For: ${noted.title} (Ref ${String(propertyId).slice(0, 8).toUpperCase()})`, `"${text}"`, `Edit it in ${HOME_URL}/admin`].join('\n');
@@ -14280,6 +14389,28 @@ async function handleEmployeeWhatsappIntake({
           ].join('\n')
         };
       }
+      // 28 Nov 2026: an agent described two acres in Zirobwe and, a moment
+      // later, sent "It's Block number … And PLOT NUMBER …, NAMES of …". The
+      // block and plot were kept as a property of their own, and the
+      // description was put in line behind them. The next day the video he
+      // sent went to the block and plot, and he was asked their price and
+      // "which district It's is in". The numbers and names on a title belong to
+      // the description they follow.
+      // An agent hears what they would have heard had it all come in one
+      // message: "Got the details for …", held until they go quiet.
+      if (pendingCaption && !pendingStoredMedia.length && isTitleDetailsOnly(cleanBody)) {
+        data.pending_property_caption = `${pendingCaption}\n${normalizeInput(cleanBody)}`;
+        await replaceEmployeeSession(phone, currentStep, data);
+        return {
+          handled: true,
+          nextStep: currentStep,
+          message: Number(runtime.mediaWaiting || 0) > 0
+            ? ''
+            : (data.whatsapp_agent_self_intake === true
+              ? agentPendingNotice(data)
+              : `Caption saved for ${employeeCaptionLabel(data.pending_property_caption)}. Now send the first property media; it will be stored with that property.`)
+        };
+      }
       let textCaption = cleanBody;
       let textOnlyFacts = employeePropertyFacts(cleanBody, data);
       let textOnlyMissing = employeePropertyMissing(textOnlyFacts);
@@ -14603,8 +14734,14 @@ async function handleEmployeeWhatsappIntake({
       };
     }
 
-    if (Number(data.total_media_count || 0) + candidates.length > 100) {
-      return { handled: true, nextStep: currentStep, message: 'This batch has reached the 100-media safety limit. Type *COMPLETE*, then start another batch with *Agent 007*.' };
+    if (employeeMediaTowardsLimit(data) + candidates.length > EMPLOYEE_BATCH_MEDIA_LIMIT) {
+      return {
+        handled: true,
+        nextStep: currentStep,
+        message: data.whatsapp_agent_self_intake === true
+          ? 'I am holding a lot of your photos and videos for properties that are not finished yet. Type *COMPLETE* so I can save what is ready, then send this property again.'
+          : 'This batch has reached the 100-media safety limit. Type *COMPLETE*, then start another batch with *Agent 007*.'
+      };
     }
     const pendingCaptionBeforeMessage = normalizeInput(data.pending_property_caption || '');
     const pendingStoredMediaBeforeMessage = employeePendingStoredMedia(data);
@@ -25627,6 +25764,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     };
     const inferredListingType = draftHints.listing_type || inferListingTypeFromStartRequest(cleanBody, intentResult?.entities || {});
     const { listing_type: _listingTypeHint, ...draftHintPatch } = draftHints;
+    placeListingStartArea(draftHintPatch);
     const directPrice = parseListingPriceDraft(cleanBody);
     const directBedroomDraft = parseBedroomDraft(cleanBody);
     const mediaPatch = isListingPhotoMedia(runtime.mediaType, mediaUrl)
@@ -30687,5 +30825,13 @@ module.exports.__test = {
   customerTalkIsForAPerson,
   filtersLeadLine,
   searchWhatSingular,
-  formatNoMatchOrFallbackReply
+  formatNoMatchOrFallbackReply,
+  placeListingStartArea,
+  nextListingDraftStep,
+  extractSellerListingDraftHints,
+  employeeMediaTowardsLimit,
+  EMPLOYEE_BATCH_MEDIA_LIMIT,
+  isTitleDetailsOnly,
+  statedAreaWithoutDistrict,
+  setAsideAgentSubmissions
 };
