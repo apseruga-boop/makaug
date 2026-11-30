@@ -20279,6 +20279,7 @@ function staffPreviewVideosHtml(preview = {}) {
         ${renderVideoEmbedCard(url, {
           clickToPlay: true,
           title: `Property video ${index + 1}`,
+          cover: typeof propertyVideoCoverUrl === "function" ? propertyVideoCoverUrl(preview, url) : "",
           sub: "Play the complete walkthrough here before approving it for the public listing."
         })}
         ${propertyId ? `<div class="border-t border-gray-200 bg-white" data-staff-video-move data-video-url="${adminAttr(url)}">
@@ -43236,6 +43237,14 @@ function openFoundOnlineSourceVideoPlayer(encodedUrl = "", encodedPlatform = "")
     originalLink.href = meta.sourceUrl;
     originalLink.textContent = translateListingLabel("Open original");
   }
+  if (socialVideoKind(meta.sourceUrl)) {
+    frameWrap.className = "mt-4 rounded-2xl bg-slate-950 overflow-hidden text-white text-sm";
+    frameWrap.innerHTML = `<div data-social-video-card="${socialVideoKind(meta.sourceUrl)}">${socialVideoPlayerHtml(meta.sourceUrl, { title: meta.title })}</div>`;
+    openModal("source-video-modal");
+    const playButton = frameWrap.querySelector("[data-social-video-play]");
+    if (playButton) playSocialVideo(playButton);
+    return false;
+  }
   if (meta.embedUrl) {
     frameWrap.className = meta.tall
       ? "mt-4 rounded-2xl bg-slate-950 overflow-hidden grid place-items-center text-white text-sm min-h-[560px]"
@@ -43274,42 +43283,292 @@ function playVideoEmbed(button) {
   return true;
 }
 
+// In-page social video player (30 Nov 2026). Every YouTube, TikTok and X video
+// shows a real cover with a play button, then plays inside the page. X posts
+// play their own mp4 in a plain <video> (X's embedded post card shows "this
+// video can't be played" in many browsers). A source that has been deleted
+// keeps our cover and says so, with no broken player and no dead link.
+const SOCIAL_VIDEO_I18N = {
+  lg: { "This video won't play here": "Vidiyo eno tezannya wano", "Play video": "Zannya vidiyo", "This video is no longer available": "Vidiyo eno tekyalabika", "Showing a still from the video.": "Tulaga ekifaananyi okuva mu vidiyo.", "Loading video…": "Vidiyo etikka…" },
+  sm: { "This video won't play here": "Vidiyo eno tezannya wano", "Play video": "Zannya vidiyo", "This video is no longer available": "Vidiyo eno tekyalabika", "Showing a still from the video.": "Tulaga ekifaananyi okuva mu vidiyo.", "Loading video…": "Vidiyo etikka…" },
+  sw: { "This video won't play here": "Video hii haichezi hapa", "Play video": "Cheza video", "This video is no longer available": "Video hii haipatikani tena", "Showing a still from the video.": "Tunaonyesha picha kutoka kwenye video.", "Loading video…": "Inapakia video…" },
+  ac: { "This video won't play here": "Video man pe tug kany", "Play video": "Tug video", "This video is no longer available": "Video man pe tye kombedi", "Showing a still from the video.": "Wanyuto cal ma ki i video.", "Loading video…": "Video tye ka cakke…" },
+  ny: { "This video won't play here": "Vidiyo egi terikuzaanira hanu", "Play video": "Zana vidiyo", "This video is no longer available": "Vidiyo egi terikubaasa kurebwa", "Showing a still from the video.": "Nitworeka ekishushani kuruga omu vidiyo.", "Loading video…": "Vidiyo neeija…" },
+  rn: { "This video won't play here": "Vidiyo egi terikuzaanira hanu", "Play video": "Zana vidiyo", "This video is no longer available": "Vidiyo egi terikubaasa kurebwa", "Showing a still from the video.": "Nitworeka ekishushani kuruga omu vidiyo.", "Loading video…": "Vidiyo neeija…" },
+  am: { "This video won't play here": "ይህ ቪዲዮ እዚህ አይጫወትም", "Play video": "ቪዲዮ አጫውት", "This video is no longer available": "ይህ ቪዲዮ ከአሁን በኋላ አይገኝም", "Showing a still from the video.": "ከቪዲዮው የተወሰደ ምስል እያሳየን ነው።", "Loading video…": "ቪዲዮ በመጫን ላይ…" },
+  ar: { "This video won't play here": "لا يمكن تشغيل هذا الفيديو هنا", "Play video": "تشغيل الفيديو", "This video is no longer available": "هذا الفيديو لم يعد متاحًا", "Showing a still from the video.": "نعرض صورة ثابتة من الفيديو.", "Loading video…": "جارٍ تحميل الفيديو…" }
+};
+
+function socialVideoLabel(text) {
+  const lang = (typeof currentLang !== "undefined" && currentLang) || "en";
+  return SOCIAL_VIDEO_I18N[lang]?.[text] || text;
+}
+
+function xPostIdFromUrl(url) {
+  const embed = getXPostEmbedUrl(url);
+  if (!embed) return "";
+  try { return new URL(embed).searchParams.get("id") || ""; } catch (error) { return ""; }
+}
+
+function tiktokVideoIdFromUrl(url) {
+  const embed = getTikTokEmbedUrl(url);
+  const match = embed.match(/\/player\/v1\/(\d+)/);
+  return match ? match[1] : "";
+}
+
+function socialVideoKind(url) {
+  const safeUrl = String(url || "").trim();
+  if (!/^https?:\/\//i.test(safeUrl)) return "";
+  if (getYouTubeVideoId(safeUrl)) return "youtube";
+  if (tiktokVideoIdFromUrl(safeUrl)) return "tiktok";
+  if (xPostIdFromUrl(safeUrl)) return "x";
+  return "";
+}
+
+function isMakaugHostedMediaUrl(value) {
+  return /^https:\/\/media\.makaug\.com\//i.test(String(value || "").trim());
+}
+
+// Our own hosted still first (video stills, key frames, harvest covers), then
+// a stable platform thumbnail. Never a stock photo.
+function propertyVideoCoverUrl(p = {}, url = "") {
+  const images = Array.isArray(p?.images) ? p.images : [];
+  const imageUrl = (item) => (typeof item === "string" ? item : (item?.url || ""));
+  const stillSlot = /^(video_still|video_key_frame|harvest_cover|source_video_preview_still|source_video_additional_still)/i;
+  const still = images.find((item) => stillSlot.test(String(item?.slot_key || "")) && isMakaugHostedMediaUrl(imageUrl(item)));
+  if (still) return imageUrl(still);
+  const extra = p?.extra_fields && typeof p.extra_fields === "object" ? p.extra_fields : {};
+  const hostedExtra = [extra.tiktok_cover_url, extra.harvest_cover_frame_url, ...(Array.isArray(extra.video_still_urls) ? extra.video_still_urls : [])]
+    .find(isMakaugHostedMediaUrl);
+  if (hostedExtra) return hostedExtra;
+  const youtubeId = getYouTubeVideoId(url);
+  if (youtubeId) return `https://img.youtube.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg`;
+  const hostedPhoto = images.map(imageUrl).find((value) => isMakaugHostedMediaUrl(value) && !isStockOrPlaceholderPhoto(value));
+  if (hostedPhoto) return hostedPhoto;
+  if (typeof foundOnlineSourceThumbnailUrl === "function") {
+    const thumb = foundOnlineSourceThumbnailUrl(p, url);
+    if (thumb && !/^data:/i.test(thumb) && !isStockOrPlaceholderPhoto(thumb)) return thumb;
+  }
+  return "";
+}
+
+function socialVideoPlayerHtml(url, options = {}) {
+  const safeUrl = String(url || "").trim();
+  const kind = socialVideoKind(safeUrl);
+  if (!kind) return "";
+  const cover = String(options.cover || "").trim();
+  const tall = kind !== "youtube";
+  const label = socialVideoLabel("Play video");
+  const ratio = kind === "youtube" ? "16 / 9" : (kind === "tiktok" ? "9 / 16" : "4 / 5");
+  const coverHtml = cover
+    ? `<img src="${adminAttr(cover)}" alt="${adminAttr(options.title || label)}" class="absolute inset-0 h-full w-full object-cover" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`
+    : (kind === "tiktok"
+      ? `<div class="absolute inset-0" data-social-cover-slot="1" data-tiktok-oembed-thumb="${adminAttr(safeUrl)}"></div>`
+      : "");
+  const xProbe = kind === "x" ? `<div class="absolute inset-0" data-x-poster-id="${adminAttr(xPostIdFromUrl(safeUrl))}" data-has-cover="${cover ? "1" : "0"}"></div>` : "";
+  return `
+    <div class="social-video-player relative mx-auto w-full overflow-hidden bg-slate-950" style="aspect-ratio:${ratio};max-height:80vh;${tall ? "max-width:min(100%, 24rem);" : ""}" data-social-video="${kind}" data-video-src="${adminAttr(safeUrl)}" data-video-cover="${adminAttr(cover)}">
+      ${coverHtml}${xProbe}
+      <button type="button" data-social-video-play="1" onclick="event.stopPropagation(); return playSocialVideo(this);" class="${kind === "x" ? "hidden " : ""}absolute inset-0 z-10 grid w-full place-items-center bg-gradient-to-t from-black/45 via-black/10 to-transparent text-white" aria-label="${adminAttr(label)}">
+        <span class="grid h-16 w-16 place-items-center rounded-full bg-black/65 ring-2 ring-white/90 shadow-lg"><i class="fas fa-play text-2xl" style="margin-inline-start:4px"></i></span>
+        <span class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/65 px-3 py-1 text-xs font-black">${adminEscape(label)}</span>
+      </button>
+    </div>`;
+}
+
+function socialVideoShowUnavailable(wrap) {
+  if (!wrap) return;
+  wrap.setAttribute("data-social-video-state", "unavailable");
+  const cover = wrap.getAttribute("data-video-cover") || wrap.querySelector("img")?.getAttribute("src") || "";
+  wrap.innerHTML = `
+    ${cover ? `<img src="${adminAttr(cover)}" alt="" class="absolute inset-0 h-full w-full object-cover" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+    <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-3 pt-10 text-white text-center">
+      <div class="text-sm font-black"><i class="fas fa-video-slash mr-1"></i>${adminEscape(socialVideoLabel("This video is no longer available"))}</div>
+      ${cover ? `<div class="mt-0.5 text-xs text-white/80">${adminEscape(socialVideoLabel("Showing a still from the video."))}</div>` : ""}
+    </div>`;
+  const card = wrap.closest("[data-social-video-card]");
+  card?.querySelectorAll("[data-social-video-source-link]").forEach((link) => link.remove());
+}
+
+const socialVideoXCache = new Map();
+function fetchSocialVideoX(id) {
+  if (!id) return Promise.resolve(null);
+  if (!socialVideoXCache.has(id)) {
+    socialVideoXCache.set(id, fetch(`/api/social-video/x/${encodeURIComponent(id)}`, { credentials: "omit" })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  }
+  return socialVideoXCache.get(id);
+}
+
+function youtubeVideoLooksDeleted(id) {
+  // A removed YouTube video's thumbnail is YouTube's 120x90 grey placeholder.
+  return new Promise((resolve) => {
+    const img = new Image();
+    const done = (value) => { clearTimeout(timer); resolve(value); };
+    const timer = setTimeout(() => done(false), 2500);
+    img.onload = () => done(img.naturalWidth > 0 && img.naturalWidth <= 120);
+    img.onerror = () => done(false);
+    img.referrerPolicy = "no-referrer";
+    img.src = `https://img.youtube.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`;
+  });
+}
+
+async function playSocialVideo(button) {
+  const wrap = button?.closest?.("[data-social-video]");
+  if (!wrap || wrap.getAttribute("data-social-video-state") === "loading") return false;
+  const kind = wrap.getAttribute("data-social-video") || "";
+  const url = wrap.getAttribute("data-video-src") || "";
+  const cover = wrap.getAttribute("data-video-cover") || wrap.querySelector("img")?.getAttribute("src") || "";
+  wrap.setAttribute("data-social-video-state", "loading");
+  button.setAttribute("aria-busy", "true");
+  button.querySelector("span:last-child")?.replaceChildren(document.createTextNode(socialVideoLabel("Loading video…")));
+  const iframe = (src, allow) => `<iframe src="${adminAttr(src)}" title="${adminAttr(socialVideoLabel("Play video"))}" class="absolute inset-0 h-full w-full border-0" allow="${allow}" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+  if (kind === "youtube") {
+    const id = getYouTubeVideoId(url);
+    if (await youtubeVideoLooksDeleted(id)) { socialVideoShowUnavailable(wrap); return false; }
+    const params = new URLSearchParams({ autoplay: "1", rel: "0", playsinline: "1", modestbranding: "1" });
+    const origin = window.location?.origin && window.location.origin !== "null" ? window.location.origin : "";
+    if (origin) params.set("origin", origin);
+    wrap.innerHTML = iframe(`https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?${params.toString()}`, "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
+  } else if (kind === "tiktok") {
+    const id = tiktokVideoIdFromUrl(url);
+    wrap.innerHTML = iframe(`https://www.tiktok.com/player/v1/${id}?autoplay=1&rel=0&description=0&music_info=0`, "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share");
+  } else if (kind === "x") {
+    const id = xPostIdFromUrl(url);
+    const info = await fetchSocialVideoX(id);
+    if (info && info.available && info.mp4) {
+      const video = document.createElement("video");
+      video.className = "absolute inset-0 h-full w-full bg-black object-contain";
+      video.controls = true;
+      video.playsInline = true;
+      video.setAttribute("playsinline", "");
+      video.autoplay = true;
+      video.preload = "auto";
+      if (cover || info.poster) video.poster = cover || info.poster;
+      video.src = info.mp4;
+      video.onerror = () => socialVideoShowUnavailable(wrap);
+      wrap.replaceChildren(video);
+      const started = video.play?.();
+      if (started && typeof started.catch === "function") started.catch(() => {});
+    } else if (info && !info.available && info.reason !== "lookup_failed") {
+      socialVideoShowUnavailable(wrap);
+      return false;
+    } else {
+      // Lookup failed (network): fall back to X's own embed rather than nothing.
+      wrap.innerHTML = iframe(getXPostEmbedUrl(url), "autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share");
+      wrap.style.aspectRatio = "auto";
+      wrap.style.minHeight = "560px";
+    }
+  }
+  wrap.setAttribute("data-social-video-state", "playing");
+  return false;
+}
+
+// TikTok's player tells the page when TikTok refuses to stream a video
+// (onPlayerError). Show our cover and a working "Open TikTok" button instead
+// of TikTok's "Player error" box.
+function socialVideoShowExternal(wrap, url) {
+  if (!wrap) return;
+  wrap.setAttribute("data-social-video-state", "external");
+  const cover = wrap.getAttribute("data-video-cover") || "";
+  wrap.innerHTML = `
+    ${cover ? `<img src="${adminAttr(cover)}" alt="" class="absolute inset-0 h-full w-full object-cover" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+    <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-3 pt-10 text-white text-center">
+      <div class="text-sm font-black">${adminEscape(socialVideoLabel("This video won't play here"))}</div>
+      <a href="${adminAttr(url)}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-black text-slate-950"><i class="fab fa-tiktok"></i>${adminEscape(translateListingLabel("Open TikTok"))}</a>
+    </div>`;
+}
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("message", (event) => {
+    if (!/^https:\/\/www\.tiktok\.com$/.test(String(event.origin || ""))) return;
+    let data = event.data;
+    if (typeof data === "string") { try { data = JSON.parse(data); } catch (error) { return; } }
+    if (!data || data["x-tiktok-player"] !== true || !["onPlayerError", "onError"].includes(data.type)) return;
+    document.querySelectorAll('[data-social-video="tiktok"] iframe').forEach((frame) => {
+      if (frame.contentWindow !== event.source) return;
+      const wrap = frame.closest("[data-social-video]");
+      socialVideoShowExternal(wrap, wrap?.getAttribute("data-video-src") || "");
+    });
+  });
+}
+
+// X cards and covers with no stored still: fetch the post's own cover when it
+// scrolls into view (same pattern as the TikTok oEmbed covers).
+function hydrateXPoster(el) {
+  if (!el || el.dataset.xPosterDone === "1") return;
+  el.dataset.xPosterDone = "1";
+  fetchSocialVideoX(el.getAttribute("data-x-poster-id") || "").then((info) => {
+    if (!el.isConnected) return;
+    const wrap = el.closest("[data-social-video]");
+    const button = wrap?.querySelector("[data-social-video-play]");
+    if (info && info.available && info.mp4) {
+      button?.classList.remove("hidden");
+    } else if (wrap && info && info.reason === "lookup_failed") {
+      button?.classList.remove("hidden"); // network trouble: let the click fall back to X's own embed
+    } else if (wrap && info && !info.poster && wrap.getAttribute("data-social-video-state") !== "playing") {
+      socialVideoShowUnavailable(wrap); // post deleted, or no media left on it
+      return;
+    } else if (wrap) {
+      wrap.setAttribute("data-social-video-state", "photo"); // a photo post: show the photo, no play button
+      button?.remove();
+    }
+    if (!info || !info.poster || el.getAttribute("data-has-cover") === "1") return;
+    const img = new Image();
+    img.alt = "X property preview";
+    img.className = "absolute inset-0 h-full w-full object-cover";
+    img.referrerPolicy = "no-referrer";
+    img.decoding = "async";
+    img.onload = () => {
+      el.replaceChildren(img);
+      if (wrap && !wrap.getAttribute("data-video-cover")) wrap.setAttribute("data-video-cover", info.poster);
+    };
+    img.src = info.poster;
+  });
+}
+
+let xPosterObserver = null;
+function scanXPosters() {
+  const pending = document.querySelectorAll('[data-x-poster-id]:not([data-x-poster-done="1"])');
+  if (!pending.length) return;
+  if (!("IntersectionObserver" in window)) { pending.forEach(hydrateXPoster); return; }
+  if (!xPosterObserver) {
+    xPosterObserver = new IntersectionObserver((entries) => entries.forEach((entry) => {
+      if (entry.isIntersecting) { xPosterObserver.unobserve(entry.target); hydrateXPoster(entry.target); }
+    }), { rootMargin: "300px 0px" });
+  }
+  pending.forEach((el) => xPosterObserver.observe(el));
+}
+if (typeof window !== "undefined" && typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
+  let xPosterScanQueued = false;
+  const queueXPosterScan = () => { if (xPosterScanQueued) return; xPosterScanQueued = true; setTimeout(() => { xPosterScanQueued = false; scanXPosters(); }, 150); };
+  const startXPosterWatch = () => { if (document.body) { new MutationObserver(queueXPosterScan).observe(document.body, { childList: true, subtree: true }); queueXPosterScan(); } };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startXPosterWatch); else startXPosterWatch();
+}
+
 function renderVideoEmbedCard(url, options = {}) {
   const safeUrl = String(url || "").trim();
   if (!/^https?:\/\//i.test(safeUrl)) return "";
-  const embedUrl = getYouTubeEmbedUrl(safeUrl);
-  const tiktokEmbedUrl = !embedUrl ? getTikTokEmbedUrl(safeUrl) : "";
-  const isDirectMp4 = !embedUrl && !tiktokEmbedUrl && /\.mp4(?:[?#].*)?$/i.test(safeUrl);
+  const socialKind = socialVideoKind(safeUrl);
+  const isDirectMp4 = !socialKind && /\.mp4(?:[?#].*)?$/i.test(safeUrl);
   const title = options.title || translateListingLabel("Video tour");
   const sub = options.sub || translateListingLabel("Play the walkthrough without leaving this page.");
-  if (embedUrl) {
+  if (socialKind) {
+    const look = {
+      youtube: { border: "border-red-100", icon: "fab fa-youtube text-red-600", link: "text-red-700", open: translateListingLabel("Open YouTube") },
+      tiktok: { border: "border-pink-100", icon: "fab fa-tiktok text-slate-900", link: "text-pink-700", open: translateListingLabel("Open TikTok") },
+      x: { border: "border-slate-200", icon: "fab fa-x-twitter text-slate-900", link: "text-slate-800", open: `${translateListingLabel("Open original")}` }
+    }[socialKind];
     return `
-      <div class="rounded-2xl border border-red-100 bg-red-50/50 overflow-hidden">
+      <div class="rounded-2xl border ${look.border} bg-white overflow-hidden" data-social-video-card="${socialKind}">
         <div class="flex items-center justify-between gap-3 p-3">
           <div>
-            <div class="text-sm font-bold text-gray-900"><i class="fab fa-youtube text-red-600"></i> ${title}</div>
+            <div class="text-sm font-bold text-gray-900"><i class="${look.icon}"></i> ${title}</div>
             <div class="text-xs text-gray-500 mt-0.5">${sub}</div>
           </div>
-          <a href="${adminAttr(safeUrl)}" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-red-700 hover:underline">${translateListingLabel("Open YouTube")}</a>
+          <a href="${adminAttr(safeUrl)}" target="_blank" rel="noopener noreferrer" data-social-video-source-link="1" class="text-xs font-bold ${look.link} hover:underline">${look.open}</a>
         </div>
-        <div class="aspect-video bg-black">
-          ${videoPlayerSlotHtml(`<iframe src="${adminAttr(embedUrl)}" title="Property video tour" class="w-full h-full" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`, options)}
-        </div>
-      </div>
-    `;
-  }
-  if (tiktokEmbedUrl) {
-    return `
-      <div class="rounded-2xl border border-pink-100 bg-slate-950 overflow-hidden">
-        <div class="flex items-center justify-between gap-3 p-3 bg-white">
-          <div>
-            <div class="text-sm font-bold text-gray-900"><i class="fab fa-tiktok text-slate-900"></i> ${title}</div>
-            <div class="text-xs text-gray-500 mt-0.5">${sub}</div>
-          </div>
-          <a href="${adminAttr(safeUrl)}" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-pink-700 hover:underline">${translateListingLabel("Open TikTok")}</a>
-        </div>
-        <div class="bg-black ${options.clickToPlay ? "" : "min-h-[520px]"}">
-          ${videoPlayerSlotHtml(`<iframe src="${adminAttr(tiktokEmbedUrl)}" title="TikTok property source video" class="w-full min-h-[520px]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`, options)}
+        <div class="bg-slate-950">
+          ${socialVideoPlayerHtml(safeUrl, { cover: options.cover || "", title })}
         </div>
       </div>
     `;
@@ -54565,7 +54824,9 @@ function socialImportTileMediaHtml(p = {}, idArg = "''") {
         ? `<img src="${adminAttr(coverUrl)}" alt="${adminAttr(`${platform.label} property preview`)}" class="absolute inset-0 h-full w-full object-cover" loading="lazy" decoding="async" onerror="this.classList.add('hidden'); var fallback=this.nextElementSibling; if (fallback) fallback.classList.remove('hidden');"><div class="hidden">${foundOnlineSourceFallbackVisualHtml(platform.label)}</div>`
         : (/tiktok\.com\/@[^/]+\/video\/\d+/i.test(sourceUrl || "")
           ? `<div data-tiktok-oembed-thumb="${adminAttr(sourceUrl)}">${foundOnlineSourceFallbackVisualHtml(platform.label)}</div>`
-          : foundOnlineSourceFallbackVisualHtml(platform.label))}
+          : (xPostIdFromUrl(sourceUrl || "")
+            ? `<div data-x-poster-id="${adminAttr(xPostIdFromUrl(sourceUrl))}">${foundOnlineSourceFallbackVisualHtml(platform.label)}</div>`
+            : foundOnlineSourceFallbackVisualHtml(platform.label)))}
       <span class="social-import-source-chip ${platform.chipClass}" data-platform="${adminAttr(platform.key)}"><i class="${platform.icon}"></i>${adminEscape(platform.label)}</span>
       ${socialImportMediaBadgeHtml(p)}
       ${canPlay ? `<button type="button" data-source-video-play="1" onclick="${playAction}" class="social-import-play-button" aria-label="${adminAttr(`${translateListingLabel("Play")} ${platform.label} ${translateListingLabel("video")}`)}"><span><i class="ti-player-play-filled fas fa-play"></i></span></button>` : ""}
@@ -54594,7 +54855,11 @@ function hydrateTikTokOembedThumb(el) {
     img.className = "absolute inset-0 h-full w-full object-cover";
     img.referrerPolicy = "no-referrer";
     img.decoding = "async";
-    img.onload = () => { el.replaceChildren(img); };
+    img.onload = () => {
+      el.replaceChildren(img);
+      const wrap = el.closest("[data-social-video]");
+      if (wrap && !wrap.getAttribute("data-video-cover")) wrap.setAttribute("data-video-cover", thumb);
+    };
     img.src = thumb;
   });
 }
@@ -54675,6 +54940,17 @@ function foundOnlineSourceVisualHtml(p = {}, options = {}) {
   const icon = /tiktok/i.test(platform) ? "fab fa-tiktok" : (/youtube/i.test(platform) ? "fab fa-youtube" : "fas fa-link");
   const compact = options.compact === true;
   const unavailableMeta = foundOnlineSourceUnavailableMeta(p);
+  const unavailableCover = unavailableMeta ? propertyVideoCoverUrl(p, videoUrl) : "";
+  if (unavailableMeta && unavailableCover && !/img\.youtube\.com/i.test(unavailableCover)) {
+    return `
+    <div class="${compact ? "h-full min-h-[12rem]" : "min-h-[18rem]"} relative overflow-hidden bg-slate-950" data-social-video-state="unavailable">
+      <img src="${adminAttr(unavailableCover)}" alt="" class="absolute inset-0 h-full w-full object-cover" loading="lazy" referrerpolicy="no-referrer">
+      <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-3 pt-10 text-white text-center">
+        <div class="text-sm font-black"><i class="fas fa-video-slash mr-1"></i>${adminEscape(socialVideoLabel("This video is no longer available"))}</div>
+        ${compact ? "" : `<div class="mt-0.5 text-xs text-white/80">${adminEscape(socialVideoLabel("Showing a still from the video."))}</div>`}
+      </div>
+    </div>`;
+  }
   if (unavailableMeta) {
     return `
     <div class="${compact ? "h-full min-h-[12rem]" : "min-h-[18rem]"} relative grid place-items-center overflow-hidden border border-amber-100 bg-amber-50 text-amber-950 p-5 text-center">
@@ -54690,14 +54966,14 @@ function foundOnlineSourceVisualHtml(p = {}, options = {}) {
   }
   const thumbnailUrl = foundOnlineSourceThumbnailUrl(p, videoUrl);
   const sourceUrl = meta.sourceUrl || videoUrl || meta.sourceContactUrl || "";
-  // Property pages play TikTok videos in place with TikTok's own player, so a
-  // listing never sits on a "source preview" placeholder.
-  const tiktokPlayerUrl = options.detail === true && !compact ? getTikTokEmbedUrl(videoUrl || sourceUrl) : "";
-  if (tiktokPlayerUrl) {
+  // Property pages show the video's cover with a play button and play TikTok,
+  // YouTube and X videos in place, so a listing never sits on a placeholder.
+  const playableUrl = [videoUrl, sourceUrl].find((value) => socialVideoKind(value)) || "";
+  if (options.detail === true && !compact && playableUrl) {
     return `
-    <div class="relative overflow-hidden border border-blue-100 bg-slate-950" data-tiktok-player="1">
-      <iframe src="${adminAttr(tiktokPlayerUrl)}" title="${adminAttr(translateListingLabel("TikTok property source video"))}" class="mx-auto block h-[36rem] max-h-[80vh] w-full max-w-[22rem] border-0" loading="lazy" allow="encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-      ${foundOnlineSourcePlayControlsHtml(sourceUrl, platform)}
+    <div class="relative overflow-hidden border border-blue-100 bg-slate-950" data-tiktok-player="${socialVideoKind(playableUrl) === "tiktok" ? "1" : "0"}" data-social-video-card="${socialVideoKind(playableUrl)}">
+      ${socialVideoPlayerHtml(playableUrl, { cover: propertyVideoCoverUrl(p, playableUrl), title: translateListingLabel("Property source video") })}
+      <div data-social-video-source-link="1">${foundOnlineSourcePlayControlsHtml(sourceUrl, platform)}</div>
     </div>`;
   }
   return `
@@ -70294,9 +70570,11 @@ async function openDetail(id, options = {}) {
   const brokerWhatsAppArg = adminAttr(JSON.stringify(brokerWhatsapp || ""));
   const detailVideoUrls = propertyVideoUrls(p);
   // The hero already plays the first video on a video-first listing, so don't repeat it below.
-  const detailGalleryVideoUrls = detailVideoFirstMedia
+  // A found-online hero already plays its source video, so don't repeat it below either.
+  const heroSourceVideoUrls = thirdPartySourceVisual ? [foundOnlineSourceVideoUrl(p), foundOnlineSourceMeta(p)?.sourceUrl].filter(Boolean) : [];
+  const detailGalleryVideoUrls = (detailVideoFirstMedia
     ? detailVideoUrls.filter((url) => url !== detailVideoFirstMedia.url)
-    : detailVideoUrls;
+    : detailVideoUrls).filter((url) => !heroSourceVideoUrls.includes(url));
   const detailVideoGalleryHtml = detailGalleryVideoUrls.length
     ? `<div class="mt-4">
         <div class="mb-3 flex items-center justify-between gap-3">
@@ -70305,6 +70583,7 @@ async function openDetail(id, options = {}) {
         </div>
         <div class="grid md:grid-cols-2 gap-4">
           ${detailGalleryVideoUrls.map((url, index) => renderVideoEmbedCard(url, {
+            cover: propertyVideoCoverUrl(p, url),
             title: /tiktok\.com/i.test(url) ? translateListingLabel("TikTok video") : `${translateListingLabel("Video tour")} ${index + 1 + (detailVideoFirstMedia ? 1 : 0)}`,
             sub: translateListingLabel("Watch the walkthrough before you enquire.")
           })).join("")}
