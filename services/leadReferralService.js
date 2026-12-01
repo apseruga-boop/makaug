@@ -70,10 +70,19 @@ function ago(value) {
 }
 
 // What the person actually typed, without the bot's own bookkeeping around it.
+// 1 Dec 2026: an agent's lead read 'What they said: "Nothing live inside the
+// budget. They said: Hello, I'm looking for a two bedroom apartment in Ntinda
+// for 800k"', with their line break in the middle of it. Every note the bot
+// writes in front of their words is taken off, and theirs are put on one line.
 function cleanSaid(value = '') {
   const said = text(value)
-    .replace(/^No approved listings found for (natural )?query( in [a-z_]+)?:\s*/i, '')
+    .replace(/^No approved listings found (?:for|from) [^:.\n]*(?::|\.|$)\s*/i, '')
     .replace(/^(Auto-captured[^.]*\.?|WhatsApp property request had no exact match\.?)\s*/i, '')
+    .replace(/^Nothing live inside the budget\.\s*/i, '')
+    .replace(/^Wanted more than the [a-z0-9]+ we had live\.\s*/i, '')
+    .replace(/^They (?:said|asked):\s*/i, '')
+    .replace(/^Customer gave up on WhatsApp:\s*"([\s\S]*?)"\.\s*Looking for [\s\S]*$/i, '$1')
+    .replace(/\s+/g, ' ')
     .trim();
   return said.length >= 3 ? said : '';
 }

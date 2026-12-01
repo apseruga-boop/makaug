@@ -31,7 +31,7 @@ const { normalizeUgPhoneForWhatsApp } = require('../services/whatsappNotificatio
 const { canonicalUgPhone } = require('../utils/ugPhone');
 const { publishedPricing } = require('../config/publishedPricing');
 const { DISTRICTS } = require('../utils/constants');
-const { searchOrderBySql } = require('../utils/searchRankingSql');
+const { searchOrderBySql, searchSourceColumnsSql } = require('../utils/searchRankingSql');
 const {
   classifyWhatsappIntent,
   detectWhatsappLanguage,
@@ -174,6 +174,8 @@ const {
   buildWhatsappPropertySearchReply,
   buildWhatsappResultsList,
   buildWhatsappPropertyPickCard,
+  orderRowsForList,
+  RESULTS_FOOTER,
   shortCodesFromWhatsappReply,
   shareCardImageUrl,
   WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT,
@@ -7370,6 +7372,32 @@ function employeeCaptionLabel(caption = '') {
   return `"${chars.length > 70 ? `${chars.slice(0, 70).join('').trim()}…` : clean}"`;
 }
 
+/**
+ * A waiting advert named by what it is (1 Dec 2026). An agent's plot was
+ * called "Wooooo,woooo 😂, members Christmas 🌲🌲 offer Banange Have ahot cake
+ * 🍰, H…": the first seventy characters of an advert are its greeting. What
+ * it is, where and for how much says which one we mean: "your land for sale
+ * in Busika (UGX 9,000,000)". With nothing read from it, its opening words.
+ */
+function agentAdvertLabel(caption = '', data = {}, { article = 'your' } = {}) {
+  let facts = null;
+  try { facts = employeePropertyFacts(caption, data); } catch (_error) { facts = null; }
+  if (!facts || !facts.listingType || facts.offPlan || facts.knownDevelopment?.id) return employeeCaptionLabel(caption);
+  const area = normalizeInput(facts.locationPatch?.area || '');
+  const price = agentMoney(facts.price, facts.priceMetadata?.price_currency || ACTIVE_CURRENCY);
+  // Neither where nor how much: its own words say more than "your property for sale".
+  if (!area && !price) return employeeCaptionLabel(caption);
+  const title = ownerForwardListingTitle({
+    listingType: facts.listingType,
+    area: area || 'Uganda',
+    bedrooms: facts.bedroomDraft?.bedrooms,
+    propertyType: advertPropertyType(caption, facts.listingType),
+    block: facts.listingType === 'sale' ? advertUnitBlock(caption) : null
+  });
+  const what = (area ? title : title.replace(/ in Uganda$/, '')).replace(/^[A-Z]/, (first) => first.toLowerCase());
+  return `${article ? `${article} ` : ''}${what}${price ? ` (${price})` : ''}`;
+}
+
 function employeeIncompletePropertyMessage(caption = '', missing = [], data = {}) {
   const saved = Array.isArray(data.property_ids) ? data.property_ids.length : 0;
   const savedLine = saved
@@ -10473,6 +10501,10 @@ function agentSelfIntakeSavedReply({ data = {}, facts = {}, storedMedia = [], op
   const privateDocs = storedMedia.filter((item) => isPrivateDocumentMedia(item) && !planUrls.has(item.url)).length;
   const photos = storedMedia.filter((item) => item.kind === 'image' && !isPrivateDocumentMedia(item) && !planUrls.has(item.url)).length;
   const videos = storedMedia.filter((item) => item.kind === 'video').length;
+  // A file, not a picture (1 Dec 2026): the scan of a title sent as a PDF. It
+  // is kept for the team, and was counted as nothing, so the one file sent
+  // was "1 photos being added" to a plot that had no photo at all.
+  const files = storedMedia.filter((item) => item.kind === 'document' && !planUrls.has(item.url)).length;
   const walkthroughLine = facts.offPlan
     ? (floorPlans.length ? offPlanWalkthroughs.walkthroughReceivedLine(floorPlans) : offPlanWalkthroughs.walkthroughAskLine())
     : '';
@@ -10513,12 +10545,14 @@ function agentSelfIntakeSavedReply({ data = {}, facts = {}, storedMedia = [], op
   const bits = [];
   if (photos) bits.push(`${photos} ${photos === 1 ? 'photo' : 'photos'}`);
   if (videos) bits.push(`${videos} ${videos === 1 ? 'video' : 'videos'}`);
-  if (Number(albumCount) > photos + videos + privateDocs + floorPlans.length) lines.push(`📸 Your ${Number(albumCount)} photos are being added to this property`);
+  const moreToCome = Number(albumCount) > photos + videos + privateDocs + floorPlans.length + files;
+  if (moreToCome) lines.push(`📸 Your ${Number(albumCount)} photos are being added to this property`);
   else if (bits.length) lines.push(`📸 ${bits.join(' · ')} saved${photos + videos === 1 ? ' — send more and I will add them to this one' : ''}`);
   if (privateDocs) lines.push(privateDocumentLine(privateDocs));
+  if (files) lines.push(keptFileLine(files));
   // A video of it that was too big to take (agentTooLargeLine).
   (Array.isArray(notes) ? notes : []).filter(Boolean).forEach((note) => lines.push(String(note)));
-  if (!(Number(albumCount) > photos + videos + privateDocs + floorPlans.length) && !photos && !videos) {
+  if (!moreToCome && !photos && !videos) {
     lines.push(facts.offPlan
       ? '📸 *Still needed:* renders or site photos of the project — the page cannot go live without one.'
       : '📸 *Still needed:* a few photos or a short video of the property itself — it cannot go live without one.');
@@ -10547,6 +10581,13 @@ function privateDocumentLine(count = 1) {
   return count === 1
     ? '🔒 The photo of a document (a title, say) is kept private — we never show those on the site.'
     : `🔒 ${count} photos of documents (titles, say) are kept private — we never show those on the site.`;
+}
+
+/** "📄 The document you sent is kept for our team": a PDF or other file, which is never a listing's picture. */
+function keptFileLine(count = 1) {
+  return count === 1
+    ? '📄 The document you sent is kept for our team — it is not shown on the site.'
+    : `📄 The ${count} documents you sent are kept for our team — they are not shown on the site.`;
 }
 
 /** A second property saved by the same message: the short confirmation. */
@@ -11088,6 +11129,15 @@ function agentPendingNotice(data = {}) {
     const videos = media.filter((m) => m.kind === 'video').length;
     return [photos ? `${photos} ${photos === 1 ? 'photo' : 'photos'}` : '', videos ? `${videos} ${videos === 1 ? 'video' : 'videos'}` : ''].filter(Boolean).join(' and ');
   };
+  // A document is kept for the team and is not a picture of the place (1 Dec
+  // 2026): an agent who sent a plot with a scan of its title, a PDF, was told
+  // "Got your photos" and "no need to send the photos again". There were none.
+  const showsThePlace = (media) => media.some((m) => m.kind === 'image' || m.kind === 'video');
+  const documentWords = (media) => {
+    const documents = media.filter((m) => m.kind === 'document').length;
+    return documents === 1 ? 'the document' : `the ${documents} documents`;
+  };
+  const PHOTOS_STILL_NEEDED = 'a few *photos or a short video* of the property itself — it cannot go live without one';
   const askForDetails = [
     'Now tell me about this property in one message:',
     '• What it is — e.g. 3 bedroom house, plot of land, shop',
@@ -11130,7 +11180,7 @@ function agentPendingNotice(data = {}) {
       // is made from them (27 Nov 2026).
       const offPlan = employeeCaptionLooksOffPlan(item.caption, data);
       return [
-        `📝 Got the details for ${employeeCaptionLabel(item.caption)}.`,
+        `📝 Got the details for ${agentAdvertLabel(item.caption, data)}.`,
         '',
         offPlan
           ? 'Now send the *photos or a short video* of it (renders or site photos) and the *floor plan of each home type*. We make the walkthrough from the floor plans; it is included in your plan.'
@@ -11140,8 +11190,19 @@ function agentPendingNotice(data = {}) {
     }
     const missing = employeePropertyMissing(employeePropertyFacts(item.caption, data));
     if (!missing.length) return '';
+    if (!showsThePlace(item.media)) {
+      return [
+        `📝 Got the details for ${agentAdvertLabel(item.caption, data)}, and ${documentWords(item.media)} you sent with it.`,
+        '',
+        'I just need:',
+        ...agentMissingPhrases(missing).map((m) => `• ${m}`),
+        `• ${PHOTOS_STILL_NEEDED}`,
+        '',
+        'No need to send the document again.'
+      ].join('\n');
+    }
     return [
-      `📝 Got your ${mediaWords(item.media) || 'photos'} for ${employeeCaptionLabel(item.caption)}.`,
+      `📝 Got your ${mediaWords(item.media) || 'photos'} for ${agentAdvertLabel(item.caption, data, { article: 'the' })}.`,
       '',
       'I just need:',
       ...agentMissingPhrases(missing).map((m) => `• ${m}`),
@@ -11152,16 +11213,23 @@ function agentPendingNotice(data = {}) {
 
   const lines = [`📝 I have ${items.length} properties from you that are not saved yet:`];
   items.forEach((item, index) => {
-    const label = item.caption ? employeeCaptionLabel(item.caption) : `${mediaWords(item.media) || 'Photos'} with no description`;
+    const label = item.caption
+      ? agentAdvertLabel(item.caption, data, { article: '' }).replace(/^[a-z]/, (first) => first.toUpperCase())
+      : `${mediaWords(item.media) || (showsThePlace(item.media) || !item.media.length ? 'Photos' : 'A document')} with no description`;
     let needs;
     if (!item.caption) needs = 'what it is, rent or sale, area and district, price';
     else if (!item.media.length) needs = 'its photos or a short video';
-    else needs = agentMissingPhrases(employeePropertyMissing(employeePropertyFacts(item.caption, data))).join('; ') || 'nothing — it will save shortly';
+    else {
+      needs = [
+        ...agentMissingPhrases(employeePropertyMissing(employeePropertyFacts(item.caption, data))),
+        ...(showsThePlace(item.media) ? [] : ['its photos or a short video'])
+      ].join('; ') || 'nothing — it will save shortly';
+    }
     lines.push('', `${index + 1}. ${label}`, `   needs: ${needs}`);
   });
   // "needs: its photos or a short video … No need to send photos again" (26 Nov
   // 2026): the line only holds for the ones that already have theirs.
-  const allHaveMedia = items.every((item) => item.media.length > 0);
+  const allHaveMedia = items.every((item) => showsThePlace(item.media));
   lines.push('', allHaveMedia
     ? 'Reply with what the first one needs and I will add it, then the next. No need to send photos again.'
     : 'Send what the first one needs and I will add it, then the next. Photos you have already sent are safe with me.');
@@ -17477,7 +17545,10 @@ function searchWhatPhrase(filters = {}) {
   const plural = home ? (/s$/.test(home) ? home : `${home}s`) : '';
   if (searchType === 'land') return plural && !/^(?:land|lands)$/.test(home) ? plural : 'land';
   if (searchType === 'student') return plural || 'student rooms';
-  if (searchType === 'commercial') return plural || 'commercial spaces';
+  if (searchType === 'commercial') {
+    const tenure = commercialSearchTenure(filters);
+    return `${plural || 'commercial spaces'}${tenure === 'rent' ? ' to rent' : (tenure === 'sale' ? ' for sale' : '')}`;
+  }
   const noun = `${beds}${plural || (searchType === 'sale' ? 'homes' : 'places')}`;
   if (searchType === 'rent') return `${noun} to rent`;
   if (searchType === 'sale') return `${noun} for sale`;
@@ -17495,7 +17566,10 @@ function formatAffordabilityAdviceMessage(lang, rows = [], areaStats = [], filte
   if (Number(filters.bedsMin || 0) > 0) filterBits.push(`${Number(filters.bedsMin)}+ bed`);
   if (filters.propertyType) filterBits.push(filters.propertyType);
   const fxNote = whatsappBudgetFxNote(filters);
-  const areaLine = formatCheapestAreasLine(lang, areaStats);
+  // "Cheapest areas: Ntinda - from 1.3M (3 listings)" over a list of three in
+  // Ntinda says nothing the list does not (1 Dec 2026). It is for a search
+  // with no place in it, where it says where to look.
+  const areaLine = searchPlacePhrase(filters) ? '' : formatCheapestAreasLine(lang, areaStats);
   const where = searchPlacePhrase(filters);
   if (resolveLangCode(lang) === 'en' && rows.length) {
     // Said as a person would (23 Nov 2026): what they asked for, where, and
@@ -17563,6 +17637,8 @@ function listingMatchesPropertyType(row, propertyType) {
   const clean = normalizeInput(propertyType);
   if (!clean) return true;
   const q = clean.toLowerCase();
+  // Filed as shop_retail, called a shop (whatsappPropertyTypeFilterSql).
+  if (q === 'retail shop') return /\b(?:shops?|retail|store[\s_-]?fronts?|lock[\s_-]?ups?)\b/i.test(`${row.property_type || ''} ${row.title || ''}`.replace(/_/g, ' '));
   return [
     row.property_type,
     row.title
@@ -17620,6 +17696,18 @@ function whatsappPropertyTypeFilterSql(values, propertyType, searchType, alias =
       OR COALESCE(${prefix}title, '') ~* $${roomIdx}
       OR COALESCE(${prefix}description, '') ~* $${roomIdx}
       OR (COALESCE(${prefix}bedrooms, 0) = 1 AND LOWER(COALESCE(${prefix}listing_type, '')) IN ('rent', 'rental', 'to_rent'))
+    )`;
+  }
+  // "Shop for rent in Nansana" (1 Dec 2026) was told there were no retail shops
+  // there, above a "Shop to let on the main road": a shop is filed as
+  // shop_retail and called a shop, and neither reads "retail shop".
+  if (clean === 'retail shop') {
+    // Not \m and \M: to Postgres an underscore is part of a word, and "shop_retail" is one.
+    values.push('(^|[^[:alnum:]])(shops?|retail|store[\\s_-]?fronts?|lock[\\s_-]?ups?)([^[:alnum:]]|$)');
+    const shopIdx = values.length;
+    return ` AND (
+      COALESCE(${prefix}property_type, '') ~* $${shopIdx}
+      OR COALESCE(${prefix}title, '') ~* $${shopIdx}
     )`;
   }
   const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s_-]+');
@@ -17701,6 +17789,54 @@ function mergeSearchRows(primaryRows = [], websiteRows = [], limit = WHATSAPP_PR
   return rows;
 }
 
+// A price paid once is a sale, one paid by the month is a rent (migration 079
+// reads price_period the same way).
+const NOT_FOR_SALE_SQL = (p = 'p') => `(COALESCE(${p}.transaction_type, '') <> 'sale'
+    AND LOWER(COALESCE(${p}.price_period, '')) NOT IN ('once', 'one_off', 'total', 'sale', 'cash', 'plot', 'acre', 'outright'))`;
+const NOT_TO_RENT_SQL = (p = 'p') => `(COALESCE(${p}.transaction_type, '') <> 'rent'
+    AND LOWER(COALESCE(${p}.price_period, '')) NOT IN ('month', 'monthly', 'mo', 'per_month', 'week', 'weekly', 'per_week', 'night', 'daily', 'day', 'year', 'yearly', 'semester'))`;
+const BUYING_WORDS = /\b(?:buy|buying|purchase|purchasing|for sale|on sale|to own)\b/i;
+
+/**
+ * They are renting, whatever kind of place it is (1 Dec 2026). "A small
+ * commercial room for rent within Nansana … my budget is UGX 100,000–150,000
+ * per month" was told nothing was live at that, and then shown "the cheapest
+ * commercial spaces I have in Nansana": shops for sale at USh 85M and USh
+ * 120M. Commercial places are one kind here, to rent and to buy together, so
+ * the kind alone does not say which. A budget by the month does, and so does
+ * "for rent" with no word about buying.
+ */
+function searchIsToRent(text = '', filters = {}) {
+  const type = normalizeListingType(filters.searchType || 'any');
+  if (['sale', 'land'].includes(type)) return false;
+  if (['rent', 'student'].includes(type)) return true;
+  const clean = normalizeInput(text).toLowerCase();
+  const saysRenting = /\b(?:rent|renting|to let|lease|leasing|hire|okupangisa|kupangisa|kukodisha)\b/.test(clean);
+  // "Shops to buy, making 2m a month": the month is the income, and they are buying.
+  if (BUYING_WORDS.test(clean) && !saysRenting) return false;
+  const period = normalizeInput(filters.budgetPeriod || filters.pricePeriod || '').toLowerCase();
+  if (period) return !/^(?:once|one[_\s-]?(?:off|time)|total|sale|cash|outright)$/.test(period);
+  return saysRenting || /\b(?:rental|rentals|per month|a month|monthly|per week|per year|buli mwezi|kwa mwezi)\b/.test(clean);
+}
+
+/** 'rent', 'sale' or '' for a search among places that are let and sold alike. */
+function commercialSearchTenure(filters = {}) {
+  if (filters.toRentOnly === true) return 'rent';
+  if (normalizeListingType(filters.searchType || 'any') !== 'commercial') return '';
+  const text = normalizeInput(filters.sourceText || '');
+  if (searchIsToRent(text, filters)) return 'rent';
+  return BUYING_WORDS.test(text) ? 'sale' : '';
+}
+
+/** Somebody renting is not shown what is for sale, nor somebody buying what is to let. */
+function searchTenureFilterSql(filters = {}, alias = 'p') {
+  const p = /^[a-z_][a-z0-9_]*$/i.test(String(alias || '')) ? alias : 'p';
+  const tenure = commercialSearchTenure(filters);
+  if (tenure === 'rent') return ` AND ${NOT_FOR_SALE_SQL(p)}`;
+  if (tenure === 'sale') return ` AND ${NOT_TO_RENT_SQL(p)}`;
+  return '';
+}
+
 function buildWhatsappAffordableWhere(filters = {}, { includeBudget = true } = {}) {
   const values = ['approved'];
   let where = 'WHERE p.status = $1 AND p.price IS NOT NULL AND p.price > 0';
@@ -17772,6 +17908,8 @@ function buildWhatsappAffordableWhere(filters = {}, { includeBudget = true } = {
 
   where += whatsappPropertyTypeFilterSql(values, filters.propertyType, filters.searchType, 'p');
 
+  where += searchTenureFilterSql(filters, 'p');
+
   return { where, values };
 }
 
@@ -17782,7 +17920,7 @@ async function findAffordableWhatsappListings(filters = {}, { includeBudget = tr
 
   const result = await db.query(
     `SELECT p.id, p.title, p.listing_type, p.district, p.area, p.price, p.price_period, p.bedrooms, p.bathrooms, p.property_type,
-            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields,
+            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields, ${searchSourceColumnsSql('p')},
             COUNT(*) OVER() AS total_count,
             img.url AS primary_image_url
      FROM properties p
@@ -18043,6 +18181,11 @@ async function buildAffordabilityAdviceReply({ phone, text, lang, filters = {} }
   // A rent budget is a month's rent (23 Nov 2026), a floor as much as a ceiling.
   if ((Number(normalizedFilters.maxBudgetUgx) > 0 || budgetFloorOf(normalizedFilters) > 0) && !normalizedFilters.budgetPeriod
     && ['rent', 'student'].includes(normalizeListingType(normalizedFilters.searchType || 'any'))) normalizedFilters.budgetPeriod = 'month';
+  // A shop or an office to rent is not answered with buildings for sale.
+  if (['commercial', 'any'].includes(normalizeListingType(normalizedFilters.searchType || 'any')) && searchIsToRent(text, normalizedFilters)) {
+    normalizedFilters.toRentOnly = true;
+  }
+  if (!normalizedFilters.sourceText) normalizedFilters.sourceText = normalizeInput(text);
 
   let rows = await findAffordableWhatsappListings(normalizedFilters, { includeBudget: true });
   let areaStats = await findAffordableWhatsappAreaStats(normalizedFilters, { includeBudget: true });
@@ -18121,6 +18264,15 @@ async function buildAffordabilityAdviceReply({ phone, text, lang, filters = {} }
     const where = normalizedFilters.road ? ` along ${normalizedFilters.road.name}` : (places.length ? ` in ${listOfPlaces(places)}` : (area ? ` in ${area}` : ''));
     teamLine = `Nothing${where} is live at ${formatPrice(budget, normalizedFilters.budgetPeriod || '')} yet, so I have passed your request to our team. They will ask our agents${where} and send you what they find.`;
   }
+  // Nothing to show and the team has it: that is the whole answer. "I have
+  // nothing live for that yet … reply 6 and a person will help you look" on
+  // top of "I have passed your request to our team" says it twice.
+  if (teamLine && !rows.length) return `${whatsappBrandHeader('Affordability search')}\n${teamLine}`;
+  // Up to ten to look at. With nothing inside the budget, the cheapest in the
+  // place they named that are within reach of it, and never the ones far above
+  // it when there are any closer; then what is close by inside the budget.
+  if (!exactMatch) rows = withinReachOfBudget(rows, budget, { budget: true });
+  rows = await withCloseMatches(rows, normalizedFilters).catch(() => rows);
   const message = formatAffordabilityAdviceMessage(lang, rows, areaStats, normalizedFilters, { exactMatch, teamLine });
   if (!teamLine || (resolveLangCode(lang) === 'en' && rows.length)) return message;
   return `${message}\n\n${teamLine}`;
@@ -18196,7 +18348,7 @@ async function findStudentRowsForUniversity(university = '', filters = {}) {
   }
   const result = await db.query(
     `SELECT p.id, p.title, p.listing_type, p.district, p.area, p.price, p.price_period, p.bedrooms, p.bathrooms, p.property_type,
-            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields,
+            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields, ${searchSourceColumnsSql('p')},
             p.latitude, p.longitude, img.url AS primary_image_url
      FROM properties p
      LEFT JOIN LATERAL (
@@ -18301,13 +18453,16 @@ async function findPropertiesByNaturalFilters(filters = {}) {
   }
 
   where += whatsappPropertyTypeFilterSql(values, filters.propertyType, filters.searchType, '');
+  where += searchTenureFilterSql(filters, 'p');
 
   values.push(WHATSAPP_PROPERTY_RESULT_LIMIT);
   const limitIdx = values.length;
+  // From a floor the list opens at the floor; when the budget is what gave way, at the one nearest it.
+  const priceFirst = floor > 0 || filters.cheapestFirst === true;
 
   const result = await db.query(
     `SELECT p.id, p.title, p.listing_type, p.district, p.area, p.price, p.price_period, p.bedrooms, p.bathrooms, p.property_type,
-            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields,
+            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields, ${searchSourceColumnsSql('p')},
             COUNT(*) OVER() AS total_count,
             img.url AS primary_image_url
      FROM properties p
@@ -18319,7 +18474,7 @@ async function findPropertiesByNaturalFilters(filters = {}) {
        LIMIT 1
      ) img ON TRUE
      ${where}
-     ORDER BY ${floor > 0 ? 'p.price ASC NULLS LAST, ' : ''}${searchOrderBySql('p')}
+     ORDER BY ${priceFirst ? 'p.price ASC NULLS LAST, ' : ''}${searchOrderBySql('p')}
      LIMIT $${limitIdx}`,
     values
   );
@@ -20179,7 +20334,9 @@ function replyAsksSomething(text = '') {
  */
 function whatsappReplyKind(text = '') {
   const clean = String(text || '');
-  if (/Reply \*CONTACT\* (?:for the owner's number|for their number|to see who posted it)/.test(clean)) return 'pick';
+  if (/Reply \*CONTACT\* (?:for the owner's number|for the agent's number|for their number|to see who posted it)/.test(clean)) return 'pick';
+  // A list, by its last words. And by the old ones, for a list sent before 1 Dec 2026.
+  if (clean.includes(RESULTS_FOOTER)) return 'results';
   if (/Reply \*\d+\*(?:, \*\d+\*)*(?: or \*\d+\*)? to see (?:one|it)\b/.test(clean)) return 'results';
   if (/What can I help you with\?|Choose what you need:/.test(clean)) return 'menu';
   return '';
@@ -20204,11 +20361,10 @@ async function propertyByShortCode(code = '') {
 const RESULTS_PICK_MINUTES = 30;
 const RESULTS_KEPT = 12;
 
-// Every list built in this process, found by the codes it shows, with the rest
-// of its rows behind it for MORE. The no-match fallback ("the closest I have
-// anywhere in Uganda") never reached the search log, so a "1" after it started
-// the listing questions; recording here and remembering where the reply goes
-// out covers every search that makes a list.
+// Every list built in this process, found by the codes it shows. The no-match
+// fallback ("the closest I have anywhere in Uganda") never reached the search
+// log, so a "1" after it started the listing questions; recording here and
+// remembering where the reply goes out covers every search that makes a list.
 const RESULT_LISTS = new Map();
 
 function recordResultList(rows = []) {
@@ -20224,15 +20380,16 @@ function recordResultList(rows = []) {
 
 /**
  * What this person has just been shown: a list (numbered from 1), or one
- * property on its own. MORE's lists carry on from one already remembered, and
- * a property picked from a list leaves the list as it is.
+ * property on its own. A property picked from a list leaves the list as it is,
+ * so the next number they send is still that list's.
  */
 async function rememberResultsShown(phone, text = '') {
   const kind = whatsappReplyKind(text);
   const codes = shortCodesFromWhatsappReply(text, HOME_URL);
   if (!phone || !codes.length) return;
   if (kind === 'results') {
-    const first = Number((String(text).match(/^\*(\d+)\* · /m) || [])[1] || 0);
+    // "*1.* …" since 1 Dec 2026; "*1* · …" before it.
+    const first = Number((String(text).match(/^\*(\d+)(?:\.\*|\* ·) /m) || [])[1] || 0);
     if (first !== 1) return;
   } else if (kind !== 'pick' || /to see the others?\b/.test(text)) {
     return;
@@ -20248,9 +20405,29 @@ async function rememberResultsShown(phone, text = '') {
   }
   if (!ids.length) return;
   const now = new Date().toISOString();
-  await patchSessionData(phone, kind === 'pick'
-    ? { last_results: ids.slice(0, 1), last_results_shown: 1, last_results_at: now, listing_enquiry_property_id: ids[0], listing_enquiry_at: now }
-    : { last_results: ids, last_results_shown: Math.min(codes.length, ids.length), last_results_at: now });
+  if (kind === 'pick') {
+    // One picked from the list they have keeps the list, so the next number
+    // they send is still that list's (the card no longer says "or 2 or 3").
+    const session = await db.query('SELECT session_data FROM whatsapp_sessions WHERE phone = $1 LIMIT 1', [phone]).catch(() => ({ rows: [] }));
+    const data = session.rows[0]?.session_data && typeof session.rows[0].session_data === 'object' ? session.rows[0].session_data : {};
+    const listed = Array.isArray(data.last_results) ? data.last_results : [];
+    const listedAt = Date.parse(data.last_results_at || '');
+    const fromTheirList = listed.length > 1 && listed.includes(ids[0])
+      && Number.isFinite(listedAt) && Date.now() - listedAt <= RESULTS_PICK_MINUTES * 60000;
+    await patchSessionData(phone, fromTheirList
+      ? { last_results_at: now, listing_enquiry_property_id: ids[0], listing_enquiry_at: now }
+      : { last_results: ids.slice(0, 1), last_results_shown: 1, last_results_at: now, last_results_total: null, last_results_url: null, listing_enquiry_property_id: ids[0], listing_enquiry_at: now });
+    return;
+  }
+  // "See all 23: makaug.com/to-rent?area=Kyanja": where the rest are, for when they ask for more.
+  const all = String(text).match(/^See all (\d+): (\S+)$/m);
+  await patchSessionData(phone, {
+    last_results: ids,
+    last_results_shown: Math.min(codes.length, ids.length),
+    last_results_at: now,
+    last_results_total: all ? Number(all[1]) : null,
+    last_results_url: all ? all[2] : null
+  });
 }
 
 /** Live properties by id, in the order given, with what a card needs. */
@@ -20258,11 +20435,11 @@ async function loadResultRows(ids = []) {
   const wanted = (Array.isArray(ids) ? ids : []).map((id) => String(id || '').trim()).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (!wanted.length) return [];
   const result = await db.query(
-    `SELECT id::text AS id, title, listing_type, transaction_type, property_type, price, price_period,
-            price_on_application, area, district, bedrooms, extra_fields, status, updated_at,
-            listed_via, source, lister_phone
-       FROM properties
-      WHERE id = ANY($1::uuid[]) AND status = 'approved'`,
+    `SELECT p.id::text AS id, p.title, p.listing_type, p.transaction_type, p.property_type, p.price, p.price_period,
+            p.price_on_application, p.area, p.district, p.bedrooms, p.extra_fields, p.status, p.updated_at,
+            p.lister_phone, ${searchSourceColumnsSql('p')}
+       FROM properties p
+      WHERE p.id = ANY($1::uuid[]) AND p.status = 'approved'`,
     [wanted]
   );
   const byId = new Map(result.rows.map((row) => [row.id, row]));
@@ -20281,41 +20458,109 @@ async function lastReplyKindFor(phone = '') {
       LIMIT 1`,
     [[...new Set([String(phone), digits, `+${digits}`])]]
   ).catch(() => ({ rows: [] }));
-  return whatsappReplyKind(result.rows[0]?.text || '');
+  const text = String(result.rows[0]?.text || '');
+  // Two more that a number can follow: our own "which one?", and who holds the one they picked.
+  return whatsappReplyKind(text)
+    || (text.startsWith(WHICH_ONE_PROMPT) ? 'which' : (isListingEnquiryReply(text) ? 'enquiry' : ''));
+}
+
+// Asked when somebody wants to be put in touch straight after a list of several.
+const WHICH_ONE_PROMPT = 'Which one would you like? Tell me its number on the list';
+
+const LIST_ORDINALS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 };
+const LIST_NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+// What people say in front of the number when they pick one.
+const LIST_PICK_LEAD = "(?:(?:please\\s+)?(?:i\\s+(?:want|need|like|prefer|choose|pick|take|will\\s+take|would\\s+like)|i\\s*'?d\\s+like|i\\s*'?ll\\s+take|let\\s+me\\s+see|show\\s+me|send\\s+me|give\\s+me|can\\s+i\\s+(?:see|get|have)|may\\s+i\\s+see|i\\s*'?m\\s+interested\\s+in|i\\s+am\\s+interested\\s+in|interested\\s+in|details\\s+(?:of|for|on)|more\\s+(?:about|on)|tell\\s+me\\s+(?:more\\s+)?about|what\\s+about|how\\s+about)\\s+)?";
+const LIST_THING = '(?:one|option|property|house|home|apartment|flat|room|place|plot|listing)';
+// Asking to be put in touch with whoever holds it, or whether it is still there.
+const LIST_ASKS_FOR_CONTACT = /\b(?:contacts?|call|phone|reach|talk to|speak to|whatsapp|available|availability|still (?:there|vacant|free|on)|vacant|taken|viewing|view|visit|inspect|book)\b/;
+// Saying they want it: put in touch, as "I want the first one" always was.
+const LIST_WANTS_IT = /\b(?:i (?:want|need|like|prefer|choose|pick|take|will take|would like)|i'?d like|i'?ll take|i'?m interested|i am interested|interested in)\b/;
+
+/**
+ * Which one on the list somebody means, said the ways people say it now that
+ * nobody is told what to type (1 Dec 2026): "2", "2 please", "number 5", "I
+ * want number 5", "the second one", "the last one", "is number 2 still
+ * available". On a replay that day "I want number 5" was read as a search
+ * with a budget of USh 5,000 and put on the lead desk, and "the second one"
+ * got the menu.
+ *
+ * Returns { n, bare, contact }. n is 0 when the words point at none. bare is a
+ * number and nothing else, which after anything but a list is still the
+ * menu's. contact is when they say they want it, ask to be put in touch, or
+ * ask whether it is still there: that one is answered with who holds it. "The
+ * second one" is put in touch too, as it was before this. A number on its own
+ * is shown its card, as before. `shown` is how many the list has, for "the
+ * last one".
+ */
+function listNumberMeant(text = '', shown = 0) {
+  const clean = normalizeInput(text).toLowerCase().replace(/[’`]/g, "'").replace(/[.!?,]+$/g, '').replace(/\s+/g, ' ').trim();
+  const none = { n: 0, bare: false, contact: false };
+  if (!clean || clean.length > 90) return none;
+  const bare = clean.match(/^(?:no\.?\s*|number\s*|#\s*)?(\d{1,2})$/);
+  if (bare) return { n: Number(bare[1]), bare: true, contact: false };
+  const contact = LIST_ASKS_FOR_CONTACT.test(clean) || LIST_WANTS_IT.test(clean);
+  const count = (value) => (/^\d+$/.test(value) ? Number(value) : (LIST_NUMBER_WORDS[value] || LIST_ORDINALS[value] || 0));
+  // "number 5", "no. 5", "#5", "option 5", "number five": anywhere in what they wrote.
+  const named = clean.match(/(?:^|[\s(])(?:number|num\.?|nbr|no\.|#|option|item)\s*#?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)(?=$|[\s,.;:!?)])/);
+  if (named) return { n: count(named[1]), bare: false, contact };
+  // "the second one", "2nd", "the last one": said on its own, or with the thing it is ("the first house").
+  const ordinalWords = '(?:(\\d{1,2})(?:st|nd|rd|th)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last))';
+  const alone = clean.match(new RegExp(`^${LIST_PICK_LEAD}(?:the\\s+)?${ordinalWords}(?:\\s+${LIST_THING})?(?:\\s+(?:please|pls|plz))?$`));
+  const within = alone || (clean.split(' ').length <= 10 ? clean.match(new RegExp(`(?:^|\\s)the\\s+${ordinalWords}\\s+${LIST_THING}(?=$|[\\s,.;:!?])`)) : null);
+  if (within) {
+    const n = within[2] === 'last' ? (Number(shown) || 0) : (within[1] ? Number(within[1]) : LIST_ORDINALS[within[2]]);
+    return { n: n || 0, bare: false, contact: true };
+  }
+  // "I want 2", "send me 5 please", "2 please".
+  const led = clean.match(new RegExp(`^${LIST_PICK_LEAD}(?:the\\s+)?(\\d{1,2})(?:\\s+(?:please|pls|plz))?$`));
+  if (led) return { n: Number(led[1]), bare: false, contact };
+  return none;
 }
 
 /**
  * "2" after a list of results is the second property, not menu option 2.
- * "MORE" is the next three. "CONTACT" after a property is its owner's number,
- * through the same enquiry as a link from the website (which also tells the
- * lister). Today a "1" after results started the listing questions and sent a
- * five-minute video (16 Nov 2026). Returns { message, nextStep } or null.
+ * "CONTACT" after a property is its owner's number, through the same enquiry
+ * as a link from the website (which also tells the lister). Today a "1" after
+ * results started the listing questions and sent a five-minute video (16 Nov
+ * 2026). Returns { message, nextStep } or null.
+ *
+ * Since 1 Dec 2026 the list shows up to ten with a link each and asks nobody
+ * to type a number or "MORE" (Arthur: "I do not like that 2 for 1 more, 3").
+ * A number is still understood, and "more" is answered with where the rest are.
  */
 async function handleResultsReply({ phone, step = '', text = '', sessionData = {}, lang = 'en' } = {}) {
   if (!['main_menu', 'greeting', ''].includes(String(step || ''))) return null;
   const clean = normalizeInput(text).toLowerCase().replace(/[.!?]+$/, '').trim();
-  if (!clean || clean.length > 40) return null;
+  if (!clean || clean.length > 90) return null;
   const ids = Array.isArray(sessionData.last_results) ? sessionData.last_results : [];
   const at = Date.parse(sessionData.last_results_at || '');
   const fresh = ids.length && Number.isFinite(at) && Date.now() - at <= RESULTS_PICK_MINUTES * 60000;
   const shown = Math.min(Number(sessionData.last_results_shown) || 0, ids.length);
 
-  const number = clean.match(/^(?:no\.?\s*|number\s*|#\s*)?(\d{1,2})$/);
+  const meant = listNumberMeant(clean, shown);
   // "Another one" (1 Dec 2026) was not MORE, and got the main menu.
   const wantsMore = /^(?:(?:show|send|give)(?: me)? (?:more|others|other ones|another(?: one)?)(?: please)?|(?:see|any) more(?: please)?|more(?: please| options| rooms| houses| places| ones)?|next(?: one| please)?|others|other (?:options|ones?)|another(?: one| option| room| house| place)?(?: please)?|any other(?: one| ones| options?)?|anything else|zaidi|ebirala|endala)$/.test(clean);
   const wantsContact = /^(?:contact|contacts|call|call them|number|phone|phone number|their number|owner'?s? number|agent'?s? number|i want (?:it|this|this one|that one)|interested|i'?m interested|i am interested|book|book (?:it|a viewing|viewing)|viewing|view it|visit|how do i (?:get|see) it)$/.test(clean);
-  if (!number && !wantsMore && !wantsContact) return null;
+  // "Is it still available", "how do I contact the agent": about one property, and after a list of several, which one?
+  const asksAboutOne = !meant.n && !wantsMore && !wantsContact && LISTING_FOLLOW_UP.test(clean);
+  if (!meant.n && !wantsMore && !wantsContact && !asksAboutOne) return null;
   if (!fresh) return null;
   const kind = await lastReplyKindFor(phone);
-  if (kind === 'menu' || (!kind && !wantsContact)) return null;
+  if (kind === 'menu') return null;
+  // A number and nothing else is the menu's, unless a list, a property from it
+  // or our own question came just before. Said in words ("number 5", "the
+  // second one"), it is the list's while the list is fresh.
+  if (!kind && !wantsContact && !(meant.n && !meant.bare)) return null;
+  // After one they picked, a question about "it" is about that one: answered further on.
+  if (asksAboutOne && !(['results', 'which'].includes(kind) && shown > 1)) return null;
 
-  if (wantsContact) {
+  if (wantsContact || asksAboutOne) {
     // CONTACT straight after a list: which one?
-    if (kind === 'results' && shown > 1) {
-      const numbers = Array.from({ length: shown }, (_, i) => `*${i + 1}*`);
+    if (['results', 'which'].includes(kind) && shown > 1) {
       return {
         // Not "for the owner's number": a listing found online may have none (25 Nov 2026).
-        message: `Which one? Reply ${numbers.slice(0, -1).join(', ')} or ${numbers[numbers.length - 1]} to see it, then *CONTACT* to get in touch.`,
+        message: `${WHICH_ONE_PROMPT} (for example *${Math.min(2, shown)}*) and I will put you in touch with whoever listed it.`,
         nextStep: 'main_menu'
       };
     }
@@ -20331,22 +20576,35 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
     return { message: enquiryReply, nextStep: 'main_menu' };
   }
 
-  if (number) {
-    const n = Number(number[1]);
+  if (meant.n) {
+    const n = meant.n;
     if (n < 1 || n > shown) return null;
     const [row] = await loadResultRows([ids[n - 1]]);
-    if (!row) return { message: `Number ${n} has just been taken off makaug. Reply another number, or tell me what you are looking for.`, nextStep: 'main_menu' };
-    const others = [];
-    for (let k = 1; k <= shown; k += 1) if (k !== n) others.push(k);
+    if (!row) return { message: `Number ${n} has just been taken off makaug. Tell me another one on the list, or what you are looking for.`, nextStep: 'main_menu' };
     await patchSessionData(phone, {
       listing_enquiry_property_id: row.id,
       listing_enquiry_reference: null,
       listing_enquiry_at: new Date().toISOString()
     });
-    return { message: buildWhatsappPropertyPickCard(row, { homeUrl: HOME_URL, others: others.slice(0, 5) }), nextStep: 'main_menu' };
+    // They asked to be put in touch, or we had just asked which one: who holds it, straight away.
+    if (kind === 'which' || meant.contact) {
+      const enquiryReply = await buildWhatsappListingEnquiryResponse({
+        propertyId: row.id,
+        viewingPhrase: /\b(?:viewing|view|visit|inspect|book)\b/.test(clean),
+        asksAvailability: /\b(?:available|availability|vacant|taken|still (?:there|free|on))\b/.test(clean)
+      }, { phone, lang });
+      if (enquiryReply) return { message: enquiryReply, nextStep: 'main_menu' };
+    }
+    return { message: buildWhatsappPropertyPickCard(row, { homeUrl: HOME_URL }), nextStep: 'main_menu' };
   }
 
-  // MORE: the next three of the ones kept.
+  // "More", after a list that showed all it had room for: the rest are on the site.
+  const totalLive = Number(sessionData.last_results_total) || 0;
+  const allUrl = normalizeInput(sessionData.last_results_url || '');
+  if (shown >= ids.length && totalLive > ids.length && allUrl) {
+    return { message: `There are ${totalLive} in all. Every one of them is here, with photos and the map:\n${allUrl}\n\nOr tell me a budget, an area or the number of bedrooms and I will narrow it down.`, nextStep: 'main_menu' };
+  }
+  // MORE: the next of the ones kept, when a list was cut short.
   if (shown >= ids.length) {
     // 1 Dec 2026, 00:17 in Kampala: "Another one", after the only room we had
     // live, got the main menu; the request was then sent again word for word
@@ -20389,8 +20647,7 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
     message: buildWhatsappResultsList(next, {
       homeUrl: HOME_URL,
       header: '🔎 *More you might like*',
-      startAt: shown + 1,
-      hasMore: nowShown < ids.length
+      startAt: shown + 1
     }),
     nextStep: 'main_menu'
   };
@@ -20718,9 +20975,8 @@ function listingPhotosReply(rows = []) {
       ].join('\n');
   }
   const lines = ['📸 The photos of each one are on its page. Please tap a link to see them:', ''];
-  list.forEach((row, index) => lines.push(`*${index + 1}* · ${cardService.resultLabel(row)} · ${cardService.shortPropertyUrl(row, HOME_URL)}`));
-  const numbers = list.map((_row, index) => `*${index + 1}*`);
-  lines.push('', `Reply ${numbers.slice(0, -1).join(', ')} or ${numbers[numbers.length - 1]} to see one, then *CONTACT* to get in touch.`);
+  list.forEach((row, index) => lines.push(`*${index + 1}.* ${cardService.resultLabel(row)} · ${cardService.shortPropertyUrl(row, HOME_URL)}`));
+  lines.push('', 'Each page has the map and who to contact, too.');
   return lines.join('\n');
 }
 
@@ -20807,6 +21063,52 @@ async function handleShownListingPick({ phone, step = '', text = '', lang = 'en'
   return { message: reply, nextStep: 'main_menu' };
 }
 
+// How many of the agents on a list are named under it, each with their page.
+const AGENTS_UNDER_A_LIST = 3;
+const AGENTS_ON_THE_LIST_TITLE = '👔 *The agents on this list, and their pages*';
+
+/**
+ * The makaug agents whose properties are on a list of results, named under it
+ * with their own pages (Arthur, 1 Dec 2026: "what's coming from agents … we
+ * share agents"). In the order their properties come on the list. A list with
+ * none of our agents on it is left as it is.
+ */
+async function withAgentsOnTheList(text = '') {
+  const clean = String(text || '');
+  const codes = shortCodesFromWhatsappReply(clean, HOME_URL);
+  if (codes.length < 2 || clean.includes(AGENTS_ON_THE_LIST_TITLE)) return clean;
+  const found = await db.query(
+    `SELECT x.code, x.agent_id::text AS agent_id, x.agent_name
+       FROM (
+         SELECT substr(p.id::text, 1, 8) AS code, ${searchSourceColumnsSql('p')}
+           FROM properties p
+          WHERE substr(p.id::text, 1, 8) = ANY($1::text[]) AND p.status = 'approved'
+       ) x
+      WHERE x.source_tier = 0 AND x.agent_name IS NOT NULL`,
+    [codes]
+  );
+  const byCode = new Map(found.rows.map((row) => [String(row.code).toLowerCase(), row]));
+  const agents = [];
+  for (const code of codes) {
+    const row = byCode.get(code);
+    if (!row || agents.some((agent) => agent.agent_id === row.agent_id)) continue;
+    agents.push(row);
+    if (agents.length >= AGENTS_UNDER_A_LIST) break;
+  }
+  if (!agents.length) return clean;
+  const host = HOME_URL.replace(/\/+$/, '').replace(/^https?:\/\//i, '');
+  const shortLinks = require('../services/agentShortLink');
+  const lines = ['', AGENTS_ON_THE_LIST_TITLE];
+  for (const agent of agents) {
+    // Their short link (makaug.com/a/their-name) when they have one, or their
+    // page as an enquiry already gives it. They are approved and have a live
+    // property on this list, so the page is there.
+    const path = await shortLinks.shortPathForAgent(db, agent.agent_id).catch(() => '');
+    const name = cleanAgentDisplayName(agent.agent_name);
+    if (name) lines.push(`${name} — ${host}${path || `/agents/${agent.agent_id}`}`);
+  }
+  return lines.length > 2 ? `${clean}\n${lines.join('\n')}` : clean;
+}
 async function queueWhatsappWebBridgeAutoReply({
   phone,
   message,
@@ -20864,9 +21166,18 @@ async function queueWhatsappWebBridgeAutoReply({
     }
   }
 
+  // A list of results names the makaug agents on it, with their pages.
+  if (!staffCard && whatsappReplyKind(text) === 'results') {
+    text = await withAgentsOnTheList(text).catch((error) => {
+      logger.warn('Agents on the list could not be added:', error.message || String(error));
+      return text;
+    });
+  }
+
   // Results, and a property somebody picked from them, carry the property's
   // card: its photo with the price, where, and whether it is verified. The
-  // words go under it. One message, as before (16 Nov 2026).
+  // words go under it. One message, as before (16 Nov 2026). A list too long
+  // for a caption goes as words, each property with its own link.
   if (!mediaUrl && !staffCard && whatsappReplyKind(text) && text.length <= WHATSAPP_PHOTO_CAPTION_LIMIT) {
     const code = shortCodesFromWhatsappReply(text, HOME_URL)[0];
     const row = code ? await propertyByShortCode(code).catch(() => null) : null;
@@ -22298,7 +22609,7 @@ async function findPropertiesForWhatsapp(searchType, location) {
 
   const result = await db.query(
     `SELECT p.id, p.title, p.listing_type, p.district, p.area, p.price, p.price_period, p.bedrooms, p.bathrooms, p.property_type,
-            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields,
+            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields, ${searchSourceColumnsSql('p')},
             COUNT(*) OVER() AS total_count,
             img.url AS primary_image_url
      FROM properties p
@@ -22339,7 +22650,7 @@ async function findPropertiesNearWhatsapp(searchType, sharedLocation, radiusMile
 
   const result = await db.query(
     `SELECT p.id, p.title, p.listing_type, p.district, p.area, p.price, p.price_period, p.latitude, p.longitude,
-            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields,
+            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields, ${searchSourceColumnsSql('p')},
             p.bedrooms, p.bathrooms, p.property_type, img.url AS primary_image_url
      FROM properties p
      LEFT JOIN LATERAL (
@@ -22414,6 +22725,7 @@ async function findPropertiesNearWhatsappWithFilters(baseSearchType, sharedLocat
   }
 
   where += whatsappPropertyTypeFilterSql(values, f.propertyType, listingType, '');
+  where += searchTenureFilterSql({ ...f, searchType: listingType }, 'p');
 
   const area = normalizeInput(f.area || '');
   if (area) {
@@ -22466,7 +22778,7 @@ async function findPropertiesNearWhatsappWithFilters(baseSearchType, sharedLocat
 
   const result = await db.query(
     `SELECT p.id, p.title, p.listing_type, p.district, p.area, p.price, p.price_period, p.bedrooms, p.bathrooms, p.property_type, p.latitude, p.longitude,
-            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields,
+            p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields, ${searchSourceColumnsSql('p')},
             img.url AS primary_image_url
      FROM properties p
      LEFT JOIN LATERAL (
@@ -23435,11 +23747,69 @@ function resolveWhatsappAreaPoint(area = '') {
   try {
     const resolved = resolveWhatsappLocation(clean, { allowText: true });
     const match = resolved && resolved.status === 'matched' ? resolved.match : null;
-    const lat = Number(match?.latitude);
-    const lng = Number(match?.longitude);
-    if (!match || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    // A place our list has no pin for carries none, and Number(null) is 0:
+    // Kungu, Kulambiro, Luzira and Nakawa were each measured from latitude 0,
+    // longitude 0, where nothing is close by (1 Dec 2026). No pin is no point.
+    if (!match || match.latitude == null || match.longitude == null || match.latitude === '' || match.longitude === '') return null;
+    const lat = Number(match.latitude);
+    const lng = Number(match.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null;
     return { lat, lng, label: normalizeInput(match.area || match.name || clean) || clean, district: normalizeInput(match.district || '') };
   } catch (error) {
+    return null;
+  }
+}
+
+// A place is where its listings are, once this many of them are pinned there:
+// one pin in the wrong place does not move it.
+const AREA_POINT_NEEDS_LISTINGS = 3;
+
+/**
+ * Where a place is, for one our list of places has no pin for: the middle of
+ * the live listings pinned there. Kulambiro, Kasangati, Kyaliwajjala, Buwaate,
+ * Luzira and Nakawa are all asked for every week and have no pin of their own.
+ */
+async function areaPointFromListings(area = '') {
+  const clean = normalizeInput(area);
+  if (!clean) return null;
+  let label = clean;
+  try {
+    const resolved = resolveWhatsappLocation(clean, { allowText: true });
+    if (resolved && resolved.status === 'matched' && normalizeInput(resolved.match?.area || '')) label = normalizeInput(resolved.match.area);
+  } catch (error) { /* the name as it was typed */ }
+  const result = await db.query(
+    `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY p.latitude::float8) AS lat,
+            percentile_cont(0.5) WITHIN GROUP (ORDER BY p.longitude::float8) AS lng,
+            COUNT(*)::int AS pinned
+       FROM properties p
+      WHERE p.status = 'approved'
+        AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
+        AND NOT (p.latitude = 0 AND p.longitude = 0)
+        AND LOWER(TRIM(COALESCE(p.area, ''))) = ANY($1::text[])`,
+    [[...new Set([clean.toLowerCase(), label.toLowerCase()])]]
+  );
+  const row = result.rows[0] || {};
+  if (Number(row.pinned) < AREA_POINT_NEEDS_LISTINGS || row.lat == null || row.lng == null) return null;
+  const lat = Number(row.lat);
+  const lng = Number(row.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { lat, lng, label, district: '', fromListings: true };
+}
+
+/**
+ * A place's pin from our list of places or, where it has none, from the
+ * listings there. Null when neither says. A caller that brings its own way of
+ * placing a place (a test) brings its own listings too, or has none.
+ */
+async function areaPointFor(area = '', deps = {}) {
+  const point = (deps.resolveAreaPoint || resolveWhatsappAreaPoint)(area);
+  if (point) return point;
+  const fromListings = deps.areaPointFromListings || (deps.resolveAreaPoint ? null : areaPointFromListings);
+  if (!fromListings) return null;
+  try {
+    return (await fromListings(area)) || null;
+  } catch (error) {
+    logger.warn('Area point from listings failed', { area, error: error.message });
     return null;
   }
 }
@@ -23469,9 +23839,11 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
   const attempts = [];
   const add = (relaxed, run, label = '') => attempts.push({ relaxed, run, label });
 
-  // 1. Everything they asked for except the price.
+  // 1. Everything they asked for except the price. Nearest their budget first
+  // (1 Dec 2026): "the lowest I have is USh 850,000" stood over a list that
+  // opened with one at 1M, the 850K one second.
   if (budget && area) {
-    add({ budget: true }, () => byFilters({ ...filters, searchType, maxBudgetUgx: null }), placesLabel);
+    add({ budget: true }, () => byFilters({ ...filters, searchType, maxBudgetUgx: null, cheapestFirst: true }), placesLabel);
   }
   // 2. Their type and their area, without the bedroom count or property type.
   if (area) {
@@ -23490,7 +23862,7 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
   // is found, beats "anywhere".
   if (area) {
     add({ budget: Boolean(budget), extras: true, near: true }, async () => {
-      const point = (deps.resolveAreaPoint || resolveWhatsappAreaPoint)(area);
+      const point = await areaPointFor(area, deps);
       if (!point) return [];
       const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
       const { formatDistance } = require('../services/landmarkService');
@@ -23528,7 +23900,7 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
   // the money.
   const nearbyWithinBudget = async () => {
     if (!budget || !area) return [];
-    const point = (deps.resolveAreaPoint || resolveWhatsappAreaPoint)(area);
+    const point = await areaPointFor(area, deps);
     if (!point) return [];
     const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
     const { formatDistance } = require('../services/landmarkService');
@@ -23631,7 +24003,19 @@ async function formatNoMatchOrFallbackReply({
     searchType: normalizedSearchType,
     area: preferredArea === 'any' ? '' : preferredArea
   });
-  const fallbackRows = fallback.rows;
+  const budgetUgx = Number(filters.maxBudgetUgx) > 0 ? Number(filters.maxBudgetUgx) : 0;
+  // Three were shown until 1 Dec 2026, the cheapest; with ten shown, "the
+  // closest two-bedroom places, just above your budget" of USh 800,000 ran on
+  // to a five-bedroom house at USh 4M. When anything is within reach of the
+  // budget, that is what is shown, and nothing far above it.
+  const placeRows = withinReachOfBudget(fallback.rows, budgetUgx, fallback.relaxed);
+  // The closest in the place they named are filled up to ten with what is
+  // close by inside the budget. Rows that are already from somewhere else, or
+  // another kind of place, are left as they are.
+  const keptThePlace = placeRows.length && !fallback.relaxed.area && !fallback.relaxed.near && !fallback.relaxed.type;
+  const fallbackRows = keptThePlace
+    ? await withCloseMatches(placeRows, { ...filters, searchType: normalizedSearchType, area: preferredArea === 'any' ? '' : preferredArea }).catch(() => placeRows)
+    : placeRows;
 
   if (!fallbackRows.length) return formatNoMatchReply(lang, preferredArea === 'any' ? 'any area' : preferredArea);
 
@@ -23644,8 +24028,8 @@ async function formatNoMatchOrFallbackReply({
   // Name the thing that did not fit, and quote the nearest real price. "No
   // exact match" on its own left someone asking for a 500K rental staring at a
   // seven-bedroom house for sale with no idea why.
-  const budgetUgx = Number(filters.maxBudgetUgx) > 0 ? Number(filters.maxBudgetUgx) : 0;
-  const lowest = fallback.relaxed.budget ? lowestPricedFallbackRow(fallbackRows) : null;
+  // The lowest in the place they named: not one of the close ones added under it.
+  const lowest = fallback.relaxed.budget ? lowestPricedFallbackRow(placeRows) : null;
   // Only quote "the lowest I have" when it really is above the budget.
   const cheapest = lowest && (!budgetUgx || Number(lowest.price) > budgetUgx) ? lowest : null;
   const budgetPeriodForCopy = filters.pricePeriod
@@ -23672,7 +24056,8 @@ async function formatNoMatchOrFallbackReply({
           ? `Meanwhile, here is what is live close by, nearest first:`
         : fallback.relaxed.area
           ? `Meanwhile, here are the closest ${what} I have anywhere in ${ACTIVE_COUNTRY_NAME}:`
-          : budgetUgx && fallback.relaxed.budget
+          // "Just above" is said only of what is: not of three times the budget.
+          : budgetUgx && fallback.relaxed.budget && !fallback.relaxed.extras && cheapest && cheapestMultiple < CLOSE_MATCH_BUDGET_TIMES
             ? `Meanwhile, here are the closest ${what} *${placeWords}*, just above your budget:`
             : `Meanwhile, here are the closest ${what} *${placeWords}*:`
     ],
@@ -23723,6 +24108,108 @@ async function formatNoMatchOrFallbackReply({
   ].join('\n');
 }
 
+// "A little above the budget" on a list of close matches is never more than this many times it.
+const CLOSE_MATCH_BUDGET_TIMES = 2;
+
+/**
+ * Of the rows a search found once the budget was let go, the ones within reach
+ * of it (up to twice the budget), when there are any. With none that close,
+ * or no budget, or rows that were not found by letting the budget go, the rows
+ * are as they came.
+ */
+function withinReachOfBudget(rows = [], budgetUgx = 0, relaxed = {}) {
+  const list = (Array.isArray(rows) ? rows : []).filter(Boolean);
+  const budget = Number(budgetUgx) > 0 ? Number(budgetUgx) : 0;
+  if (!budget || !relaxed || !relaxed.budget || relaxed.near || relaxed.area || relaxed.type) return list;
+  const near = list.filter((row) => !(Number(row.price) > budget * CLOSE_MATCH_BUDGET_TIMES));
+  if (!near.length || near.length === list.length) return list;
+  // The count over the list is of what is on it, not of the ones left off.
+  return near.map((row) => ({ ...row, total_count: near.length }));
+}
+
+/**
+ * At least ten to look at (Arthur, 1 Dec 2026: "we give minimum of 10
+ * properties"). A search that found some, but fewer than ten, is filled up
+ * with the ones closest to it: the same thing close by, then the same place
+ * just above the budget, then the same place in another size. Each is marked
+ * close_match, so the list says which are what they asked for and which are
+ * only near it. A search that found nothing is still the no-match answer,
+ * which goes to the team: this never turns nothing into something.
+ */
+async function withCloseMatches(rows = [], filters = {}, deps = {}) {
+  const exact = (Array.isArray(rows) ? rows : []).filter(Boolean);
+  const want = WHATSAPP_PROPERTY_RESULT_LIMIT;
+  if (!exact.length || exact.length >= want) return exact;
+  if (!filters || typeof filters !== 'object' || filters.proximity?.center || filters.useSharedLocation) return exact;
+  // One place has a "close by". A road, or several places, is already the wider look.
+  if (filters.road || searchPlacesOf(filters).length) return exact;
+  const area = normalizeInput(filters.area || '');
+  if (!area) return exact;
+  const searchType = normalizeListingType(filters.searchType || 'any');
+  const byFilters = deps.findPropertiesByNaturalFilters || findPropertiesByNaturalFilters;
+  const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
+  const seen = new Set(exact.map((row) => String(row.id)));
+  const close = [];
+  const room = () => want - exact.length - close.length;
+  const take = (found = [], why = '') => {
+    for (const row of Array.isArray(found) ? found : []) {
+      if (room() <= 0) break;
+      const id = String(row?.id || '');
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      close.push({ ...row, close_match: why });
+    }
+  };
+  // One look failing (no pin for the place, a slow query) costs them nothing they had.
+  const look = async (label, run) => {
+    if (room() <= 0) return;
+    try {
+      await run();
+    } catch (error) {
+      logger.warn('Close matches: one look failed', { look: label, error: error.message });
+    }
+  };
+
+  // 1. The same thing, close by: nearest first.
+  await look('nearby', async () => {
+    const point = await areaPointFor(area, deps);
+    if (!point) return;
+    const { formatDistance } = require('../services/landmarkService');
+    for (const miles of NEARBY_FALLBACK_MILES) {
+      const near = await nearFinder(searchType, { lat: point.lat, lng: point.lng }, { ...filters, searchType, area: null, district: null }, miles);
+      if (!near || near.usedNearestFallback || !near.rows?.length) continue;
+      take(near.rows.map((row) => ({ ...row, distance_label: `${formatDistance(row.distance_km)} from ${point.label}` })), 'nearby');
+      if (room() <= 0) break;
+    }
+  });
+  // 2. The same place, a little above the budget (never more than twice it):
+  // the one nearest the budget first.
+  const budget = Number(filters.maxBudgetUgx) > 0 ? Number(filters.maxBudgetUgx) : 0;
+  if (budget) {
+    await look('above_budget', async () => take(await byFilters({ ...filters, searchType, maxBudgetUgx: budget * CLOSE_MATCH_BUDGET_TIMES, cheapestFirst: true }), 'above_budget'));
+  }
+  // 3. The same place and kind, a bedroom or two smaller. Never another kind
+  // of place: a two-bedroom flat is not close to a five-bedroom house.
+  const beds = Number(filters.bedsMin) > 0 ? Number(filters.bedsMin) : 0;
+  for (let fewer = 1; fewer <= 2 && beds - fewer >= 1; fewer += 1) {
+    await look('smaller', async () => take(await byFilters({ ...filters, searchType, bedsMin: beds - fewer }), 'smaller'));
+  }
+  return close.length ? [...exact, ...close] : exact;
+}
+
+/**
+ * The answer to a search that found something: what was asked for, said back
+ * in a line, then the list, filled up to ten with the closest when there are
+ * fewer. One place for the five ways a search in words arrives here.
+ */
+async function searchResultsMessage({ lang = 'en', rows = [], filters = {}, location = '', searchType = 'any', linkArea = '', fxNote = '' } = {}) {
+  const filled = await withCloseMatches(rows, filters).catch((error) => {
+    logger.warn('Close matches failed; the list goes as it was found', { error: error.message });
+    return rows;
+  });
+  return `${filtersLeadLine(filters, lang, fxNote ? { fxNote } : {})}${formatPropertySearchMessage(lang, filled, location, searchType, linkArea ? { linkArea } : {})}`;
+}
+
 /**
  * The kind of page "See all" opens. A search with no kind ("house in
  * Kiwatule") whose results are all rentals opens the to-rent page: on 20 Nov
@@ -23739,6 +24226,8 @@ function searchResultsLinkType(searchType = 'any', rows = []) {
 
 function formatPropertySearchMessage(lang, rows, location, searchType, { linkArea = '' } = {}) {
   void lang;
+  // The order they are shown in (our agents' first) is the order their numbers go by.
+  rows = orderRowsForList(rows);
   recordResultList(rows);
   // "24 homes to rent along Gayaza Road", not "in along Gayaza Road".
   const along = /^along\s/i.test(normalizeInput(location || ''));
@@ -24156,8 +24645,13 @@ async function agentJoinRequestReply({ phone, text = '', name = '', film = null 
   // answered. There are no free days since 10 Nov 2026: say so.
   const askedFree = /\bfree\b[^.?!\n]{0,25}\b(?:time|trial|days?|period|month|week|listing)\b|\btrial\b/i.test(String(text || ''));
   const noFreeDays = `There are no free days: the plan is UGX ${fee.toLocaleString('en-US')} a month from the day you are approved.`;
+  // "How much is it?" from somebody whose application is in is a question
+  // with an answer (1 Dec 2026): they were told Ronald would call, and no price.
+  const askedPrice = /\b(?:how much|price|cost|costs|fees?|charges?)\b/i.test(String(text || ''));
+  const feeLine = `The plan is UGX ${fee.toLocaleString('en-US')} a month, short stays included. No commission.`;
   if (existing && existing.status === 'pending') {
-    return `${whatsappBrandHeader('Agent sign-up')}\nThanks${first ? ` ${first}` : ''} — your agent application is already with our team. *${contact.name}* will call you to finish setting you up.${askedFree ? `\n\n${noFreeDays}` : ''}\n\nNeed us sooner? Call or WhatsApp ${contact.name} on ${contact.pretty}.`;
+    const answer = askedFree ? `\n\n${noFreeDays}` : (askedPrice ? `\n\n${feeLine}` : '');
+    return `${whatsappBrandHeader('Agent sign-up')}\nThanks${first ? ` ${first}` : ''} — your agent application is already with our team. *${contact.name}* will call you to finish setting you up.${answer}\n\nNeed us sooner? Call or WhatsApp ${contact.name} on ${contact.pretty}.`;
   }
   return [
     `${whatsappBrandHeader('Join makaug as an agent')}`,
@@ -24355,16 +24849,61 @@ async function handleFilmLinkRequest({ phone, body = '', step = '', contactName 
   return { silent: true, nextStep: 'main_menu', staff: who ? who.name : '' };
 }
 
-/** The agent film this number got in the last 30 days, if any: when, from whom, to what name. */
+/**
+ * A row the calling desk opened (callingFollowThrough.provisionInterested):
+ * called by somebody, and no film sent by anybody.
+ */
+function prospectCameFromACall(prospect = null) {
+  if (!prospect || String(prospect.video_kind || 'agent') === 'owner') return false;
+  if (normalizeInput(prospect.pitched_by) || normalizeInput(prospect.pitched_by_name) || prospect.logged_manually === true) return false;
+  const meta = prospect.metadata && typeof prospect.metadata === 'object' ? prospect.metadata : {};
+  return Boolean(normalizeInput(prospect.called_by) || meta.interested_call_id);
+}
+
+/** "ronald" on the calling desk is Ronald. */
+function staffNameForCaller(key = '') {
+  const clean = normalizeInput(key).replace(/[^\p{L}\s.'-]/gu, ' ').trim().split(/\s+/)[0] || '';
+  return clean ? clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase() : '';
+}
+
+/**
+ * A person on our team is writing to them, and this is an answer to that
+ * person (1 Dec 2026). At 08:37 in Kampala somebody on our team wrote to a
+ * man about the room he was looking for. At 08:49 Ronald rang him about
+ * joining. At 11:03 he wrote that he would reply shortly, and the assistant
+ * rightly left that for the team; at 11:11 he wrote "Ok", and was sent "your
+ * agent application is already with our team" and the agents' film, with a
+ * note to staff that he wanted to join. Five minutes later he rang, and then
+ * sent his room request a third time. A bare "Ok", or talk, answers the last
+ * thing said in the chat: when a person typed it, and no film has gone since,
+ * it is theirs. "AGENT" and "how much is it" are still answered here.
+ */
+async function filmAnswerIsForAPerson({ phone = '', body = '', film = null } = {}) {
+  if (!film || !agentFilm.answersWhateverCameLast(body) || isTeamNumber(phone)) return false;
+  const typed = await personThread.lastTypedByTeam(db, phone).catch(() => null);
+  if (!typed) return false;
+  // A film sent after they were last written to is the last thing said.
+  return film.viaCall === true || new Date(typed.at).getTime() > new Date(film.at).getTime();
+}
+
+/**
+ * The agent film this number got in the last 30 days, if any: when, from whom,
+ * to what name. For somebody the calling desk rang and no film went to, the
+ * call, marked viaCall.
+ */
 async function agentFilmSentTo(phone) {
   const tail = String(phone || '').replace(/\D/g, '').slice(-9);
   if (tail.length !== 9) return null;
   const prospects = require('../services/agentProspectService');
   const prospect = await prospects.findProspectByPhone(phone).catch(() => null);
   const days = (at) => (Date.now() - new Date(at).getTime()) / 86400000;
+  // Put on the list by a call, not by a film (1 Dec 2026): the calling desk
+  // opens the row when somebody says yes on the phone, and the time the film
+  // went fills itself in with the time of the call. Nothing was sent.
+  const fromCall = prospectCameFromACall(prospect);
   // The owner film is on the same list (video_kind 'owner'): its replies are
   // handleOwnerFilmReply's.
-  if (prospect && String(prospect.video_kind || 'agent') !== 'owner' && prospect.pitched_at && days(prospect.pitched_at) <= AGENT_FILM_DAYS) {
+  if (!fromCall && prospect && String(prospect.video_kind || 'agent') !== 'owner' && prospect.pitched_at && days(prospect.pitched_at) <= AGENT_FILM_DAYS) {
     return {
       at: prospect.pitched_at,
       by: normalizeInput(prospect.pitched_by_name) || staffNameForNumber(prospect.pitched_by),
@@ -24386,7 +24925,20 @@ async function agentFilmSentTo(phone) {
       LIMIT 1`,
     [tail, AGENT_FILM_DAYS]
   ).catch(() => ({ rows: [] }))).rows[0];
-  if (!row) return null;
+  if (!row) {
+    // The call is what they are answering: who rang, and when.
+    const calledAt = fromCall ? (prospect.called_at || prospect.pitched_at) : null;
+    if (!calledAt || days(calledAt) > AGENT_FILM_DAYS) return null;
+    return {
+      at: calledAt,
+      by: staffNameForCaller(prospect.called_by),
+      name: normalizeInput(prospect.full_name),
+      status: prospect.status,
+      prospect: true,
+      ageDays: days(calledAt),
+      viaCall: true
+    };
+  }
   const agentProspect = prospect && String(prospect.video_kind || 'agent') !== 'owner' ? prospect : null;
   return {
     at: row.created_at,
@@ -24450,6 +25002,8 @@ async function handleAgentFilmReply({ phone, body = '', step = '', lang = 'en', 
   const film = await agentFilmSentTo(phone);
   // ... and only from somebody who had gone quiet before the film was sent.
   if (!resting && (!film || !wentQuietBeforeFilm(lastMessageAt, film.at))) return null;
+  // Somebody on our team is talking to them: their "Ok" is that person's.
+  if (await filmAnswerIsForAPerson({ phone, body, film })) return null;
   const name = (film && film.name) || contactName;
   const said = normalizeInput(body).slice(0, 300);
   if (answer === 'agent') {
@@ -24953,6 +25507,16 @@ async function markProspectDoNotContact(phone) {
 }
 
 /**
+ * Whose "ok" or "thanks" is for the person on our team who wrote to them, and
+ * not for the assistant: a customer, and somebody still waiting to be approved
+ * as an agent (1 Dec 2026). An approved agent is left for that person further
+ * on, in their posting session.
+ */
+function okIsForAPerson(role = '', agent = null) {
+  return role === 'other' || (role === 'agent' && String(agent?.status || '') !== 'approved');
+}
+
+/**
  * A reply to something we sent. Returns { message, nextStep } to answer it,
  * { message: '', nextStep, silent: true } to leave it unanswered (an auto-reply,
  * a bare "noted"), or null to let the rest of the bot answer as before.
@@ -24993,10 +25557,10 @@ async function handleReplyPlaybook({ phone, body = '', step = '', conversationCo
   // A customer somebody on our team is talking to (23 Nov 2026): their "ok"
   // or "thanks" is an answer to that person. The team is told; the assistant
   // says nothing over them.
-  if (role === 'other' && ['thanks', 'praise', 'ack'].includes(kind) && !isTeamNumber(phone)) {
+  if (okIsForAPerson(role, agent) && ['thanks', 'praise', 'ack'].includes(kind) && !isTeamNumber(phone)) {
     const typed = await personThread.lastTypedByTeam(db, phone).catch(() => null);
     if (typed) {
-      noteAgentTalkForTeam({ phone, agent: { full_name: contactName || '' }, said, typed, customer: true });
+      noteAgentTalkForTeam({ phone, agent: { full_name: (role === 'agent' && agent.full_name) || contactName || '' }, said, typed, customer: true });
       return silent;
     }
   }
@@ -26807,7 +27371,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
       }
 
       return respond(
-        `${filtersLeadLine(naturalFilters, lang)}${formatPropertySearchMessage(lang, rows, searchPlaceLabel(naturalFilters) || naturalFilters.area, naturalFilters.searchType || 'any', { linkArea: searchLinkArea(naturalFilters) })}${helpLine}`,
+        `${await searchResultsMessage({ lang, rows, filters: naturalFilters, location: searchPlaceLabel(naturalFilters) || naturalFilters.area, searchType: naturalFilters.searchType || 'any', linkArea: searchLinkArea(naturalFilters) })}${helpLine}`,
         'main_menu'
       );
     }
@@ -27062,7 +27626,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
 
       const fxNote = whatsappBudgetFxNote(naturalFilters, { parentheses: true }) || '\n';
       return respond(
-        `${filtersLeadLine(naturalFilters, lang, { fxNote })}${formatPropertySearchMessage(lang, rows, naturalFilters.area, naturalFilters.searchType || 'any')}`,
+        await searchResultsMessage({ lang, rows, filters: naturalFilters, location: naturalFilters.area, searchType: naturalFilters.searchType || 'any', fxNote }),
         'main_menu'
       );
     }
@@ -27207,7 +27771,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
         return respond(reply, 'main_menu');
       }
       return respond(
-        `${filtersLeadLine(naturalFilters, lang)}${formatPropertySearchMessage(lang, rows, naturalFilters.area, naturalFilters.searchType || 'any')}`,
+        await searchResultsMessage({ lang, rows, filters: naturalFilters, location: naturalFilters.area, searchType: naturalFilters.searchType || 'any' }),
         'main_menu'
       );
     }
@@ -27328,7 +27892,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
         });
         return respond(reply, 'main_menu');
       }
-      return respond(formatPropertySearchMessage(lang, rows, locationFilters.area, 'any'), 'main_menu');
+      return respond(formatPropertySearchMessage(lang, await withCloseMatches(rows, { ...locationFilters, searchType: 'any' }).catch(() => rows), locationFilters.area, 'any'), 'main_menu');
     }
 
     if (!naturalFilters.hasSignal) return respond(`${t(lang, 'invalidInput')}\n\n${t(lang, 'askSearchType')}`, 'search_type');
@@ -27382,7 +27946,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     }
 
     return respond(
-      `${filtersLeadLine(naturalFilters, lang)}${formatPropertySearchMessage(lang, rows, naturalFilters.area, naturalFilters.searchType || 'any')}`,
+      await searchResultsMessage({ lang, rows, filters: naturalFilters, location: naturalFilters.area, searchType: naturalFilters.searchType || 'any' }),
       'main_menu'
     );
   }
@@ -27617,7 +28181,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
         return respond(reply, 'main_menu');
       }
       return respond(
-        `${filtersLeadLine(naturalFilters, lang)}${formatPropertySearchMessage(lang, rows, searchPlaceLabel(naturalFilters) || naturalFilters.area, naturalFilters.searchType || searchType || 'any', { linkArea: searchLinkArea(naturalFilters) })}`,
+        await searchResultsMessage({ lang, rows, filters: naturalFilters, location: searchPlaceLabel(naturalFilters) || naturalFilters.area, searchType: naturalFilters.searchType || searchType || 'any', linkArea: searchLinkArea(naturalFilters) }),
         'main_menu'
       );
     }
@@ -27660,7 +28224,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
       return respond(reply, 'main_menu');
     }
 
-    return respond(formatPropertySearchMessage(lang, rows, locationFilters.area, searchType), 'main_menu');
+    return respond(formatPropertySearchMessage(lang, await withCloseMatches(rows, { ...locationFilters, searchType }).catch(() => rows), locationFilters.area, searchType), 'main_menu');
   }
 
   // AGENT AREA SEARCH
@@ -31086,6 +31650,28 @@ module.exports.__test = {
   agentSelfIntakeSessionData,
   agentSelfIntakeSavedReply,
   agentPendingNotice,
+  withCloseMatches,
+  withinReachOfBudget,
+  areaPointFromListings,
+  areaPointFor,
+  searchResultsMessage,
+  withAgentsOnTheList,
+  AGENTS_ON_THE_LIST_TITLE,
+  listNumberMeant,
+  WHICH_ONE_PROMPT,
+  agentAdvertLabel,
+  searchIsToRent,
+  commercialSearchTenure,
+  searchTenureFilterSql,
+  listingMatchesPropertyType,
+  prospectCameFromACall,
+  staffNameForCaller,
+  agentFilmSentTo,
+  filmAnswerIsForAPerson,
+  agentJoinRequestReply,
+  handleReplyPlaybook,
+  okIsForAPerson,
+  searchWhatPhrase,
   noteEmployeePropertyCreated,
   employeeInForwardedBurst,
   settleEmployeeOrphanMedia,

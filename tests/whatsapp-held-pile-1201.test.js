@@ -162,7 +162,9 @@ test('the morning report names who is waiting for a Hi, so a person can help', a
         '• Number ending 302: 1 waiting since 30 Nov (1 booking request) · has never written'
       ]);
       const sql = calls[0].sql;
-      assert.match(sql, /!~ '\^\(agent_brief\|lead_handoff_\)\|_notice\$'/);
+      // What is let go after twelve hours is left out, by the sweep's own rule (the same afternoon).
+      assert.ok(sql.includes(`AND NOT ${bridge.lapsesSoonSql('q')}`));
+      assert.match(bridge.lapsesSoonSql('q'), /~ '\^\(agent_brief\|lead_handoff_\)\|_notice\$'/);
       assert.match(sql, /COALESCE\(q\.metadata->>'inbound_message_id', ''\) = ''/);
       assert.match(sql, /AND NOT \(\s*EXISTS/);
     });

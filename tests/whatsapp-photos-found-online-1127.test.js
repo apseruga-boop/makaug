@@ -31,7 +31,7 @@ async function withListingsSent(rows, run) {
     if (/INSERT INTO outbound_message_queue/i.test(s)) { inserted.push(JSON.parse(params[1])); return { rows: [{ id: `q-${inserted.length}`, status: 'pending' }] }; }
     if (/FROM outbound_message_queue/i.test(s) && !/reply_dedupe_key|duplicate/i.test(s)) return { rows: [{ text: lastText }] };
     if (/substr\(id::text, 1, 8\) = ANY/i.test(s)) return { rows: rows.map((row) => ({ id: row.id })) };
-    if (/WHERE id = ANY\(\$1::uuid\[\]\)/i.test(s)) return { rows };
+    if (/WHERE (?:p\.)?id = ANY\(\$1::uuid\[\]\)/i.test(s)) return { rows };
     if (/WHERE id::text LIKE \$1/i.test(s)) return { rows: rows.filter((row) => row.id.startsWith(String(params[0]).replace('%', ''))) };
     if (/FROM properties p/i.test(s) && /property_images/i.test(s)) return { rows: rows.filter((row) => row.id === params[0]).map((row) => ({ ...row, primary_image_url: 'https://media.makaug.com/x.jpg' })) };
     return { rows: [] };
@@ -67,7 +67,10 @@ test('the photos of a listing found online are its link, and an ask to open it',
 test('several listings: each one\'s link', async () => {
   await withListingsSent([FOUND, OURS], async () => {
     const reply = await route.handleListingPhotosRequest({ phone: '256700000270', step: 'main_menu', text: 'send pictures of those houses' });
-    assert.match(reply.message, /^📸 The photos of each one are on its page\. Please tap a link to see them:\n\n\*1\* · .+ · makaug\.com\/p\/0b0b0b0b\n\*2\* · .+ · makaug\.com\/p\/0c0c0c0c\n\nReply \*1\* or \*2\* to see one, then \*CONTACT\* to get in touch\.$/);
+    // 1 Dec 2026: each has its link, and nobody is asked to reply with a number.
+    // In the order of the list they were sent: the one listed with us, then the one found online.
+    assert.match(reply.message, /^📸 The photos of each one are on its page\. Please tap a link to see them:\n\n\*1\.\* .+ · makaug\.com\/p\/0c0c0c0c\n\*2\.\* .+ · makaug\.com\/p\/0b0b0b0b\n\nEach page has the map and who to contact, too\.$/);
+    assert.doesNotMatch(reply.message, /Reply \*\d/);
   });
   await withListingsSent([], async () => {
     assert.strictEqual(await route.handleListingPhotosRequest({ phone: '256700000270', step: 'main_menu', text: 'send pictures' }), null, 'nothing sent lately: not this');

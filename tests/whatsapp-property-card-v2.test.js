@@ -108,13 +108,14 @@ const searchReply = buildWhatsappPropertySearchReply(searchRows, {
   searchType: 'land',
   searchResultsUrl: filteredLandUrl
 });
-// 16 Nov 2026: the total, a short list with short links, and a number to reply.
+// 16 Nov 2026: the total and a list with short links. 1 Dec 2026: every one
+// found is on the list (up to ten) with its own link, and nothing to type.
 assert(searchReply.startsWith('🔎 *66 plots and land in Wakiso*'), 'search reply must state the real total');
-assert(searchReply.includes('Reply *1*, *2* or *3* to see one, *MORE* for more.'), 'search reply must keep WhatsApp previews concise');
+assert(!/Reply \*\d|MORE/.test(searchReply), 'nobody is asked to type a number or MORE');
+assert(searchReply.includes('Tap a link for the photos, the map and who to contact.'), 'the list says what a link gives');
 assert(searchReply.includes(`See all 66: ${filteredLandUrl.replace(/^https:\/\//, '')}`), 'search reply must link to the filtered live inventory');
-assert(searchReply.includes('makaug.com/p/33333333'), 'third preview must be visible');
-assert(!searchReply.includes('makaug.com/p/44444444'), 'fourth result waits for MORE');
-assert.deepStrictEqual(shortCodesFromWhatsappReply(searchReply), ['11111111', '22222222', '33333333']);
+assert(searchReply.includes('makaug.com/p/44444444'), 'the fourth is on the list too');
+assert.deepStrictEqual(shortCodesFromWhatsappReply(searchReply), ['11111111', '22222222', '33333333', '44444444']);
 assert.deepStrictEqual(propertyIdsFromWhatsappReply(searchReply), [], 'no long links in a list');
 
 const repoRoot = path.join(__dirname, '..');
