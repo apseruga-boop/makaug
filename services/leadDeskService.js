@@ -265,6 +265,7 @@ async function syncDemandLeads(db, { days = 365, full = false } = {}) {
            COALESCE(${SAID_SQL('pl.notes')}, CASE WHEN ${AREA_IS_SENTENCE_SQL('pl.preferred_area')} THEN TRIM(pl.preferred_area) END),
            pl.created_at, pl.created_at + INTERVAL '24 hours',
            jsonb_build_object('raw_area', pl.preferred_area, 'raw_category', pl.category)
+             || jsonb_strip_nulls(jsonb_build_object('asked_times', pl.payload->'asked_times', 'asked_again_at', pl.payload->'asked_again_at'))
       FROM property_leads pl
      WHERE pl.purpose = 'search'
        AND pl.created_at >= NOW() - ($1 || ' days')::interval
@@ -1157,12 +1158,21 @@ function inQuietHours(date = new Date()) {
 
 const SOURCE_LABEL = SOURCES;
 
+// The same person asking for the same thing again is counted on their request,
+// not opened as another (routes/whatsapp.js, countedOnEarlierRequest). The team
+// is told, because somebody who has asked twice is still waiting.
+function askedAgainWords(l = {}) {
+  const times = Math.floor(Number(l.metadata?.asked_times) || 0);
+  if (times < 2) return '';
+  return ` — asked ${times === 2 ? 'twice' : `${times} times`}`;
+}
+
 function leadLine(l) {
   const who = text(l.name) || text(l.phone) || 'Someone';
   const what = `${wantPhrase(l.want)}${l.area ? ` in ${l.area}` : ''}`;
   const budget = money(l.budget) ? `, up to ${money(l.budget)}` : '';
   const said = cleanSaid(l.message);
-  return `• ${who} — ${what}${budget} (${SOURCE_LABEL[l.source] || l.source})${said ? ` — "${said.slice(0, 90)}"` : ''}`;
+  return `• ${who} — ${what}${budget} (${SOURCE_LABEL[l.source] || l.source})${said ? ` — "${said.slice(0, 90)}"` : ''}${askedAgainWords(l)}`;
 }
 
 /** Who a team message goes to: the alert numbers, plus any extra numbers the caller names, each number once. */
@@ -1768,6 +1778,7 @@ module.exports = {
   maskNumbersForTeam,
   withListingLinks,
   judgeDemandLead,
+  leadLine,
   ARCHIVE_REASONS,
   inQuietHours,
   sendNewLeadAlerts,
