@@ -33,10 +33,14 @@ function searchRankingSql(alias = 'p') {
   END`;
 }
 
-/** The full ORDER BY: our people first, then newest within each tier. */
-function searchOrderBySql(alias = 'p', tiebreak = 'created_at DESC') {
+/**
+ * The full ORDER BY: our people first, then newest within each tier. `within`
+ * is anything that comes between the two (the size of home asked for), as SQL
+ * ending in a comma.
+ */
+function searchOrderBySql(alias = 'p', tiebreak = 'created_at DESC', within = '') {
   const a = alias ? `${alias}.` : '';
-  return `${searchRankingSql(alias)}, ${a}${tiebreak}`;
+  return `${searchRankingSql(alias)}, ${within || ''}${a}${tiebreak}`;
 }
 
 /**
