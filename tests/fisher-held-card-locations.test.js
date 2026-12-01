@@ -10,6 +10,7 @@ const test = require('node:test');
 const {
   canonicalizeUgandaLocation,
   resolveCanonicalUgandaLocation,
+  resolveCanonicalUgandaLocationFromText,
   isExcludedLocationOnly,
   mainRoadCorridorByQuery
 } = require('../utils/ugandaLocationRegistry');
@@ -84,6 +85,10 @@ const PLACES = {
   kyaninga: {
     name: 'Kyaninga', district: 'Kabarole', town: 'Fort Portal', level: 'area',
     key: 'kabarole:kyaninga', lat: 0.7015, lng: 30.2971
+  },
+  kalagala: {
+    name: 'Kalagala', district: 'Mukono', town: 'Mukono', level: 'area',
+    key: 'mukono:kalagala', lat: 0.4675, lng: 32.7030
   }
 };
 
@@ -258,4 +263,36 @@ test('Kyaninga in Kabarole is pickable under Fort Portal, not the city headquart
   const pin = canonicalizeUgandaLocation('Kyaninga', 'Kabarole');
   assert.ok(Math.abs(pin.lat - 0.671) > 0.01 || Math.abs(pin.lng - 30.254) > 0.01,
     'Kyaninga pin should not be Fort Portal headquarters');
+});
+
+test('Kalagala in Mukono is pickable under Mukono city, not Masaka or Kasangati', () => {
+  assertPlace(canonicalizeUgandaLocation('Kalagala', 'Mukono'), PLACES.kalagala, 'Kalagala');
+  assertPlace(canonicalizeUgandaLocation('Kalagala Estate', 'Mukono'), PLACES.kalagala, 'Kalagala Estate');
+  assertPlace(canonicalizeUgandaLocation('Kalagala Mukono', 'Mukono'), PLACES.kalagala, 'Kalagala Mukono');
+  assertPlace(canonicalizeUgandaLocation('Kalagala, Mukono'), PLACES.kalagala, 'Kalagala, Mukono');
+  assertInPicker('Mukono', 'Mukono', 'Kalagala');
+
+  const hierarchy = normalizeReviewLocationHierarchy({
+    area: 'Kalagala, Mukono',
+    district: 'Mukono'
+  });
+  assert.deepEqual(hierarchy.errors, []);
+  assert.equal(hierarchy.neighborhood, 'Kalagala');
+  assert.equal(hierarchy.city, 'Mukono');
+  assert.equal(hierarchy.canonical.key, 'mukono:kalagala');
+
+  const fromText = resolveCanonicalUgandaLocationFromText(
+    'Looking for land in KALAGALA? Location: Kalagala, Mukono District. Plot size: 11.5 decimal. Price: UGX 30,000,000 per plot.'
+  );
+  assert.equal(fromText.status, 'matched');
+  assert.equal(fromText.match.key, 'mukono:kalagala');
+  assert.equal(fromText.match.district, 'Mukono');
+
+  const pin = canonicalizeUgandaLocation('Kalagala', 'Mukono');
+  assert.ok(Math.abs(pin.lat - 0.434) > 0.01 || Math.abs(pin.lng - 32.61) > 0.01,
+    'Kalagala pin should not be Kasangati in Wakiso');
+  const masaka = resolveCanonicalUgandaLocation('Kalagala', 'Masaka');
+  if (masaka.status === 'matched') {
+    assert.notEqual(masaka.match.key, 'mukono:kalagala');
+  }
 });
