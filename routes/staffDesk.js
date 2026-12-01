@@ -92,7 +92,8 @@ function registerStaffDeskRoutes(router) {
   // Message from Arthur banner: unacknowledged notices for the signed-in staff user, and Got it.
   router.get('/desk/notices', wrap(async (req, res) => {
     const m = me(req); if (!m.userId) return res.status(401).json({ ok: false, error: 'Sign in first.' });
-    return res.json({ ok: true, data: await staffNotices.unreadFor(m.userId) });
+    const u = req.userAuth || {};
+    return res.json({ ok: true, data: await staffNotices.unreadFor(m.userId, { personKey: m.personKey, scope: isKing(req) ? '' : scopeOf(req), firstName: u.first_name || '' }) });
   }));
   router.post('/desk/notices/:id/ack', wrap(async (req, res) => {
     const m = me(req); if (!m.userId) return res.status(401).json({ ok: false, error: 'Sign in first.' });

@@ -724,7 +724,7 @@
 
 
   // Message from the notice's from_label (e.g. Message from Philip): a prominent
-  // banner at the top of the desk until Got it. Loaded once on mount (no polling).
+  // banner at the top of the desk until Got it. Loaded on mount, then re-read every 5 minutes.
   // The sender's wording is never translated. The title is "Message from {name}".
   function noticeTitle(label) {
     var name = String(label || '').trim() || 'Philip';
@@ -781,6 +781,8 @@
     loadArthurNotices();
     loadBadges();
     S.badgeTimer = setInterval(function () { if (!document.hidden && staffVisible()) loadBadges(); }, 60000);
+    // Pace notices (11:00, 13:00, 15:45, 17:30 Kampala) appear without a reload: one light read every 5 minutes.
+    S.noticeTimer = setInterval(function () { if (!document.hidden && staffVisible()) loadArthurNotices(); }, 300000);
   }
   function tick() {
     var vis = staffVisible();
