@@ -133,8 +133,18 @@ function formatWhatsappPropertyPrice(row = {}) {
   else if (amount >= 1_000_000) amountText = compactNumber(amount, 1_000_000, 'M');
   else if (amount >= 1_000) amountText = compactNumber(amount, 1_000, 'K');
   else amountText = Math.round(amount).toLocaleString(ACTIVE_TENANT.dateLocale || 'en-UG');
-  const period = meaningfulWhatsappPeriod(row);
+  const period = meaningfulWhatsappPeriod(row) || pricedPerUnit(row);
   return `${ACTIVE_TENANT.currencyLabel} ${amountText}${period ? `/${period}` : ''}`;
+}
+
+/**
+ * Land priced by the acre, the decimal or the plot says so. "40 square miles
+ * for sale in Masaka" at UGX 6,000,000 an acre was shown as "USh 6M" (1 Dec
+ * 2026): the price of one acre, read as the price of the land.
+ */
+function pricedPerUnit(row = {}) {
+  const period = cleanText(row.price_period || row.period || '').toLowerCase();
+  return { acre: 'acre', per_acre: 'acre', decimal: 'decimal', per_decimal: 'decimal', plot: 'plot', per_plot: 'plot', hectare: 'hectare' }[period] || '';
 }
 
 function publicMediaUrl(value = '') {
@@ -361,7 +371,9 @@ function whatsappPriceWords(row = {}) {
     .replace(/\/night\b/i, ' a night')
     .replace(/\/(?:sem|semester)\b/i, ' a semester')
     .replace(/\/(?:yr|year)\b/i, ' a year')
-    .replace(/\/(?:wk|week)\b/i, ' a week');
+    .replace(/\/(?:wk|week)\b/i, ' a week')
+    .replace(/\/acre\b/i, ' an acre')
+    .replace(/\/(decimal|plot|hectare)\b/i, ' a $1');
 }
 
 /** "2-bed house for rent in Kira" → "2-bed house, Kira". Anything else as it is. */

@@ -380,9 +380,15 @@ test('"I want a house along gayaza road": asked rent or buy, then searched along
     assert.match(question, /Along Gayaza Road I look in Kisaasi, Kyanja, Gayaza and the places in between\./);
     assert.match(question, /Do you want to \*rent\* or to \*buy\*\?/);
     assert.doesNotMatch(question, /Send the area or district/);
-    const roadSearch = fake.searches.find((call) => call.params.some((value) => Array.isArray(value) && value.includes('wakiso:kasangati')));
-    assert.ok(roadSearch, 'the places along the road were searched');
-    assert.ok(roadSearch.params.includes('rent'));
+    // Since 1 Dec 2026 what is live along the road is looked for before the
+    // question is asked (and shown, when anything is): that look has no
+    // "rent" in it. Nothing is live here, so the question is asked, and the
+    // search with their answer comes next.
+    const alongTheRoad = fake.searches.filter((call) => call.params.some((value) => Array.isArray(value) && value.includes('wakiso:kasangati')));
+    assert.ok(alongTheRoad.length >= 2, 'the places along the road were searched, before the question and after the answer');
+    assert.ok(!alongTheRoad[0].params.includes('rent'), 'to rent and to buy together, before they have said which');
+    const roadSearch = alongTheRoad.find((call) => call.params.includes('rent'));
+    assert.ok(roadSearch, 'and then to rent, as they answered');
     assert.ok(roadSearch.params.includes(1000000));
     assert.match(results, /along Gayaza Road/);
     assert.doesNotMatch(results, /Wakiso district|in along/);

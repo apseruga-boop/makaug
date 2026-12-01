@@ -175,9 +175,53 @@ test('"a house in Masaka" is shown the houses in Masaka at once, and asked rent 
   // Both places that used to ask first now look first.
   const source = read('routes', 'whatsapp.js');
   const asked = source.split('if (asksRentOrBuyFirst(naturalFilters)) {').length - 1;
-  const looked = (source.match(/asksRentOrBuyFirst\(naturalFilters\)\) \{\s+(?:\/\/[^\n]*\n\s+)*const shownFirst = await homesShownBeforeAsking\(/g) || []).length;
+  const looked = (source.match(/asksRentOrBuyFirst\(naturalFilters\)\) \{\s+(?:\/\/[^\n]*\n\s+)*const first = await showOrAskRentOrBuy\(/g) || []).length;
   assert.strictEqual(asked, 2);
   assert.strictEqual(looked, 2);
+});
+
+test('with something live it is shown and nothing is left waiting; with nothing live the question is asked and the search kept', async () => {
+  const filters = route.extractNaturalSearchFilters('house in Masaka', {}, 'any', {});
+  const patches = [];
+  const database = (rows) => (sql, params) => {
+    if (/FROM properties p/.test(sql) && /COUNT\(\*\) OVER\(\) AS total_count/.test(sql)) return { rows };
+    if (/UPDATE whatsapp_sessions/.test(sql)) { patches.push(JSON.parse(params[0])); return { rows: [] }; }
+    return null;
+  };
+  await withFakeDb(database(MASAKA), async () => {
+    const shown = await route.showOrAskRentOrBuy({ phone: '+256700000953', lang: 'en', filters, text: 'house in Masaka' });
+    assert.strictEqual(shown.nextStep, 'main_menu', 'a number, CONTACT, "rent" or a budget can all come next');
+    assert.ok(shown.message.endsWith(route.RENT_OR_BUY_AFTER_LIST));
+    await settle();
+  });
+  // One or two found: there is nothing to narrow, and more is looked for.
+  await withFakeDb(database(MASAKA.slice(0, 2).map((row) => ({ ...row, total_count: 2 }))), async () => {
+    const shown = await route.showOrAskRentOrBuy({ phone: '+256700000953', lang: 'en', filters, text: 'house in Masaka' });
+    assert.ok(shown.message.endsWith('\n\nTo *rent* or to *buy*? Tell me, with your budget, and I will look for more for you.'), shown.message);
+    await settle();
+  });
+  patches.length = 0;
+  await withFakeDb(database([]), async () => {
+    const asked = await route.showOrAskRentOrBuy({ phone: '+256700000953', lang: 'en', filters, text: 'house in Masaka', saidSoFar: 'a house · Masaka' });
+    assert.deepStrictEqual(asked, { message: 'Happy to help you find a house in Masaka 🏡 Do you want to *rent* or to *buy*? And what is your budget?', nextStep: 'search_area' });
+    const held = patches.find((patch) => patch.pending_search_filters);
+    assert.strictEqual(held.pending_search_filters.rentOrBuyAsked, true);
+    assert.strictEqual(held.pending_search_filters.area, 'Masaka');
+    assert.strictEqual(held.natural_query_text, 'a house · Masaka');
+  });
+});
+
+test('land priced by the acre says so', () => {
+  const acres = { id: idOf(40), title: '40 square miles for sale in Masaka', listing_type: 'land', transaction_type: 'sale', district: 'Masaka', price: 6000000, price_period: 'acre' };
+  assert.strictEqual(cards.formatWhatsappPropertyPrice(acres), 'USh 6M/acre');
+  assert.strictEqual(cards.whatsappPriceWords(acres), 'USh 6M an acre');
+  assert.strictEqual(cards.whatsappPriceWords({ ...acres, price: 3500000, price_period: 'decimal' }), 'USh 3.5M a decimal');
+  assert.strictEqual(cards.whatsappPriceWords({ ...acres, price: 25000000, price_period: 'plot' }), 'USh 25M a plot');
+  // A plot at one price, a house for sale and a rental are as they were.
+  assert.strictEqual(cards.whatsappPriceWords({ ...acres, price_period: 'once' }), 'USh 6M');
+  assert.strictEqual(cards.whatsappPriceWords({ listing_type: 'sale', price: 250000000, price_period: 'once' }), 'USh 250M');
+  assert.strictEqual(cards.whatsappPriceWords({ listing_type: 'rent', price: 900000, price_period: 'month' }), 'USh 900K a month');
+  assert.strictEqual(cards.formatWhatsappPropertyPrice({ listing_type: 'land', transaction_type: 'sale', price: 80000000, price_period: 'month' }), 'USh 80M');
 });
 
 test('the agents go between the list and the question, which stays the last thing said', async () => {
