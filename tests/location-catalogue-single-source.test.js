@@ -129,6 +129,15 @@ test('the staff editor loads the catalogue without HTTP cache and Fort Portal in
   assert.ok(!hoimaTown.neighborhoods.some((item) => item.name === 'Busiisi'), 'the old Busiisi spelling should not be a separate dropdown row');
   assert.equal(Number(busisi.lat).toFixed(4), '1.4176');
   assert.equal(Number(busisi.lng).toFixed(4), '31.3395');
+  const mukono = await request(catalogApp()).get('/api/properties/locations/catalog?district=Mukono');
+  assert.equal(mukono.status, 200);
+  const mukonoTree = sandbox.merge('Mukono', mukono.body.data, []);
+  const mukonoCity = mukonoTree.find((node) => node.city === 'Mukono');
+  assert.ok(mukonoCity, 'Mukono should be a town in Mukono district');
+  const kalagala = mukonoCity.neighborhoods.find((item) => item.name === 'Kalagala');
+  assert.ok(kalagala, `Kalagala should appear under Mukono, got ${mukonoCity.neighborhoods.map((item) => item.name).join(', ')}`);
+  assert.equal(Number(kalagala.lat).toFixed(4), '0.4675');
+  assert.equal(Number(kalagala.lng).toFixed(4), '32.7030');
 });
 
 test('a town staff pick in this save is kept; a stored one follows the catalogue', () => {

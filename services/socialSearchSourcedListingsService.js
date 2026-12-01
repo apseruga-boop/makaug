@@ -2882,14 +2882,27 @@ function normalizeFoundOnlineSourcePost(raw = {}, index = 0) {
   const textLocation = countryGate.allowed
     ? resolveCanonicalUgandaLocationFromText(`${rawArea} ${sourceText}`, fallbackDistrict)
     : { status: 'unmatched', match: null };
-  const locationResolution = explicitLocation.status === 'matched'
-    && !['district', 'region', 'province'].includes(explicitLocation.match.level)
-    ? explicitLocation
-    : textLocation.status === 'matched'
-      ? textLocation
-      : explicitLocation.status === 'matched'
-        ? explicitLocation
-        : textLocation;
+  // 1 Dec 2026 (MK-…345FEA): the source row's location was Kasangati, but the
+  // advert said "Kalagala, Mukono District". A channel or default location
+  // must not beat a specific place the caption names with its district.
+  const advertLocation = countryGate.allowed
+    ? resolveCanonicalUgandaLocationFromText(sourceText, '')
+    : { status: 'unmatched', match: null };
+  const explicitPlace = explicitLocation.status === 'matched' ? explicitLocation.match : null;
+  const advertPlace = advertLocation.status === 'matched' ? advertLocation.match : null;
+  const isSpecific = (place) => place && !['district', 'region', 'province'].includes(place.level);
+  const advertBeatsExplicit = isSpecific(advertPlace) && isSpecific(explicitPlace)
+    && advertPlace.key !== explicitPlace.key;
+  const locationResolution = advertBeatsExplicit
+    ? advertLocation
+    : explicitLocation.status === 'matched'
+      && isSpecific(explicitPlace)
+      ? explicitLocation
+      : textLocation.status === 'matched'
+        ? textLocation
+        : explicitLocation.status === 'matched'
+          ? explicitLocation
+          : textLocation;
   const canonicalLocation = locationResolution.status === 'matched' ? locationResolution.match : null;
   const district = canonicalLocation?.province || canonicalLocation?.district || '';
   const city = canonicalLocation?.city || canonicalLocation?.town || '';

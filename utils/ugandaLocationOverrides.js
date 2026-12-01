@@ -710,6 +710,24 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     ],
     lat: 0.7015, lng: 30.2971,
     source: 'makaug_verified_location_override'
+  },
+
+  // 1 Dec 2026: Fisher held MK-…345FEA (Kalagala Estate plots, UGX 30M per
+  // plot) because Kalagala was missing under Mukono, so Approve returned
+  // "Canonical location confirmation is required before approval" and the
+  // caption facts panel resolved the name to Masaka's Kalagala. Pin: OSM
+  // Nominatim village node 9413099011 "Kalagala, Mukono, Central Region,
+  // Uganda" (0.4674874, 32.7030045) on 2026-12-01, ISO3166-2 UG-108 (Mukono
+  // District). Not Kasangati in Wakiso (0.434, 32.61) and not the Kalagala
+  // wards in Masaka or Buikwe.
+  {
+    name: 'Kalagala', district: 'Mukono', town: 'Mukono', level: 'area',
+    aliases: [
+      'Kalagala', 'Kalagala Estate', 'Kalagala Mukono', 'Mukono Kalagala',
+      'Kalagala Estate Mukono', 'Kalagala, Mukono'
+    ],
+    lat: 0.4675, lng: 32.7030,
+    source: 'makaug_verified_location_override'
   }
 ];
 

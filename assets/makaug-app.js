@@ -16925,6 +16925,23 @@ function staffSearchFoundOnlineQueue(value = "") {
   }, 300);
 }
 
+// Browsers can restore the search box after Ctrl+Shift+R even with
+// autocomplete=off, while the in-memory term starts empty or the list is
+// already filtered. Clear both on load so the full queue is shown.
+function staffResetFoundOnlineSearchOnLoad() {
+  const input = document.getElementById("staff-found-online-search");
+  if (!input) return;
+  if (input.value) input.value = "";
+  if (staffFoundOnlineState.search?.term) staffSearchFoundOnlineQueue("");
+}
+
+function staffBindFoundOnlineSearchLoadReset() {
+  if (staffBindFoundOnlineSearchLoadReset.bound) return;
+  staffBindFoundOnlineSearchLoadReset.bound = true;
+  window.addEventListener("pageshow", staffResetFoundOnlineSearchOnLoad);
+  staffResetFoundOnlineSearchOnLoad();
+}
+
 function renderStaffSourceIntake(data = {}) {
   const status = document.getElementById("staff-source-intake-status");
   if (status) {
@@ -20309,6 +20326,7 @@ async function renderStaffDashboardOnce() {
   }
   gate.classList.add("hidden");
   body.classList.remove("hidden");
+  staffBindFoundOnlineSearchLoadReset();
   const user = authState.user || {};
   const userIdentityAtStart = staffAuthIdentityKey(user);
   setTextById("staff-dashboard-name", `${user.first_name || "Staff"} ${user.last_name || ""}`.trim() || "Staff Operations Dashboard");
@@ -34099,6 +34117,11 @@ function adminReviewPriceTextForParsing(text = "") {
     .replace(/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{12,}\b/gi, " ")
     .replace(/\bMK-\d{8}-[0-9A-F]{6}\b/gi, " ")
     .replace(/(?:\+?256|\b0)\s*7\d{2}\s*\d{3}\s*\d{3}\b/g, " ")
+    // 1 Dec 2026: "10 rental units for sale ... monthly income about UGX 3.5M
+    // ... 280Million" and "FOR SALE ... 2.4 BN MONTHLY INCOME 24M" were read
+    // as the income figure, or as rent, instead of the asking price.
+    .replace(/\b(?:monthly|rental)\s+income(?:\s+(?:of|about|is|at))?\s*(?:ugx|ush|ugshs|shs)?\s*[0-9][0-9.,]*\s*(?:b|bn|billion|m|mn|million|millions)?\b/gi, " ")
+    .replace(/\bmaking\s+(?:ugx|ush|ugshs|shs)?\s*[0-9][0-9.,]*\s*(?:b|bn|billion|m|mn|million|millions)?(?:\s+monthly(?:\s+income)?)?\b/gi, " ")
     .replace(/,/g, "");
 }
 
@@ -34238,15 +34261,40 @@ async function adminReviewSourceLocationDecision(review = {}) {
   return adminReviewLocationAutofillDecision(places);
 }
 
+function adminReviewMentionedDistricts(source = "") {
+  const text = String(source || "");
+  if (!text.trim() || typeof DISTRICTS === "undefined") return [];
+  const named = [];
+  const mentioned = [];
+  for (const district of DISTRICTS) {
+    const escaped = String(district).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const withWord = new RegExp(`(?:^|[^A-Za-z])${escaped}\\s+districts?(?=$|[^A-Za-z])`, "i");
+    const bare = new RegExp(`(?:^|[^A-Za-z])${escaped}(?=$|[^A-Za-z])`, "i");
+    if (withWord.test(text)) named.push(district);
+    else if (bare.test(text)) mentioned.push(district);
+  }
+  return named.length ? named : mentioned;
+}
+
 // Chips are places written in the original source. A district or area staff
 // typed into the editor is not a source chip. More than one place is not a
 // chip either: the form must not pick the first one.
 function adminReviewDetectedLocation(text = "", review = {}) {
   const source = adminReviewOriginalSourceText(review);
   if (!String(source || "").trim()) return { area: "", district: "" };
+  const mentionedDistricts = adminReviewMentionedDistricts(source);
   const names = [];
   for (const token of adminReviewSourcePlaceTokens(source)) {
-    const found = findLpCanonicalAreaOption(token);
+    let found = null;
+    for (const district of mentionedDistricts) {
+      found = findLpCanonicalAreaOption(token, district);
+      if (found?.neighborhood) break;
+    }
+    // If the advert names a district, do not fall back to the first Kalagala
+    // in another district (Masaka for MK-…345FEA).
+    if (!found?.neighborhood && !mentionedDistricts.length) {
+      found = findLpCanonicalAreaOption(token);
+    }
     if (!found?.neighborhood) continue;
     if (adminReviewPlaceEqualsDistrict(found.neighborhood, found.district)) continue;
     const key = `${found.district}|${found.neighborhood}`.toLowerCase();
@@ -34599,8 +34647,14 @@ function adminReviewListingTypeFromText(text = "", facts = {}, review = {}) {
   if (adminReviewPlotSaleBeatsStudent(text)) return "land";
   if (/\b(hostel|student accommodation|student room|campus)\b/.test(lower)) return "student";
   if (/\b(office|shop|warehouse|commercial)\b/.test(lower)) return "commercial";
-  if (/\b(to rent|for rent|renting|rental|monthly|per month|\/month|month)\b/.test(lower)) return "rent";
-  if (facts.price && facts.price <= 50000000 && /\b(apartment|bedroom|washroom|balcon|sitting room)\b/.test(lower)) return "rent";
+  const explicitSale = /\b(for sale|on sale|available for sale|asking price|selling)\b/.test(lower);
+  const explicitRent = /\b(to rent|for rent|to let|for lease|renting)\b/.test(lower);
+  // "rental units for sale" and "monthly income" describe a sale of an
+  // investment property, not a letting.
+  if (explicitRent && !explicitSale) return "rent";
+  if (!explicitSale && /\b(to rent|for rent|renting|rental|monthly|per month|\/month|month)\b/.test(lower)
+    && !/\b(?:monthly|rental)\s+income\b/.test(lower)) return "rent";
+  if (!explicitSale && facts.price && facts.price <= 50000000 && /\b(apartment|bedroom|washroom|balcon|sitting room)\b/.test(lower)) return "rent";
   if (hasDwelling && /\b(for sale|sale|selling|buy|purchase)\b/.test(lower)) return "sale";
   if (/\b(land|plot|acre|decimal|decimals|mailo)\b/.test(lower) && !hasDwelling) return "land";
   if (/\b(for sale|sale|selling|buy|purchase)\b/.test(lower)) return "sale";
