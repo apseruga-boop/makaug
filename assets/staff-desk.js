@@ -314,6 +314,7 @@
       + '<div class="sd-grid2"><div class="sd-card" data-sd-week><div class="sd-row"><h3>This week vs last week</h3><span>' + thisW + ' calls · ' + change(thisW, lastW, 'week') + '</span></div>' + weekChart(wk.this_week, wk.last_week, wk.elapsed_days) + '</div>'
       + '<div class="sd-card" data-sd-month><h3>This month (' + esc(monthName(h.day)) + ')</h3><div class="sd-row"><div><div class="sd-muted" style="font-size:12px">Calls</div><div class="sd-big">' + fmt(mo.calls) + '</div><div style="font-size:12px">' + change(n(mo.calls), n(mo.calls_prev), 'month') + '</div></div><div><div class="sd-muted" style="font-size:12px">Paid</div><div class="sd-big">' + fmt(mo.paid) + '</div><div style="font-size:12px">' + change(n(mo.paid), n(mo.paid_prev), 'month') + '</div></div></div><p class="sd-muted" style="font-size:12px;margin-top:8px">Compared with the same days last month.</p></div></div>'
       + '<div class="sd-grid2"><div class="sd-card"><h3>Today’s checklist</h3><ul class="sd-check" data-sd-checklist>' + check + '</ul></div><div class="sd-card"><h3>Day planner</h3><div class="sd-plan" data-sd-plan>' + plan + '</div></div></div>'
+      + recallCard(h.recall)
       + money + '</div>';
     qa('[data-sd-go-calls]', host).forEach(function (b) { b.onclick = function () { go('calls'); }; });
     qa('[data-sd-go-profile]', host).forEach(function (b) { b.onclick = function () { go('profile'); }; });
@@ -322,6 +323,21 @@
     var og = q('[data-sd-owed-go]', host); if (og) og.onclick = openOwed;
   }
 
+
+  // Re-call loop (Arthur, 1 Dec 2026): who said yes and has said Hi on WhatsApp, and who has not yet.
+  // Not yet: they come back on your calling screen 24 hours after the call. Last 3 digits only.
+  function recallCard(r) {
+    if (!r || !r.counts || !(r.counts.said_hi + r.counts.waiting)) return '';
+    var dayOf = function (at) { try { return new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Africa/Kampala' }); } catch (x) { return ''; } };
+    var li = function (x, hi) {
+      return '<li data-sd-recall-item="' + (hi ? 'hi' : 'waiting') + '"><b>' + esc(x.full_name || 'No name') + '</b> <span class="sd-muted">' + esc(x.phone_tail || '') + ' · ' + esc(String(x.outcome || '').replace(/_/g, ' ')) + ' ' + esc(dayOf(x.called_at)) + '</span>'
+        + (hi ? ' <span class="sd-muted">· said Hi ' + esc(dayOf(x.hi_at)) + '</span>' : (x.due ? ' <span style="color:#b45309;font-weight:700">· back on your screen now</span>' : ' <span class="sd-muted">· back on your screen ' + esc(when(x.due_at)) + '</span>')) + '</li>';
+    };
+    return '<div class="sd-grid2" data-sd-recall>'
+      + '<div class="sd-card"><h3>🙌 Said yes and said Hi (' + n(r.counts.said_hi) + ')</h3>' + (r.said_hi.length ? '<ul class="sd-list">' + r.said_hi.map(function (x) { return li(x, true); }).join('') + '</ul>' : '<p class="sd-muted">No one yet. Keep going!</p>') + '</div>'
+      + '<div class="sd-card"><h3>⏳ Said yes, no Hi yet (' + n(r.counts.waiting) + ')</h3><p class="sd-muted" style="margin:0 0 6px">They come back on your calling screen 24 hours after your call. Kindly ask them to send “Hi” on WhatsApp.</p>' + (r.waiting.length ? '<ul class="sd-list">' + r.waiting.map(function (x) { return li(x, false); }).join('') + '</ul>' : '<p class="sd-muted">Everyone who said yes has said Hi. Lovely!</p>') + '</div>'
+      + '</div>';
+  }
 
   // ---------------------------------------------------- pipeline (3b) ----
   function when(at) { if (!at) return ''; try { return new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kampala' }); } catch (x) { return String(at).slice(0, 16); } }
