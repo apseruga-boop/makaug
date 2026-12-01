@@ -13,6 +13,11 @@
  * results look (the property's card, a short list, short links, "Reply 1, 2
  * or 3") and the pick (the card, then CONTACT for the owner's number).
  *
+ * 1 Dec 2026: the owner took "Reply 1, 2 or 3 to see one, MORE for more" back
+ * out. A list is now every one found, up to ten, each with its own link; a
+ * number is still understood, and nobody is asked for one
+ * (tests/whatsapp-list-of-ten-1201.test.js).
+ *
  * Every name and number here is made up.
  */
 process.env.NODE_ENV = 'test';
@@ -156,22 +161,25 @@ test('somebody saying what they want is not selling; an advert still is', () => 
   for (const text of adverts) assert.strictEqual(route.looksLikeAdvertText(text), true, text);
 });
 
-test('results: the total, a short list, short links, and a number to reply', () => {
-  const reply = cards.buildWhatsappPropertySearchReply(rows, {
-    location: 'Kira',
-    searchType: 'rent',
-    searchResultsUrl: 'https://makaug.com/to-rent?listing_type=rent&area=Kira'
-  });
+const ALL_KIRA = 'https://makaug.com/to-rent?listing_type=rent&area=Kira';
+// The same five, of twenty-three live.
+const fiveOfMany = rows.map((row) => ({ ...row, total_count: 23 }));
+
+test('results: the total, every one found with its own short link, and nothing to type', () => {
+  const reply = cards.buildWhatsappPropertySearchReply(fiveOfMany, { location: 'Kira', searchType: 'rent', searchResultsUrl: ALL_KIRA });
   const lines = reply.split('\n');
-  assert.strictEqual(lines[0], '🔎 *5 homes to rent in Kira*');
-  assert(reply.includes('*1* · 2-bed house, Kira\n      *USh 600K a month*\n      makaug.com/p/7a1b2c3d'));
-  assert(reply.includes('makaug.com/p/7a1b2c3f'), 'the third is shown');
-  assert(!reply.includes('makaug.com/p/7a1b2c40'), 'the fourth waits for MORE');
+  assert.strictEqual(lines[0], '🔎 *23 homes to rent in Kira*');
+  assert(reply.includes('*1.* 2-bed house, Kira\n    *USh 600K a month*\n    makaug.com/p/7a1b2c3d'));
+  assert(reply.includes('makaug.com/p/7a1b2c41'), 'the fifth is on the list: nothing waits behind MORE');
   assert(!/makaug\.com\/property\//.test(reply), 'no long links');
-  assert(reply.includes('Reply *1*, *2* or *3* to see one, *MORE* for more.'));
-  assert(reply.includes('See all 5: makaug.com/to-rent?listing_type=rent&area=Kira'));
-  assert.deepStrictEqual(cards.shortCodesFromWhatsappReply(reply), ['7a1b2c3d', '7a1b2c3e', '7a1b2c3f']);
+  assert.doesNotMatch(reply, /Reply \*\d|MORE/, 'nobody is asked to type a number, or MORE');
+  assert(reply.endsWith('Tap a link for the photos, the map and who to contact.\nSee all 23: makaug.com/to-rent?listing_type=rent&area=Kira'));
+  assert.deepStrictEqual(cards.shortCodesFromWhatsappReply(reply), ids.map((id) => id.slice(0, 8)));
   assert.strictEqual(route.whatsappReplyKind(reply), 'results');
+  // Five found and five shown: there is nothing more to see all of.
+  const all = cards.buildWhatsappPropertySearchReply(rows, { location: 'Kira', searchType: 'rent', searchResultsUrl: ALL_KIRA });
+  assert.strictEqual(all.split('\n')[0], '🔎 *5 homes to rent in Kira*');
+  assert(all.endsWith('Tap a link for the photos, the map and who to contact.'));
   assert.strictEqual(
     cards.shareCardImageUrl(rows[0]),
     `https://makaug.com/og/property/${ids[0]}.jpg?v=${Math.floor(Date.parse(rows[0].updated_at) / 1000).toString(36)}`
@@ -185,47 +193,68 @@ test('one result, or one picked, is its card with CONTACT', () => {
   assert.match(only, /🔗 makaug\.com\/p\/7a1b2c3d · photos and map/);
   assert.match(only, /Reply \*CONTACT\* for the owner's number\.$/);
   assert.strictEqual(route.whatsappReplyKind(only), 'pick');
-  const picked = cards.buildWhatsappPropertyPickCard(rows[1], { others: [1, 3] });
-  assert.match(picked, /Reply \*CONTACT\* for the owner's number, or \*1\* or \*3\* to see the others\.$/);
+  const picked = cards.buildWhatsappPropertyPickCard(rows[1]);
+  assert.match(picked, /Reply \*CONTACT\* for the owner's number\.$/);
+  assert.doesNotMatch(picked, /to see the others?/, 'no "or 1 or 3 to see the others"');
 });
 
-function resultsDb({ lastText, sessionPatches }) {
+function resultsDb({ lastText, sessionPatches, session = () => ({}) }) {
   return (sql, params) => {
     if (/FROM outbound_message_queue/.test(sql)) return { rows: [{ text: lastText }] };
     if (/FROM properties/.test(sql) && /ANY\(\$1::uuid\[\]\)/.test(sql)) {
       return { rows: rows.filter((row) => params[0].includes(row.id)) };
     }
+    if (/substr\(id::text, 1, 8\) = ANY/.test(sql)) {
+      return { rows: rows.filter((row) => params[0].includes(row.id.slice(0, 8))).map((row) => ({ id: row.id })) };
+    }
+    if (/^\s*SELECT session_data FROM whatsapp_sessions/.test(sql)) return { rows: [{ session_data: session() }] };
     if (/UPDATE whatsapp_sessions/.test(sql)) { sessionPatches.push(JSON.parse(params[0])); return { rows: [] }; }
     return { rows: [] };
   };
 }
 
-test('a number after results is that property, MORE is the next three, and the menu keeps its numbers', async () => {
-  const list = cards.buildWhatsappPropertySearchReply(rows, { location: 'Kira', searchType: 'rent' });
-  const fresh = { last_results: ids, last_results_shown: 3, last_results_at: new Date().toISOString() };
+test('a number after results is still that property, "more" says where the rest are, and the menu keeps its numbers', async () => {
+  const list = cards.buildWhatsappPropertySearchReply(fiveOfMany, { location: 'Kira', searchType: 'rent', searchResultsUrl: ALL_KIRA });
+  const fresh = {
+    last_results: ids,
+    last_results_shown: 5,
+    last_results_at: new Date().toISOString(),
+    last_results_total: 23,
+    last_results_url: 'makaug.com/to-rent?listing_type=rent&area=Kira'
+  };
 
   const patches = [];
   await withFakeDb(resultsDb({ lastText: list, sessionPatches: patches }), async () => {
     const two = await route.handleResultsReply({ phone: '256700000101', step: 'main_menu', text: '2', sessionData: fresh });
     assert.match(two.message, /^🏡 \*3-bed house for rent in Kira\*/);
-    assert.match(two.message, /or \*1\* or \*3\* to see the others\.$/);
+    assert.match(two.message, /Reply \*CONTACT\* for the owner's number\.$/);
     assert.strictEqual(patches[0].listing_enquiry_property_id, ids[1]);
 
+    const five = await route.handleResultsReply({ phone: '256700000101', step: 'main_menu', text: '5', sessionData: fresh });
+    assert.match(five.message, /^🏡 \*6-bed house for rent in Kira\*/, 'every one on the list can be picked');
+
     const more = await route.handleResultsReply({ phone: '256700000101', step: 'main_menu', text: 'more', sessionData: fresh });
-    assert.match(more.message, /^🔎 \*More you might like\*/);
-    assert(more.message.includes('*4* · 5-bed house, Kira'));
-    assert(more.message.includes('Reply *4* or *5* to see one.'));
-    assert.strictEqual(patches[1].last_results_shown, 5);
+    assert.strictEqual(more.message, [
+      'There are 23 in all. Every one of them is here, with photos and the map:',
+      'makaug.com/to-rent?listing_type=rent&area=Kira',
+      '',
+      'Or tell me a budget, an area or the number of bedrooms and I will narrow it down.'
+    ].join('\n'));
 
     const which = await route.handleResultsReply({ phone: '256700000101', step: 'main_menu', text: 'contact', sessionData: fresh });
     // 25 Nov 2026: not "for the owner's number", which a listing found online may not have.
-    assert.strictEqual(which.message, 'Which one? Reply *1*, *2* or *3* to see it, then *CONTACT* to get in touch.');
+    assert.strictEqual(which.message, 'Which one would you like? Tell me its number on the list (for example *2*) and I will put you in touch with whoever listed it.');
 
     const beyond = await route.handleResultsReply({ phone: '256700000101', step: 'main_menu', text: '6', sessionData: fresh });
-    assert.strictEqual(beyond, null, '6 is not one of the three shown: it is the menu');
+    assert.strictEqual(beyond, null, '6 is not one of the five shown: it is the menu');
 
     const midListing = await route.handleResultsReply({ phone: '256700000101', step: 'listing_type', text: '2', sessionData: fresh });
     assert.strictEqual(midListing, null, 'a number in the listing questions is theirs');
+
+    // All there is was on the list: "more" is told so, and is not sent the list again.
+    const allShown = { ...fresh, last_results_total: null, last_results_url: null };
+    const noMore = await route.handleResultsReply({ phone: '256700000101', step: 'main_menu', text: 'more', sessionData: allShown });
+    assert.strictEqual(noMore.message, 'That was all of them. Tell me another area, budget or kind of place and I will look again.');
   });
 
   await withFakeDb(resultsDb({ lastText: route.welcomeMessage('en', {}), sessionPatches: [] }), async () => {
@@ -242,19 +271,27 @@ test('a number after results is that property, MORE is the next three, and the m
 
 test('the list a person was shown is remembered where it goes out, whichever search made it', async () => {
   route.recordResultList(rows);
-  const list = cards.buildWhatsappPropertySearchReply(rows, { location: 'Kira', searchType: 'rent' });
+  const list = cards.buildWhatsappPropertySearchReply(fiveOfMany, { location: 'Kira', searchType: 'rent', searchResultsUrl: ALL_KIRA });
   const patches = [];
-  await withFakeDb(resultsDb({ lastText: '', sessionPatches: patches }), async () => {
+  let session = {};
+  await withFakeDb(resultsDb({ lastText: '', sessionPatches: patches, session: () => session }), async () => {
     await route.rememberResultsShown('256700000102', list);
-    assert.deepStrictEqual(patches[0].last_results, ids, 'all five, so MORE has the rest');
-    assert.strictEqual(patches[0].last_results_shown, 3);
+    assert.deepStrictEqual(patches[0].last_results, ids, 'all five, in the order they were shown');
+    assert.strictEqual(patches[0].last_results_shown, 5);
+    assert.strictEqual(patches[0].last_results_total, 23, 'and how many there are in all, for when they ask for more');
+    assert.strictEqual(patches[0].last_results_url, 'makaug.com/to-rent?listing_type=rent&area=Kira');
 
-    const more = cards.buildWhatsappResultsList(rows.slice(3), { header: '🔎 *More you might like*', startAt: 4 });
-    await route.rememberResultsShown('256700000102', more);
-    assert.strictEqual(patches.length, 1, "MORE's list carries on from the one remembered");
+    // One picked from that list leaves the list as it is: the next number is still the list's.
+    session = { ...patches[0] };
+    await route.rememberResultsShown('256700000102', cards.buildWhatsappPropertyPickCard(rows[1]));
+    assert.strictEqual(patches.length, 2);
+    assert.strictEqual(patches[1].last_results, undefined, 'a property picked from the list leaves the list alone');
+    assert.strictEqual(patches[1].listing_enquiry_property_id, ids[1]);
 
-    const picked = cards.buildWhatsappPropertyPickCard(rows[1], { others: [1, 3] });
-    await route.rememberResultsShown('256700000102', picked);
-    assert.strictEqual(patches.length, 1, 'a property picked from the list leaves the list alone');
+    // A property sent on its own, with no list behind it, is the only one they have.
+    session = {};
+    await route.rememberResultsShown('256700000102', cards.buildWhatsappPropertyPickCard(rows[1]));
+    assert.deepStrictEqual(patches[2].last_results, [ids[1]]);
+    assert.strictEqual(patches[2].last_results_shown, 1);
   });
 });

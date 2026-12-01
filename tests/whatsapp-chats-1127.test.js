@@ -126,7 +126,7 @@ test('"how far is it from town" measures from the one property just sent, and is
   const handler = (sql) => {
     if (/FROM outbound_message_queue/.test(sql)) return { rows: [{ text: card }] };
     if (/substr\(id::text, 1, 8\) = ANY/.test(sql)) return { rows: [{ id: ID }] };
-    if (/WHERE id = ANY\(\$1::uuid\[\]\)/.test(sql)) return { rows: [{ id: ID, area: 'Ndejje', district: 'Wakiso', listing_type: 'rent', price: 100000, status: 'approved' }] };
+    if (/WHERE (?:p\.)?id = ANY\(\$1::uuid\[\]\)/.test(sql)) return { rows: [{ id: ID, area: 'Ndejje', district: 'Wakiso', listing_type: 'rent', price: 100000, status: 'approved' }] };
     return null;
   };
   await withDb(handler, async () => {
@@ -140,7 +140,8 @@ test('CONTACT promises what it gives: who posted a listing found online, the own
   const foundOnline = { id: '0a0a0a0a-0000-4000-8000-000000000001', title: 'single room for rent', listing_type: 'rent', price: 100000, price_period: 'mo', area: 'Ndejje', district: 'Wakiso', listed_via: 'found_online', extra_fields: { found_online: true, source_platform: 'TikTok' } };
   const withNumber = { ...foundOnline, extra_fields: { ...foundOnline.extra_fields, public_contact_phone: '0700000123' } };
   const ours = { ...foundOnline, listed_via: 'whatsapp', extra_fields: {} };
-  assert.match(cards.buildWhatsappPropertyPickCard(foundOnline, { others: [2] }), /Reply \*CONTACT\* to see who posted it, or \*2\* to see the other\.$/);
+  // 1 Dec 2026: one picked from a list no longer says "or 2 to see the other".
+  assert.match(cards.buildWhatsappPropertyPickCard(foundOnline), /🌐 Found online · not checked by us\n🔗 makaug\.com\/p\/0a0a0a0a · photos and map\n\nReply \*CONTACT\* to see who posted it\.$/);
   assert.match(cards.buildWhatsappPropertyPickCard(withNumber), /Reply \*CONTACT\* for their number\.$/);
   assert.match(cards.buildWhatsappPropertyPickCard(ours), /Reply \*CONTACT\* for the owner's number\.$/);
   for (const row of [foundOnline, withNumber, ours]) assert.strictEqual(route.whatsappReplyKind(cards.buildWhatsappPropertyPickCard(row)), 'pick');

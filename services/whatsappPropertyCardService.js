@@ -7,7 +7,11 @@ const { tenantFor } = require('../packages/shared-country-core');
 const ACTIVE_COUNTRY_CODE = String(process.env.COUNTRY_CODE || 'UG').trim().toUpperCase();
 const ACTIVE_TENANT = tenantFor(ACTIVE_COUNTRY_CODE);
 const DEFAULT_HOME_URL = ACTIVE_TENANT.domain;
-const WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT = 3;
+// How many properties one answer lists. Three until 1 Dec 2026, with "Reply
+// 1, 2 or 3 to see one, MORE for more" under them: Arthur, that afternoon,
+// "we give a list of like 10 properties that they can check … I do not like
+// that 2 for 1 more, 3". Ten, each with its own link, and nothing to type.
+const WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT = 10;
 
 function cleanText(value = '') {
   return String(value || '')
@@ -386,7 +390,7 @@ function resultLabel(row = {}) {
   return `${label} · ${what}`;
 }
 
-function searchNoun(searchType = '') {
+function searchNoun(searchType = '', count = 2) {
   const nouns = {
     sale: 'properties for sale',
     rent: 'homes to rent',
@@ -395,45 +399,142 @@ function searchNoun(searchType = '') {
     land: 'plots and land',
     any: 'properties'
   };
-  return nouns[cleanText(searchType).toLowerCase()] || nouns.any;
+  // "1 homes to rent in Kyanja" (1 Dec 2026): one is one.
+  const one = {
+    sale: 'property for sale',
+    rent: 'home to rent',
+    student: 'student room',
+    commercial: 'commercial space',
+    land: 'plot',
+    any: 'property'
+  };
+  const key = cleanText(searchType).toLowerCase();
+  return Number(count) === 1 ? (one[key] || one.any) : (nouns[key] || nouns.any);
 }
 
-/** "Reply *1*, *2* or *3* to see one", for the numbers shown. */
-function pickPrompt(first, last) {
-  const numbers = [];
-  for (let n = first; n <= last; n += 1) numbers.push(`*${n}*`);
-  if (numbers.length === 1) return `Reply ${numbers[0]} to see it`;
-  return `Reply ${numbers.slice(0, -1).join(', ')} or ${numbers[numbers.length - 1]} to see one`;
+/** The last words of a list of results: what a link gives. Also how a reply is known to be one. */
+const RESULTS_FOOTER = 'Tap a link for the photos, the map and who to contact.';
+
+/**
+ * Whose listing it is: 0 a makaug agent's, 1 listed with us by its owner, 2
+ * found online. The search ranks by the same three (utils/searchRankingSql)
+ * and hands the answer over as source_tier; a row from anywhere else is read
+ * from what it carries.
+ */
+function listingSourceTier(row = {}) {
+  const stored = row && row.source_tier;
+  if (stored !== null && stored !== undefined && stored !== '' && [0, 1, 2].includes(Number(stored))) return Number(stored);
+  let foundOnline = false;
+  try {
+    foundOnline = require('./whatsappListingEnquiryService').listingSourceFacts(row).foundOnline === true;
+  } catch (_error) {
+    foundOnline = false;
+  }
+  if (foundOnline) return 2;
+  return cleanText(row && row.agent_id) ? 0 : 1;
+}
+
+const SOURCE_SECTIONS = Object.freeze([
+  { tier: 0, title: '👔 *From makaug agents*' },
+  { tier: 1, title: '🏠 *Listed with makaug*' },
+  { tier: 2, title: '🌐 *Found online* · not checked by us' }
+]);
+const CLOSE_MATCHES_TITLE = '➕ *Close to what you asked for*';
+
+/** The agent's name as a person would say it, or '' when the row carries none. */
+function listingAgentName(row = {}) {
+  if (listingSourceTier(row) !== 0) return '';
+  const name = cleanText(row.agent_name).replace(/\+?\d[\d\s()./-]{6,}\d/g, '').replace(/\s+/g, ' ').trim();
+  return name.length >= 2 && name.length <= 60 ? name : '';
 }
 
 /**
- * Results as a list that fits under the property's picture: the number, what
- * it is, the price, the short link. The first is numbered `startAt`, so MORE
- * carries on from where the list stopped.
+ * The heading a listing goes under. "From makaug agents" is said of an agent
+ * we can name: approved, and with us now. A listing whose agent is still
+ * waiting to be approved is listed with us, and goes under that.
+ */
+function listSectionTier(row = {}) {
+  const tier = listingSourceTier(row);
+  return tier === 0 && !listingAgentName(row) ? 1 : tier;
+}
+
+/**
+ * The rows in the order a list shows them: what they asked for first (our
+ * agents', then listed with us, then found online, each in the order it came),
+ * and after those the ones that are only close to it.
+ */
+function orderRowsForList(rows = [], limit = WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT) {
+  const safeRows = (Array.isArray(rows) ? rows : []).filter(Boolean);
+  const exact = safeRows.filter((row) => !row.close_match);
+  const close = safeRows.filter((row) => row.close_match);
+  const bySource = [0, 1, 2].flatMap((tier) => exact.filter((row) => listSectionTier(row) === tier));
+  return [...bySource, ...close].slice(0, Math.max(1, Number(limit) || WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT));
+}
+
+/** "1.2 km (0.7 mi) from Kyanja" → "1.2 km from Kyanja": one measure is enough on a list. */
+function shortDistance(label = '') {
+  return cleanText(label).replace(/\s*\([^)]*\bmi\)/i, '');
+}
+
+/**
+ * One property on a list, in three short lines a phone does not have to wrap:
+ * its number with what and where; the price (and how far, when it is not in
+ * the place asked for); whose it is, and its link.
+ */
+function resultLines(row = {}, number = 1, { homeUrl = DEFAULT_HOME_URL, sayOnline = false } = {}) {
+  const distance = shortDistance(row.distance_label);
+  const agent = listingAgentName(row);
+  const whose = [
+    agent ? `👔 ${agent}` : '',
+    // In its own section "found online" is the heading; among the close ones it is said on the line.
+    sayOnline && listingSourceTier(row) === 2 ? '🌐 found online' : '',
+    shortPropertyUrl(row, homeUrl)
+  ].filter(Boolean).join(' · ');
+  return [
+    `*${number}.* ${resultLabel(row)}`,
+    `    *${whatsappPriceWords(row)}*${distance ? ` · ${distance}` : ''}`,
+    `    ${whose}`
+  ];
+}
+
+/**
+ * Results as one list somebody can read down and tap: up to ten, each with
+ * its own link, under the heading that says where it came from. Nothing to
+ * type to see one, and no "MORE". `total` is how many there are in all, for
+ * "See all 23".
  */
 function buildWhatsappResultsList(rows = [], {
   homeUrl = DEFAULT_HOME_URL,
   header = '',
   startAt = 1,
-  hasMore = false,
   browseUrl = '',
   total = 0
 } = {}) {
   const safeRows = (Array.isArray(rows) ? rows : []).filter(Boolean);
   const lines = [];
-  if (header) lines.push(header, '');
-  safeRows.forEach((row, index) => {
-    lines.push(`*${startAt + index}* · ${resultLabel(row)}`);
-    lines.push(`      *${whatsappPriceWords(row)}*`);
-    if (cleanText(row.distance_label)) lines.push(`      📏 ${cleanText(row.distance_label)}`);
-    lines.push(`      ${shortPropertyUrl(row, homeUrl)}`);
-  });
-  if (safeRows.length) {
-    lines.push('');
-    lines.push(`${pickPrompt(startAt, startAt + safeRows.length - 1)}${hasMore ? ', *MORE* for more' : ''}.`);
+  if (header) lines.push(header);
+  let number = startAt;
+  const exact = safeRows.filter((row) => !row.close_match);
+  const close = safeRows.filter((row) => row.close_match);
+  for (const section of SOURCE_SECTIONS) {
+    const mine = exact.filter((row) => listSectionTier(row) === section.tier);
+    if (!mine.length) continue;
+    lines.push('', section.title);
+    for (const row of mine) {
+      lines.push(...resultLines(row, number, { homeUrl }));
+      number += 1;
+    }
   }
+  if (close.length) {
+    lines.push('', CLOSE_MATCHES_TITLE);
+    for (const row of close) {
+      lines.push(...resultLines(row, number, { homeUrl, sayOnline: true }));
+      number += 1;
+    }
+  }
+  if (safeRows.length) lines.push('', RESULTS_FOOTER);
   const all = cleanText(browseUrl).replace(/^https?:\/\//i, '');
-  if (all && total > startAt + safeRows.length - 1) lines.push(`See all ${total}: ${all}`);
+  if (all && total > exact.length) lines.push(`See all ${total}: ${all}`);
   return lines.join('\n').trim();
 }
 
@@ -451,7 +552,7 @@ function contactPromise(row = {}) {
   } catch (_error) {
     facts = {};
   }
-  if (!facts.foundOnline) return "for the owner's number";
+  if (!facts.foundOnline) return listingAgentName(row) ? "for the agent's number" : "for the owner's number";
   return facts.phone ? 'for their number' : 'to see who posted it';
 }
 
@@ -460,7 +561,7 @@ function contactPromise(row = {}) {
  * match): what it is, the price, where, the short link, and the word that gets
  * them the person holding it. `others` are the other numbers they can pick.
  */
-function buildWhatsappPropertyPickCard(row = {}, { homeUrl = DEFAULT_HOME_URL, others = [] } = {}) {
+function buildWhatsappPropertyPickCard(row = {}, { homeUrl = DEFAULT_HOME_URL } = {}) {
   const location = [cleanText(row.area), cleanText(row.district)].filter(Boolean).join(', ') || ACTIVE_TENANT.countryName;
   const title = cleanWhatsappPropertyTitle(row);
   const homeLine = whatsappHomeTypeLine(row, title);
@@ -472,13 +573,13 @@ function buildWhatsappPropertyPickCard(row = {}, { homeUrl = DEFAULT_HOME_URL, o
   if (homeLine) lines.push(`🛏️ ${homeLine.charAt(0).toUpperCase()}${homeLine.slice(1)}`);
   if (cleanText(row.distance_label)) lines.push(`📏 ${cleanText(row.distance_label)}`);
   if (cleanText(row.nearest_place_label)) lines.push(`📍 ${cleanText(row.nearest_place_label)}`);
+  // Whose it is, as the list says it (1 Dec 2026).
+  const agent = listingAgentName(row);
+  if (agent) lines.push(`👔 makaug agent: ${agent}`);
+  else if (listingSourceTier(row) === 2) lines.push('🌐 Found online · not checked by us');
   lines.push(`🔗 ${shortPropertyUrl(row, homeUrl)} · photos and map`);
   lines.push('');
-  const rest = (Array.isArray(others) ? others : []).filter((n) => Number.isInteger(n) && n > 0);
-  let otherWords = '';
-  if (rest.length === 1) otherWords = `, or *${rest[0]}* to see the other`;
-  if (rest.length > 1) otherWords = `, or ${rest.slice(0, -1).map((n) => `*${n}*`).join(', ')} or *${rest[rest.length - 1]}* to see the others`;
-  lines.push(`Reply *CONTACT* ${contactPromise(row)}${otherWords}.`);
+  lines.push(`Reply *CONTACT* ${contactPromise(row)}.`);
   return lines.join('\n');
 }
 
@@ -497,20 +598,21 @@ function buildWhatsappPropertySearchReply(rows = [], {
     return buildWhatsappPropertyPickCard(safeRows[0], { homeUrl });
   }
 
-  const visibleRows = safeRows.slice(0, WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT);
-  const totalMatches = totalWhatsappSearchMatches(safeRows);
+  const visibleRows = orderRowsForList(safeRows);
+  // How many there are of what they asked for: the close ones are not counted in.
+  const asked = safeRows.filter((row) => !row.close_match);
+  const totalMatches = totalWhatsappSearchMatches(asked.length ? asked : safeRows);
   // "2 homes to rent in Any area" (25 Nov 2026): no place said is no place named.
   const cleanLocation = /^(?:any|any ?where|any area)$/i.test(cleanText(location)) ? '' : cleanText(location);
   const proximityHeader = cleanText(safeRows[0]?.proximity_header);
   // "3 homes to rent in Kira", or "3 homes to rent within 2 km of Ntinda".
   const header = proximityHeader
-    ? `🔎 *${totalMatches} ${searchNoun(searchType)} ${proximityHeader}*`
-    : `🔎 *${totalMatches} ${searchNoun(searchType)}${cleanLocation ? ` in ${cleanLocation}` : ''}*`;
+    ? `🔎 *${totalMatches} ${searchNoun(searchType, totalMatches)} ${proximityHeader}*`
+    : `🔎 *${totalMatches} ${searchNoun(searchType, totalMatches)}${cleanLocation ? ` in ${cleanLocation}` : ''}*`;
   return buildWhatsappResultsList(visibleRows, {
     homeUrl,
     header,
     startAt: 1,
-    hasMore: safeRows.length > visibleRows.length,
     browseUrl,
     total: totalMatches
   });
@@ -520,6 +622,13 @@ module.exports = {
   buildWhatsappPropertyCard,
   buildWhatsappPropertySearchReply,
   buildWhatsappResultsList,
+  orderRowsForList,
+  listingSourceTier,
+  listSectionTier,
+  listingAgentName,
+  RESULTS_FOOTER,
+  CLOSE_MATCHES_TITLE,
+  SOURCE_SECTIONS,
   buildWhatsappPropertyPickCard,
   shortPropertyCode,
   shortPropertyUrl,

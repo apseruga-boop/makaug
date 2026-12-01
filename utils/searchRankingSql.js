@@ -39,4 +39,18 @@ function searchOrderBySql(alias = 'p', tiebreak = 'created_at DESC') {
   return `${searchRankingSql(alias)}, ${a}${tiebreak}`;
 }
 
-module.exports = { searchRankingSql, searchOrderBySql };
+/**
+ * What a list of results needs to say whose each listing is (1 Dec 2026): the
+ * tier above, as source_tier, and the name of the makaug agent who holds it.
+ * Selected by every search, so the list is headed "From makaug agents" and
+ * "Found online" by the same rule that orders it.
+ */
+function searchSourceColumnsSql(alias = 'p') {
+  const a = alias ? `${alias}.` : '';
+  return `${a}agent_id, ${a}source, ${a}listed_via,
+            ${searchRankingSql(alias)} AS source_tier,
+            (SELECT ag.full_name FROM agents ag
+              WHERE ag.id = ${a}agent_id AND ag.removed_at IS NULL AND ag.status = 'approved' LIMIT 1) AS agent_name`;
+}
+
+module.exports = { searchRankingSql, searchOrderBySql, searchSourceColumnsSql };
