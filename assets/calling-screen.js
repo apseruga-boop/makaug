@@ -716,7 +716,7 @@
     if (S.phase !== 'housekeeping' && b.tasks.indexOf(S.task) >= 0) return null;
     var have = function (k) { return (boot.tasks || []).some(function (t) { return t.key === k; }); };
     var want = b.tasks.filter(function (k) { return have(k) && S.counts && S.counts[k] > 0; })[0] || b.tasks.filter(have)[0];
-    return want ? { key: want, label: MODE_LABEL[want] || want, b: b } : null;
+    return want ? { key: want, label: modeName(want), b: b } : null;
   }
   function goTask(k) {
     if (S.phase === 'calling' || S.phase === 'wrapup') { toast('Finish the wrap-up for this call first.', 'bad'); return; }
@@ -806,7 +806,7 @@
       + '<div class="who">' + esc(personName(S.person)) + '<small>Work time <span data-mkc-worktime>' + clock(S.totals.open_ms) + '</span>' + fsLink + '</small></div>'
       + commHtml()
       + (st.calls_hit ? '<span class="mkc-hitchip" data-mkc-hit>🎯 Target hit – keep going</span>' : '')
-      + '<div class="mkc-modes" role="tablist" aria-label="Task">' + boot.tasks.map(function (t) { var n = S.counts && S.counts[t.key]; return '<button type="button" role="tab" class="mkc-mode' + (t.key === S.task && S.phase !== 'housekeeping' ? ' on' : '') + (n === 0 ? ' dry' : '') + '" data-mkc-mode="' + esc(t.key) + '" title="' + (n == null ? '' : n + ' numbers left today') + '">' + esc(MODE_LABEL[t.key] || t.name) + '<i title="numbers left to call today">' + (n == null ? '…' : n + ' to call') + '</i></button>'; }).join('')
+      + '<div class="mkc-modes" role="tablist" aria-label="Task">' + boot.tasks.map(function (t) { var n = S.counts && S.counts[t.key]; return '<button type="button" role="tab" class="mkc-mode' + (t.key === S.task && S.phase !== 'housekeeping' ? ' on' : '') + (n === 0 ? ' dry' : '') + '" data-mkc-mode="' + esc(t.key) + '" title="' + (t.key === 'say_hi' ? esc(sayHiText('hint')) + ' · ' : '') + (n == null ? '' : n + ' numbers left today') + '">' + (t.key === 'say_hi' ? '👋 ' : '') + esc(modeName(t.key, t.name)) + '<i title="numbers left to call today">' + (n == null ? '…' : n + ' to call') + '</i></button>'; }).join('')
         + '<button type="button" role="tab" class="mkc-mode' + (S.phase === 'housekeeping' ? ' on' : '') + '" data-mkc-mode="housekeeping" title="Follow-ups: ID, photos, unpaid promises">🧹 Housekeeping<i>' + (S.counts && S.counts.housekeeping != null ? S.counts.housekeeping : '…') + '</i></button></div>'
       + (S.counts && S.counts.international ? '<span class="mkc-intlchip" title="Not Ugandan numbers: never offered to call. Follow up on WhatsApp.">🌍 ' + S.counts.international + ' international – WhatsApp only</span>' : '')
       + '<select data-mkc-lang-ui aria-label="Language"><option value="en"' + (S.lang === 'en' ? ' selected' : '') + '>English</option><option value="lg"' + (S.lang === 'lg' ? ' selected' : '') + '>Luganda</option></select>'
@@ -838,7 +838,20 @@
     var fs = q('[data-mkc-fs]', el); if (fs) fs.onclick = function (e) { e.preventDefault(); document.documentElement.requestFullscreen().catch(function () {}); };
   }
   var MODE_LABEL = { new_agents: 'Get new agents', payments: 'Get payments in', retention: 'Client retention' };
-  function taskLabel(k) { return k === 'housekeeping' ? 'Housekeeping' : (MODE_LABEL[k] || k); }
+  // "Ask to say Hi" (Arthur, 1 Dec 2026): the tab name follows the screen language, else the site language (9 languages).
+  function siteLang() {
+    var l = '';
+    try { l = localStorage.getItem('makaug_lang') || ''; } catch (e) { l = ''; }
+    if (!l) { var m = String(document.cookie || '').match(/(?:^|; )makaug_lang=([^;]+)/); l = m ? decodeURIComponent(m[1]) : ''; }
+    return l;
+  }
+  function sayHiText(kind) {
+    var t = (boot && boot.say_hi && boot.say_hi[kind]) || {};
+    var l = S && S.lang && S.lang !== 'en' ? S.lang : siteLang();
+    return t[l] || t.en || (kind === 'label' ? 'Ask to say Hi' : '');
+  }
+  function modeName(k, fallback) { return k === 'say_hi' ? sayHiText('label') : (MODE_LABEL[k] || fallback || k); }
+  function taskLabel(k) { return k === 'housekeeping' ? 'Housekeeping' : modeName(k); }
   function taskTimeHtml(ms, cls) {
     var ks = Object.keys(ms || {}).filter(function (k) { return ms[k] >= 1000; }).sort(function (x, y) { return ms[y] - ms[x]; });
     if (!ks.length) return '<span class="mkc-muted">No task time yet</span>';
@@ -890,7 +903,7 @@
     if (S.phase === 'calling' || S.phase === 'wrapup') { toast('Finish the wrap-up for this call first.', 'bad'); renderTop(); return; }
     if (!auto) { var cb0 = S.split && S.split.current; S.manual = cb0 ? cb0.id : 'manual'; }
     api('/sessions/' + S.id + '/task', { method: 'POST', body: { task_key: key } }).then(function () {
-      S.task = key; S.variant = null; S.lastDone = null; S.fellBack = null; next(); refreshSide(); renderTop();
+      S.task = key; S.variant = null; S.lastDone = null; S.fellBack = null; next(); refreshSide(); renderTop(); if (key === 'say_hi') loadSayHi();
     }, function (e) { toast(e.message, 'bad'); renderTop(); });
   }
 
@@ -932,7 +945,22 @@
       if (S.loadT0) { S.lastGapMs = Date.now() - S.loadT0; S.loadT0 = null; }
     }, function (e) { if (S) { S.phase = isNetErr(e) ? 'offline_wait' : 'error'; S.error = e.message; if (S.phase === 'offline_wait') setNet(true); renderNum(); } });
   }
-  function loadCounts() { if (!S) return; api('/counts?person_key=' + encodeURIComponent(S.person)).then(function (c) { if (S) { S.counts = c; renderTop(); } }, function () {}); }
+  function loadCounts() { if (!S) return; api('/counts?person_key=' + encodeURIComponent(S.person)).then(function (c) { if (S) { S.counts = c; renderTop(); } }, function () {}); if (S.task === 'say_hi') loadSayHi(); }
+  // "Ask to say Hi" list: everyone in this tab, oldest yes first (names and the last 3 digits only).
+  function loadSayHi() {
+    if (!S) return;
+    api('/say-hi?person_key=' + encodeURIComponent(S.person)).then(function (d) { if (!S) return; S.sayHi = d; var box = q('[data-mkc-sayhi]'); if (box) box.outerHTML = sayHiListHtml(box.hasAttribute('open')); }, function () {});
+  }
+  function sayHiListHtml(open) {
+    var d = S && S.sayHi;
+    var dayOf = function (at) { try { return new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Africa/Kampala' }); } catch (x) { return ''; } };
+    var head = '👋 ' + esc(sayHiText('label')) + ': ' + (d ? d.count : '…') + (d ? ' · ' + d.done_today + ' done today · aim ' + d.aim + ' a day, oldest yes first' : '');
+    var items = d ? d.items : [];
+    return '<details class="mkc-extras" data-mkc-sayhi' + (open ? ' open' : '') + ' style="margin-top:10px;text-align:left"><summary><b>' + head + '</b></summary>'
+      + '<p class="mkc-muted" style="margin:6px 0">' + esc(sayHiText('hint')) + '. Tap the green call button above for the next one; they come in this order. Kindly ask each to send “Hi” on WhatsApp to ' + esc(boot.whatsapp_display) + ' to share their properties.</p>'
+      + (items.length ? '<ol style="margin:0;padding-left:34px;max-height:280px;overflow:auto">' + items.map(function (x) { return '<li style="font-size:13px;margin:2px 0"><b>' + esc(x.name || 'No name') + '</b> <span class="mkc-muted">' + esc(x.phone_tail || '') + (x.outcome ? ' · said ' + esc(String(x.outcome).replace(/_/g, ' ')) + ' ' + esc(dayOf(x.said_yes_at)) : ' · callback') + '</span></li>'; }).join('') + '</ol>' : '<p class="mkc-muted">' + (d ? 'Nobody to ask right now. Lovely!' : 'Loading…') + '</p>')
+      + '</details>';
+  }
   function renderNum() {
     var el = q('[data-mkc-num]'); if (!el || !S) return;
     var task = taskOf(S.task);
@@ -949,13 +977,14 @@
       var intl = S.counts && S.counts.international;
       el.innerHTML = lastDoneHtml() + '<h4>' + esc(taskLabel(task.key)) + '</h4><div style="font-size:20px;font-weight:900" data-mkc-alldry>Every calling list is empty right now.</div><p class="mkc-muted">Everyone was called today, has a callback booked for later, or asked not to be called. New numbers come in through the day: Check again, add a number you found, or do housekeeping.</p>'
         + (intl ? '<p class="mkc-muted">🌍 ' + intl + ' international numbers are kept out of calls: WhatsApp only.</p>' : '')
-        + '<div class="mkc-row"><button class="mkc-btn" data-mkc-retry>Check again</button><button class="mkc-btn go" data-mkc-hkgo>🧹 Housekeeping</button><button class="mkc-btn" data-mkc-addgo>➕ Add number</button></div>';
+        + '<div class="mkc-row"><button class="mkc-btn" data-mkc-retry>Check again</button><button class="mkc-btn go" data-mkc-hkgo>🧹 Housekeeping</button><button class="mkc-btn" data-mkc-addgo>➕ Add number</button></div>'
+        + (task.key === 'say_hi' ? sayHiListHtml(true) : '');
       q('[data-mkc-retry]', el).onclick = function () { loadCounts(); next(); }; q('[data-mkc-hkgo]', el).onclick = openHousekeeping; q('[data-mkc-addgo]', el).onclick = openAddNumber; bindLastDone(el); return;
     }
     var d = S.cur; var a = d.attempt;
     var head = (S.phase === 'shown' ? lastDoneHtml() : '')
       + (S.fellBack ? '<div class="mkc-fellback" data-mkc-fellback>📭 <b>' + esc(S.fellBack.from) + '</b> ran out, so these are <b>' + esc(S.fellBack.to) + '</b> numbers.</div>' : '')
-      + '<h4>' + esc(MODE_LABEL[task.key] || task.name) + (d.resumed ? ' · picked up where you left off' : '') + '</h4>'
+      + '<h4>' + esc(modeName(task.key, task.name)) + (d.resumed ? ' · picked up where you left off' : '') + '</h4>'
       + '<div class="name">' + esc(a.name || 'Name not known') + '</div>'
       + (nameProblem(a.name) || a.name_problem ? '<div class="mkc-namewarn" data-mkc-namewarn>📝 <b>No name for this number yet.</b> ' + esc(nameProblem(a.name) || a.name_problem) + ' Ask who you are speaking with: you can\'t save the call without their name.</div>' : '')
       + '<div class="src">' + esc(a.reason && String(a.source_label || '').indexOf(a.reason) >= 0 ? String(a.source_label).replace(' · ' + a.reason, '') : (a.source_label || '')) + '</div>'
@@ -977,6 +1006,7 @@
     }
     var tools = payHtml(a) + contactHtml(a);
     var inCall = S.phase === 'calling' || S.phase === 'wrapup';
+    if (task.key === 'say_hi' && S.phase === 'shown') body += sayHiListHtml(false);
     el.innerHTML = head + body + contextHtml(d, true) + (inCall ? (tools ? '<details class="mkc-extras"><summary>💰 Payment · texts</summary>' + tools + '</details>' : '') : tools);
     bindPay(el, a); bindContact(el, a);
     bindTx(el); bindGate(el);
@@ -1415,7 +1445,8 @@
   var NEXT_CHIPS = {
     new_agents: ['Call back', 'Text them the makaug.com link, then call back', 'Wait for their Hi on WhatsApp, then call', 'Confirm their first payment by MoMo', 'King to decide'],
     payments: ['Chase payment: check MoMo for UGX 50,000', 'Call back', 'Text them the MoMo code', 'King to decide'],
-    retention: ['Call back', 'Help them list new places', 'Chase the renewal payment', 'King to decide']
+    retention: ['Call back', 'Help them list new places', 'Chase the renewal payment', 'King to decide'],
+    say_hi: ['Wait for their Hi on WhatsApp, then help them list', 'Call back', 'King to decide']
   };
   var NOTE_CHIPS = {
     interested: ['Wants the link first', 'Will sign up this week', 'Will say Hi and send places on WhatsApp', 'Asked about price'],
@@ -1425,12 +1456,14 @@
     promised: ['Will pay today', 'Will pay tomorrow', 'Waiting for money'],
     paid: ['Paid, sending the MoMo ref on WhatsApp'],
     renewed: ['Renewed by MoMo'],
+    said_hi: ['Sent Hi while we talked', 'Sent Hi, will send photos today'],
     _: ['Spoke, will follow up', 'Will say Hi on WhatsApp for details', 'Will send new places']
   };
   var CB_CHIPS = [['24h', 'Tomorrow, this time'], ['2d', 'In 2 days'], ['3d', 'In 3 days'], ['mon', 'Next Monday 10:00']];
   function routePath() { return (S.route && S.route.path || []).map(function (x) { return x.label; }).join(' → '); }
   function defaultNext(task, o) {
     if (!o || o.close || o.terminal || o.key === 'no_answer') return '';
+    if (task && task.key === 'say_hi') return o.key === 'call_back' ? 'Call back' : 'Wait for their Hi on WhatsApp, then help them list';
     if (o.key === 'promised') return 'Chase payment: check MoMo for UGX 50,000';
     if (o.key === 'will_list' || o.key === 'needs_help') return 'Help them list new places';
     if (o.key === 'interested') return 'Text them the makaug.com link (Texts tab), then call back';
@@ -1692,7 +1725,8 @@
   var GOAL = {
     new_agents: 'Goal: sign them up (UGX 50,000 a month) and get “Hello” on WhatsApp. Close = money.',
     payments: 'Goal: UGX 50,000 paid TODAY by MoMo 27248497, and the reference sent on WhatsApp.',
-    retention: 'Goal: keep them paying: renewal by MoMo 27248497, plus new places to list.'
+    retention: 'Goal: keep them paying: renewal by MoMo 27248497, plus new places to list.',
+    say_hi: 'Goal: a warm hello, then they send “Hi” on WhatsApp to makaug (ideally while you talk) so they can share their properties.'
   };
   function autoStage(steps) {
     if (!S || S.phase === 'shown' || S.phase === 'loading') return 'before';
@@ -1873,6 +1907,11 @@
       } else {
         html += (helloIdx >= 0 ? stepHtml(steps[helloIdx], helloIdx) : '') + (steps.length ? stepHtml(steps[steps.length - 1], steps.length - 1) : '')
           + '<div class="mkc-closebox"><h4 style="margin:0 0 6px;color:#065f46">' + esc(T('close_title')) + '</h4>' + (boot.close_checks[task.key] || []).map(function (c) { return '<div style="font-size:13px">• ' + esc(c) + '</div>'; }).join('') + '</div>';
+      }
+      if (task.key === 'say_hi' && boot.say_hi) {
+        var nm = firstName(a && a.name) || '';
+        var LN = { en: 'English', lg: 'Luganda', sw: 'Kiswahili', ac: 'Acholi', ny: 'Runyankole', rn: 'Rukiga', sm: 'Lusoga', am: 'Amharic', ar: 'Arabic' };
+        html += '<details class="mkc-extras" data-mkc-sayhi-langs style="margin-top:10px"><summary>🌍 Ask in their language (9)</summary>' + Object.keys(LN).map(function (k) { return boot.say_hi.ask[k] ? '<div class="mkc-obj"' + (k === 'ar' ? ' dir="rtl"' : '') + '><b>' + LN[k] + '</b>' + esc(String(boot.say_hi.ask[k]).replace('{name}', nm).replace(/\s+([,،])/, '$1')) + '</div>' : ''; }).join('') + '<p class="mkc-muted" style="font-size:12px">Not English: a friendly draft for a native speaker to check.</p></details>';
       }
       html += (task.key === 'payments' || task.key === 'retention' ? '<div class="mkc-nudge" style="margin-top:10px">MoMo merchant code: <span style="font-size:18px">' + esc(boot.momo_code) + '</span></div>' : '');
     } else if (S.tab === 'texts') {

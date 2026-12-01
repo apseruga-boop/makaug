@@ -100,6 +100,21 @@ const VARIANTS = Object.freeze({
       ['Okumaliriza', 'Tukuwandiise leero? Nsobola okukikola naawe ku ssimu eno.']
     ]
   },
+  say_hi: {
+    label: 'Ask to say Hi',
+    en: [
+      ['Greeting', 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Thank you so much for saying yes when we spoke.'],
+      ['Ask them to say Hi (must)', 'One small thing, please: send "Hi" on WhatsApp to makaug on 0780 863 394, so you can share your properties with us and we can put them up for you. Could you kindly do it now while we talk?', 'hello'],
+      ['If they already did', 'Thank you! Sometimes it goes from another number. Please send it from this number so we know it is you.'],
+      ['Close', 'Thank you so much, it was lovely talking to you! Once you say Hi, send the photos, price and area of each place there. Have a wonderful day!']
+    ],
+    lg: [
+      ['Okulamusa', 'Hi {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com. Webale nnyo okukkiriza bwe twayogera.'],
+      ['Basabe bagambe Hi (kyetaagisa)', 'Ekintu kimu kyokka: wandiika "Hi" ku WhatsApp eri makaug ku 0780 863 394, osobole okutuweereza ebifo byo tubiteeke ku mukutu. Osobola okukikola kati nga twogera?', 'hello'],
+      ['Bwe baba baakikola', 'Webale! Oluusi kiva ku nnamba endala. Kiwandiike okuva ku nnamba eno tumanye nti ggwe.'],
+      ['Okumaliriza', 'Webale nnyo, kibadde kirungi okwogera naawe! Bw\'omala okugamba Hi, tuweereze ebifaananyi, bbeeyi n\'ekitundu kya buli kifo. Beera n\'olunaku olulungi!']
+    ]
+  },
   payment_follow_up: {
     label: 'Payment follow-up',
     en: [
@@ -194,6 +209,46 @@ const SALES_KIT = Object.freeze([
 const WHATSAPP_NUMBER = '+256780863394';
 const WHATSAPP_DISPLAY = '0780 863 394';
 
+// "Ask to say Hi" tab (Arthur, 1 Dec 2026 14:41 UK): people who said yes but have not said Hi on
+// WhatsApp yet. The tab name and the ask in all 9 site languages (non-English: a friendly draft
+// for a native speaker to check). ny = Runyankole, rn = Rukiga, sm = Lusoga, as on the site.
+const SAY_HI = Object.freeze({
+  label: Object.freeze({
+    en: 'Ask to say Hi',
+    lg: 'Basabe bagambe Hi',
+    sw: 'Waombe waseme Hi',
+    ac: 'Kwa gi guwac Hi',
+    ny: 'Bashabe bagambe Hi',
+    rn: 'Bashabe bagambe Hi',
+    sm: 'Basabe boogere Hi',
+    am: '«Hi» እንዲሉ ይጠይቁ',
+    ar: 'اطلب منهم قول Hi'
+  }),
+  hint: Object.freeze({
+    en: 'Said yes, no Hi on WhatsApp yet',
+    lg: 'Bakkirizza, tebannaba kugamba Hi ku WhatsApp',
+    sw: 'Wamekubali, bado hawajasema Hi kwenye WhatsApp',
+    ac: 'Gucwako, pe guwaco Hi i WhatsApp',
+    ny: 'Bakaikiriza, tibakagambire Hi aha WhatsApp',
+    rn: 'Bakaikiriza, tibakagambire Hi aha WhatsApp',
+    sm: 'Bakkiriza, tebannagamba Hi ku WhatsApp',
+    am: 'እሺ ብለዋል፣ በWhatsApp ገና «Hi» አላሉም',
+    ar: 'وافقوا، ولم يرسلوا Hi على واتساب بعد'
+  }),
+  ask: Object.freeze({
+    en: 'Hi {name}, how are you doing? Hope you\'re well! Please send "Hi" on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + ', so you can share your properties with us. Thank you so much!',
+    lg: 'Oli otya {name}? Nsuubira oli bulungi! Tukusaba owandiike "Hi" ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + ', osobole okutuweereza ebifo byo. Webale nnyo!',
+    sw: 'Habari {name}, hujambo? Natumaini uko salama! Tafadhali tuma "Hi" kwenye WhatsApp kwa makaug kupitia ' + WHATSAPP_DISPLAY + ', ili uweze kutushirikisha mali zako. Asante sana!',
+    ac: 'Itye nining {name}? Wageno ni itye maber! Tim ber i or "Hi" i WhatsApp bot makaug i ' + WHATSAPP_DISPLAY + ', wek i nyut wa ot ki ngom ni. Apwoyo matek!',
+    ny: 'Agandi {name}, ori ota? Nitwesiga ngu ori gye! Twakushaba otuhandiikire "Hi" aha WhatsApp ya makaug aha ' + WHATSAPP_DISPLAY + ', obone kutwoleka eby\'oine. Webare munonga!',
+    rn: 'Agandi {name}, ori ota? Nitwesiga ngu ori gye! Twakushaba otuhandiikire "Hi" aha WhatsApp ya makaug aha ' + WHATSAPP_DISPLAY + ', obone kutwoleka eby\'oine. Webare munonga!',
+    sm: 'Oli otya {name}? Nsuubira oli bulungi! Tukusaba otuwandiikire "Hi" ku WhatsApp ya makaug ku ' + WHATSAPP_DISPLAY + ', osobole okutuwa ebifo byo. Webale inho!',
+    am: 'ሰላም {name}፣ እንደምን ነዎት? ደህና እንደሆኑ ተስፋ እናደርጋለን! ንብረቶችዎን እንዲያጋሩን እባክዎ በWhatsApp ወደ makaug ' + WHATSAPP_DISPLAY + ' «Hi» ይላኩ። በጣም እናመሰግናለን!',
+    ar: 'مرحباً {name}، كيف حالك؟ نتمنى أن تكون بخير! من فضلك أرسل "Hi" على واتساب إلى makaug على ' + WHATSAPP_DISPLAY + '، لتتمكن من مشاركة عقاراتك معنا. شكراً جزيلاً!'
+  })
+});
+
+
 // Ready texts for the Texts tab. Sent by SMS from the company phone (an sms: link opens the
 // texting app through Phone Link with the number and text filled in). Inbound-first: we ask
 // them to say "Hi" on our WhatsApp; we never send WhatsApp messages or films from calls.
@@ -258,6 +313,10 @@ const CLOSE_CHECKS = Object.freeze({
     'Asked them to send the MoMo reference on WhatsApp to ' + WHATSAPP_DISPLAY,
     'Told them their places stay live once it is confirmed'
   ],
+  say_hi: [
+    HELLO_CHECK,
+    'Told them to send the photos, price and area of each place on WhatsApp after their Hi'
+  ],
   retention: [
     HELLO_CHECK,
     'Confirmed the renewal: UGX 50,000 by MoMo merchant code 27248497',
@@ -313,6 +372,7 @@ function fill(text = '', vars = {}) {
 }
 
 module.exports = {
+  SAY_HI,
   SMS_TEXTS,
   FIRST_TEXTS,
   FIRST_TEXT_FOR,

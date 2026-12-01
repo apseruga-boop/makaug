@@ -19,7 +19,7 @@ const { maskPhoneLast3 } = require('./outreachSenderName');
 const TZ = 'Africa/Kampala';
 const KINDS = Object.freeze({
   existing: { label: 'Existing customers', tasks: ['payments', 'retention'] },
-  new: { label: 'New agents', tasks: ['new_agents'] },
+  new: { label: 'New agents', tasks: ['new_agents', 'say_hi'] }, // Ask to say Hi calls are new-agent follow-ups
   housekeeping: { label: 'Housekeeping', tasks: [] },
   lunch: { label: 'Lunch', tasks: [] }
 });

@@ -106,6 +106,8 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
   }));
 
   router.get('/calling/international', wrap(async (req, res) => res.json({ ok: true, data: await calling.internationalNumbers({ personKey: isKing(req) ? (req.query?.person_key || '') : (req.query?.person_key || '__none__') }) })));
+  // "Ask to say Hi" tab list: names and the last 3 digits only.
+  router.get('/calling/say-hi', wrap(async (req, res) => res.json({ ok: true, data: await calling.sayHiList(req.query?.person_key) })));
   router.get('/calling/counts', wrap(async (req, res) => res.json({ ok: true, data: await calling.queueCounts(req.query?.person_key) })));
   router.post('/calling/attempts/:id/skip', wrap(async (req, res) => res.json({ ok: true, data: await calling.skip(req.params.id, { sessionId: sid(req), reason: req.body?.reason, reasonCode: req.body?.reason_code, note: req.body?.note }) })));
 

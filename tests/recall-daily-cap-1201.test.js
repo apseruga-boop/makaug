@@ -1,5 +1,6 @@
 'use strict';
-// Arthur, 1 Dec 2026 06:19 UK: "Cap re-calls at 50 a day, oldest yes first". Fake numbers only.
+// Arthur, 1 Dec 2026 06:19 UK: "Cap re-calls at 50 a day, oldest yes first"; since 14:41 the 50 is the
+// day's aim on the Ask to say Hi tab, which lists everyone due. Fake numbers only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -23,7 +24,7 @@ const people = (count) => Array.from({ length: count }, (_, i) => ({
   id: `a${i}`, phone_key: String(700000000 + i), phone: `+256${700000000 + i}`, full_name: `P${i}`, person_key: 'ronald', task_key: 'new_agents', outcome: 'interested', at: ago(30 + i)
 }));
 
-test('cap: env-tunable, default 50, 0 allowed, junk falls back to 50', () => {
+test('daily aim: env-tunable, default 50, 0 allowed, junk falls back to 50', () => {
   assert.equal(recall.recallDailyCap({}), 50);
   assert.equal(recall.recallDailyCap({ RECALL_DAILY_CAP: '30' }), 30);
   assert.equal(recall.recallDailyCap({ RECALL_DAILY_CAP: '0' }), 0);
@@ -31,12 +32,9 @@ test('cap: env-tunable, default 50, 0 allowed, junk falls back to 50', () => {
   assert.equal(recall.recallDailyCap({ RECALL_DAILY_CAP: '-4' }), 50);
 });
 
-test('oldest yes first; re-calls done today use up the cap; the rest roll over', () => {
+test('oldest yes first', () => {
   const due = [{ called_at: ago(30), n: 'new' }, { called_at: ago(100), n: 'old' }, { called_at: ago(50), n: 'mid' }];
-  assert.deepEqual(recall.applyDailyCap(due, { cap: 2 }).due.map((x) => x.n), ['old', 'mid']);
-  assert.deepEqual(recall.applyDailyCap(due, { cap: 2 }).rolled.map((x) => x.n), ['new']);
-  assert.deepEqual(recall.applyDailyCap(due, { cap: 2, doneToday: 1 }).due.map((x) => x.n), ['old']);
-  assert.equal(recall.applyDailyCap(due, { cap: 2, doneToday: 5 }).due.length, 0);
+  assert.deepEqual(recall.oldestFirst(due).map((x) => x.n), ['old', 'mid', 'new']);
 });
 
 test('a day is a Kampala day', () => {
@@ -45,7 +43,7 @@ test('a day is a Kampala day', () => {
   assert.equal(recall.kampalaDayStart(new Date('2026-11-30T20:59:00Z')).toISOString(), '2026-11-29T21:00:00.000Z');
 });
 
-test('recallBoard: 112 due, 7 re-calls done today -> 43 on screen (oldest first), 69 roll over; Home counts match', async () => {
+test('recallBoard: all 112 due are listed (the 50 is the day\'s aim on the Ask to say Hi tab), oldest first; Home counts match', async () => {
   const latest = people(112);
   await withDb((sql) => {
     if (/COUNT\(DISTINCT phone_key\)/.test(sql)) return [{ n: 7 }];
@@ -53,16 +51,14 @@ test('recallBoard: 112 due, 7 re-calls done today -> 43 on screen (oldest first)
     return [];
   }, async (calls) => {
     const b = await recall.recallBoard('ronald', { now: NOW });
-    assert.equal(b.due.length, 43);
+    assert.equal(b.due.length, 112);
     assert.equal(b.due[0].full_name, 'P111', 'oldest yes first');
-    assert.equal(b.rolled_over.length, 69);
-    assert.ok(b.rolled_over.every((x) => x.due === false && x.rolled_over === true));
-    assert.equal(b.waiting.filter((x) => x.due).length, 43, 'the Home list marks only the capped ones as on screen now');
     const countSql = calls.find((c) => /COUNT\(DISTINCT phone_key\)/.test(c.sql));
     assert.equal(countSql.params[1], 'Re-call ·%');
+    assert.equal(countSql.params[3], 'say_hi');
     assert.equal(new Date(countSql.params[2]).toISOString(), '2026-11-30T21:00:00.000Z');
     for (const c of calls) assert.doesNotMatch(c.sql, /INSERT|UPDATE|DELETE/i);
-    assert.deepEqual(recall.publicBoard(b).counts, { said_hi: 0, waiting: 112, due: 43, rolled_over: 69, cap: 50, done_today: 7 });
+    assert.deepEqual(recall.publicBoard(b).counts, { said_hi: 0, waiting: 112, due: 112, cap: 50, done_today: 7 });
   });
 });
 
@@ -72,6 +68,6 @@ test('screen queue uses the capped list and the label the done-today count looks
   assert.match(src, /source_label: `\$\{recallLib\.RECALL_LABEL_PREFIX\} said/);
   const sd = read('assets/staff-desk.js');
   assert.match(sd, /Said yes and said Hi \(' \+ n\(r\.counts\.said_hi\) \+ '\)/, 'said-Hi card unchanged');
-  assert.match(sd, /re-calls a day, oldest first/);
-  assert.match(read('index.html'), /staff-desk\.js\?v=20261201-recallcap1/);
+  assert.match(sd, /Ask to say Hi tab of your calling screen, oldest yes first/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=20261201-sayhi1/);
 });

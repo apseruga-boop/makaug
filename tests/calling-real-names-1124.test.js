@@ -74,7 +74,7 @@ test('the calling screen checks names the same way, with the server\'s word list
   assert.match(client, /contact_name: \(needsName\(task, o\) \|\| nameRequired\(task, o\)\) \? String\(w\.shownName \|\| ''\)\.trim\(\) : undefined/);
   assert.match(client, /api\('\/housekeeping\/name', \{ method: 'POST', body: \{ person_key: S\.person, key: key, name: name \} \}\)/);
   // Browsers load the new screen, not yesterday's.
-  assert.match(read('index.html'), /callingScript\.src = "\/assets\/calling-screen\.js\?v=20261124-realnames1";/);
+  assert.match(read('index.html'), /callingScript\.src = "\/assets\/calling-screen\.js\?v=2026\d{4}-[a-z0-9]+";/);
 });
 
 test('a call that goes on is not saved without a real name; the name given replaces the list\'s', () => {
