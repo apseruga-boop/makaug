@@ -20458,7 +20458,64 @@ async function lastReplyKindFor(phone = '') {
       LIMIT 1`,
     [[...new Set([String(phone), digits, `+${digits}`])]]
   ).catch(() => ({ rows: [] }));
-  return whatsappReplyKind(result.rows[0]?.text || '');
+  const text = String(result.rows[0]?.text || '');
+  // Two more that a number can follow: our own "which one?", and who holds the one they picked.
+  return whatsappReplyKind(text)
+    || (text.startsWith(WHICH_ONE_PROMPT) ? 'which' : (isListingEnquiryReply(text) ? 'enquiry' : ''));
+}
+
+// Asked when somebody wants to be put in touch straight after a list of several.
+const WHICH_ONE_PROMPT = 'Which one would you like? Tell me its number on the list';
+
+const LIST_ORDINALS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 };
+const LIST_NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+// What people say in front of the number when they pick one.
+const LIST_PICK_LEAD = "(?:(?:please\\s+)?(?:i\\s+(?:want|need|like|prefer|choose|pick|take|will\\s+take|would\\s+like)|i\\s*'?d\\s+like|i\\s*'?ll\\s+take|let\\s+me\\s+see|show\\s+me|send\\s+me|give\\s+me|can\\s+i\\s+(?:see|get|have)|may\\s+i\\s+see|i\\s*'?m\\s+interested\\s+in|i\\s+am\\s+interested\\s+in|interested\\s+in|details\\s+(?:of|for|on)|more\\s+(?:about|on)|tell\\s+me\\s+(?:more\\s+)?about|what\\s+about|how\\s+about)\\s+)?";
+const LIST_THING = '(?:one|option|property|house|home|apartment|flat|room|place|plot|listing)';
+// Asking to be put in touch with whoever holds it, or whether it is still there.
+const LIST_ASKS_FOR_CONTACT = /\b(?:contacts?|call|phone|reach|talk to|speak to|whatsapp|available|availability|still (?:there|vacant|free|on)|vacant|taken|viewing|view|visit|inspect|book)\b/;
+// Saying they want it: put in touch, as "I want the first one" always was.
+const LIST_WANTS_IT = /\b(?:i (?:want|need|like|prefer|choose|pick|take|will take|would like)|i'?d like|i'?ll take|i'?m interested|i am interested|interested in)\b/;
+
+/**
+ * Which one on the list somebody means, said the ways people say it now that
+ * nobody is told what to type (1 Dec 2026): "2", "2 please", "number 5", "I
+ * want number 5", "the second one", "the last one", "is number 2 still
+ * available". On a replay that day "I want number 5" was read as a search
+ * with a budget of USh 5,000 and put on the lead desk, and "the second one"
+ * got the menu.
+ *
+ * Returns { n, bare, contact }. n is 0 when the words point at none. bare is a
+ * number and nothing else, which after anything but a list is still the
+ * menu's. contact is when they say they want it, ask to be put in touch, or
+ * ask whether it is still there: that one is answered with who holds it. "The
+ * second one" is put in touch too, as it was before this. A number on its own
+ * is shown its card, as before. `shown` is how many the list has, for "the
+ * last one".
+ */
+function listNumberMeant(text = '', shown = 0) {
+  const clean = normalizeInput(text).toLowerCase().replace(/[’`]/g, "'").replace(/[.!?,]+$/g, '').replace(/\s+/g, ' ').trim();
+  const none = { n: 0, bare: false, contact: false };
+  if (!clean || clean.length > 90) return none;
+  const bare = clean.match(/^(?:no\.?\s*|number\s*|#\s*)?(\d{1,2})$/);
+  if (bare) return { n: Number(bare[1]), bare: true, contact: false };
+  const contact = LIST_ASKS_FOR_CONTACT.test(clean) || LIST_WANTS_IT.test(clean);
+  const count = (value) => (/^\d+$/.test(value) ? Number(value) : (LIST_NUMBER_WORDS[value] || LIST_ORDINALS[value] || 0));
+  // "number 5", "no. 5", "#5", "option 5", "number five": anywhere in what they wrote.
+  const named = clean.match(/(?:^|[\s(])(?:number|num\.?|nbr|no\.|#|option|item)\s*#?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)(?=$|[\s,.;:!?)])/);
+  if (named) return { n: count(named[1]), bare: false, contact };
+  // "the second one", "2nd", "the last one": said on its own, or with the thing it is ("the first house").
+  const ordinalWords = '(?:(\\d{1,2})(?:st|nd|rd|th)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last))';
+  const alone = clean.match(new RegExp(`^${LIST_PICK_LEAD}(?:the\\s+)?${ordinalWords}(?:\\s+${LIST_THING})?(?:\\s+(?:please|pls|plz))?$`));
+  const within = alone || (clean.split(' ').length <= 10 ? clean.match(new RegExp(`(?:^|\\s)the\\s+${ordinalWords}\\s+${LIST_THING}(?=$|[\\s,.;:!?])`)) : null);
+  if (within) {
+    const n = within[2] === 'last' ? (Number(shown) || 0) : (within[1] ? Number(within[1]) : LIST_ORDINALS[within[2]]);
+    return { n: n || 0, bare: false, contact: true };
+  }
+  // "I want 2", "send me 5 please", "2 please".
+  const led = clean.match(new RegExp(`^${LIST_PICK_LEAD}(?:the\\s+)?(\\d{1,2})(?:\\s+(?:please|pls|plz))?$`));
+  if (led) return { n: Number(led[1]), bare: false, contact };
+  return none;
 }
 
 /**
@@ -20475,27 +20532,35 @@ async function lastReplyKindFor(phone = '') {
 async function handleResultsReply({ phone, step = '', text = '', sessionData = {}, lang = 'en' } = {}) {
   if (!['main_menu', 'greeting', ''].includes(String(step || ''))) return null;
   const clean = normalizeInput(text).toLowerCase().replace(/[.!?]+$/, '').trim();
-  if (!clean || clean.length > 40) return null;
+  if (!clean || clean.length > 90) return null;
   const ids = Array.isArray(sessionData.last_results) ? sessionData.last_results : [];
   const at = Date.parse(sessionData.last_results_at || '');
   const fresh = ids.length && Number.isFinite(at) && Date.now() - at <= RESULTS_PICK_MINUTES * 60000;
   const shown = Math.min(Number(sessionData.last_results_shown) || 0, ids.length);
 
-  const number = clean.match(/^(?:no\.?\s*|number\s*|#\s*)?(\d{1,2})$/);
+  const meant = listNumberMeant(clean, shown);
   // "Another one" (1 Dec 2026) was not MORE, and got the main menu.
   const wantsMore = /^(?:(?:show|send|give)(?: me)? (?:more|others|other ones|another(?: one)?)(?: please)?|(?:see|any) more(?: please)?|more(?: please| options| rooms| houses| places| ones)?|next(?: one| please)?|others|other (?:options|ones?)|another(?: one| option| room| house| place)?(?: please)?|any other(?: one| ones| options?)?|anything else|zaidi|ebirala|endala)$/.test(clean);
   const wantsContact = /^(?:contact|contacts|call|call them|number|phone|phone number|their number|owner'?s? number|agent'?s? number|i want (?:it|this|this one|that one)|interested|i'?m interested|i am interested|book|book (?:it|a viewing|viewing)|viewing|view it|visit|how do i (?:get|see) it)$/.test(clean);
-  if (!number && !wantsMore && !wantsContact) return null;
+  // "Is it still available", "how do I contact the agent": about one property, and after a list of several, which one?
+  const asksAboutOne = !meant.n && !wantsMore && !wantsContact && LISTING_FOLLOW_UP.test(clean);
+  if (!meant.n && !wantsMore && !wantsContact && !asksAboutOne) return null;
   if (!fresh) return null;
   const kind = await lastReplyKindFor(phone);
-  if (kind === 'menu' || (!kind && !wantsContact)) return null;
+  if (kind === 'menu') return null;
+  // A number and nothing else is the menu's, unless a list, a property from it
+  // or our own question came just before. Said in words ("number 5", "the
+  // second one"), it is the list's while the list is fresh.
+  if (!kind && !wantsContact && !(meant.n && !meant.bare)) return null;
+  // After one they picked, a question about "it" is about that one: answered further on.
+  if (asksAboutOne && !(['results', 'which'].includes(kind) && shown > 1)) return null;
 
-  if (wantsContact) {
+  if (wantsContact || asksAboutOne) {
     // CONTACT straight after a list: which one?
-    if (kind === 'results' && shown > 1) {
+    if (['results', 'which'].includes(kind) && shown > 1) {
       return {
         // Not "for the owner's number": a listing found online may have none (25 Nov 2026).
-        message: `Which one would you like? Tell me its number on the list (for example *${Math.min(2, shown)}*) and I will put you in touch with whoever listed it.`,
+        message: `${WHICH_ONE_PROMPT} (for example *${Math.min(2, shown)}*) and I will put you in touch with whoever listed it.`,
         nextStep: 'main_menu'
       };
     }
@@ -20511,16 +20576,25 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
     return { message: enquiryReply, nextStep: 'main_menu' };
   }
 
-  if (number) {
-    const n = Number(number[1]);
+  if (meant.n) {
+    const n = meant.n;
     if (n < 1 || n > shown) return null;
     const [row] = await loadResultRows([ids[n - 1]]);
-    if (!row) return { message: `Number ${n} has just been taken off makaug. Reply another number, or tell me what you are looking for.`, nextStep: 'main_menu' };
+    if (!row) return { message: `Number ${n} has just been taken off makaug. Tell me another one on the list, or what you are looking for.`, nextStep: 'main_menu' };
     await patchSessionData(phone, {
       listing_enquiry_property_id: row.id,
       listing_enquiry_reference: null,
       listing_enquiry_at: new Date().toISOString()
     });
+    // They asked to be put in touch, or we had just asked which one: who holds it, straight away.
+    if (kind === 'which' || meant.contact) {
+      const enquiryReply = await buildWhatsappListingEnquiryResponse({
+        propertyId: row.id,
+        viewingPhrase: /\b(?:viewing|view|visit|inspect|book)\b/.test(clean),
+        asksAvailability: /\b(?:available|availability|vacant|taken|still (?:there|free|on))\b/.test(clean)
+      }, { phone, lang });
+      if (enquiryReply) return { message: enquiryReply, nextStep: 'main_menu' };
+    }
     return { message: buildWhatsappPropertyPickCard(row, { homeUrl: HOME_URL }), nextStep: 'main_menu' };
   }
 
@@ -23673,11 +23747,69 @@ function resolveWhatsappAreaPoint(area = '') {
   try {
     const resolved = resolveWhatsappLocation(clean, { allowText: true });
     const match = resolved && resolved.status === 'matched' ? resolved.match : null;
-    const lat = Number(match?.latitude);
-    const lng = Number(match?.longitude);
-    if (!match || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    // A place our list has no pin for carries none, and Number(null) is 0:
+    // Kungu, Kulambiro, Luzira and Nakawa were each measured from latitude 0,
+    // longitude 0, where nothing is close by (1 Dec 2026). No pin is no point.
+    if (!match || match.latitude == null || match.longitude == null || match.latitude === '' || match.longitude === '') return null;
+    const lat = Number(match.latitude);
+    const lng = Number(match.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null;
     return { lat, lng, label: normalizeInput(match.area || match.name || clean) || clean, district: normalizeInput(match.district || '') };
   } catch (error) {
+    return null;
+  }
+}
+
+// A place is where its listings are, once this many of them are pinned there:
+// one pin in the wrong place does not move it.
+const AREA_POINT_NEEDS_LISTINGS = 3;
+
+/**
+ * Where a place is, for one our list of places has no pin for: the middle of
+ * the live listings pinned there. Kulambiro, Kasangati, Kyaliwajjala, Buwaate,
+ * Luzira and Nakawa are all asked for every week and have no pin of their own.
+ */
+async function areaPointFromListings(area = '') {
+  const clean = normalizeInput(area);
+  if (!clean) return null;
+  let label = clean;
+  try {
+    const resolved = resolveWhatsappLocation(clean, { allowText: true });
+    if (resolved && resolved.status === 'matched' && normalizeInput(resolved.match?.area || '')) label = normalizeInput(resolved.match.area);
+  } catch (error) { /* the name as it was typed */ }
+  const result = await db.query(
+    `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY p.latitude::float8) AS lat,
+            percentile_cont(0.5) WITHIN GROUP (ORDER BY p.longitude::float8) AS lng,
+            COUNT(*)::int AS pinned
+       FROM properties p
+      WHERE p.status = 'approved'
+        AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
+        AND NOT (p.latitude = 0 AND p.longitude = 0)
+        AND LOWER(TRIM(COALESCE(p.area, ''))) = ANY($1::text[])`,
+    [[...new Set([clean.toLowerCase(), label.toLowerCase()])]]
+  );
+  const row = result.rows[0] || {};
+  if (Number(row.pinned) < AREA_POINT_NEEDS_LISTINGS || row.lat == null || row.lng == null) return null;
+  const lat = Number(row.lat);
+  const lng = Number(row.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { lat, lng, label, district: '', fromListings: true };
+}
+
+/**
+ * A place's pin from our list of places or, where it has none, from the
+ * listings there. Null when neither says. A caller that brings its own way of
+ * placing a place (a test) brings its own listings too, or has none.
+ */
+async function areaPointFor(area = '', deps = {}) {
+  const point = (deps.resolveAreaPoint || resolveWhatsappAreaPoint)(area);
+  if (point) return point;
+  const fromListings = deps.areaPointFromListings || (deps.resolveAreaPoint ? null : areaPointFromListings);
+  if (!fromListings) return null;
+  try {
+    return (await fromListings(area)) || null;
+  } catch (error) {
+    logger.warn('Area point from listings failed', { area, error: error.message });
     return null;
   }
 }
@@ -23730,7 +23862,7 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
   // is found, beats "anywhere".
   if (area) {
     add({ budget: Boolean(budget), extras: true, near: true }, async () => {
-      const point = (deps.resolveAreaPoint || resolveWhatsappAreaPoint)(area);
+      const point = await areaPointFor(area, deps);
       if (!point) return [];
       const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
       const { formatDistance } = require('../services/landmarkService');
@@ -23768,7 +23900,7 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
   // the money.
   const nearbyWithinBudget = async () => {
     if (!budget || !area) return [];
-    const point = (deps.resolveAreaPoint || resolveWhatsappAreaPoint)(area);
+    const point = await areaPointFor(area, deps);
     if (!point) return [];
     const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
     const { formatDistance } = require('../services/landmarkService');
@@ -24040,7 +24172,7 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
 
   // 1. The same thing, close by: nearest first.
   await look('nearby', async () => {
-    const point = (deps.resolveAreaPoint || resolveWhatsappAreaPoint)(area);
+    const point = await areaPointFor(area, deps);
     if (!point) return;
     const { formatDistance } = require('../services/landmarkService');
     for (const miles of NEARBY_FALLBACK_MILES) {
@@ -31520,9 +31652,13 @@ module.exports.__test = {
   agentPendingNotice,
   withCloseMatches,
   withinReachOfBudget,
+  areaPointFromListings,
+  areaPointFor,
   searchResultsMessage,
   withAgentsOnTheList,
   AGENTS_ON_THE_LIST_TITLE,
+  listNumberMeant,
+  WHICH_ONE_PROMPT,
   agentAdvertLabel,
   searchIsToRent,
   commercialSearchTenure,

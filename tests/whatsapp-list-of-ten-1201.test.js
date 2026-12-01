@@ -248,12 +248,15 @@ test('the close ones have a heading of their own, say how far, and are not count
 
 const KYANJA = { lat: 0.392, lng: 32.594, label: 'Kyanja' };
 
-function lookups({ nearby = {}, place = () => [], fail = '' } = {}) {
+function lookups({ nearby = {}, place = () => [], fail = '', fromListings = null } = {}) {
   const asked = [];
+  const pointsFromListings = [];
   return {
     asked,
+    pointsFromListings,
     deps: {
       resolveAreaPoint: (area) => (/kyanja/i.test(area) ? KYANJA : null),
+      areaPointFromListings: async (area) => { pointsFromListings.push(area); return fromListings; },
       findPropertiesNearWhatsappWithFilters: async (searchType, point, filters, miles) => {
         asked.push({ look: 'nearby', searchType, point, filters, miles });
         if (fail === 'nearby') throw new Error('no pins today');
@@ -347,11 +350,60 @@ test('a search that is already about distance, a road, several places or nowhere
     assert.deepStrictEqual((await route.withCloseMatches(found, filters, deps)).map((row) => row.id), [idOf(1), idOf(2)], JSON.stringify(filters));
     assert.strictEqual(asked.length, 0, JSON.stringify(filters));
   }
-  // A place with no pin has no "close by"; the rest is still looked for.
-  const { asked, deps } = lookups({ place: () => [home(9, 'owner', { area: 'Zzqvill', price: 1000000 })] });
+  // A place nobody can put on the map has no "close by"; the rest is still looked for.
+  const { asked, deps, pointsFromListings } = lookups({ place: () => [home(9, 'owner', { area: 'Zzqvill', price: 1000000 })] });
   const rows = await route.withCloseMatches(found, { searchType: 'rent', area: 'Zzqvill', maxBudgetUgx: 900000 }, deps);
   assert.deepStrictEqual(rows.map((row) => row.id), [idOf(1), idOf(2), idOf(9)]);
   assert.ok(asked.every((a) => a.look === 'place'));
+  assert.deepStrictEqual(pointsFromListings, ['Zzqvill'], 'and the listings there were asked where it is');
+});
+
+// ── 2b. A place our list has no pin for ─────────────────────────────────────
+
+test('a place with no pin is not at latitude 0, longitude 0: it is where its listings are, or nowhere', async () => {
+  // Kungu, Kulambiro, Luzira and Nakawa are in our list of places with no pin.
+  // Number(null) is 0, so "close by" was measured from the Gulf of Guinea.
+  for (const place of ['Kungu', 'Kulambiro', 'Luzira', 'Nakawa']) assert.strictEqual(route.resolveWhatsappAreaPoint(place), null, place);
+  const kyanja = route.resolveWhatsappAreaPoint('Kyanja');
+  assert.ok(kyanja && kyanja.lat > 0.3 && kyanja.lat < 0.5 && kyanja.lng > 32.5 && kyanja.lng < 32.7, 'a place with a pin is where it was');
+  assert.strictEqual(route.resolveWhatsappAreaPoint(''), null);
+
+  // Thirty live listings pinned in Kulambiro say where Kulambiro is.
+  await withFakeDb((sql) => (/percentile_cont/.test(sql) ? { rows: [{ lat: 0.3744, lng: 32.6089, pinned: 30 }] } : null), async (calls) => {
+    const point = await route.areaPointFromListings('kulambiro');
+    assert.deepStrictEqual(point, { lat: 0.3744, lng: 32.6089, label: 'Kulambiro', district: '', fromListings: true });
+    const asked = calls.find((c) => /percentile_cont/.test(c.sql));
+    assert.match(asked.sql, /p\.status = 'approved'/);
+    assert.match(asked.sql, /p\.latitude IS NOT NULL AND p\.longitude IS NOT NULL/);
+    assert.match(asked.sql, /NOT \(p\.latitude = 0 AND p\.longitude = 0\)/);
+    assert.deepStrictEqual(asked.params[0], ['kulambiro']);
+    // Our list of places first, and the listings only when it has no pin.
+    const before = calls.length;
+    assert.deepStrictEqual(await route.areaPointFor('Kyanja'), kyanja);
+    assert.strictEqual(calls.length, before, 'Kyanja has a pin: nothing is looked up');
+    assert.strictEqual((await route.areaPointFor('Kulambiro')).fromListings, true);
+  });
+  // One or two pins do not move a place: Kungu's one pinned listing is 13 km from Kungu.
+  await withFakeDb((sql) => (/percentile_cont/.test(sql) ? { rows: [{ lat: 0.4941, lng: 32.5204, pinned: 2 }] } : null), async () => {
+    assert.strictEqual(await route.areaPointFromListings('Kungu'), null);
+    assert.strictEqual(await route.areaPointFor('Kungu'), null);
+  });
+  await withFakeDb((sql) => (/percentile_cont/.test(sql) ? { rows: [{ lat: null, lng: null, pinned: 0 }] } : null), async () => {
+    assert.strictEqual(await route.areaPointFromListings('Kungu'), null);
+  });
+  // The database not answering is no point, not an error.
+  assert.strictEqual(await route.areaPointFor('Kungu', { areaPointFromListings: async () => { throw new Error('down'); } }), null);
+});
+
+test('a short list in a place with no pin is filled from where its listings are', async () => {
+  const kulambiro = { lat: 0.3744, lng: 32.6089, label: 'Kulambiro', district: '', fromListings: true };
+  const { asked, deps } = lookups({ fromListings: kulambiro, nearby: { 3: [{ ...home(5, 'kato', { area: 'Kisaasi' }), distance_km: 2.1 }] } });
+  const rows = await route.withCloseMatches([home(1, 'owner', { area: 'Kulambiro' })], { searchType: 'rent', area: 'Kulambiro', bedsMin: 2 }, deps);
+  assert.deepStrictEqual(rows.map((row) => [row.id, row.close_match || '', row.distance_label || '']), [
+    [idOf(1), '', ''],
+    [idOf(5), 'nearby', '2.1 km (1.3 mi) from Kulambiro']
+  ]);
+  assert.deepStrictEqual([asked[0].point.lat, asked[0].point.lng], [0.3744, 32.6089]);
 });
 
 // ── 3. Nothing inside the budget: what is within reach of it, not far above it ──
@@ -541,4 +593,88 @@ test('the cheapest areas are named for a search with no place in it, not over a 
   assert.match(named, /right now:\n🔎 \*2 homes to rent in Ntinda\*\n\n👔 \*From makaug agents\*\n/);
   const anywhere = route.formatAffordabilityAdviceMessage('en', rows, stats, { searchType: 'rent', bedsMin: 2, maxBudgetUgx: 2000000, budgetPeriod: 'month' }, { exactMatch: true });
   assert.match(anywhere, /Cheapest areas/);
+});
+
+// ── 6. Answered the way people answer, now that nobody is told what to type ──
+
+test('which one they mean, said the ways people say it', () => {
+  const meant = (text) => { const m = route.listNumberMeant(text, 10); return [m.n, m.bare, m.contact]; };
+  // A number and nothing else: its card, as before.
+  for (const [text, n] of [['2', 2], ['no 2', 2], ['number 2', 2], ['#3', 3], ['10', 10]]) assert.deepStrictEqual(meant(text), [n, true, false], text);
+  // In words: still its card.
+  for (const [text, n] of [['2 please', 2], ['option 3', 3], ['number five', 5], ['send me 5 please', 5], ['how much is number 3', 3], ['Kindly send me details of number 7', 7], ['what about number 9?', 9]]) {
+    assert.deepStrictEqual(meant(text), [n, false, false], text);
+  }
+  // They want it, or ask to be put in touch or whether it is still there: who holds it.
+  for (const [text, n] of [['I want number 5', 5], ['I want 2', 2], ['is number 2 still available', 2], ['I want to view number 4', 4], ['can I get the contact for number 2', 2],
+    ['the second one', 2], ['second', 2], ['the 2nd one', 2], ['the first house', 1], ['the last one', 10], ['call the agent for the third one', 3]]) {
+    assert.deepStrictEqual(meant(text), [n, false, true], text);
+  }
+  // A new search, a phone number or a remark points at none.
+  for (const text of ['2 bedroom house in Kira', 'no 2 bedroom houses?', 'my number is 0772123456', 'I want 2 bedrooms', 'this is my second time asking for help', '1st of January', 'the one in Kisaasi', 'contact', 'more', '']) {
+    assert.strictEqual(route.listNumberMeant(text, 10).n, 0, text);
+  }
+});
+
+test('after a list, their own words pick from it: "I want number 5" is not a search at USh 5,000', async () => {
+  const ten = Array.from({ length: 10 }, (_unused, i) => ({
+    ...home(i + 1, i < 3 ? 'kato' : (i < 6 ? 'owner' : 'online'), { price: 700000 + i * 50000 }),
+    lister_name: i < 3 ? 'Kato Daniel' : 'Testa Owner',
+    lister_phone: i < 6 ? '256700000201' : null
+  }));
+  const list = cards.buildWhatsappPropertySearchReply(ten, { location: 'Kyanja', searchType: 'rent' });
+  const session = { last_results: ten.map((row) => row.id), last_results_shown: 10, last_results_at: new Date().toISOString() };
+  let lastText = list;
+  const database = (sql, params) => {
+    if (/FROM outbound_message_queue/.test(sql) && /ORDER BY created_at DESC\s+LIMIT 1/.test(sql)) return { rows: [{ text: lastText }] };
+    if (/FROM properties/.test(sql) && /ANY\(\$1::uuid\[\]\)/.test(sql)) return { rows: ten.filter((row) => params[0].includes(row.id)) };
+    if (/FROM properties\s+WHERE \(\$1::text <> '' AND id::text = \$1\)/.test(sql)) return { rows: ten.filter((row) => row.id === params[0]) };
+    return null;
+  };
+  const say = (text) => route.handleResultsReply({ phone: '256700000944', step: 'main_menu', text, sessionData: session });
+  const isCardOf = (reply, n) => assert.ok(reply && reply.message.includes(`makaug.com/p/${codeOf(n)} · photos and map`), `the card of number ${n}`);
+  const isWhoHolds = (reply, n) => {
+    assert.ok(reply && reply.message.includes(`https://makaug.com/property/${idOf(n)}`), `who holds number ${n}`);
+    assert.match(reply.message, /Before you pay anyone, anything/);
+  };
+  await withFakeDb(database, async () => {
+    // Straight after the list.
+    isCardOf(await say('2 please'), 2);
+    isCardOf(await say('how much is number 7'), 7);
+    isWhoHolds(await say('I want number 5'), 5);
+    isWhoHolds(await say('the second one'), 2);
+    isWhoHolds(await say('is number 8 still available'), 8);
+    assert.strictEqual(await say('I want number 12'), null, 'there is no twelfth');
+    assert.strictEqual(await say('2 bedroom house in Kira under 1m'), null, 'a new search is a new search');
+    // "How do I contact the agent" after a list of ten: which one? And the number after that is put in touch.
+    const which = await say('how do I contact the agent');
+    assert.strictEqual(which.message, 'Which one would you like? Tell me its number on the list (for example *2*) and I will put you in touch with whoever listed it.');
+    assert.ok(which.message.startsWith(route.WHICH_ONE_PROMPT));
+    lastText = which.message;
+    isWhoHolds(await say('3'), 3);
+    assert.strictEqual((await say('contact')).message, which.message, 'still no number: asked again');
+    // After who holds one, a number is still the list's: 16 Nov's "1" that started the listing questions.
+    lastText = (await say('I want number 5')).message;
+    isCardOf(await say('6'), 6);
+    // After its card, a question about "it" is about the one they picked: answered further on, by that property.
+    lastText = (await say('6')).message;
+    assert.strictEqual(await say('is it still available'), null);
+    isCardOf(await say('4'), 4);
+    // After anything else, a number on its own is the menu's; in words it is still the list's.
+    lastText = 'Thank you. A member of our team will reply to you here soon.';
+    assert.strictEqual(await say('5'), null);
+    assert.strictEqual(await say('how do I contact the agent'), null);
+    isWhoHolds(await say('I want number 5'), 5);
+    // After the menu, nothing here is the list's.
+    lastText = route.welcomeMessage('en', {});
+    assert.strictEqual(await say('I want number 5'), null);
+    assert.strictEqual(await say('2'), null);
+    await settle();
+  });
+  // Half an hour on, the list is no longer what a number means.
+  const stale = { ...session, last_results_at: new Date(Date.now() - 31 * 60000).toISOString() };
+  lastText = list;
+  await withFakeDb(database, async () => {
+    assert.strictEqual(await route.handleResultsReply({ phone: '256700000944', step: 'main_menu', text: 'I want number 5', sessionData: stale }), null);
+  });
 });
