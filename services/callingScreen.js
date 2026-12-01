@@ -603,7 +603,7 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
   // Re-call loop (Arthur, 1 Dec 2026): a yes with no Hi on WhatsApp comes back 24 hours after the call.
   const recall = await recallDueFor(personKey).catch(() => []);
   for (const r of recall.filter((x) => x.task_key === task.key)) {
-    out.push({ phone: r.phone, phone_key: r.phone_key, full_name: r.full_name, source_kind: 'callback', source_label: `Re-call · said ${String(r.outcome).replace(/_/g, ' ')} ${kampalaDay(r.called_at)}, no Hi on WhatsApp yet · kindly ask them to send "Hi"`, reason: '', callback: true, recall: true });
+    out.push({ phone: r.phone, phone_key: r.phone_key, full_name: r.full_name, source_kind: 'callback', source_label: `${recallLib.RECALL_LABEL_PREFIX} said ${String(r.outcome).replace(/_/g, ' ')} ${kampalaDay(r.called_at)}, no Hi on WhatsApp yet · kindly ask them to send "Hi"`, reason: '', callback: true, recall: true });
   }
   // The caller's own numbers (added on the screen) go to them first, in the mode they chose.
   const own = await safeRows(

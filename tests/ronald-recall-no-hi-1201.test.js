@@ -38,11 +38,11 @@ test('recallBoard: said Hi after the call vs not; due after 24h; WhatsApp is onl
     assert.deepEqual(b.said_hi.map((x) => x.full_name), ['Carol']);
     assert.deepEqual(b.waiting.map((x) => x.full_name), ['Amos', 'Betty'], 'a Hi from before the call does not count');
     assert.deepEqual(b.due.map((x) => x.full_name), ['Amos']);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3, 'latest calls, WhatsApp Hi, re-calls done today (daily cap)');
     assert.match(calls[1].sql, /FROM whatsapp_messages WHERE direction = 'inbound'/);
     for (const c of calls) assert.doesNotMatch(c.sql, /INSERT|UPDATE|DELETE/i);
     const pub = recall.publicBoard(b);
-    assert.deepEqual(pub.counts, { said_hi: 1, waiting: 2, due: 1 });
+    assert.deepEqual(pub.counts, { said_hi: 1, waiting: 2, due: 1, rolled_over: 0, cap: 50, done_today: 0 });
     assert.equal(pub.waiting[0].phone_tail, '•••111');
     assert.ok(!JSON.stringify(pub).includes('700000111'), 'no full numbers on the home page');
   });
