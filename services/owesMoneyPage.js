@@ -66,34 +66,36 @@ function copyTexts({ name, amountUgx, payUrl, purpose } = {}) {
   const amount = fmtUgx(amountUgx);
   const url = String(payUrl || '').trim();
   const listing = purpose === 'listing_fee';
+  // Warm and kind (Arthur, 1 Dec 2026): greet them, ask how they are, then a gentle reminder.
+  // Non-English wording is a friendly draft for a native speaker to check.
   const t = {
     en: listing
-      ? `Hi ${who}, this is makaug. The monthly listing fee of ${amount} is due. You can pay here: ${url}. Thank you.`
-      : `Hi ${who}, this is makaug. Your monthly fee of ${amount} is due. You can pay here: ${url}. Thank you.`,
+      ? `Hi ${who}, how are you doing? Hope you're well! It's makaug here. Just a friendly reminder that the monthly listing fee of ${amount} is due. You can pay here whenever you're ready: ${url}. Thank you so much, we really appreciate you!`
+      : `Hi ${who}, how are you doing? Hope you're well! It's makaug here. Just a friendly reminder that your monthly fee of ${amount} is due. You can pay here whenever you're ready: ${url}. Thank you so much, we really appreciate you!`,
     lg: listing
-      ? `Oli otya ${who}, nze makaug. Omusolo gw'omwezi gwa ${amount} ogw'okuteeka listing yo gutuuse. Sasula wano: ${url}. Webale.`
-      : `Oli otya ${who}, nze makaug. Omusolo gwo ogwa mwezi gwa ${amount} gutuuse. Sasula wano: ${url}. Webale.`,
+      ? `Oli otya ${who}? Nsuubira oli bulungi! Nze makaug. Tukujjukiza mu bukkakkamu nti omusolo gw'omwezi gwa ${amount} ogw'okuteeka listing yo gutuuse. Osobola okusasula wano: ${url}. Webale nnyo, tukusiima nnyo!`
+      : `Oli otya ${who}? Nsuubira oli bulungi! Nze makaug. Tukujjukiza mu bukkakkamu nti omusolo gwo ogwa mwezi gwa ${amount} gutuuse. Osobola okusasula wano: ${url}. Webale nnyo, tukusiima nnyo!`,
     sw: listing
-      ? `Habari ${who}, hapa ni makaug. Ada ya kila mwezi ya ${amount} ya kuweka tangazo lako inatakiwa. Lipa hapa: ${url}. Asante.`
-      : `Habari ${who}, hapa ni makaug. Ada yako ya kila mwezi ya ${amount} inatakiwa. Lipa hapa: ${url}. Asante.`,
+      ? `Habari ${who}, hujambo? Natumaini uko salama! Hapa ni makaug. Tunakukumbusha kwa upole kwamba ada ya kila mwezi ya ${amount} ya kuweka tangazo lako inatakiwa. Unaweza kulipa hapa: ${url}. Asante sana, tunakuthamini!`
+      : `Habari ${who}, hujambo? Natumaini uko salama! Hapa ni makaug. Tunakukumbusha kwa upole kwamba ada yako ya kila mwezi ya ${amount} inatakiwa. Unaweza kulipa hapa: ${url}. Asante sana, tunakuthamini!`,
     ac: listing
-      ? `Itye maber ${who}, an makaug. Cul me dwe me ${amount} pi keto listing ni myero i cul. Cul kany: ${url}. Pwoyo.`
-      : `Itye maber ${who}, an makaug. Cul me dwe me ${amount} myero i cul. Cul kany: ${url}. Pwoyo.`,
+      ? `Itye nining ${who}? Wageno ni itye maber! An makaug. Wapoyo wiyi mot ni cul me dwe me ${amount} pi keto listing ni oromo. I romo cul kany: ${url}. Apwoyo matek!`
+      : `Itye nining ${who}? Wageno ni itye maber! An makaug. Wapoyo wiyi mot ni cul me dwe me ${amount} oromo. I romo cul kany: ${url}. Apwoyo matek!`,
     ny: listing
-      ? `Agandi ${who}, ninyowe makaug. Omushooro gw'omwezi gwa ${amount} gw'okuta listing yawe nigukwate. Gushashure aha: ${url}. Webare.`
-      : `Agandi ${who}, ninyowe makaug. Omushooro gw'omwezi gwa ${amount} nigukwate. Gushashure aha: ${url}. Webare.`,
+      ? `Agandi ${who}, ori ota? Nitwesiga ngu ori gye! Ninyowe makaug. Nitukwijutsya kurungi ngu omushooro gw'omwezi gwa ${amount} gw'okuta listing yawe nigukwate. Noobaasa kugushashura aha: ${url}. Webare munonga!`
+      : `Agandi ${who}, ori ota? Nitwesiga ngu ori gye! Ninyowe makaug. Nitukwijutsya kurungi ngu omushooro gw'omwezi gwa ${amount} nigukwate. Noobaasa kugushashura aha: ${url}. Webare munonga!`,
     rn: listing
-      ? `Agandi ${who}, ninyowe makaug. Omushooro gw'omwezi gwa ${amount} gw'okuta listing yawe nigukwate. Gushashure aha: ${url}. Webare.`
-      : `Agandi ${who}, ninyowe makaug. Omushooro gw'omwezi gwa ${amount} nigukwate. Gushashure aha: ${url}. Webare.`,
+      ? `Agandi ${who}, ori ota? Nitwesiga ngu ori gye! Ninyowe makaug. Nitukwijutsya kurungi ngu omushooro gw'omwezi gwa ${amount} gw'okuta listing yawe nigukwate. Noobaasa kugushashura aha: ${url}. Webare munonga!`
+      : `Agandi ${who}, ori ota? Nitwesiga ngu ori gye! Ninyowe makaug. Nitukwijutsya kurungi ngu omushooro gw'omwezi gwa ${amount} nigukwate. Noobaasa kugushashura aha: ${url}. Webare munonga!`,
     sm: listing
-      ? `Oli otya ${who}, nze makaug. Omusolo gw'omwezi gwa ${amount} ogw'okuteeka listing yo gutuuse. Sasula wano: ${url}. Webale.`
-      : `Oli otya ${who}, nze makaug. Omusolo gwo ogwa mwezi gwa ${amount} gutuuse. Sasula wano: ${url}. Webale.`,
+      ? `Oli otya ${who}? Nsuubira oli bulungi! Nze makaug. Tukujjukiza mu bukkakkamu nti omusolo gw'omwezi gwa ${amount} ogw'okuteeka listing yo gutuuse. Osobola okusasula wano: ${url}. Webale nnyo, tukusiima nnyo!`
+      : `Oli otya ${who}? Nsuubira oli bulungi! Nze makaug. Tukujjukiza mu bukkakkamu nti omusolo gwo ogwa mwezi gwa ${amount} gutuuse. Osobola okusasula wano: ${url}. Webale nnyo, tukusiima nnyo!`,
     am: listing
-      ? `ሰላም ${who}፣ ይህ makaug ነው። የወር የማስተዋወቂያ ክፍያዎ ${amount} ደርሷል። እዚህ ይክፈሉ፦ ${url}። እናመሰግናለን።`
-      : `ሰላም ${who}፣ ይህ makaug ነው። የወር ክፍያዎ ${amount} ደርሷል። እዚህ ይክፈሉ፦ ${url}። እናመሰግናለን።`,
+      ? `ሰላም ${who}፣ እንደምን ነዎት? ደህና እንደሆኑ ተስፋ እናደርጋለን! ይህ makaug ነው። የወር የማስተዋወቂያ ክፍያዎ ${amount} መድረሱን በትህትና ልናስታውስዎ እንወዳለን። በሚመችዎ ጊዜ እዚህ መክፈል ይችላሉ፦ ${url}። በጣም እናመሰግናለን!`
+      : `ሰላም ${who}፣ እንደምን ነዎት? ደህና እንደሆኑ ተስፋ እናደርጋለን! ይህ makaug ነው። የወር ክፍያዎ ${amount} መድረሱን በትህትና ልናስታውስዎ እንወዳለን። በሚመችዎ ጊዜ እዚህ መክፈል ይችላሉ፦ ${url}። በጣም እናመሰግናለን!`,
     ar: listing
-      ? `مرحباً ${who}، هنا makaug. رسوم إدراج عقارك الشهرية بقيمة ${amount} مستحقة. ادفع من هنا: ${url}. شكراً.`
-      : `مرحباً ${who}، هنا makaug. رسومك الشهرية بقيمة ${amount} مستحقة. ادفع من هنا: ${url}. شكراً.`
+      ? `مرحباً ${who}، كيف حالك؟ نتمنى أن تكون بخير! هنا makaug. نودّ تذكيرك بلطف بأن رسوم إدراج عقارك الشهرية بقيمة ${amount} مستحقة. يمكنك الدفع من هنا متى ناسبك: ${url}. شكراً جزيلاً، نقدّرك كثيراً!`
+      : `مرحباً ${who}، كيف حالك؟ نتمنى أن تكون بخير! هنا makaug. نودّ تذكيرك بلطف بأن رسومك الشهرية بقيمة ${amount} مستحقة. يمكنك الدفع من هنا متى ناسبك: ${url}. شكراً جزيلاً، نقدّرك كثيراً!`
   };
   return t;
 }

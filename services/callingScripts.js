@@ -37,29 +37,29 @@ const VARIANTS = Object.freeze({
   lead_follow_up: {
     label: 'New enquiry / lead',
     en: [
-      ['Greeting', '{greeting} {name}, my name is {caller} from makaug.com. You contacted us about a place. Is now a good time?'],
+      ['Greeting', '{greeting} {name}, how are you doing? I hope you\'re well! My name is {caller} from makaug.com. Thank you for getting in touch about a place. Is now a good time?'],
       ['Questions', 'What are you looking for? Which area, and what budget? When do you need it?'],
       ['Help', 'Please say "Hi" on WhatsApp to 0780 863 394 and our team will answer you there with places that match. I can also text you a search link now.'],
-      ['Close', 'Thank you. Once you say Hi on WhatsApp, our team answers you there.']
+      ['Close', 'Thank you so much, it was lovely talking to you! Once you say Hi on WhatsApp, our team will answer you there. Have a wonderful day!']
     ],
     lg: [
-      ['Okulamusa', '{greeting} {name}, nze {caller} okuva ku makaug.com. Watukubidde oba watuwandiikidde. Kati kiseera kirungi?'],
+      ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com. Webale okututuukirira. Kati kiseera kirungi?'],
       ['Ebibuuzo', 'Onoonya ki? Kitundu ki, era ssente meka? Okyetaaga ddi?'],
       ['Okuyamba', 'Wandiika "Hi" ku WhatsApp ku 0780 863 394, ttiimu yaffe ejja kukuddamu eyo.'],
-      ['Okumaliriza', 'Weebale. Nja kukukomawo.']
+      ['Okumaliriza', 'Webale nnyo, kibadde kirungi okwogera naawe! Nja kukukomawo. Beera n\'olunaku olulungi!']
     ]
   },
   cold_call: {
     label: 'First-time cold call',
     en: [
-      ['Greeting', '{greeting} {name}, my name is {caller} from makaug.com. Do you have two minutes?'],
+      ['Greeting', '{greeting} {name}, how are you doing? I hope you\'re well! My name is {caller} from makaug.com. Do you have two minutes?'],
       ['Why I am calling', 'makaug.com is where people in Uganda search for houses, land and rentals. We help agents get those enquiries straight to their phone.'],
       ['Questions', 'Are you an agent or do you own the places? Which areas do you cover? How many places do you have right now?'],
       ['Offer', PRICE_EN],
-      ['Close', 'Shall I sign you up now? Please say "Hi" on WhatsApp to 0780 863 394, and I can text you the link right now.']
+      ['Close', 'Shall I sign you up now? Please say "Hi" on WhatsApp to 0780 863 394, and I can text you the link right now. Thank you so much for your time!']
     ],
     lg: [
-      ['Okulamusa', '{greeting} {name}, nze {caller} okuva ku makaug.com. Olina eddakiika bbiri?'],
+      ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com. Olina eddakiika bbiri?'],
       ['Lwaki nkubira', 'makaug.com abantu mu Uganda we banoonyeza amayumba, ettaka n\'ebisulo. Tuyamba ba agenti okufuna abaagala okugula oba okupangisa.'],
       ['Ebibuuzo', 'Oli agenti oba ggwe nnannyini? Okola mu bitundu ki? Olina ebifo bimeka kaakano?'],
       ['Ekiweebwayo', PRICE_LG],
@@ -69,14 +69,14 @@ const VARIANTS = Object.freeze({
   found_online: {
     label: 'Found-online lister',
     en: [
-      ['Greeting', '{greeting} {name}, my name is {caller} from makaug.com.'],
-      ['Why I am calling', 'I saw your place posted online. People searching makaug.com can already see it, and I want to make sure the enquiries come to you, not someone else.'],
+      ['Greeting', '{greeting} {name}, how are you doing? I hope you\'re well! My name is {caller} from makaug.com.'],
+      ['Why I am calling', 'I saw your place posted online and it looks lovely. People searching makaug.com can already see it, and I want to make sure the enquiries come to you, not someone else.'],
       ['Questions', 'Is it still available? Are you the agent or the owner? Do you have more places we can put up for you?'],
       ['Offer', PRICE_EN + ' With an agent account your places carry your name and your number.'],
-      ['Close', 'Shall I set up your account now? I can text you the link right now, and please say "Hi" on WhatsApp to 0780 863 394.']
+      ['Close', 'Shall I set up your account now? I can text you the link right now, and please say "Hi" on WhatsApp to 0780 863 394. Thank you so much for your time!']
     ],
     lg: [
-      ['Okulamusa', '{greeting} {name}, nze {caller} okuva ku makaug.com.'],
+      ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com.'],
       ['Lwaki nkubira', 'Nalabye ekifo kyo ku mutimbagano. Abanoonya ku makaug.com bakiraba, era njagala abakyagala bakutuukeko ggwe.'],
       ['Ebibuuzo', 'Kikyaliwo? Oli agenti oba nnannyini? Olina ebifo ebirala bye tuyinza okuteekako?'],
       ['Ekiweebwayo', PRICE_LG],
@@ -86,14 +86,14 @@ const VARIANTS = Object.freeze({
   existing_contact: {
     label: 'Existing contact',
     en: [
-      ['Greeting', '{greeting} {name}, it is {caller} from makaug.com again. We spoke before.'],
+      ['Greeting', '{greeting} {name}, how are you doing? I hope you\'re well! It is {caller} from makaug.com again. It was lovely speaking with you before.'],
       ['Why I am calling', 'Last time: {history}. I wanted to follow up and see if you are ready to start.'],
       ['Questions', 'Did you have a look at makaug.com? Any questions about how it works or how clients reach you?'],
       ['Offer', PRICE_EN],
-      ['Close', 'Shall we sign you up today? I can do it with you on this call.']
+      ['Close', 'Shall we sign you up today? I would be happy to do it with you on this call. Thank you so much!']
     ],
     lg: [
-      ['Okulamusa', '{greeting} {name}, nze {caller} okuva ku makaug.com nate. Twayogerako.'],
+      ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com nate. Kyali kirungi okwogera naawe.'],
       ['Lwaki nkubira', 'Omulundi oguwedde: {history}. Njagala okumanya oba weetegese okutandika.'],
       ['Ebibuuzo', 'Walabye ku makaug.com? Olina ekibuuzo kyonna?'],
       ['Ekiweebwayo', PRICE_LG],
@@ -103,31 +103,31 @@ const VARIANTS = Object.freeze({
   payment_follow_up: {
     label: 'Payment follow-up',
     en: [
-      ['Greeting', '{greeting} {name}, it is {caller} from makaug.com.'],
-      ['Why I am calling', 'Your agent account is set up. To keep your places live and the enquiries coming, the monthly fee needs to be paid.'],
+      ['Greeting', '{greeting} {name}, how are you doing? I hope you\'re well! It is {caller} from makaug.com.'],
+      ['Why I am calling', 'Thank you for joining us, your agent account is set up. To keep your places live and the enquiries coming, the monthly fee needs to be paid.'],
       ['How to pay', 'Pay UGX 50,000 by MoMo to merchant code 27248497, then send me the reference so we can confirm it.'],
-      ['Questions', 'Can you pay today? If not, which day? Is there anything stopping you?'],
-      ['Close', 'Thank you. I will check for the payment and confirm on WhatsApp.']
+      ['Questions', 'Would today work for you? If not, which day suits you best? Is there anything I can help with?'],
+      ['Close', 'Thank you so much! I will look out for the payment and confirm on WhatsApp. Have a lovely day!']
     ],
     lg: [
-      ['Okulamusa', '{greeting} {name}, nze {caller} okuva ku makaug.com.'],
+      ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com.'],
       ['Lwaki nkubira', 'Akawunti yo eya agenti etegekeddwa. Okusobola ebifo byo okusigala nga birabika, ssente za buli mwezi zeetaaga okusasulwa.'],
       ['Engeri y\'okusasula', 'Sasula UGX 50,000 ku MoMo merchant code 27248497, oluvannyuma ompeereze reference.'],
       ['Ebibuuzo', 'Osobola okusasula leero? Bwe kitaba, lunaku ki?'],
-      ['Okumaliriza', 'Webale. Nja kukebera ssente era nkukakase ku WhatsApp.']
+      ['Okumaliriza', 'Webale nnyo! Nja kukebera ssente era nkukakase ku WhatsApp. Beera n\'olunaku olulungi!']
     ]
   },
   retention: {
     label: 'Check-in and renewal',
     en: [
-      ['Greeting', '{greeting} {name}, it is {caller} from makaug.com. Just checking in.'],
+      ['Greeting', '{greeting} {name}, how are you doing? I hope you\'re well! It is {caller} from makaug.com. Just checking in to see how you are.'],
       ['Check in', 'How is makaug working for you? Are clients reaching you?'],
       ['Help them list', 'Do you have new places? Send me the photos and details on WhatsApp and I will help you put them up today.'],
       ['Renewal', 'Your renewal is UGX 50,000 by MoMo to merchant code 27248497. Paying on time keeps your places at the top.'],
-      ['Close', 'Is there anything we can do better for you?']
+      ['Close', 'Is there anything we can do better for you? Thank you so much for being with makaug.com!']
     ],
     lg: [
-      ['Okulamusa', '{greeting} {name}, nze {caller} okuva ku makaug.com. Nkukebera bukebezi.'],
+      ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com. Nkukebera bukebezi.'],
       ['Okubuuza', 'makaug ekukolera etya? Abaguzi bakutuukako?'],
       ['Okuyamba okuteeka', 'Olina ebifo ebipya? Mpeereza ebifaananyi ku WhatsApp nkuyambe okubiteeka leero.'],
       ['Okuzza obuggya', 'Okuzza obuggya UGX 50,000 ku MoMo merchant code 27248497.'],
@@ -138,20 +138,20 @@ const VARIANTS = Object.freeze({
 
 const OBJECTIONS = Object.freeze({
   new_agents: [
-    ['It is too expensive', 'One tenant or one sale pays it back many times. It is less than UGX 1,700 a day for a month of buyers and renters seeing your places.'],
-    ['Can I try it free first?', 'There is no free trial. You can stop any month; there is no long contract.'],
-    ['Where did you get my number?', 'From your own public post online. If you do not want calls, I will mark you and nobody will call again.'],
+    ['It is too expensive', 'I completely understand. One tenant or one sale pays it back many times. It is less than UGX 1,700 a day for a month of buyers and renters seeing your places.'],
+    ['Can I try it free first?', 'I understand. There is no free trial, but you can stop any month; there is no long contract.'],
+    ['Where did you get my number?', 'Good question! From your own public post online. If you would rather not get calls, I will mark that kindly and nobody will call again. Sorry to bother you.'],
     ['I already use another site (Jiji, Facebook…)', 'Keep them. makaug brings listings from everywhere so people search in one place, and your places carry your name.'],
     ["I'm the owner, not an agent", 'No problem: owners list too, UGX 20,000 a month per place, and buyers and renters call you directly.'],
     ['Send it on WhatsApp', "We don't send on WhatsApp from calls; I'll text you the makaug.com link by SMS now."],
     ['Who books the viewings?', 'Clients contact you directly. makaug is not responsible for bookings or payments between you and them.'],
-    ['Call me later', 'Of course. What day and time is best? (pick Call back)']
+    ['Call me later', 'Of course, no problem at all! What day and time is best for you? (pick Call back)']
   ],
   payments: [
-    ['I have no money now', 'I understand. Which day can you pay? I will note it and call you that day.'],
-    ['I paid already', 'Thank you. Please send me the MoMo reference so we can match it.'],
+    ['I have no money now', 'I completely understand, no worries. Which day would work for you? I will note it and call you kindly that day.'],
+    ['I paid already', 'Thank you so much! Please send me the MoMo reference so we can match it.'],
     ['What do I get for paying?', 'Your places stay live with your name and number, and the enquiries come straight to you.'],
-    ['I want to stop', 'Sorry to hear that. Can I ask why, so we can fix it?']
+    ['I want to stop', 'I am so sorry to hear that. May I kindly ask why, so we can make it better for you?']
   ],
   retention: [
     ['No clients are calling', 'Let me check your places with you. Good photos and a clear price get more calls. Send me new photos and I will update them.'],
@@ -167,14 +167,14 @@ const OBJECTIONS = Object.freeze({
 const TEMPLATE_RULES = 'Must have: your name, makaug.com, one link, the price, how to pay (MoMo merchant code 27248497). Never promise free time.';
 
 const TEMPLATES = Object.freeze({
-  interested: 'Hi {name}, it is {caller} from makaug.com, thank you for your time. Here is how it works: ' + SITE + '/agents . Agents pay UGX 50,000 a month (no free trial) by MoMo merchant code 27248497. Reply here when you are ready and I will set you up.',
-  signed_up: 'Welcome to makaug.com, {name}! It is {caller}. To go live, pay UGX 50,000 by MoMo merchant code 27248497 and send me the reference. Your page: ' + SITE + '/agents',
-  call_back: 'Hi {name}, it is {caller} from makaug.com. As agreed I will call you back on {callback}. makaug.com: ' + SITE + ' . Agents UGX 50,000 a month, MoMo merchant code 27248497.',
-  promised: 'Hi {name}, it is {caller} from makaug.com. Thank you. As agreed, please pay UGX 50,000 by MoMo merchant code 27248497 by {callback} and send me the reference. ' + SITE,
-  paid: 'Thank you {name}! It is {caller} from makaug.com. Please send the MoMo reference for your UGX 50,000 payment to merchant code 27248497 so we can confirm it. ' + SITE,
-  renewed: 'Thank you {name} for renewing with makaug.com. It is {caller}. Send me the MoMo reference (merchant code 27248497, UGX 50,000). New places? Send photos here. ' + SITE,
-  will_list: 'Hi {name}, it is {caller} from makaug.com. Send me the photos, price and area of your new places here and I will help you put them up. Renewal: UGX 50,000, MoMo merchant code 27248497. ' + SITE,
-  no_answer: 'Hi {name}, it is {caller} from makaug.com. I tried to call you about getting buyers and renters for your places. Agents UGX 50,000 a month, MoMo merchant code 27248497. ' + SITE
+  interested: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com, thank you so much for your time. Here is how it works: ' + SITE + '/agents . Agents pay UGX 50,000 a month (no free trial) by MoMo merchant code 27248497. Reply here whenever you are ready and I will happily set you up.',
+  signed_up: 'Hi {name}, how are you doing? Hope you\'re well! Welcome to makaug.com, we are so happy to have you. It is {caller}. To go live, pay UGX 50,000 by MoMo merchant code 27248497 and send me the reference. Your page: ' + SITE + '/agents',
+  call_back: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Lovely to speak with you. As agreed I will call you back on {callback}. makaug.com: ' + SITE + ' . Agents UGX 50,000 a month, MoMo merchant code 27248497.',
+  promised: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Thank you so much. As agreed, please pay UGX 50,000 by MoMo merchant code 27248497 by {callback} and send me the reference. ' + SITE,
+  paid: 'Hi {name}, how are you doing? Hope you\'re well! Thank you so much! It is {caller} from makaug.com. Please send the MoMo reference for your UGX 50,000 payment to merchant code 27248497 so we can confirm it. ' + SITE,
+  renewed: 'Hi {name}, how are you doing? Hope you\'re well! Thank you so much for renewing with makaug.com. It is {caller}. Send me the MoMo reference (merchant code 27248497, UGX 50,000). New places? Send photos here. ' + SITE,
+  will_list: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Send me the photos, price and area of your new places here and I will happily help you put them up. Renewal: UGX 50,000, MoMo merchant code 27248497. ' + SITE,
+  no_answer: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Sorry I missed you! I tried to call you about getting buyers and renters for your places. Agents UGX 50,000 a month, MoMo merchant code 27248497. ' + SITE
 });
 
 const SALES_KIT = Object.freeze([
@@ -202,29 +202,29 @@ const WHATSAPP_DISPLAY = '0780 863 394';
 // for the seeker text by the seeker form; {callback} is the agreed call-back time.
 const FIRST_TEXTS = Object.freeze([
   { key: 'first_agent', label: 'First text: interested agent', kind: 'agent',
-    text: "Hi {name}, it's {caller} from makaug.com, I just called you. Thanks for your time! Reply Hi to this number (or WhatsApp Hi to " + WHATSAPP_DISPLAY + ") and we'll set up your agent account so you can load your properties. makaug.com/agents",
-    text_lg: "Gyebale {name}, nze {caller} ow'e makaug.com, nkukubidde kati. Webale okumpa obudde! Weereza Hi ku nnamba eno (oba Hi ku WhatsApp " + WHATSAPP_DISPLAY + ") tukuteekere akawunti ya agent otandike okuteeka amayumba go. makaug.com/agents" },
+    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Reply Hi to this number (or WhatsApp Hi to " + WHATSAPP_DISPLAY + ") and we'll set up your agent account so you can load your properties. makaug.com/agents",
+    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okumpa obudde! Weereza Hi ku nnamba eno (oba Hi ku WhatsApp " + WHATSAPP_DISPLAY + ") tukuteekere akawunti ya agent otandike okuteeka amayumba go. makaug.com/agents" },
   { key: 'first_owner', label: 'First text: owner', kind: 'owner',
-    text: "Hi {name}, it's {caller} from makaug.com, I just called you. Thanks for your time! Reply Hi to this number (or WhatsApp Hi to " + WHATSAPP_DISPLAY + ") and we'll help you put your place on makaug.com.",
-    text_lg: "Gyebale {name}, nze {caller} ow'e makaug.com, nkukubidde kati. Webale nnyo okumpa obudde! Weereza Hi ku nnamba eno (oba Hi ku WhatsApp " + WHATSAPP_DISPLAY + ") tukuyambe okuteeka ekifo kyo ku makaug.com." },
+    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Reply Hi to this number (or WhatsApp Hi to " + WHATSAPP_DISPLAY + ") and we'll happily help you put your place on makaug.com.",
+    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okumpa obudde! Weereza Hi ku nnamba eno (oba Hi ku WhatsApp " + WHATSAPP_DISPLAY + ") tukuyambe okuteeka ekifo kyo ku makaug.com." },
   { key: 'first_seeker', label: 'First text: looking for a place', kind: 'seeker',
-    text: "Hi {name}, it's {caller} from makaug.com, I just called you. Thanks for your time! Here are places in {area} for you: {link} . Reply Hi to this number and we'll help you find one.",
-    text_lg: "Gyebale {name}, nze {caller} ow'e makaug.com, nkukubidde kati. Webale nnyo! Laba ebifo mu {area} ebiyinza okukugasa: {link} . Weereza Hi ku nnamba eno tukuyambe okufuna ekifo." },
+    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Here are places in {area} for you: {link} . Reply Hi to this number and we'll help you find one.",
+    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo! Laba ebifo mu {area} ebiyinza okukugasa: {link} . Weereza Hi ku nnamba eno tukuyambe okufuna ekifo." },
   { key: 'first_no_answer', label: 'First text: no answer', kind: 'no_answer',
-    text: "Hi {name}, it's {caller} from makaug.com. I tried to call you just now, sorry I missed you! Reply Hi to this number and I'll call you back at a good time. makaug.com",
-    text_lg: "Gyebale {name}, nze {caller} ow'e makaug.com. Ngezezzaako okukukubira kati naye sikufunye, nsonyiwa! Weereza Hi ku nnamba eno nkukubire mu kiseera ekikusaanidde. makaug.com" },
+    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com. I tried to call you just now, sorry I missed you! Reply Hi to this number and I'll call you back at a good time. makaug.com",
+    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Ngezezzaako okukukubira kati naye sikufunye, nsonyiwa! Weereza Hi ku nnamba eno nkukubire mu kiseera ekikusaanidde. makaug.com" },
   { key: 'first_call_back', label: 'First text: call back', kind: 'call_back',
-    text: "Hi {name}, it's {caller} from makaug.com. Thanks for picking up! As agreed, I'll call you back {callback}. Reply Hi to this number if another time suits you better. makaug.com",
-    text_lg: "Gyebale {name}, nze {caller} ow'e makaug.com. Webale okukwata essimu! Nga bwe tukkiriziganyizza, nja kukukubira {callback}. Weereza Hi ku nnamba eno singa ekiseera ekirala kye kikusaanira. makaug.com" }
+    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com. Thanks so much for picking up! As agreed, I'll call you back {callback}. Reply Hi to this number if another time suits you better. makaug.com",
+    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okukwata essimu! Nga bwe tukkiriziganyizza, nja kukukubira {callback}. Weereza Hi ku nnamba eno singa ekiseera ekirala kye kikusaanira. makaug.com" }
 ]);
 // Which first-contact text the after-call box offers, by outcome.
 const FIRST_TEXT_FOR = Object.freeze({ interested: 'first_agent', signed_up: 'first_agent', no_answer: 'first_no_answer', call_back: 'first_call_back', seeker_texted: 'first_seeker' });
 
 const SMS_TEXTS = Object.freeze([
   ...FIRST_TEXTS,
-  { key: 'say_hi', label: 'Say Hi on WhatsApp', text: 'Hi {name}, it is {caller} from makaug.com. Please say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + ' and our team will answer you there.' },
-  { key: 'site_link', label: 'The makaug.com link', text: 'Hi {name}, it is {caller} from makaug.com, where buyers and renters all over Uganda find places. See it here: ' + SITE + ' . Agents UGX 50,000 a month, owners UGX 20,000, by MoMo merchant code ' + MOMO_CODE + '. Questions? Say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + '.' },
-  { key: 'seeker_search', label: 'Seeker search link', text: 'Hi {name}, it is {caller} from makaug.com. Find places to rent here: ' + SITE + '/to-rent and to buy here: ' + SITE + '/for-sale . Say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + ' and we will help you find one.' }
+  { key: 'say_hi', label: 'Say Hi on WhatsApp', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Please say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + ' and our friendly team will answer you there. Thank you!' },
+  { key: 'site_link', label: 'The makaug.com link', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com, where buyers and renters all over Uganda find places. See it here: ' + SITE + ' . Agents UGX 50,000 a month, owners UGX 20,000, by MoMo merchant code ' + MOMO_CODE + '. Questions? Say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + '.' },
+  { key: 'seeker_search', label: 'Seeker search link', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Find places to rent here: ' + SITE + '/to-rent and to buy here: ' + SITE + '/for-sale . Say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + ' and we will happily help you find one.' }
 ]);
 const SMS_TEXT_KEYS = new Set(SMS_TEXTS.map((t) => t.key));
 
@@ -232,7 +232,7 @@ const SMS_TEXT_KEYS = new Set(SMS_TEXTS.map((t) => t.key));
 // Mandatory in every mode: the caller asks them to WhatsApp "Hello" to makaug.
 // That registers them as a client and makes their number known (WhatsApp only
 // lets us message people who wrote to us first).
-const HELLO_EN = 'One important thing: to be registered as a client and have your number known to us, please send "Hello" on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + '. Can you do it now while we talk?';
+const HELLO_EN = 'One small favour, please: to be registered as a client and have your number known to us, please send "Hello" on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + '. Could you kindly do it now while we talk? Thank you so much!';
 const HELLO_LG = 'Ekintu ekikulu: okuwandiisibwa nga kasitoma n\'ennamba yo okumanyika gye tuli, wandiika "Hello" ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + '. Osobola okukikola kati nga twogera?';
 const HELLO_CHECK = 'Asked them to WhatsApp "Hello" to makaug on ' + WHATSAPP_DISPLAY + ' (registers them as a client)';
 for (const v of Object.values(VARIANTS)) {
@@ -290,14 +290,14 @@ const COACH = Object.freeze({
 // Suggested replies for the read-only WhatsApp feed: simple keyword rules, no
 // paid AI. The caller copies one and sends it himself from the company phone.
 const REPLY_RULES = Object.freeze([
-  { match: /\b(price|cost|how much|fee|sente|meka)\b/i, reply: 'Hi, it is {caller} from makaug.com. Agents pay UGX 50,000 a month, owners UGX 20,000. No free trial. Pay by MoMo merchant code 27248497 and send me the reference. ' + SITE + '/agents' },
-  { match: /\b(pay|paid|momo|mobile money|reference|sasudde|nsasudde)\b/i, reply: 'Thank you! Please send the MoMo reference for UGX 50,000 to merchant code 27248497 and I will confirm your account today. – {caller}, makaug.com' },
-  { match: /\b(list|post|upload|photos?|house|land|rent|plot)\b/i, reply: 'Great, send me the photos, the price and the area of each place here and I will put them up for you. – {caller}, makaug.com ' + SITE },
-  { match: /\b(agent|join|register|sign ?up|account)\b/i, reply: 'Welcome! To join makaug.com as an agent it is UGX 50,000 a month by MoMo merchant code 27248497. Send me your name and areas and I will set you up. – {caller}' },
-  { match: /\b(call|phone|ring|kuba)\b/i, reply: 'Hi, it is {caller} from makaug.com. I will call you shortly from this number. What time suits you?' },
-  { match: /^\s*(hi|hello|hey|hallo|gyebale|oli otya|ki kati)\b/i, reply: 'Hi! Thank you for messaging makaug.com. It is {caller}. Here is our link: ' + SITE + '/agents . Agents pay UGX 50,000 a month (MoMo merchant code 27248497).' }
+  { match: /\b(price|cost|how much|fee|sente|meka)\b/i, reply: 'Hi, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Agents pay UGX 50,000 a month, owners UGX 20,000. No free trial. Pay by MoMo merchant code 27248497 and send me the reference. ' + SITE + '/agents' },
+  { match: /\b(pay|paid|momo|mobile money|reference|sasudde|nsasudde)\b/i, reply: 'Hi, how are you doing? Hope you\'re well! Thank you so much! Please send the MoMo reference for UGX 50,000 to merchant code 27248497 and I will confirm your account today. – {caller}, makaug.com' },
+  { match: /\b(list|post|upload|photos?|house|land|rent|plot)\b/i, reply: 'Hi, how are you doing? Hope you\'re well! Great, send me the photos, the price and the area of each place here and I will put them up for you. – {caller}, makaug.com ' + SITE },
+  { match: /\b(agent|join|register|sign ?up|account)\b/i, reply: 'Hi, how are you doing? Hope you\'re well! Welcome! To join makaug.com as an agent it is UGX 50,000 a month by MoMo merchant code 27248497. Send me your name and areas and I will set you up. – {caller}' },
+  { match: /\b(call|phone|ring|kuba)\b/i, reply: 'Hi, how are you doing? Hope you\'re well! It is {caller} from makaug.com. I will call you shortly from this number. What time suits you?' },
+  { match: /^\s*(hi|hello|hey|hallo|gyebale|oli otya|ki kati)\b/i, reply: 'Hi! How are you doing? Hope you\'re well! Thank you so much for messaging makaug.com. It is {caller}. Here is our link: ' + SITE + '/agents . Agents pay UGX 50,000 a month (MoMo merchant code 27248497).' }
 ]);
-const DEFAULT_REPLY = 'Hi, it is {caller} from makaug.com, thank you for your message. I will get back to you shortly. ' + SITE;
+const DEFAULT_REPLY = 'Hi, how are you doing? Hope you\'re well! It is {caller} from makaug.com, thank you so much for your message. I will get back to you shortly. ' + SITE;
 
 function suggestReplies(text = '') {
   const out = REPLY_RULES.filter((r) => r.match.test(String(text || ''))).map((r) => r.reply);

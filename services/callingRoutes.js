@@ -46,7 +46,7 @@ const NEW_AGENTS = {
   start: 'open',
   nodes: {
     open: {
-      say: '{greeting} {name}? It is {caller} from makaug.com. {opener} I saw your property post online. Are you the agent, the owner, or the caretaker?',
+      say: '{greeting} {name}, how are you doing? I hope you\'re well! It is {caller} from makaug.com. {opener} I saw your property post online, it looks lovely. Are you the agent, the owner, or the caretaker?',
       replies: [['I am an agent', 'pitch_agent'], ['I am the owner', 'pitch_owner'], ['I am the caretaker', 'caretaker'], ['Busy / call me later', 'later'], ['Wrong person / looking for a place?', 'wrong_person'], ['Speak Luganda, please', 'luganda']]
     },
     luganda: {
@@ -148,7 +148,7 @@ const PAYMENTS = {
   start: 'open',
   nodes: {
     open: {
-      say: '{greeting} {name}, it is {caller} from makaug.com. {opener} You signed up as an agent, and your places go live once the UGX 50,000 is paid. Can you pay today by MoMo merchant code {momo}?',
+      say: '{greeting} {name}, how are you doing? I hope you\'re well! It is {caller} from makaug.com. {opener} Thank you so much for signing up as an agent, and your places go live once the UGX 50,000 is paid. Can you pay today by MoMo merchant code {momo}?',
       replies: [['Yes, paying now', 'pay_now'], ['I paid already', 'paid_already'], ['Tomorrow / on a date', 'promise'], ['I have no money now', 'nomoney'], ['Busy / call me later', 'later'], ['Something else…', 'other']]
     },
     other: {
@@ -202,7 +202,7 @@ const RETENTION = {
   start: 'open',
   nodes: {
     open: {
-      say: '{greeting} {name}, it is {caller} from makaug.com. {opener} Just checking in: how is makaug working for you? Are clients calling about your places?',
+      say: '{greeting} {name}, how are you doing? I hope you\'re well! It is {caller} from makaug.com. {opener} Just checking in to see how you are: how is makaug working for you? Are clients calling about your places?',
       replies: [['Going well', 'good'], ['No clients calling', 'noclients'], ['I will renew later', 'renew_later'], ['Already renewed', 'renewed_ref'], ['Busy / call me later', 'later'], ['Something else…', 'other']]
     },
     other: {
