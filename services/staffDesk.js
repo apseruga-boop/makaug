@@ -12,6 +12,7 @@ const rules = require('./callingRules');
 const planner = require('./callingPlanner');
 const day = require('./callingDay');
 const kd = require('./kingDesk');
+const recallLib = require('./callingRecall');
 
 async function rows(sql, params = []) { try { return (await db.query(sql, params)).rows || []; } catch (_) { return []; } }
 const num = (v) => Number(v || 0);
@@ -102,6 +103,7 @@ async function home(personKey, { now = new Date() } = {}) {
     checklist: await checklist(pk, plan, r.today, nowMin, targets, todayCounts),
     profile_missing: prof.missing,
     low_list: await calling.freshLeft(pk, { now }).catch(() => null),
+    recall: await recallLib.recallBoard(pk, { now }).then(recallLib.publicBoard).catch(() => null),
     money: money ? { earned_ugx: num(money.earned_ugx), due_next_payday_ugx: num(money.due_next_payday_ugx), next_payday: money.next_payday, rate_pct: num(money.rate_pct) } : null
   };
 }

@@ -34,6 +34,16 @@ const { phoneKey9, canonicalUgPhone, isUgandanPhone } = require('../utils/ugPhon
 const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
 
 const TZ = 'Africa/Kampala';
+const recallLib = require('./callingRecall');
+// Re-call list per caller, cached for a minute so building the queue stays lean on the staff pool.
+const recallCache = new Map();
+async function recallDueFor(personKey, { now = new Date() } = {}) {
+  const hit = recallCache.get(personKey);
+  if (hit && now.getTime() - hit.at < 60000) return hit.due;
+  const due = (await recallLib.recallBoard(personKey, { now })).due;
+  recallCache.set(personKey, { at: now.getTime(), due });
+  return due;
+}
 const DEFAULT_TARGETS = Object.freeze({ calls_per_day: 40, closes_per_day: 2 });
 // "No answer" is not a call (Arthur, 17 Nov 2026): it is kept in the number's history and in
 // Evidence, but never counts toward calls, targets, streaks, leaderboards or King's totals.
@@ -129,7 +139,7 @@ function flagsFor(attempt = {}, def = {}, prevTapAt = null, transcript = null) {
  * phone_key (any task, any caller), newest first. Returns { ok, why, kind }.
  * kind: 'fresh' | 'callback' | 'retry'.
  */
-function eligibility(history = [], task = {}, { now = new Date(), tasks = [] } = {}) {
+function eligibility(history = [], task = {}, { now = new Date(), tasks = [], recall = false } = {}) {
   const today = kampalaDay(now);
   const done = history.filter((a) => a.status === 'done');
   const open = history.find((a) => a.status === 'shown' || a.status === 'calling');
@@ -156,6 +166,9 @@ function eligibility(history = [], task = {}, { now = new Date(), tasks = [] } =
   const mine = done.filter((a) => a.task_key === task.key);
   const last = done[0];
   if (!last) return { ok: true, kind: 'fresh' };
+  // Re-call loop: a yes from 24+ hours ago with no Hi since comes back, even if its follow-up date is later.
+  if (recall && last.task_key === task.key && recallLib.RECALL_OUTCOMES.has(last.outcome)
+    && now.getTime() - new Date(last.wrapped_at || last.shown_at).getTime() >= recallLib.RECALL_AFTER_MS) return { ok: true, kind: 'callback' };
   // A callback is the latest word on the number, whichever task set it.
   if (last.callback_at) {
     const due = new Date(last.callback_at).getTime() <= now.getTime() + CALLBACK_EARLY_MIN * 60000;
@@ -587,6 +600,11 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
   for (const c of callbacks.filter((c) => c.task_key === task.key && (c.person_key === personKey || new Date(c.callback_at).getTime() < late)).sort((a, b) => (a.person_key === personKey ? 0 : 1) - (b.person_key === personKey ? 0 : 1) || new Date(a.callback_at) - new Date(b.callback_at))) {
     out.push({ phone: c.phone, phone_key: c.phone_key, full_name: c.full_name, source_kind: 'callback', source_label: `Callback set ${c.person_key === personKey ? 'by you' : `by ${c.person_key}`} (${c.outcome.replace(/_/g, ' ')})${c.next_step ? `: ${c.next_step}` : ''}`, reason: c.tx_summary || c.note || c.source_label || '', prospect_id: c.prospect_id, list_number_id: c.list_number_id, agent_id: c.agent_id, callback: true });
   }
+  // Re-call loop (Arthur, 1 Dec 2026): a yes with no Hi on WhatsApp comes back 24 hours after the call.
+  const recall = await recallDueFor(personKey).catch(() => []);
+  for (const r of recall.filter((x) => x.task_key === task.key)) {
+    out.push({ phone: r.phone, phone_key: r.phone_key, full_name: r.full_name, source_kind: 'callback', source_label: `Re-call · said ${String(r.outcome).replace(/_/g, ' ')} ${kampalaDay(r.called_at)}, no Hi on WhatsApp yet · kindly ask them to send "Hi"`, reason: '', callback: true, recall: true });
+  }
   // The caller's own numbers (added on the screen) go to them first, in the mode they chose.
   const own = await safeRows(
     `SELECT id, full_name, phone, phone_key, how_known, note FROM call_number_submissions
@@ -704,7 +722,7 @@ async function eligibleQueue(task, personKey, { now = new Date(), tasks = null, 
     if (dnc.has(c.phone_key)) continue;
     if (task.queue_kind === 'new_agents' && agentSet.has(c.phone_key)) continue;
     const h = hist.get(c.phone_key) || [];
-    let e = eligibility(h, task, { now, tasks: all });
+    let e = eligibility(h, task, { now, tasks: all, recall: Boolean(c.recall) });
     // A practice login's own real test phone can be rung again 10 minutes after the last try (to retest).
     if (!e.ok && c.practice_real && !h.some((x) => ['shown', 'calling'].includes(x.status))
       && !h.some((x) => new Date(x.wrapped_at || x.shown_at).getTime() > now.getTime() - 10 * 60000)) e = { ok: true, kind: 'fresh' };
