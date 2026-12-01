@@ -6423,6 +6423,18 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   if (!listingType && /\brent(?:ed)?\s+(?:at|for)\b/i.test(cleanCaption)) {
     listingType = 'rent';
   }
+  // 1 Dec 2026, 05:49 in Kampala: "3 bedrooms n 2 bedrooms 2m n 1.5m
+  // respectively, water is free, garbage collection is free" was asked "for
+  // rent or for sale?". No home with bedrooms sells for 2M: at that price it
+  // is the rent.
+  if (
+    !listingType
+    && Number(bedroomDraft.bedrooms) >= 1
+    && Number(price) >= 50000 && Number(price) <= 10000000
+    && !/\b(?:sale|sell|selling|sold|buy|purchase|plots?|land|acres?|decimals?)\b/i.test(cleanCaption)
+  ) {
+    listingType = 'rent';
+  }
   if (
     !listingType
     && Number(bedroomDraft.bedrooms) >= 1
@@ -13020,6 +13032,20 @@ async function sendHowToFromStaff({ kind = 'agent', phone = '', name = '', sentB
   return { ok: true, name: agent?.full_name || name };
 }
 
+/** Said once, when adverts sent before "one or several?" was answered made it several. */
+const EMPLOYEE_SEVERAL_TAKEN_NOTE = '📋 Taken as *several properties*, one per advert. Send the rest the same way, then type *COMPLETE*.';
+
+/**
+ * A photo or video sent while Agent 007 waits for "one property or several?",
+ * whose own words describe a property: what it is, and where or for how much.
+ */
+function employeeAdvertBeforeCount(words = '', data = {}) {
+  const clean = normalizeInput(words);
+  if (clean.length < 12 || !looksLikePropertyCaption(clean)) return false;
+  const facts = employeePropertyFacts(clean, data);
+  return Boolean(Number(facts.price) > 0 || normalizeInput(facts.locationPatch?.area || facts.locationPatch?.district || ''));
+}
+
 async function handleEmployeeWhatsappIntake({
   phone,
   body = '',
@@ -14242,6 +14268,33 @@ async function handleEmployeeWhatsappIntake({
   if (currentStep === 'employee_property_count') {
     const batchMode = parsePropertyBatchMode(cleanBody);
     if (!batchMode) {
+      // 30 Nov 2026, 19:23 in Kampala: four adverts were forwarded, each with
+      // its own words, while this question waited. They were held as one
+      // property under the last advert's words: the first, a house in Seeta,
+      // was never saved, and another plot's photo went live on the last one.
+      // An advert that says what it is, where or for how much is a property of
+      // its own, so these are several, and each is taken as it comes.
+      if (candidates.length && employeeAdvertBeforeCount(cleanBody, data)) {
+        data.property_batch_mode = 'multiple';
+        data.property_batch_mode_selected_at = new Date().toISOString();
+        data.property_batch_mode_inferred = true;
+        delete data.employee_incomplete_notice;
+        await replaceEmployeeSession(phone, 'employee_property_media', data);
+        const followed = await handleEmployeeWhatsappIntake({
+          phone,
+          body,
+          mediaUrl,
+          runtime,
+          inboundMessageId,
+          session: { ...session, current_step: 'employee_property_media', session_data: data }
+        });
+        return {
+          ...followed,
+          handled: true,
+          nextStep: followed?.nextStep || 'employee_property_media',
+          message: [EMPLOYEE_SEVERAL_TAKEN_NOTE, followed?.message].filter(Boolean).join('\n\n')
+        };
+      }
       // Agents forward a listing video the moment they think of it, often before
       // answering this question. The media used to be discarded here and the
       // prompt simply repeated, so the agent had to find and resend the file
@@ -14260,10 +14313,14 @@ async function handleEmployeeWhatsappIntake({
           if (cleanBody) data.pending_property_caption = cleanBody;
           await replaceEmployeeSession(phone, currentStep, data);
           const heldCount = employeePendingStoredMedia(data).length;
+          // One answer for files sent together, not one each (30 Nov 2026).
+          const filesBehind = Math.max(Number(runtime.mediaWaiting || 0), Number(sendOrder.mediaWaiting(whatsappLineKey(phone)) || 0));
           return {
             handled: true,
             nextStep: currentStep,
-            message: `Got that media — ${heldCount} ${heldCount === 1 ? 'file is' : 'files are'} held for the first property, so you do not need to send ${heldCount === 1 ? 'it' : 'them'} again.\n\n${employeePropertyCountPrompt()}`
+            message: filesBehind > 0
+              ? ''
+              : `Got that media — ${heldCount} ${heldCount === 1 ? 'file is' : 'files are'} held for the first property, so you do not need to send ${heldCount === 1 ? 'it' : 'them'} again.\n\n${employeePropertyCountPrompt()}`
           };
         } catch (error) {
           logger.error('WhatsApp employee early property-media hold failed:', error);
@@ -15524,11 +15581,16 @@ async function handleEmployeeWhatsappIntake({
           data.current_property_id = null;
           rememberEmployeePendingMedia(data, storedMedia, inboundMessageId);
           await replaceEmployeeSession(phone, currentStep, data);
+          // 1 Dec 2026, 05:48 in Kampala: an agent's first video was answered
+          // "now send the caption" while his second, with the caption, was
+          // already in line behind it; the next reply asked about both. While
+          // more of their files wait, the next one answers.
+          const filesBehind = Math.max(Number(runtime.mediaWaiting || 0), Number(sendOrder.mediaWaiting(whatsappLineKey(phone)) || 0));
           return {
             handled: true,
             nextStep: currentStep,
             message: data.whatsapp_agent_self_intake === true
-              ? 'Got it — I have your photo/video safe. Now send the caption with the type, exact location and price, and I will put it up for review.'
+              ? (filesBehind > 0 ? '' : 'Got it — I have your photo/video safe. Now send the caption with the type, exact location and price, and I will put it up for review.')
               : employeeIncompletePropertyMessage('', employeePropertyMissing(employeePropertyFacts('', data)), data)
           };
         } catch (holdError) {
@@ -16550,11 +16612,30 @@ function parseAreaFromText(text, sessionData = {}) {
   if (!clean) return null;
   const lower = clean.toLowerCase();
   const cleanedLower = lower.replace(/[^\w\s'-]/g, ' ');
+  // 1 Dec 2026, 00:09 in Kampala: "a small commercial room for rent within
+  // Nansana Division, Wakiso District" was searched across all of Wakiso, and
+  // the one room offered was in Ndejje, on the far side of Kampala. The
+  // district says where the place is; the place is what they asked for.
+  const placeInDistrict = (districtName = '') => {
+    const district = normalizeInput(districtName).toLowerCase();
+    if (!district) return null;
+    return namedSearchPlaces(clean, 3)
+      .find((place) => String(place.key || '').toLowerCase().startsWith(`${district}:`) && place.name.toLowerCase() !== district) || null;
+  };
   const exactTextResolution = resolveWhatsappLocation(clean, { allowText: true });
-  if (exactTextResolution.status === 'matched') return exactTextResolution.match.area;
+  if (exactTextResolution.status === 'matched') {
+    const match = exactTextResolution.match || {};
+    const districtLevel = String(match.level || '') === 'district'
+      || normalizeInput(match.area).toLowerCase() === normalizeInput(match.district).toLowerCase();
+    const named = districtLevel ? placeInDistrict(match.district || match.area) : null;
+    return named ? named.name : match.area;
+  }
 
   const districtHit = DISTRICTS.find((d) => cleanedLower.includes(d.toLowerCase()));
-  if (districtHit) return districtHit;
+  if (districtHit) {
+    const named = placeInDistrict(districtHit);
+    return named ? named.name : districtHit;
+  }
 
   const regionHit = normalizeRegionKey(cleanedLower);
   if (regionHit) return regionHit === 'greater kampala' ? 'Greater Kampala' : `${regionHit.charAt(0).toUpperCase()}${regionHit.slice(1)} Region`;
@@ -18035,6 +18116,8 @@ async function buildAffordabilityAdviceReply({ phone, text, lang, filters = {} }
       filters: { ...normalizedFilters, pricePeriod: normalizedFilters.budgetPeriod || normalizedFilters.pricePeriod || '' },
       queryText: text
     });
+    // So a MORE after this list does not put the same request on the desk twice.
+    await patchSessionData(phone, { search_passed_to_team_at: new Date().toISOString() }).catch(() => null);
     const where = normalizedFilters.road ? ` along ${normalizedFilters.road.name}` : (places.length ? ` in ${listOfPlaces(places)}` : (area ? ` in ${area}` : ''));
     teamLine = `Nothing${where} is live at ${formatPrice(budget, normalizedFilters.budgetPeriod || '')} yet, so I have passed your request to our team. They will ask our agents${where} and send you what they find.`;
   }
@@ -20218,7 +20301,8 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
   const shown = Math.min(Number(sessionData.last_results_shown) || 0, ids.length);
 
   const number = clean.match(/^(?:no\.?\s*|number\s*|#\s*)?(\d{1,2})$/);
-  const wantsMore = /^(?:more|next|more please|show more|see more|more options|others|other options|another|any other|zaidi|ebirala)$/.test(clean);
+  // "Another one" (1 Dec 2026) was not MORE, and got the main menu.
+  const wantsMore = /^(?:(?:show|send|give)(?: me)? (?:more|others|other ones|another(?: one)?)(?: please)?|(?:see|any) more(?: please)?|more(?: please| options| rooms| houses| places| ones)?|next(?: one| please)?|others|other (?:options|ones?)|another(?: one| option| room| house| place)?(?: please)?|any other(?: one| ones| options?)?|anything else|zaidi|ebirala|endala)$/.test(clean);
   const wantsContact = /^(?:contact|contacts|call|call them|number|phone|phone number|their number|owner'?s? number|agent'?s? number|i want (?:it|this|this one|that one)|interested|i'?m interested|i am interested|book|book (?:it|a viewing|viewing)|viewing|view it|visit|how do i (?:get|see) it)$/.test(clean);
   if (!number && !wantsMore && !wantsContact) return null;
   if (!fresh) return null;
@@ -20264,6 +20348,37 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
 
   // MORE: the next three of the ones kept.
   if (shown >= ids.length) {
+    // 1 Dec 2026, 00:17 in Kampala: "Another one", after the only room we had
+    // live, got the main menu; the request was then sent again word for word
+    // and got the same room. When they want more than is live, it goes to the
+    // team, the way a search with nothing inside the budget does.
+    const brief = recentSearchBrief(sessionData);
+    if (brief && phone) {
+      const where = normalizeInput(brief.places_label || (brief.road && brief.road.name) || brief.area || '');
+      const budget = Number(brief.max_budget_ugx) || 0;
+      const atBudget = budget > 0 ? ` within ${formatPrice(budget, brief.budget_period || '')}` : '';
+      const briefAt = Date.parse(brief.at || '');
+      const passedAt = Date.parse(sessionData.search_passed_to_team_at || '');
+      const passedBefore = (Boolean(brief.at) && normalizeInput(sessionData.more_passed_to_team_for || '') === normalizeInput(brief.at))
+        || (Number.isFinite(briefAt) && Number.isFinite(passedAt) && passedAt >= briefAt - 60000);
+      if (!passedBefore) {
+        createNoMatchLead({
+          userPhone: phone,
+          searchType: brief.search_type || 'any',
+          preferredArea: where,
+          notes: `Wanted more than the ${shown === 1 ? 'one' : shown} we had live. They asked: ${normalizeInput(brief.query || '').slice(0, 300)}`,
+          filters: { maxBudgetUgx: budget, bedsMin: brief.beds_min, propertyType: brief.property_type, pricePeriod: brief.budget_period },
+          queryText: brief.query || ''
+        });
+        await patchSessionData(phone, { more_passed_to_team_for: brief.at || new Date().toISOString() });
+      }
+      return {
+        message: passedBefore
+          ? `That is all I have live${where ? ` in ${where}` : ''}${atBudget} right now. Our team already has your request and will send you what they find here.`
+          : `That is all I have live${where ? ` in ${where}` : ''}${atBudget} right now, so I have passed your request to our team. They will ask our agents${where ? ` in ${where}` : ''} and send you what they find here.`,
+        nextStep: 'main_menu'
+      };
+    }
     return { message: 'That was all of them. Tell me another area, budget or kind of place and I will look again.', nextStep: 'main_menu' };
   }
   const next = await loadResultRows(ids.slice(shown, shown + WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT));
@@ -30831,6 +30946,8 @@ module.exports.__test = {
   parseListingPriceDraft,
   explicitDistrictInCaption,
   handleResultsReply,
+  employeeAdvertBeforeCount,
+  EMPLOYEE_SEVERAL_TAKEN_NOTE,
   recordResultList,
   rememberResultsShown,
   welcomeMessage,

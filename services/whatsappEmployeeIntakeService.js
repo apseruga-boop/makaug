@@ -133,7 +133,8 @@ function isEmployeeIntakeComplete(value = '') {
   // 28 Nov 2026, an agent told to type *COMPLETE* typed "COMPLETE *", and the
   // batch stayed open while the team was told of a message nobody could place.
   const bare = cleanText(String(value || '').replace(/[*_~`]+/g, ' ').replace(/[.!]+\s*$/, ''));
-  return /^(?:complete|completed|done|clomplete|complte|compelete)(?:\s+(?:complete|completed|done|clomplete|complte|compelete))?$/i.test(bare);
+  // 30 Nov 2026: "Compete", typed by Arthur to close a batch.
+  return /^(?:complete|completed|done|clomplete|complte|compelete|compete|complet|comlete|completee|complette)(?:\s+(?:complete|completed|done|clomplete|complte|compelete|compete|complet|comlete|completee|complette))?$/i.test(bare);
 }
 
 /**
