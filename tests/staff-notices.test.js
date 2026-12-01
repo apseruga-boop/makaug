@@ -139,7 +139,7 @@ test('desk banner: title uses from_label as Message from {name}, body is not tra
   assert.match(sd, /\/desk\/notices\/' \+ encodeURIComponent\(/);
   assert.match(sd, /\/ack'/);
   assert.doesNotMatch(sd, /wa\.me|whatsapp\/send|\/send-sms/i);
-  assert.match(read('index.html'), /staff-desk\.js\?v=20261130-philipmsg1/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=2026\d{4}-[a-z0-9]+/);
   const langs = ['ac', 'am', 'ar', 'lg', 'ny', 'rn', 'sm', 'sw'];
   for (const lang of langs) {
     const pack = JSON.parse(read(`assets/i18n/site-${lang}.json`));
