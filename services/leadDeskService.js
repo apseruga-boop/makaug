@@ -848,6 +848,26 @@ async function refreshIfStale(db, { maxAgeMs = 120000, force = false } = {}) {
 
 const SOURCE_SHORT = Object.freeze({ whatsapp: 'WA', website_form: 'Web', property_finder: 'Finder', student: 'Student', ask_ai: 'AI' });
 
+/**
+ * "• rent in Bweyogerere, sent to Francis Isabirye 7 days ago — they have not
+ * written to makaug in 7 days, so nothing we send reaches them: call them or
+ * send it to another agent". A removed agent, or one our messages wait for,
+ * will not answer.
+ */
+function staleReferralLine(row = {}, now = Date.now()) {
+  const days = Math.max(2, Math.floor((now - new Date(row.sent_at).getTime()) / 86400000));
+  const what = [row.want && row.want !== 'any' ? row.want : 'a request', row.area ? `in ${row.area}` : ''].filter(Boolean).join(' ');
+  const base = `• ${what}${row.agent_name ? `, sent to ${row.agent_name}` : ''} ${days} days ago`;
+  if (row.agent_removed_at) {
+    const day = new Date(row.agent_removed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Kampala' });
+    return `${base} — they were removed on ${day}: send it to another agent`;
+  }
+  if (row.agent_quiet === true) {
+    return `${base} — they have not written to makaug in 7 days, so nothing we send reaches them: call them or send it to another agent`;
+  }
+  return base;
+}
+
 async function buildDailyReport(db) {
   await syncDemandLeads(db, { days: 365 });
   await refreshMatches(db);
@@ -878,10 +898,23 @@ async function buildDailyReport(db) {
   }
   // 22 Nov 2026: two requests had waited on an agent's answer since 16 and 18
   // Nov, and the report only ever counted them. Over two days, say which.
+  // 1 Dec 2026: of the four listed that morning, one was with an agent removed
+  // the day before and one with an agent who had not written to makaug in a
+  // week, so it had never reached him. Chasing them would get nowhere: say so.
   const stale = await db.query(
-    `SELECT l.want, l.area, MIN(x.sent_at) AS sent_at, MIN(x.agent_name) AS agent_name
+    `SELECT l.want, l.area, MIN(x.sent_at) AS sent_at, MIN(x.agent_name) AS agent_name,
+            MAX(a.removed_at) AS agent_removed_at,
+            BOOL_OR(a.id IS NOT NULL AND a.removed_at IS NULL AND NOT EXISTS (
+              SELECT 1 FROM whatsapp_messages m
+               WHERE m.direction = 'inbound'
+                 AND m.created_at > NOW() - INTERVAL '7 days'
+                 AND length(regexp_replace(COALESCE(a.whatsapp, a.phone, ''), '\\D', '', 'g')) >= 9
+                 AND RIGHT(regexp_replace(m.user_phone, '\\D', '', 'g'), 9)
+                     = RIGHT(regexp_replace(COALESCE(a.whatsapp, a.phone, ''), '\\D', '', 'g'), 9)
+            )) AS agent_quiet
        FROM demand_leads l
        JOIN demand_lead_referrals x ON x.demand_lead_id = l.id
+       LEFT JOIN agents a ON a.id = x.agent_id
       WHERE l.archived_at IS NULL
         AND x.response = 'awaiting'
         AND x.sent_at < NOW() - INTERVAL '2 days'
@@ -891,11 +924,7 @@ async function buildDailyReport(db) {
   ).then((r) => r.rows).catch(() => []);
   if (stale.length) {
     lines.push('', `No answer from the agent for more than 2 days — chase them or send the request to another agent:`);
-    for (const row of stale) {
-      const days = Math.max(2, Math.floor((Date.now() - new Date(row.sent_at).getTime()) / 86400000));
-      const what = [row.want && row.want !== 'any' ? row.want : 'a request', row.area ? `in ${row.area}` : ''].filter(Boolean).join(' ');
-      lines.push(`• ${what}${row.agent_name ? `, sent to ${row.agent_name}` : ''} ${days} days ago`);
-    }
+    for (const row of stale) lines.push(staleReferralLine(row));
   }
   // Money: what came in yesterday, what nobody has checked, who is behind.
   const moneyRow = await db.query(
@@ -1639,6 +1668,7 @@ module.exports = {
   autoSendOverdue,
   buildClientMatchMessage,
   buildDailyReport,
+  staleReferralLine,
   buildNudgeMessage,
   deskCsv,
   loadDesk,
