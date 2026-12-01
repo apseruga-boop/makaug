@@ -23535,6 +23535,86 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
   return lines.join('\n');
 }
 
+// How long the same request from the same person stays one entry on the lead desk.
+const SAME_REQUEST_HOURS = 24;
+
+/**
+ * 1 Dec 2026: a renter typed "1 bedroom in kiwatule, 800k" at 13:44 in Kampala
+ * and, not having what she wanted, typed it again at 14:09. Each was a new row
+ * here, so each was a new entry on the lead desk with its own two-hour clock,
+ * its own line in the note to the team and its own reminder. Four of the seven
+ * requests open that afternoon were hers.
+ *
+ * The same person asking for the same thing again inside a day (the place, to
+ * rent or to buy, the budget, the bedrooms and the kind of home all the same)
+ * is the request the team already has. It is counted on that request, and no
+ * new one is opened.
+ *
+ * - A request the team has archived, closed or answered with a match is
+ *   finished: asking after that is a new request.
+ * - Another place, size, budget or kind of home is another request, as before.
+ * - When the check cannot be made, the request is saved as before. A request
+ *   is never lost to it.
+ *
+ * Returns true when an earlier request took this one.
+ */
+async function countedOnEarlierRequest({ userPhone, searchType, preferredArea, budget, bedsMin, propertyType }) {
+  const phoneKey = String(userPhone || '').replace(/\D/g, '').slice(-9);
+  if (!phoneKey) return false;
+  let earlierId = '';
+  try {
+    const earlier = await db.query(
+      `SELECT pl.id AS earlier_request_id
+         FROM property_leads pl
+         LEFT JOIN demand_leads dl ON dl.source_ref = 'property_leads:' || pl.id
+        WHERE pl.purpose = 'search'
+          AND pl.created_at >= NOW() - ($7 || ' hours')::interval
+          AND RIGHT(REGEXP_REPLACE(COALESCE(pl.phone, ''), '\\D', '', 'g'), 9) = $1
+          AND LOWER(TRIM(COALESCE(pl.preferred_area, ''))) = LOWER(TRIM($2))
+          AND COALESCE(NULLIF(pl.category, ''), 'any') = $3
+          AND pl.budget IS NOT DISTINCT FROM $4::numeric
+          AND (pl.payload->>'beds_min') IS NOT DISTINCT FROM $5::text
+          AND (pl.payload->>'property_type') IS NOT DISTINCT FROM $6::text
+          AND (dl.id IS NULL OR (dl.archived_at IS NULL AND dl.status IN ('new', 'matched', 'sent_to_agent')))
+        ORDER BY pl.created_at DESC
+        LIMIT 1`,
+      [
+        phoneKey,
+        preferredArea || '',
+        searchType || 'any',
+        budget,
+        bedsMin == null ? null : String(bedsMin),
+        propertyType,
+        String(SAME_REQUEST_HOURS)
+      ]
+    );
+    earlierId = String(earlier?.rows?.[0]?.earlier_request_id || '');
+    if (!earlierId) return false;
+    const counted = await db.query(
+      `UPDATE property_leads
+          SET payload = COALESCE(payload, '{}'::jsonb) || jsonb_build_object(
+                'asked_times', COALESCE(NULLIF(payload->>'asked_times', '')::int, 1) + 1,
+                'asked_again_at', NOW())
+        WHERE id::text = $1
+        RETURNING (payload->>'asked_times')::int AS asked_times`,
+      [earlierId]
+    );
+    if (!counted?.rows?.length) return false;
+    const times = Number(counted.rows[0].asked_times) || 2;
+    // The desk's own copy, when it has one already. One made later reads the count from the request.
+    await db.query(
+      `UPDATE demand_leads
+          SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('asked_times', $2::int, 'asked_again_at', NOW())
+        WHERE source_ref = 'property_leads:' || $1::text`,
+      [earlierId, times]
+    ).catch(() => null);
+    return true;
+  } catch (error) {
+    logger.warn('WhatsApp same-request check failed, saving the request as new:', error.message || String(error));
+    return false;
+  }
+}
+
 /**
  * Record a search makaug could not answer.
  *
@@ -23561,7 +23641,9 @@ function createNoMatchLead({
   const budget = Number(filters.maxBudgetUgx) > 0 ? Number(filters.maxBudgetUgx) : null;
   const bedsMin = Number(filters.bedsMin) > 0 ? Number(filters.bedsMin) : null;
   const propertyType = normalizeInput(filters.propertyType || '') || null;
-  deferWhatsappWork('WhatsApp no-match lead capture', () => db.query(
+  deferWhatsappWork('WhatsApp no-match lead capture', async () => (await countedOnEarlierRequest({
+    userPhone, searchType, preferredArea, budget, bedsMin, propertyType
+  })) || db.query(
     `INSERT INTO property_leads (phone, preferred_area, purpose, category, budget, notes, payload)
      VALUES ($1, $2, 'search', $3, $4, $5, $6::jsonb)`,
     [
