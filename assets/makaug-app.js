@@ -24147,7 +24147,7 @@ function adminVerificationBadge(status) {
 }
 
 function setStaffToolsTab(tab = "accounts") {
-  const allowed = ["accounts", "outreach", "performance", "agents", "public", "live"];
+  const allowed = ["accounts", "outreach", "performance", "agents", "public", "posters", "live"];
   const next = allowed.includes(String(tab)) ? String(tab) : "accounts";
   const root = document.getElementById("staff-king-tools");
   if (!root) return;
@@ -24166,6 +24166,7 @@ function setStaffToolsTab(tab = "accounts") {
   if (next === "performance") staffPerfEnsureLoaded("staff");
   if (next === "agents") adminAgentManagerEnsureLoaded();
   if (next === "public") adminPublicManagerEnsureLoaded();
+  if (next === "posters" && typeof window.adminPosterRosterLoad === "function") window.adminPosterRosterLoad();
   if (next === "live") loadStaffLiveFeatured().catch((error) => console.warn(error?.message || error));
 }
 
@@ -25205,7 +25206,7 @@ async function staffPerfSaveSettings(event, scope) {
 
 
 function setAdminWorkflowTab(tab = "review") {
-  const allowed = ["review", "youtube-sweep", "revenue", "live", "accounts", "outreach", "performance", "agents", "public", "field-agents", "staff", "whatsapp", "agent-reports", "notifications", "listings", "k-overview", "k-payments", "k-owes", "k-removals", "k-staff", "k-team", "k-hub", "k-lessons"];
+  const allowed = ["review", "youtube-sweep", "revenue", "live", "accounts", "outreach", "performance", "agents", "public", "posters", "field-agents", "staff", "whatsapp", "agent-reports", "notifications", "listings", "k-overview", "k-payments", "k-owes", "k-removals", "k-staff", "k-team", "k-hub", "k-lessons"];
   const previousTab = activeAdminWorkflowTab;
   // Tabs removed in the Oct 2026 King slim-down open where their content now lives.
   const moved = { "student-sweep": "review", actioned: "listings", ads: "revenue" };
@@ -25230,6 +25231,7 @@ function setAdminWorkflowTab(tab = "review") {
   if (activeAdminWorkflowTab === "performance") staffPerfEnsureLoaded("admin");
   if (activeAdminWorkflowTab === "agents") adminAgentManagerEnsureLoaded();
   if (activeAdminWorkflowTab === "public") adminPublicManagerEnsureLoaded();
+  if (activeAdminWorkflowTab === "posters" && typeof window.adminPosterRosterLoad === "function") window.adminPosterRosterLoad();
   // King desk pages (assets/king-desk.js) load their own data when shown.
   try { document.dispatchEvent(new CustomEvent("makaug:admin-tab", { detail: { tab: activeAdminWorkflowTab, previous: previousTab } })); } catch (_) { /* old browsers */ }
 }
