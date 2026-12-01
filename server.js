@@ -2952,6 +2952,8 @@ async function start() {
     startAgentBookingScheduler(db);
     startVideoStillScheduler(db);
     startTikTokCoverScheduler(db);
+    // Daily call-list top-up to 100 (Arthur, 1 Dec 2026). Phones come from a private setting, never the repo.
+    require('./services/callListTopUp').startCallListTopUp();
     const whatsappBatchDelay = staggeredBootDelay('whatsapp_batch_summary');
     const whatsappMediaDelay = staggeredBootDelay('whatsapp_media_retry');
     setTimeout(() => whatsappRoutes.startEmployeeBatchSummarySweeper?.(), whatsappBatchDelay).unref?.();
