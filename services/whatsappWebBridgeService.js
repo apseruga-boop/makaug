@@ -882,6 +882,7 @@ async function setNumberPaused(phone, paused, { by = '', note = '' } = {}) {
 
 let lastWaitingSweepAt = 0;
 let lastNoLongerLiveSweepAt = 0;
+let lastNoLongerInReviewSweepAt = 0;
 let lastCombineLiveSweepAt = 0;
 
 /**
@@ -898,18 +899,52 @@ function liveNoticeParts(text = '') {
   return { title, where, link, profile };
 }
 
-/** One message for several live properties, in the order they went live. */
-function combinedLiveNotice(texts = []) {
-  const parts = texts.map(liveNoticeParts).filter((part) => part.link);
+/** The parts of several notices, each property once (a notice sent twice lists it once). */
+function uniqueLiveNoticeParts(parts = []) {
+  const seen = new Set();
+  return (Array.isArray(parts) ? parts : []).filter((part) => {
+    const link = part && typeof part === 'object' ? String(part.link || '') : '';
+    if (!link || seen.has(link)) return false;
+    seen.add(link);
+    return true;
+  });
+}
+
+// How many properties one message names before it points to the profile page.
+const LIVE_NOTICE_LIST_MOST = 3;
+
+/**
+ * One message for several live properties. A few are listed in the order they
+ * went live. More than three are not a list anyone reads on a phone (1 Dec
+ * 2026, Arthur: an agent who had not written for a month had 18 waiting), so
+ * the message names the newest three and sends the rest to the profile page.
+ * `parts` stands in for the texts when the notices were taken apart already.
+ */
+function combinedLiveNotice(texts = [], { parts: given = null } = {}) {
+  const parts = uniqueLiveNoticeParts(Array.isArray(given) ? given : texts.map(liveNoticeParts));
   if (parts.length < 2) return '';
+  const profile = parts.map((part) => part.profile).filter(Boolean).pop() || '';
+  const most = profile ? LIVE_NOTICE_LIST_MOST : 5;
+  const many = parts.length > most;
+  const shown = many ? parts.slice(-most).reverse() : parts;
   const lines = [`🎉 *${parts.length} of your properties are live on makaug.com*`, ''];
-  parts.forEach((part, index) => {
+  if (many) lines.push(`The newest ${most}:`);
+  shown.forEach((part, index) => {
     lines.push(`${index + 1}. ${part.title}${part.where ? ` — ${part.where}` : ''}`, `🔗 ${part.link}`);
   });
-  const profile = parts.map((part) => part.profile).filter(Boolean).pop();
-  if (profile) lines.push('', '👤 Your profile page has them all:', profile);
+  if (profile) lines.push('', many ? `👤 All ${parts.length} are on your profile page:` : '👤 Your profile page has them all:', profile);
+  else if (many) lines.push('', `…and ${parts.length - most} more on makaug.com.`);
   lines.push('', 'Share them on your WhatsApp status and in your groups — buyers see your name and number.', 'Got another one? Send it here.');
   return lines.join('\n');
+}
+
+/** What a waiting notice is made of: the parts stored with a message that is several already, or its own text. */
+function waitingLiveNoticeParts(text = '', stored = null) {
+  let parts = stored;
+  if (typeof parts === 'string') {
+    try { parts = JSON.parse(parts); } catch (_error) { parts = null; }
+  }
+  return Array.isArray(parts) && parts.length ? parts : [liveNoticeParts(text)];
 }
 
 /**
@@ -917,8 +952,14 @@ function combinedLiveNotice(texts = []) {
  * message (23 Nov 2026). An agent who had not written for a week had eight
  * waiting; the day he wrote, all eight would have gone at once, one after
  * the other. Once the agent can be written to, the waiting ones are put into
- * the first, which lists every property and link, and the others are closed
- * as sent within it.
+ * the first, and the others are closed as sent within it.
+ *
+ * 1 Dec 2026 (Arthur: "I don't want us to bombard them"): an agent who had not
+ * written for a month had 18 waiting. The bridge does not hand these out one
+ * by one while two wait for the same person (see the claim), so the minute
+ * between the sweeps cannot send the pile after all. A message that is several
+ * already keeps the properties in it when another joins, and the same
+ * property twice goes once.
  */
 async function combineWaitingLiveNotices({ force = false } = {}) {
   if (!force && Date.now() - lastCombineLiveSweepAt < 60000) return 0;
@@ -927,30 +968,42 @@ async function combineWaitingLiveNotices({ force = false } = {}) {
     const groups = await db.query(
       `SELECT RIGHT(regexp_replace(COALESCE(user_phone, ''), '\\D', '', 'g'), 9) AS tail,
               array_agg(id::text ORDER BY created_at ASC) AS ids,
-              array_agg(COALESCE(payload->>'text', '') ORDER BY created_at ASC) AS texts
+              array_agg(COALESCE(payload->>'text', '') ORDER BY created_at ASC) AS texts,
+              array_agg(COALESCE(metadata->'live_notice_parts', 'null'::jsonb) ORDER BY created_at ASC) AS parts
          FROM outbound_message_queue
         WHERE channel = 'whatsapp'
           AND status IN ('pending', 'retry')
+          -- Not one a bridge is sending this minute, nor one that may not be handed out again.
+          AND NOT (status = 'retry' AND next_attempt_at > NOW())
+          AND COALESCE(NULLIF(metadata->>'claim_count', '')::int, 0) < $1::int
           AND COALESCE(metadata->>'message_kind', '') = 'listing_status_approved'
+          AND COALESCE(payload->>'text', '') LIKE '%🔗 http%'
           AND ${hasWrittenSql('outbound_message_queue')}
         GROUP BY 1
        HAVING COUNT(*) >= 2
-        LIMIT 20`
+        LIMIT 20`,
+      [getBridgeMaxClaims()]
     );
     let combined = 0;
     for (const group of groups.rows || []) {
       const ids = Array.isArray(group.ids) ? group.ids : [];
-      const text = combinedLiveNotice(Array.isArray(group.texts) ? group.texts : []);
-      if (ids.length < 2 || !text) continue;
+      const texts = Array.isArray(group.texts) ? group.texts : [];
+      const stored = Array.isArray(group.parts) ? group.parts : [];
+      if (ids.length < 2) continue;
+      const parts = uniqueLiveNoticeParts(texts.flatMap((text, index) => waitingLiveNoticeParts(text, stored[index])));
+      const text = combinedLiveNotice([], { parts });
       const [keep, ...rest] = ids;
-      await db.query(
-        `UPDATE outbound_message_queue
-            SET payload = jsonb_set(COALESCE(payload, '{}'::jsonb), '{text}', to_jsonb($2::text)),
-                metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('combined_live_notices', $3::int),
-                updated_at = NOW()
-          WHERE id = $1::uuid AND status IN ('pending', 'retry')`,
-        [keep, text, ids.length]
-      );
+      if (text) {
+        await db.query(
+          `UPDATE outbound_message_queue
+              SET payload = jsonb_set(COALESCE(payload, '{}'::jsonb), '{text}', to_jsonb($2::text)),
+                  metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('combined_live_notices', $3::int, 'live_notice_parts', $4::jsonb),
+                  updated_at = NOW()
+            WHERE id = $1::uuid AND status IN ('pending', 'retry')`,
+          [keep, text, parts.length, JSON.stringify(parts)]
+        );
+      }
+      // One property, said more than once: the first says it.
       await db.query(
         `UPDATE outbound_message_queue
             SET status = 'failed',
@@ -963,6 +1016,39 @@ async function combineWaitingLiveNotices({ force = false } = {}) {
       combined += rest.length;
     }
     return combined;
+  } catch (_error) {
+    return 0;
+  }
+}
+
+/**
+ * A "your listing is in review" that is still waiting is dropped once the
+ * listing has been decided (1 Dec 2026). An agent who had not written for a
+ * month had one waiting for a listing that had gone live since; the day he
+ * wrote, he would have been told it was still in review.
+ */
+async function letGoOfReviewNoticesNoLongerTrue({ force = false } = {}) {
+  if (!force && Date.now() - lastNoLongerInReviewSweepAt < 60000) return 0;
+  lastNoLongerInReviewSweepAt = Date.now();
+  try {
+    const result = await db.query(
+      `UPDATE outbound_message_queue
+          SET status = 'failed',
+              last_error = 'Not sent: the listing is no longer in review.',
+              metadata = COALESCE(metadata, '{}'::jsonb) || '{"failure_class":"listing_no_longer_in_review","retry_suppressed":true}'::jsonb,
+              updated_at = NOW()
+        WHERE channel = 'whatsapp'
+          AND status IN ('pending', 'retry')
+          AND NOT (status = 'retry' AND next_attempt_at > NOW())
+          AND COALESCE(metadata->>'message_kind', '') = 'listing_status_pending'
+          AND COALESCE(metadata->>'listing_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          AND NOT EXISTS (
+            SELECT 1 FROM properties p
+             WHERE p.id = (outbound_message_queue.metadata->>'listing_id')::uuid
+               AND p.status = 'pending'
+          )`
+    );
+    return result.rowCount || 0;
   } catch (_error) {
     return 0;
   }
@@ -987,6 +1073,8 @@ async function letGoOfLiveNoticesNoLongerTrue({ force = false } = {}) {
         WHERE channel = 'whatsapp'
           AND status IN ('pending', 'retry')
           AND COALESCE(metadata->>'message_kind', '') = 'listing_status_approved'
+          -- A message that is several properties already is not lost for one of them.
+          AND COALESCE(metadata->>'combined_live_notices', '') = ''
           AND COALESCE(metadata->>'listing_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
           AND NOT EXISTS (
             SELECT 1 FROM properties p
@@ -1065,6 +1153,7 @@ async function claimWhatsappWebBridgeMessages({ clientId, limit = 10, recipient 
   await letGoOfWhatNobodyCameFor();
   if (await bridgeSessionCannotSend(normalizedClientId)) return [];
   await letGoOfLiveNoticesNoLongerTrue();
+  await letGoOfReviewNoticesNoLongerTrue();
   await combineWaitingLiveNotices();
   const recipientDigits = String(recipient || '').replace(/\D/g, '');
   const normalizedAllowedSources = (Array.isArray(allowedSources) ? allowedSources : String(allowedSources || '').split(','))
@@ -1100,6 +1189,24 @@ async function claimWhatsappWebBridgeMessages({ clientId, limit = 10, recipient 
         AND NOT ${pausedSql('q')}
         -- Only to somebody who has written to us, or in answer to them.
         AND (NOT $9::boolean OR ${hasWrittenSql('q')})
+        -- Somebody who finally says Hi is not sent a pile (Arthur, 1 Dec
+        -- 2026). While another "your property is live" waits for the same
+        -- person, neither goes on its own: the sweep above makes them one.
+        AND NOT (
+          COALESCE(q.metadata->>'message_kind', '') = 'listing_status_approved'
+          AND COALESCE(q.payload->>'text', '') LIKE '%🔗 http%'
+          AND EXISTS (
+            SELECT 1 FROM outbound_message_queue o
+             WHERE o.id <> q.id
+               AND o.channel = 'whatsapp'
+               AND o.status IN ('pending', 'retry')
+               AND COALESCE(NULLIF(o.metadata->>'claim_count', '')::int, 0) < $6::int
+               AND COALESCE(o.metadata->>'message_kind', '') = 'listing_status_approved'
+               AND COALESCE(o.payload->>'text', '') LIKE '%🔗 http%'
+               AND RIGHT(regexp_replace(COALESCE(o.user_phone, ''), '\\D', '', 'g'), 9)
+                 = RIGHT(regexp_replace(COALESCE(q.user_phone, ''), '\\D', '', 'g'), 9)
+          )
+        )
         -- A one-time code that has run out is never handed over.
         AND NOT (
           (LOWER(COALESCE(q.metadata->>'kind', '')) = 'otp' OR LOWER(COALESCE(q.metadata->>'source', '')) = 'otp')
@@ -1229,6 +1336,7 @@ async function getWhatsappWebBridgeStatus() {
 
 module.exports = {
   letGoOfLiveNoticesNoLongerTrue,
+  letGoOfReviewNoticesNoLongerTrue,
   combineWaitingLiveNotices,
   combinedLiveNotice,
   wroteWithinDays,

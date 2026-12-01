@@ -849,10 +849,10 @@ async function refreshIfStale(db, { maxAgeMs = 120000, force = false } = {}) {
 const SOURCE_SHORT = Object.freeze({ whatsapp: 'WA', website_form: 'Web', property_finder: 'Finder', student: 'Student', ask_ai: 'AI' });
 
 /**
- * "• rent in Bweyogerere, sent to Francis Isabirye 7 days ago — they have not
- * written to makaug in 7 days, so nothing we send reaches them: call them or
- * send it to another agent". A removed agent, or one our messages wait for,
- * will not answer.
+ * "• rent in Bweyogerere, sent to <agent> 7 days ago — they have not written
+ * to makaug in 7 days, so nothing we send reaches them: call them or send it
+ * to another agent". A removed agent, or one our messages wait for, will not
+ * answer.
  */
 function staleReferralLine(row = {}, now = Date.now()) {
   const days = Math.max(2, Math.floor((now - new Date(row.sent_at).getTime()) / 86400000));
@@ -866,6 +866,111 @@ function staleReferralLine(row = {}, now = Date.now()) {
     return `${base} — they have not written to makaug in 7 days, so nothing we send reaches them: call them or send it to another agent`;
   }
   return base;
+}
+
+// What is waiting for somebody, in a word or two, for the morning report.
+const WAITING_KIND_WORDS = [
+  [/^listing_status_approved$/, 'live'],
+  [/^listing_status_pending$/, 'in review'],
+  [/^listing_/, 'listing update'],
+  [/^short_stay_request$/, 'booking request'],
+  [/^(agent_welcome|agent_how_to_post|agent_fee_link_on_approval|explainer_video_|lister_terms_cover)/, 'welcome'],
+  [/pay_link|fee_link/, 'payment link']
+];
+
+function waitingKindWord(kind = '') {
+  const found = WAITING_KIND_WORDS.find(([pattern]) => pattern.test(String(kind || '')));
+  return found ? found[1] : 'other';
+}
+
+function shortKampalaDay(value) {
+  return new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Kampala' });
+}
+
+/**
+ * "• <agent>: 19 waiting since 25 Nov (18 live, 1 in review) · last wrote
+ * 1 Nov". `person` is { name, waiting, since, kinds: { word: count }, lastWrote }.
+ */
+function waitingForAHelloLine(person = {}) {
+  const who = String(person.name || '').trim() || `Number ending ${String(person.tail || '').slice(-3)}`;
+  const kinds = Object.entries(person.kinds || {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([word, count]) => `${count} ${word}`)
+    .join(', ');
+  const wrote = person.lastWrote ? `last wrote ${shortKampalaDay(person.lastWrote)}` : 'has never written';
+  return `• ${who}: ${person.waiting} waiting since ${shortKampalaDay(person.since)}${kinds ? ` (${kinds})` : ''} · ${wrote}`;
+}
+
+/**
+ * Who has messages waiting because they have not written to makaug lately
+ * (1 Dec 2026, Arthur). An agent who has not said Hi for a month is not going
+ * to start because more piles up: somebody has to help, by ringing them or
+ * sending them the link to tap. Notices to staff and the Morning Brief are
+ * left out; they lapse after twelve hours anyway. Busiest first.
+ */
+async function waitingForAHello(db, { limit = 6 } = {}) {
+  const bridge = require('./whatsappWebBridgeService');
+  if (!bridge.onlyToPeopleWhoWrote()) return [];
+  const rows = await db.query(
+    `SELECT RIGHT(regexp_replace(COALESCE(q.user_phone, ''), '\\D', '', 'g'), 9) AS tail,
+            COALESCE(q.metadata->>'message_kind', '') AS kind,
+            MIN(q.user_phone) AS phone,
+            COUNT(*)::int AS waiting,
+            MIN(q.created_at) AS since
+       FROM outbound_message_queue q
+      WHERE q.channel = 'whatsapp'
+        AND q.status IN ('pending', 'retry')
+        AND COALESCE(q.metadata->>'delivery_mode', '') = 'web_bridge'
+        AND COALESCE(q.metadata->>'inbound_message_id', '') = ''
+        AND COALESCE(q.metadata->>'message_kind', '') !~ '^(agent_brief|lead_handoff_)|_notice$'
+        AND NOT ${bridge.hasWrittenSql('q')}
+      GROUP BY 1, 2
+      LIMIT 300`
+  ).then((r) => r.rows).catch(() => []);
+  const people = new Map();
+  for (const row of rows) {
+    const tail = String(row.tail || '');
+    if (tail.length < 9) continue;
+    const person = people.get(tail) || { tail, phone: row.phone, waiting: 0, since: row.since, kinds: {}, name: '', lastWrote: null };
+    person.waiting += Number(row.waiting) || 0;
+    if (new Date(row.since) < new Date(person.since)) person.since = row.since;
+    const word = waitingKindWord(row.kind);
+    person.kinds[word] = (person.kinds[word] || 0) + (Number(row.waiting) || 0);
+    people.set(tail, person);
+  }
+  const busiest = [...people.values()]
+    .sort((a, b) => b.waiting - a.waiting || new Date(a.since) - new Date(b.since))
+    .slice(0, Math.max(1, Number(limit) || 6));
+  if (!busiest.length) return [];
+  const tails = busiest.map((p) => p.tail);
+  const names = await db.query(
+    `SELECT RIGHT(regexp_replace(COALESCE(NULLIF(whatsapp, ''), phone, ''), '\\D', '', 'g'), 9) AS tail, full_name
+       FROM agents
+      WHERE removed_at IS NULL
+        AND RIGHT(regexp_replace(COALESCE(NULLIF(whatsapp, ''), phone, ''), '\\D', '', 'g'), 9) = ANY($1::text[])`,
+    [tails]
+  ).then((r) => r.rows).catch(() => []);
+  for (const row of names) {
+    const person = busiest.find((p) => p.tail === row.tail);
+    if (person && !person.name) person.name = String(row.full_name || '').trim();
+  }
+  // When they last wrote, at all: by the number as it is stored, so the index is used.
+  const forms = [...new Set(busiest.flatMap((p) => {
+    const digits = String(p.phone || '').replace(/\D/g, '');
+    return [p.phone, digits, `+${digits}`].filter(Boolean);
+  }))];
+  const wrote = await db.query(
+    `SELECT RIGHT(regexp_replace(user_phone, '\\D', '', 'g'), 9) AS tail, MAX(created_at) AS at
+       FROM whatsapp_messages
+      WHERE direction = 'inbound' AND message_type <> 'call' AND user_phone = ANY($1::text[])
+      GROUP BY 1`,
+    [forms]
+  ).then((r) => r.rows).catch(() => []);
+  for (const row of wrote) {
+    const person = busiest.find((p) => p.tail === row.tail);
+    if (person) person.lastWrote = row.at;
+  }
+  return busiest;
 }
 
 async function buildDailyReport(db) {
@@ -925,6 +1030,16 @@ async function buildDailyReport(db) {
   if (stale.length) {
     lines.push('', `No answer from the agent for more than 2 days — chase them or send the request to another agent:`);
     for (const row of stale) lines.push(staleReferralLine(row));
+  }
+  // 1 Dec 2026 (Arthur): somebody who does not say Hi needs a person to help.
+  const quiet = await waitingForAHello(db).catch(() => []);
+  if (quiet.length) {
+    const bridge = require('./whatsappWebBridgeService');
+    lines.push(
+      '',
+      `Waiting for a Hi — they have not written to makaug in ${bridge.wroteWithinDays()} days, so what we send them only waits. Ring them, or send them this link to tap and press send: ${require('./filmLinkService').helloLink()}`
+    );
+    for (const person of quiet) lines.push(waitingForAHelloLine(person));
   }
   // Money: what came in yesterday, what nobody has checked, who is behind.
   const moneyRow = await db.query(
@@ -1669,6 +1784,9 @@ module.exports = {
   buildClientMatchMessage,
   buildDailyReport,
   staleReferralLine,
+  waitingForAHello,
+  waitingForAHelloLine,
+  waitingKindWord,
   buildNudgeMessage,
   deskCsv,
   loadDesk,
