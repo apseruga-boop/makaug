@@ -18518,6 +18518,12 @@ async function findPropertiesByNaturalFilters(filters = {}) {
   const limitIdx = values.length;
   // From a floor the list opens at the floor; when the budget is what gave way, at the one nearest it.
   const priceFirst = floor > 0 || filters.cheapestFirst === true;
+  // "1 bedroom in kisaasi" (1 Dec 2026, 18:17 in Kampala) opened with a
+  // three-bedroom flat at USh 3M: a home with at least that many bedrooms is
+  // found, and they came newest first. The size asked for now comes first,
+  // then the next size up, among each of ours, listed with us and found online.
+  const bedsAsked = Number(filters.bedsMin) > 0 ? Math.min(20, Math.round(Number(filters.bedsMin))) : 0;
+  const sizeFirst = bedsAsked ? `ABS(COALESCE(p.bedrooms, ${bedsAsked}) - ${bedsAsked}), ` : '';
 
   const result = await db.query(
     `SELECT p.id, p.title, p.listing_type, p.district, p.area, p.price, p.price_period, p.bedrooms, p.bathrooms, p.property_type,
@@ -18533,7 +18539,7 @@ async function findPropertiesByNaturalFilters(filters = {}) {
        LIMIT 1
      ) img ON TRUE
      ${where}
-     ORDER BY ${priceFirst ? 'p.price ASC NULLS LAST, ' : ''}${searchOrderBySql('p')}
+     ORDER BY ${priceFirst ? 'p.price ASC NULLS LAST, ' : ''}${searchOrderBySql('p', 'created_at DESC', sizeFirst)}
      LIMIT $${limitIdx}`,
     values
   );
@@ -20737,6 +20743,8 @@ const PICK_TYPE_WORDS = [
 ];
 // "Okay", "I like it", "how can I see it": interest, not a new search.
 const PICK_INTEREST = /\b(?:ok(?:ay)?|fine|good|great|perfect|like|love|interested|want|take|book|view|visit|see|contact|call|number|available|works?|suits?)\b/;
+// Words that point at one of the properties sent, where a search only describes one.
+const PICK_POINTS_AT_ONE = /\b(?:the|that|this|it|its|one|ones|first|second|third|fourth|fifth|last|1st|2nd|3rd|4th|5th|number|option)\b|(?:^|\s)(?:no\.?|#)\s*\d/;
 const PICK_ORDINALS = [
   /\b(?:first|1st)\b|(?:^|\s)(?:number|no\.?|option|#)\s*1\b/,
   /\b(?:second|2nd)\b|(?:^|\s)(?:number|no\.?|option|#)\s*2\b/,
@@ -20822,6 +20830,20 @@ function pickShownListing(text = '', rows = []) {
     });
     if (!named.some(ours)) return null;
   }
+  // Every place the reply names, not only the first (1 Dec 2026, 18:16 in
+  // Kampala). "Studio apartment in Kulambiro or Kisaasi", after a list from
+  // Kulambiro and Ntinda, was taken as picking the one flat on it, and was
+  // answered with a one-bedroom in Ntinda at USh 1.8M and who had posted it.
+  // A place none of them is in makes it a new search.
+  const inTheList = (place) => list.some((row) => hasWord(key(`${row.area || ''} ${row.title || ''}`), key(place.name).trim()));
+  if (namedSearchPlaces(clean, 4).some((place) => !inTheList(place))) return null;
+  // A pick points at one of them, or says it wants it: "the studio", "that
+  // one", "the second", "the Kira room is okay". A kind of home and a place
+  // with nothing pointing is what a search looks like: "1 bedroom in kisaasi",
+  // after a list with one such flat on it, would be answered with who holds
+  // that flat, and its agent sent her number. With one property sent there is
+  // nothing to tell apart, and that is left as it was.
+  if (list.length > 1 && !PICK_POINTS_AT_ONE.test(clean) && !PICK_INTEREST.test(clean)) return null;
 
   // "2 bedroom house in Kira under 500k" is a search, even with Kira in the list.
   if (/\b(?:under|below|less than|not more than|budget|max(?:imum)?|looking for|search|find me)\b/.test(clean)) return null;
@@ -24131,7 +24153,11 @@ async function formatNoMatchOrFallbackReply({
           // "Just above" is said only of what is: not of three times the budget.
           : budgetUgx && fallback.relaxed.budget && !fallback.relaxed.extras && cheapest && cheapestMultiple < CLOSE_MATCH_BUDGET_TIMES
             ? `Meanwhile, here are the closest ${what} *${placeWords}*, just above your budget:`
-            : `Meanwhile, here are the closest ${what} *${placeWords}*:`
+            // The kind of home was let go too: "the closest studios" stood over
+            // two-bedroom flats and a five-bedroom house (1 Dec 2026, 18:16).
+            : fallback.relaxed.extras && (normalizeInput(filters.propertyType || '') || Number(filters.bedsMin) > 0)
+              ? `Meanwhile, here is what else I have${({ rent: ' to rent', sale: ' for sale' })[normalizedSearchType] || ''} *${placeWords}*:`
+              : `Meanwhile, here are the closest ${what} *${placeWords}*:`
     ],
     lg: [
       `Sirina exact match ekakasiddwa ya *${exactLabel}* mu *${locationLabel}* kati.`,
@@ -24242,7 +24268,10 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
     }
   };
 
-  // 1. The same thing, close by: nearest first.
+  const beds = Number(filters.bedsMin) > 0 ? Number(filters.bedsMin) : 0;
+  // 1. The same thing, close by: nearest first. Close in size as well as in
+  // place: a five-bedroom house at USh 3.5M came up as "close to" a search for
+  // one bedroom (1 Dec 2026), because a home with at least that many is found.
   await look('nearby', async () => {
     const point = await areaPointFor(area, deps);
     if (!point) return;
@@ -24250,7 +24279,8 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
     for (const miles of NEARBY_FALLBACK_MILES) {
       const near = await nearFinder(searchType, { lat: point.lat, lng: point.lng }, { ...filters, searchType, area: null, district: null }, miles);
       if (!near || near.usedNearestFallback || !near.rows?.length) continue;
-      take(near.rows.map((row) => ({ ...row, distance_label: `${formatDistance(row.distance_km)} from ${point.label}` })), 'nearby');
+      const sized = beds ? near.rows.filter((row) => !(Number(row.bedrooms) > beds + 1)) : near.rows;
+      take(sized.map((row) => ({ ...row, distance_label: `${formatDistance(row.distance_km)} from ${point.label}` })), 'nearby');
       if (room() <= 0) break;
     }
   });
@@ -24262,7 +24292,6 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   }
   // 3. The same place and kind, a bedroom or two smaller. Never another kind
   // of place: a two-bedroom flat is not close to a five-bedroom house.
-  const beds = Number(filters.bedsMin) > 0 ? Number(filters.bedsMin) : 0;
   for (let fewer = 1; fewer <= 2 && beds - fewer >= 1; fewer += 1) {
     await look('smaller', async () => take(await byFilters({ ...filters, searchType, bedsMin: beds - fewer }), 'smaller'));
   }
@@ -31537,6 +31566,7 @@ module.exports.__test = {
   agentCaptionStillWaitingForMedia,
   withAgentHeldReplies,
   pickShownListing,
+  PICK_POINTS_AT_ONE,
   handleShownListingPick,
   readJourneyQuestion,
   journeyPlace,
