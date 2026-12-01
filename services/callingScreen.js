@@ -35,6 +35,7 @@ const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
 
 const TZ = 'Africa/Kampala';
 const recallLib = require('./callingRecall');
+const SAY_HI_KIND = 'say_hi';
 // Re-call list per caller, cached for a minute so building the queue stays lean on the staff pool.
 const recallCache = new Map();
 async function recallDueFor(personKey, { now = new Date() } = {}) {
@@ -165,6 +166,7 @@ function eligibility(history = [], task = {}, { now = new Date(), tasks = [], re
   }
   const mine = done.filter((a) => a.task_key === task.key);
   const last = done[0];
+  if (task.queue_kind === SAY_HI_KIND) return sayHiEligibility(done, task, { now, today, recall });
   if (!last) return { ok: true, kind: 'fresh' };
   // Re-call loop: a yes from 24+ hours ago with no Hi since comes back, even if its follow-up date is later.
   if (recall && last.task_key === task.key && recallLib.RECALL_OUTCOMES.has(last.outcome)
@@ -199,6 +201,26 @@ function eligibility(history = [], task = {}, { now = new Date(), tasks = [], re
   const lastMine = mine[0];
   if (lastMine && addDays(kampalaDay(lastMine.wrapped_at || lastMine.shown_at), Number(cooldown)) > today) return { ok: false, why: 'cooldown' };
   return { ok: true, kind: lastMine ? 'retry' : 'fresh' };
+}
+
+/**
+ * "Ask to say Hi" tab: a yes (any task) from 24+ hours ago with no Hi since, or a callback booked
+ * from this tab. A no-answer waits 24 hours (above); three in a row park the number for 7 days.
+ */
+function sayHiEligibility(done, task, { now, today, recall }) {
+  const cfg = task.config || {};
+  const misses = [];
+  for (const a of done) { if (!isNoAnswer(a)) break; misses.push(a); }
+  if (misses.length >= Number(cfg.max_no_answer || 3)
+    && addDays(kampalaDay(misses[0].wrapped_at || misses[0].shown_at), Number(cfg.park_days || 7)) > today) return { ok: false, why: 'parked_no_answer' };
+  const lastReal = done.find((a) => !isNoAnswer(a));
+  if (!lastReal) return { ok: false, why: 'not_say_hi' };
+  if (recall && recallLib.RECALL_OUTCOMES.has(lastReal.outcome)
+    && now.getTime() - new Date(lastReal.wrapped_at || lastReal.shown_at).getTime() >= recallLib.RECALL_AFTER_MS) return { ok: true, kind: 'callback' };
+  if (lastReal.callback_at && lastReal.task_key === task.key) {
+    return new Date(lastReal.callback_at).getTime() <= now.getTime() + CALLBACK_EARLY_MIN * 60000 ? { ok: true, kind: 'callback' } : { ok: false, why: 'callback_later' };
+  }
+  return { ok: false, why: 'not_say_hi' };
 }
 
 // One-tap skip reasons. Stored as the label (plus a note for "Other").
@@ -600,11 +622,18 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
   for (const c of callbacks.filter((c) => c.task_key === task.key && (c.person_key === personKey || new Date(c.callback_at).getTime() < late)).sort((a, b) => (a.person_key === personKey ? 0 : 1) - (b.person_key === personKey ? 0 : 1) || new Date(a.callback_at) - new Date(b.callback_at))) {
     out.push({ phone: c.phone, phone_key: c.phone_key, full_name: c.full_name, source_kind: 'callback', source_label: `Callback set ${c.person_key === personKey ? 'by you' : `by ${c.person_key}`} (${c.outcome.replace(/_/g, ' ')})${c.next_step ? `: ${c.next_step}` : ''}`, reason: c.tx_summary || c.note || c.source_label || '', prospect_id: c.prospect_id, list_number_id: c.list_number_id, agent_id: c.agent_id, callback: true });
   }
-  // Re-call loop (Arthur, 1 Dec 2026): a yes with no Hi on WhatsApp comes back 24 hours after the call.
+  // "Ask to say Hi" tab (Arthur, 1 Dec 2026): everyone who said yes 24+ hours ago and has not said Hi
+  // on WhatsApp is called from that tab only, oldest yes first. Every other tab leaves them out,
+  // so nobody is counted twice and Get new agents stays new numbers and real callbacks.
   const recall = await recallDueFor(personKey).catch(() => []);
-  for (const r of recall.filter((x) => x.task_key === task.key)) {
-    out.push({ phone: r.phone, phone_key: r.phone_key, full_name: r.full_name, source_kind: 'callback', source_label: `${recallLib.RECALL_LABEL_PREFIX} said ${String(r.outcome).replace(/_/g, ' ')} ${kampalaDay(r.called_at)}, no Hi on WhatsApp yet · kindly ask them to send "Hi"`, reason: '', callback: true, recall: true });
+  const sayHiKeys = new Set(recall.map((r) => r.phone_key));
+  if (task.queue_kind === SAY_HI_KIND) {
+    for (const r of recall) {
+      out.push({ phone: r.phone, phone_key: r.phone_key, full_name: r.full_name, source_kind: 'callback', source_label: `${recallLib.RECALL_LABEL_PREFIX} said ${String(r.outcome).replace(/_/g, ' ')} ${kampalaDay(r.called_at)}, no Hi on WhatsApp yet · kindly ask them to send "Hi"`, reason: '', callback: true, recall: true });
+    }
+    return out.filter((c) => c.phone_key && c.phone_key.length === 9 && !sandbox.isTestKey(c.phone_key));
   }
+  for (let i = out.length - 1; i >= 0; i -= 1) if (sayHiKeys.has(out[i].phone_key)) out.splice(i, 1);
   // The caller's own numbers (added on the screen) go to them first, in the mode they chose.
   const own = await safeRows(
     `SELECT id, full_name, phone, phone_key, how_known, note FROM call_number_submissions
@@ -691,7 +720,7 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
     }
   }
   // TEST practice numbers never reach a real caller.
-  return out.filter((c) => c.phone_key && c.phone_key.length === 9 && !sandbox.isTestKey(c.phone_key));
+  return out.filter((c) => c.phone_key && c.phone_key.length === 9 && !sandbox.isTestKey(c.phone_key) && !sayHiKeys.has(c.phone_key));
 }
 
 /** A practice caller's queue: their own TEST callbacks first, then the TEST practice numbers. Never a real phone. */
@@ -884,6 +913,7 @@ async function nextNumber(sessionId, { now = new Date(), preferSubmission = '', 
 function emptyMessage(task) {
   if (task.queue_kind === 'new_agents') return 'No numbers left for this task. Ask your Companion for today\'s list, add your own numbers, or switch task.';
   if (task.queue_kind === 'payments') return 'Nobody left to chase for payment right now. Switch task.';
+  if (task.queue_kind === SAY_HI_KIND) return 'Everyone who said yes has said Hi, or is not due yet. Lovely work! Switch task.';
   return 'No agents to check in with right now. Switch task.';
 }
 
@@ -1592,6 +1622,24 @@ async function queueCounts(personKey, { now = new Date() } = {}) {
   return out;
 }
 
+/** The "Ask to say Hi" list for the tab: the same queue the calls come from, last 3 digits only. */
+async function sayHiList(personKey, { now = new Date() } = {}) {
+  const key = cleanKey(personKey);
+  const tasks = await loadTasks({ all: true });
+  const task = tasks.find((t) => t.queue_kind === SAY_HI_KIND && t.active !== false);
+  if (!key || !task) return { items: [], count: 0, aim: recallLib.recallDailyCap(), done_today: 0 };
+  const [queue, board] = await Promise.all([eligibleQueue(task, key, { now, tasks, limit: 400 }), recallDueFor(key, { now }).catch(() => [])]);
+  const yes = new Map(board.map((r) => [r.phone_key, r]));
+  const items = queue.map((c) => {
+    const b = yes.get(c.phone_key) || {};
+    return { name: c.full_name || b.full_name || '', phone_tail: maskPhoneLast3(c.phone), outcome: b.outcome || '', said_yes_at: b.called_at || null, kind: b.outcome ? 'said_yes' : 'callback' };
+  });
+  const done = await rows(
+    `SELECT COUNT(DISTINCT phone_key)::int AS n FROM call_attempts WHERE person_key = $1 AND status = 'done' AND task_key = $2 AND COALESCE(wrapped_at, tapped_at, shown_at) >= $3::timestamptz`,
+    [key, task.key, recallLib.kampalaDayStart(now)]).catch(() => [{ n: 0 }]);
+  return { items, count: items.length, aim: recallLib.recallDailyCap(), done_today: Number((done[0] || {}).n || 0) };
+}
+
 const planner = () => require('./callingPlanner');
 
 /**
@@ -1934,6 +1982,7 @@ async function bootstrap({ userId = '', scope = '', isKing = false } = {}) {
     name_needed_outcomes: [...rules.FOLLOW_UP_OUTCOMES],
     name_ask: callingNames.ASK,
     coach: scripts.COACH,
+    say_hi: scripts.SAY_HI,
     scope: isKing ? 'king' : (scope || 'staff'),
     flag_labels: FLAG_LABELS
   };
@@ -1973,6 +2022,8 @@ module.exports = {
   bestTimeFrom,
   moneyToday,
   queueCounts,
+  sayHiList,
+  _rawCandidates: rawCandidates,
   freshLeft,
   DEFAULT_TARGETS,
   FLAG_LABELS,
