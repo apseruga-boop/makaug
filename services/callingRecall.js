@@ -18,6 +18,31 @@ const db = require('../config/database');
 const RECALL_OUTCOMES = Object.freeze(new Set(['interested', 'will_list', 'promised', 'signed_up']));
 const RECALL_AFTER_MS = 24 * 3600 * 1000;
 const RECALL_WINDOW_DAYS = 14;
+// Arthur, 1 Dec 2026 06:19 UK: "Cap re-calls at 50 a day, oldest yes first". The rest roll over.
+// A day is a Kampala day. Re-calls already made today (calls started from a "Re-call ·" card) use up the cap.
+const RECALL_LABEL_PREFIX = 'Re-call ·';
+function recallDailyCap(env = process.env) {
+  const n = parseInt(env.RECALL_DAILY_CAP, 10);
+  return Number.isFinite(n) && n >= 0 ? n : 50;
+}
+const kampalaDayStart = (now) => new Date(`${new Date(now.getTime() + 3 * 3600000).toISOString().slice(0, 10)}T00:00:00+03:00`);
+
+/** Pure: the oldest yes first, up to what is left of today's cap; the rest roll over. */
+function applyDailyCap(due, { cap = recallDailyCap(), doneToday = 0 } = {}) {
+  const slots = Math.max(0, cap - Math.max(0, Number(doneToday) || 0));
+  const sorted = [...due].sort((a, b) => new Date(a.called_at) - new Date(b.called_at));
+  return { due: sorted.slice(0, slots), rolled: sorted.slice(slots) };
+}
+
+async function recallsDoneToday(pk, now) {
+  const r = await db.query(
+    `SELECT COUNT(DISTINCT phone_key)::int AS n FROM call_attempts
+      WHERE person_key = $1 AND status = 'done' AND source_label LIKE $2
+        AND COALESCE(wrapped_at, tapped_at, shown_at) >= $3::timestamptz`,
+    [pk, `${RECALL_LABEL_PREFIX}%`, kampalaDayStart(now)]
+  );
+  return Number((r.rows[0] || {}).n || 0);
+}
 
 const last3 = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length >= 3 ? `•••${d.slice(-3)}` : ''; };
 
@@ -35,7 +60,7 @@ function recallDueAt(last, saidHi) {
  */
 async function recallBoard(personKey, { now = new Date() } = {}) {
   const pk = String(personKey || '').trim();
-  if (!pk) return { said_hi: [], waiting: [], due: [] };
+  if (!pk) return { said_hi: [], waiting: [], due: [], rolled_over: [], cap: recallDailyCap(), done_today: 0 };
   const latest = (await db.query(
     `WITH mine AS (
        SELECT DISTINCT phone_key FROM call_attempts
@@ -53,7 +78,7 @@ async function recallBoard(personKey, { now = new Date() } = {}) {
      ORDER BY l.at DESC LIMIT 300`,
     [pk, [...RECALL_OUTCOMES], now, RECALL_WINDOW_DAYS]
   )).rows || [];
-  if (!latest.length) return { said_hi: [], waiting: [], due: [] };
+  if (!latest.length) return { said_hi: [], waiting: [], due: [], rolled_over: [], cap: recallDailyCap(), done_today: 0 };
   const keys = latest.map((r) => r.phone_key);
   const since = new Date(Math.min(...latest.map((r) => new Date(r.at).getTime())));
   const hi = new Map();
@@ -78,6 +103,12 @@ async function recallBoard(personKey, { now = new Date() } = {}) {
     if (saidHi) out.said_hi.push(item); else out.waiting.push(item);
     if (item.due) out.due.push(item);
   }
+  out.cap = recallDailyCap();
+  out.done_today = out.due.length ? await recallsDoneToday(pk, now) : 0;
+  const capped = applyDailyCap(out.due, { cap: out.cap, doneToday: out.done_today });
+  for (const item of capped.rolled) { item.due = false; item.rolled_over = true; }
+  out.due = capped.due;
+  out.rolled_over = capped.rolled;
   return out;
 }
 
@@ -87,8 +118,8 @@ function publicBoard(board) {
   return {
     said_hi: board.said_hi.slice(0, 50).map(strip),
     waiting: board.waiting.slice(0, 50).map(strip),
-    counts: { said_hi: board.said_hi.length, waiting: board.waiting.length, due: board.due.length }
+    counts: { said_hi: board.said_hi.length, waiting: board.waiting.length, due: board.due.length, rolled_over: (board.rolled_over || []).length, cap: board.cap, done_today: board.done_today || 0 }
   };
 }
 
-module.exports = { RECALL_OUTCOMES, RECALL_AFTER_MS, RECALL_WINDOW_DAYS, recallDueAt, recallBoard, publicBoard };
+module.exports = { RECALL_LABEL_PREFIX, recallDailyCap, applyDailyCap, kampalaDayStart, RECALL_OUTCOMES, RECALL_AFTER_MS, RECALL_WINDOW_DAYS, recallDueAt, recallBoard, publicBoard };
