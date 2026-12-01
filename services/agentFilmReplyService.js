@@ -49,15 +49,35 @@ function normalise(text) {
 // "How does it work?", "I'm interested", "how much is it" — inside a short message too.
 const INTEREST_WORDS = /\b(?:INTERESTED|HOW MUCH|PRICE|COST|FEES?|HOW DOES IT WORK|HOW DO I (?:JOIN|REGISTER|START|SIGN UP|PAY)|SIGN ME UP|REGISTER ME|CALL ME|I WANT TO JOIN|I D LIKE TO JOIN|I WOULD LIKE TO JOIN|TELL ME MORE|MORE INFO(?:RMATION)?|JOIN)\b/;
 
+// "Ok", "Yes please": a yes to whatever was said last, with nothing of its own in it.
+const BARE_YES = /^(?:(?:HI|HELLO) )?(?:YES|YES PLEASE|YES I AM|YEAH|YEP|OK|OKAY|SURE)$/;
+
 function agentFilmAnswer(text = '') {
   const t = normalise(text);
   if (!t) return '';
   if (/^(?:STOP|UNSUBSCRIBE|NO|NOPE|NOT NOW)\b/.test(t)
     || /\b(?:NOT INTERESTED|NO THANKS|NO THANK YOU|WRONG NUMBER|REMOVE ME|DONT SEND|DO NOT SEND)\b/.test(t)) return 'no';
   if (t.length <= 40 && /^(?:(?:HI|HELLO) )?(?:YES |OK |OKAY )?(?:I AM |IM |I M )?(?:AN )?AGENTS?(?: PLEASE| PLS| YES| HERE| THANKS| THANK YOU)?$/.test(t)) return 'agent';
-  if (t.length <= 60 && /^(?:(?:HI|HELLO) )?(?:YES|YES PLEASE|YES I AM|YEAH|YEP|OK|OKAY|SURE)$/.test(t)) return 'interested';
+  if (t.length <= 60 && BARE_YES.test(t)) return 'interested';
   if (t.length <= 160 && INTEREST_WORDS.test(t)) return 'interested';
   return 'other';
+}
+
+/**
+ * A reply that says nothing about joining by itself: a bare "Ok" or "Yes",
+ * or talk. It answers the last thing said to them, and when a person on our
+ * team said it, it is that person's to answer (1 Dec 2026). "AGENT", "how
+ * much is it" and "I want to join" say what they mean and are never this.
+ */
+function answersWhateverCameLast(text = '') {
+  const t = normalise(text);
+  if (!t) return false;
+  const answer = agentFilmAnswer(text);
+  if (answer === 'other') return true;
+  // A bare "No" is as much an answer to "did the photos reach you?" as "Ok" is.
+  // STOP, "not interested" and "wrong number" are said to us, and are heard.
+  if (answer === 'no') return /^(?:NO|NOPE|NOT NOW|NOT YET)$/.test(t);
+  return answer === 'interested' && t.length <= 60 && BARE_YES.test(t);
 }
 
 /**
@@ -118,9 +138,12 @@ function agentInterestNotice({
 } = {}) {
   const number = digitsOf(digits);
   const who = clean(name, 80);
-  const filmLine = film
-    ? `Got the agent film${film.at ? ` on ${kampalaDay(film.at)}` : ''}${film.by ? ` from ${clean(film.by, 40)}` : ''}.`
-    : '';
+  // 1 Dec 2026: "Got the agent film on 1 Dec, 8:49" about somebody no film had
+  // gone to. 8:49 was when Ronald rang them and logged Interested.
+  const filmLine = !film ? ''
+    : film.viaCall
+      ? `${clean(film.by, 40) || 'Our team'} called them${film.at ? ` on ${kampalaDay(film.at)}` : ''} and logged Interested.`
+      : `Got the agent film${film.at ? ` on ${kampalaDay(film.at)}` : ''}${film.by ? ` from ${clean(film.by, 40)}` : ''}.`;
   const feeText = `UGX ${Number(fee || 50000).toLocaleString('en-US')} a month`;
   const head = [
     replyOnly ? '📩 *Agent prospect replied to the film*' : '🧑‍💼 *Agent wants to join makaug — please call*',
@@ -368,6 +391,7 @@ function prospectNote({ digits = '', name = '', said = '', kind = '', interested
 module.exports = {
   ARTHUR_WHATSAPP,
   agentFilmAnswer,
+  answersWhateverCameLast,
   agentJoinAlertRecipients,
   agentInterestNotice,
   joinOrFindPrompt,

@@ -312,7 +312,8 @@ async function notifyWalkthroughReady(db, job = {}, { now = new Date() } = {}) {
   await require('./leadDeskService').sendToTeam(
     db,
     `🎬 *Walkthrough approved — ${clean(development.name, 120)}.* ${firstName(agent.full_name) || 'The agent'} has been sent the link${waits ? `; it goes when they next write (nothing from them in the last ${require('./whatsappWebBridgeService').wroteWithinDays()} days)` : ''}.`,
-    'off_plan_walkthrough_ready'
+    // Its own kind: the agent's link waits the week for them, this note does not (whatsappWebBridgeService.lapsesSoonSql).
+    'off_plan_walkthrough_ready_team'
   ).catch(() => null);
   return { sent: ['queued', 'sent', 'simulated'].includes(String(delivery?.status)), delivery, waits, body };
 }

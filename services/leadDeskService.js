@@ -875,6 +875,10 @@ const WAITING_KIND_WORDS = [
   [/^listing_/, 'listing update'],
   [/^short_stay_request$/, 'booking request'],
   [/^(agent_welcome|agent_how_to_post|agent_fee_link_on_approval|explainer_video_|lister_terms_cover)/, 'welcome'],
+  // An agent taken off for not paying: the kind note with their payment link.
+  [/agent_billing_rejoin$/, 'rejoin note'],
+  [/agent_billing_(?:welcome_back|paid|reinstated)$|pay_link_paid$/, 'payment receipt'],
+  [/off_plan_walkthrough_ready$/, 'walkthrough link'],
   [/pay_link|fee_link/, 'payment link']
 ];
 
@@ -898,7 +902,8 @@ function waitingForAHelloLine(person = {}) {
     .map(([word, count]) => `${count} ${word}`)
     .join(', ');
   const wrote = person.lastWrote ? `last wrote ${shortKampalaDay(person.lastWrote)}` : 'has never written';
-  return `• ${who}: ${person.waiting} waiting since ${shortKampalaDay(person.since)}${kinds ? ` (${kinds})` : ''} · ${wrote}`;
+  // Taken off makaug, with the note about coming back still waiting for them.
+  return `• ${who}${person.removed ? ' (no longer an agent)' : ''}: ${person.waiting} waiting since ${shortKampalaDay(person.since)}${kinds ? ` (${kinds})` : ''} · ${wrote}`;
 }
 
 /**
@@ -907,6 +912,9 @@ function waitingForAHelloLine(person = {}) {
  * to start because more piles up: somebody has to help, by ringing them or
  * sending them the link to tap. Notices to staff and the Morning Brief are
  * left out; they lapse after twelve hours anyway. Busiest first.
+ *
+ * The same afternoon: an agent taken off for not paying, with their rejoin
+ * note waiting, is one of them. Their name comes from their old profile.
  */
 async function waitingForAHello(db, { limit = 6 } = {}) {
   const bridge = require('./whatsappWebBridgeService');
@@ -922,7 +930,7 @@ async function waitingForAHello(db, { limit = 6 } = {}) {
         AND q.status IN ('pending', 'retry')
         AND COALESCE(q.metadata->>'delivery_mode', '') = 'web_bridge'
         AND COALESCE(q.metadata->>'inbound_message_id', '') = ''
-        AND COALESCE(q.metadata->>'message_kind', '') !~ '^(agent_brief|lead_handoff_)|_notice$'
+        AND NOT ${bridge.lapsesSoonSql('q')}
         AND NOT ${bridge.hasWrittenSql('q')}
       GROUP BY 1, 2
       LIMIT 300`
@@ -943,16 +951,21 @@ async function waitingForAHello(db, { limit = 6 } = {}) {
     .slice(0, Math.max(1, Number(limit) || 6));
   if (!busiest.length) return [];
   const tails = busiest.map((p) => p.tail);
+  // An agent we took off is still a name: the profile they have now first.
   const names = await db.query(
-    `SELECT RIGHT(regexp_replace(COALESCE(NULLIF(whatsapp, ''), phone, ''), '\\D', '', 'g'), 9) AS tail, full_name
+    `SELECT RIGHT(regexp_replace(COALESCE(NULLIF(whatsapp, ''), phone, ''), '\\D', '', 'g'), 9) AS tail, full_name,
+            (removed_at IS NOT NULL) AS removed
        FROM agents
-      WHERE removed_at IS NULL
-        AND RIGHT(regexp_replace(COALESCE(NULLIF(whatsapp, ''), phone, ''), '\\D', '', 'g'), 9) = ANY($1::text[])`,
+      WHERE RIGHT(regexp_replace(COALESCE(NULLIF(whatsapp, ''), phone, ''), '\\D', '', 'g'), 9) = ANY($1::text[])
+      ORDER BY (removed_at IS NULL) DESC, created_at DESC`,
     [tails]
   ).then((r) => r.rows).catch(() => []);
   for (const row of names) {
     const person = busiest.find((p) => p.tail === row.tail);
-    if (person && !person.name) person.name = String(row.full_name || '').trim();
+    if (person && !person.name) {
+      person.name = String(row.full_name || '').trim();
+      person.removed = row.removed === true;
+    }
   }
   // When they last wrote, at all: by the number as it is stored, so the index is used.
   const forms = [...new Set(busiest.flatMap((p) => {

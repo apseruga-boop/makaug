@@ -97,7 +97,8 @@ test('what is waiting is not failed: it stays in the queue, and what nobody come
     assert.match(sweep, /"failure_class":"never_wrote"/);
     assert.match(sweep, /q\.status IN \('pending', 'retry'\)/);
     // A notice to staff, a Morning Brief, "sorry we missed your call": twelve hours. A welcome: seven days.
-    assert.match(sweep, /'\^\(agent_brief\|lead_handoff_\)\|_notice\$'\s+OR LOWER\(COALESCE\(q\.metadata->>'source', ''\)\) = 'whatsapp_missed_call'\s+THEN INTERVAL '12 hours' ELSE INTERVAL '7 days' END/);
+    // So is what comes through the same sender and is theirs to keep, the note to an agent we took off first (1 Dec 2026).
+    assert.match(sweep, /'\^\(agent_brief\|lead_handoff_\)\|_notice\$' AND COALESCE\(q\.metadata->>'message_kind', ''\) NOT IN \('lead_handoff_agent_billing_rejoin', [^)]+\)\)\s+OR LOWER\(COALESCE\(q\.metadata->>'source', ''\)\) = 'whatsapp_missed_call'\)\s+THEN INTERVAL '12 hours' ELSE INTERVAL '7 days' END/);
     assert.match(sweep, /AND NOT \(\s+EXISTS \(\s+SELECT 1 FROM whatsapp_messages m/, 'never anything for somebody who has written');
     // Once a minute at most: it runs beside every hand-over.
     assert.strictEqual(await bridge.letGoOfWhatNobodyCameFor(), 0);

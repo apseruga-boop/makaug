@@ -883,6 +883,7 @@ async function setNumberPaused(phone, paused, { by = '', note = '' } = {}) {
 let lastWaitingSweepAt = 0;
 let lastNoLongerLiveSweepAt = 0;
 let lastNoLongerInReviewSweepAt = 0;
+let lastNoLongerRemovedSweepAt = 0;
 let lastCombineLiveSweepAt = 0;
 
 /**
@@ -1089,11 +1090,43 @@ async function letGoOfLiveNoticesNoLongerTrue({ force = false } = {}) {
 }
 
 /**
+ * What comes through the lead-handoff sender and is still theirs a week
+ * later. 1 Dec 2026: thirteen agents taken off for not paying, none of whom
+ * had written in a week, each had a kind note with their payment link waiting
+ * for their next message, and staff were told "it goes the moment they do".
+ * Every one was let go twelve hours later with the team's notices, because
+ * the note is sent the way a lead is. So was a receipt, a welcome back, or
+ * the link to a walkthrough we had made for them.
+ */
+const WAITS_THE_WEEK_KINDS = Object.freeze([
+  'lead_handoff_agent_billing_rejoin',
+  'lead_handoff_agent_billing_welcome_back',
+  'lead_handoff_agent_billing_paid',
+  'lead_handoff_agent_billing_reinstated',
+  'lead_handoff_pay_link_paid',
+  'lead_handoff_off_plan_walkthrough_ready'
+]);
+
+/**
+ * True for what is let go after twelve hours: a notice to staff, a lead for an
+ * agent, a Morning Brief or "sorry we missed your call" is no use the next
+ * day. Everything else waits the week. One rule, for the sweep and for the
+ * morning report's "Waiting for a Hi" (leadDeskService.waitingForAHello).
+ */
+function lapsesSoonSql(q = 'q') {
+  const kind = `COALESCE(${q}.metadata->>'message_kind', '')`;
+  const kept = WAITS_THE_WEEK_KINDS.map((name) => `'${name}'`).join(', ');
+  return `((${kind} ~ '^(agent_brief|lead_handoff_)|_notice$' AND ${kind} NOT IN (${kept}))
+            OR LOWER(COALESCE(${q}.metadata->>'source', '')) = 'whatsapp_missed_call')`;
+}
+
+/**
  * What is waiting for somebody who has not written lately does not wait for
  * ever. A notice to staff, a Morning Brief or "sorry we missed your call" is
  * no use the next day and is let go after twelve hours, so a member of staff
  * who writes after a quiet week is not sent a pile of old notices at once;
- * everything else (a welcome, "your property is live") after seven days.
+ * everything else (a welcome, "your property is live", the note to an agent
+ * we have taken off) after seven days.
  * Looked at once a minute at most, and only while the rule is on.
  */
 async function letGoOfWhatNobodyCameFor({ force = false } = {}) {
@@ -1111,11 +1144,44 @@ async function letGoOfWhatNobodyCameFor({ force = false } = {}) {
           AND q.status IN ('pending', 'retry')
           AND COALESCE(q.metadata->>'delivery_mode', '') = 'web_bridge'
           AND q.next_attempt_at < NOW() - (
-            CASE WHEN COALESCE(q.metadata->>'message_kind', '') ~ '^(agent_brief|lead_handoff_)|_notice$'
-                   OR LOWER(COALESCE(q.metadata->>'source', '')) = 'whatsapp_missed_call'
+            CASE WHEN ${lapsesSoonSql('q')}
               THEN INTERVAL '12 hours' ELSE INTERVAL '7 days' END
           )
           AND NOT ${hasWrittenSql('q')}`
+    );
+    return result.rowCount || 0;
+  } catch (_error) {
+    return 0;
+  }
+}
+
+/**
+ * The note to an agent we took off ("to rejoin, pay here") is dropped once
+ * they are back, so somebody who paid over the phone and then writes is not
+ * told their listings are down next to "welcome back". By the number, since
+ * that is all the note carries.
+ */
+async function letGoOfRejoinNotesNoLongerTrue({ force = false } = {}) {
+  if (!force && Date.now() - lastNoLongerRemovedSweepAt < 60000) return 0;
+  lastNoLongerRemovedSweepAt = Date.now();
+  const tail = (column) => `RIGHT(regexp_replace(COALESCE(${column}, ''), '\\D', '', 'g'), 9)`;
+  try {
+    const result = await db.query(
+      `UPDATE outbound_message_queue
+          SET status = 'failed',
+              last_error = 'Not sent: they are back on makaug.',
+              metadata = COALESCE(metadata, '{}'::jsonb) || '{"failure_class":"agent_no_longer_removed","retry_suppressed":true}'::jsonb,
+              updated_at = NOW()
+        WHERE channel = 'whatsapp'
+          AND status IN ('pending', 'retry')
+          AND NOT (status = 'retry' AND next_attempt_at > NOW())
+          AND COALESCE(metadata->>'message_kind', '') = 'lead_handoff_agent_billing_rejoin'
+          AND LENGTH(${tail('outbound_message_queue.user_phone')}) = 9
+          AND NOT EXISTS (
+            SELECT 1 FROM agents a
+             WHERE a.removed_at IS NOT NULL
+               AND ${tail('outbound_message_queue.user_phone')} IN (${tail('a.whatsapp')}, ${tail('a.phone')})
+          )`
     );
     return result.rowCount || 0;
   } catch (_error) {
@@ -1154,6 +1220,7 @@ async function claimWhatsappWebBridgeMessages({ clientId, limit = 10, recipient 
   if (await bridgeSessionCannotSend(normalizedClientId)) return [];
   await letGoOfLiveNoticesNoLongerTrue();
   await letGoOfReviewNoticesNoLongerTrue();
+  await letGoOfRejoinNotesNoLongerTrue();
   await combineWaitingLiveNotices();
   const recipientDigits = String(recipient || '').replace(/\D/g, '');
   const normalizedAllowedSources = (Array.isArray(allowedSources) ? allowedSources : String(allowedSources || '').split(','))
@@ -1354,6 +1421,9 @@ module.exports = {
   hasWrittenSql,
   hasWrittenToUs,
   letGoOfWhatNobodyCameFor,
+  letGoOfRejoinNotesNoLongerTrue,
+  lapsesSoonSql,
+  WAITS_THE_WEEK_KINDS,
   withoutTheCode,
   carriesACode,
   whatsappSessionNeedsLinking,

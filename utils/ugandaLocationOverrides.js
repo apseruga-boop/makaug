@@ -182,8 +182,11 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     // 104102 Busiika Town Council). Missing from the generated gazetteer, so a
     // typed area did not stick and Find snapped to Gayaza (Wakiso). No
     // coordinates are recorded until a cited point (e.g. OSM) is added.
+    // 1 Dec 2026: an agent's plot "located at Busika town council" was asked
+    // "Luwero or Kyankwanzi?". Spelt with one i it is a village in each; the
+    // town council is this one.
     name: 'Busiika', district: 'Luwero', town: 'Busiika', level: 'area',
-    aliases: ['Busiika', 'Busiika Town', 'Busiika Town Council', 'Busiika TC'],
+    aliases: ['Busiika', 'Busiika Town', 'Busiika Town Council', 'Busiika TC', 'Busika Town', 'Busika Town Council', 'Busika TC'],
     source: 'ubos_nphc_2024_census_dashboard_subcounty_104102'
   },
   {
