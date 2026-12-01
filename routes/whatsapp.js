@@ -18154,6 +18154,65 @@ function roadPlacesLine(filters = {}) {
   return `Along ${filters.road.name} I look in ${shown.join(', ')} and the places in between.\n\n`;
 }
 
+// Asked under a list that has homes to rent and to buy on it. A long list is
+// narrowed; after one or two there is nothing to narrow, and more is looked for.
+const RENT_OR_BUY_AFTER_LIST = 'To *rent* or to *buy*? Tell me, with your budget, and I will narrow it down.';
+const RENT_OR_BUY_AFTER_A_FEW = 'To *rent* or to *buy*? Tell me, with your budget, and I will look for more for you.';
+const RENT_OR_BUY_CLOSINGS = [RENT_OR_BUY_AFTER_LIST, RENT_OR_BUY_AFTER_A_FEW];
+
+/**
+ * A home search that names the place but not whether to rent or to buy (1 Dec
+ * 2026, the owner): "Someone says, 'I'm looking for a house in Masaka.' You
+ * just give him a house from Masaka", ours from makaug agents and then what we
+ * found online. Until then they were asked "rent or buy? and your budget?" and
+ * shown nothing. What is live there is now shown at once, each line saying
+ * whether it is to rent or for sale, and the question comes under the list.
+ * Returns the reply, or '' when nothing is live there: then the question is
+ * still asked first, because its answer says what to ask the team for.
+ */
+async function homesShownBeforeAsking({ phone, lang = 'en', filters = {}, text = '' } = {}) {
+  const rows = await findPropertiesByNaturalFilters(filters);
+  if (!rows.length) return '';
+  await patchSessionData(phone, { pending_search_filters: null, search_type: 'any', rent_or_buy_under_list_at: new Date().toISOString() });
+  await logPropertySearchRequest({
+    userPhone: phone,
+    searchType: 'any',
+    filters,
+    queryText: text,
+    location: null,
+    resultRows: rows,
+    usedNearestFallback: false
+  });
+  const list = await searchResultsMessage({
+    lang,
+    rows,
+    filters,
+    location: searchPlaceLabel(filters) || filters.area,
+    searchType: 'any',
+    linkArea: searchLinkArea(filters)
+  });
+  return `${list}\n\n${rows.length >= 4 ? RENT_OR_BUY_AFTER_LIST : RENT_OR_BUY_AFTER_A_FEW}`;
+}
+
+/**
+ * The answer to a home search that names the place but not whether to rent or
+ * to buy: what is live there with the question under it or, with nothing live
+ * there, the question, and the search kept until it is answered.
+ */
+async function showOrAskRentOrBuy({ phone, lang = 'en', filters = {}, text = '', saidSoFar = '' } = {}) {
+  const shownFirst = await homesShownBeforeAsking({ phone, lang, filters, text }).catch((error) => {
+    logger.warn('Homes before the rent-or-buy question failed; asking first:', error.message || String(error));
+    return '';
+  });
+  if (shownFirst) return { message: shownFirst, nextStep: 'main_menu' };
+  await patchSessionData(phone, {
+    search_type: 'any',
+    pending_search_filters: { ...filters, rentOrBuyAsked: true },
+    natural_query_text: saidSoFar || text
+  });
+  return { message: rentOrBuyQuestion(filters), nextStep: 'search_area' };
+}
+
 function rentOrBuyQuestion(filters = {}) {
   const home = normalizeInput(filters.propertyType || '').toLowerCase();
   const beds = Number(filters.bedsMin) > 0 ? `${Number(filters.bedsMin)}-bedroom ` : '';
@@ -20539,6 +20598,15 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
   const shown = Math.min(Number(sessionData.last_results_shown) || 0, ids.length);
 
   const meant = listNumberMeant(clean, shown);
+  // "Both", to "to rent or to buy?" under a list that already has both on it.
+  const askedRentOrBuyAt = Date.parse(sessionData.rent_or_buy_under_list_at || '');
+  if (fresh && Number.isFinite(askedRentOrBuyAt) && Date.now() - askedRentOrBuyAt <= RESULTS_PICK_MINUTES * 60000
+    && /^(?:both|either|any|anyone|any one|any of them|whichever|all|it doesn'?t matter|doesn'?t matter|does not matter|i don'?t mind|dont mind|no matter)$/.test(clean)) {
+    return {
+      message: 'That list has both: each one says whether it is to rent or for sale. Tell me your budget, or how many bedrooms, and I will narrow it down.',
+      nextStep: 'main_menu'
+    };
+  }
   // "Another one" (1 Dec 2026) was not MORE, and got the main menu.
   const wantsMore = /^(?:(?:show|send|give)(?: me)? (?:more|others|other ones|another(?: one)?)(?: please)?|(?:see|any) more(?: please)?|more(?: please| options| rooms| houses| places| ones)?|next(?: one| please)?|others|other (?:options|ones?)|another(?: one| option| room| house| place)?(?: please)?|any other(?: one| ones| options?)?|anything else|zaidi|ebirala|endala)$/.test(clean);
   const wantsContact = /^(?:contact|contacts|call|call them|number|phone|phone number|their number|owner'?s? number|agent'?s? number|i want (?:it|this|this one|that one)|interested|i'?m interested|i am interested|book|book (?:it|a viewing|viewing)|viewing|view it|visit|how do i (?:get|see) it)$/.test(clean);
@@ -21096,6 +21164,10 @@ async function withAgentsOnTheList(text = '') {
     if (agents.length >= AGENTS_UNDER_A_LIST) break;
   }
   if (!agents.length) return clean;
+  // The question under a list stays the last thing on it: the agents go above it.
+  const asked = RENT_OR_BUY_CLOSINGS.find((line) => clean.endsWith(`\n\n${line}`));
+  const closing = asked ? `\n\n${asked}` : '';
+  const body = closing ? clean.slice(0, -closing.length) : clean;
   const host = HOME_URL.replace(/\/+$/, '').replace(/^https?:\/\//i, '');
   const shortLinks = require('../services/agentShortLink');
   const lines = ['', AGENTS_ON_THE_LIST_TITLE];
@@ -21107,7 +21179,7 @@ async function withAgentsOnTheList(text = '') {
     const name = cleanAgentDisplayName(agent.agent_name);
     if (name) lines.push(`${name} — ${host}${path || `/agents/${agent.agent_id}`}`);
   }
-  return lines.length > 2 ? `${clean}\n${lines.join('\n')}` : clean;
+  return lines.length > 2 ? `${body}\n${lines.join('\n')}${closing}` : clean;
 }
 async function queueWhatsappWebBridgeAutoReply({
   phone,
@@ -27332,12 +27404,9 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
         'search_area'
       );
     } else if (asksRentOrBuyFirst(naturalFilters)) {
-      await patchSessionData(phone, {
-        search_type: 'any',
-        pending_search_filters: { ...naturalFilters, rentOrBuyAsked: true },
-        natural_query_text: cleanBody
-      });
-      return respond(rentOrBuyQuestion(naturalFilters), 'search_area');
+      // What is live there first, then the question (1 Dec 2026).
+      const first = await showOrAskRentOrBuy({ phone, lang, filters: naturalFilters, text: cleanBody });
+      return respond(first.message, first.nextStep);
     } else {
       const rows = await findPropertiesByNaturalFilters(naturalFilters);
       await logPropertySearchRequest({
@@ -28146,14 +28215,11 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
         });
         return respond(locationBlockReply, 'search_area');
       }
-      // Renting or buying, asked once before a home search that does not say (23 Nov 2026).
+      // Renting or buying, asked once for a home search that does not say (23 Nov
+      // 2026): since 1 Dec 2026 under what is live there, when anything is.
       if (asksRentOrBuyFirst(naturalFilters)) {
-        await patchSessionData(phone, {
-          search_type: 'any',
-          pending_search_filters: { ...naturalFilters, rentOrBuyAsked: true },
-          natural_query_text: searchSaidSoFar(pendingFilters ? sessionData.natural_query_text : '', cleanBody)
-        });
-        return respond(rentOrBuyQuestion(naturalFilters), 'search_area');
+        const first = await showOrAskRentOrBuy({ phone, lang, filters: naturalFilters, text: cleanBody, saidSoFar: searchSaidSoFar(pendingFilters ? sessionData.natural_query_text : '', cleanBody) });
+        return respond(first.message, first.nextStep);
       }
       const rows = await findPropertiesByNaturalFilters(naturalFilters);
       await patchSessionData(phone, { pending_search_filters: null, search_type: naturalFilters.searchType || searchType || 'any' });
@@ -31659,6 +31725,10 @@ module.exports.__test = {
   AGENTS_ON_THE_LIST_TITLE,
   listNumberMeant,
   WHICH_ONE_PROMPT,
+  homesShownBeforeAsking,
+  showOrAskRentOrBuy,
+  RENT_OR_BUY_AFTER_LIST,
+  RENT_OR_BUY_AFTER_A_FEW,
   agentAdvertLabel,
   searchIsToRent,
   commercialSearchTenure,

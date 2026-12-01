@@ -133,8 +133,18 @@ function formatWhatsappPropertyPrice(row = {}) {
   else if (amount >= 1_000_000) amountText = compactNumber(amount, 1_000_000, 'M');
   else if (amount >= 1_000) amountText = compactNumber(amount, 1_000, 'K');
   else amountText = Math.round(amount).toLocaleString(ACTIVE_TENANT.dateLocale || 'en-UG');
-  const period = meaningfulWhatsappPeriod(row);
+  const period = meaningfulWhatsappPeriod(row) || pricedPerUnit(row);
   return `${ACTIVE_TENANT.currencyLabel} ${amountText}${period ? `/${period}` : ''}`;
+}
+
+/**
+ * Land priced by the acre, the decimal or the plot says so. "40 square miles
+ * for sale in Masaka" at UGX 6,000,000 an acre was shown as "USh 6M" (1 Dec
+ * 2026): the price of one acre, read as the price of the land.
+ */
+function pricedPerUnit(row = {}) {
+  const period = cleanText(row.price_period || row.period || '').toLowerCase();
+  return { acre: 'acre', per_acre: 'acre', decimal: 'decimal', per_decimal: 'decimal', plot: 'plot', per_plot: 'plot', hectare: 'hectare' }[period] || '';
 }
 
 function publicMediaUrl(value = '') {
@@ -361,7 +371,9 @@ function whatsappPriceWords(row = {}) {
     .replace(/\/night\b/i, ' a night')
     .replace(/\/(?:sem|semester)\b/i, ' a semester')
     .replace(/\/(?:yr|year)\b/i, ' a year')
-    .replace(/\/(?:wk|week)\b/i, ' a week');
+    .replace(/\/(?:wk|week)\b/i, ' a week')
+    .replace(/\/acre\b/i, ' an acre')
+    .replace(/\/(decimal|plot|hectare)\b/i, ' a $1');
 }
 
 /** "2-bed house for rent in Kira" → "2-bed house, Kira". Anything else as it is. */
@@ -471,6 +483,22 @@ function orderRowsForList(rows = [], limit = WHATSAPP_PROPERTY_SEARCH_PREVIEW_LI
   return [...bySource, ...close].slice(0, Math.max(1, Number(limit) || WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT));
 }
 
+/**
+ * "to rent" or "for sale", for a list that has both on it. A search that does
+ * not say which ("a house in Masaka") is shown what is live there, to rent and
+ * to buy together (the owner, 1 Dec 2026), and each line says which it is.
+ */
+function listingKindWords(row = {}) {
+  const type = normalizedListingType(row);
+  if (type === 'rent' || type === 'student') return 'to rent';
+  if (type === 'sale' || type === 'land') return 'for sale';
+  const tenure = cleanText(row.transaction_type).toLowerCase();
+  if (tenure === 'rent' || tenure === 'sale') return tenure === 'rent' ? 'to rent' : 'for sale';
+  const period = cleanText(row.price_period).toLowerCase();
+  if (/^(?:month|mo|monthly|week|wk|year|yr|night|semester|sem)$/.test(period)) return 'to rent';
+  return period === 'once' ? 'for sale' : '';
+}
+
 /** "1.2 km (0.7 mi) from Kyanja" → "1.2 km from Kyanja": one measure is enough on a list. */
 function shortDistance(label = '') {
   return cleanText(label).replace(/\s*\([^)]*\bmi\)/i, '');
@@ -481,8 +509,9 @@ function shortDistance(label = '') {
  * its number with what and where; the price (and how far, when it is not in
  * the place asked for); whose it is, and its link.
  */
-function resultLines(row = {}, number = 1, { homeUrl = DEFAULT_HOME_URL, sayOnline = false } = {}) {
+function resultLines(row = {}, number = 1, { homeUrl = DEFAULT_HOME_URL, sayOnline = false, sayKind = false } = {}) {
   const distance = shortDistance(row.distance_label);
+  const kind = sayKind ? listingKindWords(row) : '';
   const agent = listingAgentName(row);
   const whose = [
     agent ? `👔 ${agent}` : '',
@@ -492,7 +521,7 @@ function resultLines(row = {}, number = 1, { homeUrl = DEFAULT_HOME_URL, sayOnli
   ].filter(Boolean).join(' · ');
   return [
     `*${number}.* ${resultLabel(row)}`,
-    `    *${whatsappPriceWords(row)}*${distance ? ` · ${distance}` : ''}`,
+    `    *${whatsappPriceWords(row)}*${kind ? ` · ${kind}` : ''}${distance ? ` · ${distance}` : ''}`,
     `    ${whose}`
   ];
 }
@@ -508,12 +537,15 @@ function buildWhatsappResultsList(rows = [], {
   header = '',
   startAt = 1,
   browseUrl = '',
-  total = 0
+  total = 0,
+  sayKind = null
 } = {}) {
   const safeRows = (Array.isArray(rows) ? rows : []).filter(Boolean);
   const lines = [];
   if (header) lines.push(header);
   let number = startAt;
+  // To rent and for sale on one list, or a search that did not say which: each line says which.
+  if (sayKind === null) sayKind = new Set(safeRows.map((row) => listingKindWords(row)).filter(Boolean)).size > 1;
   const exact = safeRows.filter((row) => !row.close_match);
   const close = safeRows.filter((row) => row.close_match);
   for (const section of SOURCE_SECTIONS) {
@@ -521,14 +553,14 @@ function buildWhatsappResultsList(rows = [], {
     if (!mine.length) continue;
     lines.push('', section.title);
     for (const row of mine) {
-      lines.push(...resultLines(row, number, { homeUrl }));
+      lines.push(...resultLines(row, number, { homeUrl, sayKind }));
       number += 1;
     }
   }
   if (close.length) {
     lines.push('', CLOSE_MATCHES_TITLE);
     for (const row of close) {
-      lines.push(...resultLines(row, number, { homeUrl, sayOnline: true }));
+      lines.push(...resultLines(row, number, { homeUrl, sayOnline: true, sayKind }));
       number += 1;
     }
   }
@@ -562,7 +594,9 @@ function contactPromise(row = {}) {
  * them the person holding it. `others` are the other numbers they can pick.
  */
 function buildWhatsappPropertyPickCard(row = {}, { homeUrl = DEFAULT_HOME_URL } = {}) {
-  const location = [cleanText(row.area), cleanText(row.district)].filter(Boolean).join(', ') || ACTIVE_TENANT.countryName;
+  // "Masaka, Masaka" (1 Dec 2026): a town that is its district is said once.
+  const place = [cleanText(row.area), cleanText(row.district)].filter(Boolean);
+  const location = (place.length === 2 && place[0].toLowerCase() === place[1].toLowerCase() ? place.slice(0, 1) : place).join(', ') || ACTIVE_TENANT.countryName;
   const title = cleanWhatsappPropertyTitle(row);
   const homeLine = whatsappHomeTypeLine(row, title);
   const lines = [
@@ -614,7 +648,9 @@ function buildWhatsappPropertySearchReply(rows = [], {
     header,
     startAt: 1,
     browseUrl,
-    total: totalMatches
+    total: totalMatches,
+    // "A house in Masaka", to rent or to buy not said: every line says which it is.
+    sayKind: /^(?:any|all|)$/.test(cleanText(searchType).toLowerCase()) ? true : null
   });
 }
 
@@ -626,6 +662,7 @@ module.exports = {
   listingSourceTier,
   listSectionTier,
   listingAgentName,
+  listingKindWords,
   RESULTS_FOOTER,
   CLOSE_MATCHES_TITLE,
   SOURCE_SECTIONS,
