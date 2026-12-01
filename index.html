@@ -8761,6 +8761,7 @@
             <button type="button" data-staff-tools-tab="performance" onclick="setStaffToolsTab('performance')" class="shrink-0 px-4 py-2 rounded-xl text-sm font-bold bg-gray-100 text-gray-700">Staff Performance</button>
             <button type="button" data-staff-tools-tab="agents" onclick="setStaffToolsTab('agents')" class="shrink-0 px-4 py-2 rounded-xl text-sm font-bold bg-gray-100 text-gray-700">Agents</button>
             <button type="button" data-staff-tools-tab="public" onclick="setStaffToolsTab('public')" class="shrink-0 px-4 py-2 rounded-xl text-sm font-bold bg-gray-100 text-gray-700">Public</button>
+            <button type="button" data-staff-tools-tab="posters" onclick="setStaffToolsTab('posters')" class="shrink-0 px-4 py-2 rounded-xl text-sm font-bold bg-gray-100 text-gray-700">Posted on website</button>
             <button type="button" data-staff-tools-tab="live" onclick="setStaffToolsTab('live')" class="shrink-0 px-4 py-2 rounded-xl text-sm font-bold bg-gray-100 text-gray-700">Live &amp; Featured</button>
           </div>
           <div id="staff-people-panel" data-people-root="staff" data-staff-tools-panel="accounts">
@@ -8777,6 +8778,9 @@
           </div>
           <div data-staff-tools-panel="public" class="hidden">
             <div id="staff-public-manager" data-public-manager-root><p class="text-sm text-gray-500">Open Public to load paid direct listings.</p></div>
+          </div>
+          <div data-staff-tools-panel="posters" class="hidden">
+            <div id="staff-poster-roster" data-poster-roster-root><p class="text-sm text-gray-500">Open Posted on website to load everyone who has listed, by how they posted.</p></div>
           </div>
           <div data-staff-tools-panel="live" data-live-featured-root="staff" class="hidden space-y-5">
             <div>
@@ -9066,6 +9070,7 @@
             <button type="button" data-admin-tab-button="performance" onclick="setAdminWorkflowTab('performance')" class="admin-tab-btn shrink-0 px-4 py-2 rounded-xl text-sm font-bold">Staff Performance</button>
             <button type="button" data-admin-tab-button="agents" onclick="setAdminWorkflowTab('agents')" class="admin-tab-btn shrink-0 px-4 py-2 rounded-xl text-sm font-bold">Agents</button>
             <button type="button" data-admin-tab-button="public" onclick="setAdminWorkflowTab('public')" class="admin-tab-btn shrink-0 px-4 py-2 rounded-xl text-sm font-bold">Public</button>
+            <button type="button" data-admin-tab-button="posters" onclick="setAdminWorkflowTab('posters')" class="admin-tab-btn shrink-0 px-4 py-2 rounded-xl text-sm font-bold">Posted on website</button>
             <button type="button" data-admin-tab-button="field-agents" onclick="setAdminWorkflowTab('field-agents')" class="admin-tab-btn shrink-0 px-4 py-2 rounded-xl text-sm font-bold">Field Agent Control Centre</button>
             <button type="button" data-admin-tab-button="staff" onclick="setAdminWorkflowTab('staff')" class="admin-tab-btn shrink-0 px-4 py-2 rounded-xl text-sm font-bold">Staff Ops</button>
             <button type="button" data-admin-tab-button="whatsapp" onclick="setAdminWorkflowTab('whatsapp')" class="admin-tab-btn shrink-0 px-4 py-2 rounded-xl text-sm font-bold">WhatsApp Inbox</button>
@@ -9525,6 +9530,9 @@
         </div>
         <div id="admin-public-control" data-admin-tab-panel="public" class="admin-tab-panel bg-white border border-gray-200 rounded-2xl p-5">
           <div id="admin-public-manager"><p class="text-sm text-gray-500">Select Public to load paid direct listings.</p></div>
+        </div>
+        <div id="admin-posters-control" data-admin-tab-panel="posters" class="admin-tab-panel bg-white border border-gray-200 rounded-2xl p-5 hidden">
+          <div id="admin-poster-roster" data-poster-roster-root><p class="text-sm text-gray-500">Open Posted on website to load everyone who has listed, by how they posted.</p></div>
         </div>
         <div id="admin-field-agent-control" data-admin-tab-panel="field-agents" class="admin-tab-panel bg-white border border-blue-100 rounded-2xl p-5">
           <div class="flex items-center justify-between gap-3 flex-wrap mb-4">
@@ -11366,6 +11374,11 @@
             var teamLessonsScript = document.createElement("script");
             teamLessonsScript.src = "/assets/team-lessons.js?v=20261121-tl1";
             document.body.appendChild(teamLessonsScript);
+          }
+          if (document.getElementById("king-overview") || document.getElementById("staff-king-tools") || document.querySelector("[data-poster-roster-root]")) {
+            var posterRosterScript = document.createElement("script");
+            posterRosterScript.src = "/assets/king-posters.js?v=20261201-posters1";
+            document.body.appendChild(posterRosterScript);
           }
           // King's sidebar desk (Overview, Payments & MoMo, Removal requests, Staff).
           if (document.getElementById("king-overview")) {

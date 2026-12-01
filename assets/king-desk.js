@@ -38,7 +38,7 @@
     'v:staff': [['Staff & pay', 'k-staff', null], ['Commission, targets & logins', 'performance', 'staff'], ['Staff logins (advanced)', 'staff', null]],
     'v:hub': [['Messages, rules & videos', 'k-hub', null], ['Rejections & lessons', 'k-lessons', null]],
     'v:money': [['Payments & MoMo', 'k-payments', null], ['Owes us money', 'k-owes', null], ['Cash check & payment SMS proofs', 'performance', 'money'], ['Sales', 'revenue', null], ['Ad slots', 'revenue', 'ads']],
-    'v:agents': [['Agents', 'agents', null], ['Owners', 'public', null], ['Find a person', 'accounts', null]],
+    'v:agents': [['Agents', 'agents', null], ['Owners', 'public', null], ['Posted on website', 'posters', null], ['Find a person', 'accounts', null]],
     'v:leads': [['WhatsApp inbox', 'whatsapp', null], ['Lead desk & CRM', 'notifications', 'leads'], ['Find a person', 'accounts', null], ['Home seekers & consent', 'whatsapp', 'seekers']],
     'v:lists': [['Numbers & call-backs', 'performance', 'lists'], ['Outreach', 'outreach', null], ['Full calling desk', 'performance', null]],
     'v:harvest': [['YouTube & sources', 'youtube-sweep', null], ['Harvest tools & old review queue', 'review', 'legacy']],
@@ -231,6 +231,7 @@
     if (tab === 'k-payments') { loadPayments(); S.timer = setInterval(function () { if (!document.hidden) loadPayments(true); }, 30000); }
     if (tab === 'k-owes') { loadOwesMoney(); S.timer = setInterval(function () { if (!document.hidden) loadOwesMoney(true); }, 60000); }
     if (tab === 'k-removals') loadRemovals();
+    if (tab === 'posters' && typeof window.adminPosterRosterLoad === 'function') window.adminPosterRosterLoad();
     if (tab === 'whatsapp' && document.body.getAttribute('data-kd-part') === 'seekers' && typeof window.loadKingHomeSeekers === 'function') window.loadKingHomeSeekers();
     if (tab === 'review') { setReviewKind(S.reviewKind || 'found'); if (window.kingReview) window.kingReview.show(S.reviewKind); }
     else document.body.removeAttribute('data-kd-review');

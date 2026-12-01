@@ -2,6 +2,7 @@
 
 const { registerAgentIdFileRoutes, listIdFiles } = require('./adminAgentIdFiles');
 const { registerPublicListerRoutes } = require('./adminPublicListers');
+const { registerPosterRosterRoutes } = require('./adminPosterRoster');
 const { addPublicWebAgentDirectoryFilters } = require('../services/publicAgentEligibilityService');
 const { approvedAgentListingsCountSql } = require('../services/agentListingCount');
 const { pagination, paymentHistory, recordManagerPayment, publicListingUrl } = require('../services/adminManagerPaymentService');
@@ -279,6 +280,7 @@ function registerAgentManagerRoutes(router, deps) {
   const badId = (res, what = 'agent') => res.status(400).json({ ok: false, error: `Invalid ${what} id` });
   registerAgentIdFileRoutes(router, { db, writeAudit, actorOf, UUID_RE });
   registerPublicListerRoutes(router, { db, cleanText, adminActorId, onListingsChanged });
+  registerPosterRosterRoutes(router, { db, cleanText });
 
   function coerceBody(body) {
     if (typeof body === 'string') {

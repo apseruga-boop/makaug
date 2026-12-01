@@ -1075,6 +1075,23 @@ async function sendOwnerListingStatusNotifications({ listing = {}, status, reaso
     }
   }
 
+  // Website self-posts that are taken down stay on the King follow-up list
+  // with a draft (email / in-app). WhatsApp is proposed, never sent here.
+  const removedStatus = ['rejected', 'deleted', 'hidden'].includes(String(status || '').toLowerCase());
+  if (removedStatus) {
+    try {
+      const roster = require('./staffPosterRosterService');
+      if (roster.isWebsiteSelfPost(listing)) {
+        const db = require('../config/database');
+        result.follow_up_draft = await roster.recordRemovalFollowUpDraft(db, {
+          listing, status, reason
+        });
+      }
+    } catch (error) {
+      result.follow_up_draft = { skipped: 'draft_failed', error: error.message };
+    }
+  }
+
   // A private owner's listing is live: Arthur and Ronald hear that the link and
   // the payment link have gone (14 Nov 2026), so nobody has to wonder.
   if (String(status || '').toLowerCase() === 'approved' && !listing.agent_id && listing.lister_phone) {
