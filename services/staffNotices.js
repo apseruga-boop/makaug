@@ -50,6 +50,7 @@ function paceText(firstName, calls, cp) {
     if (!toDay) return `${hello} Well done! You've logged ${plural(n, 'call', 'calls')} today, the full ${PACE_DAILY_TARGET}. Thank you so much for all your hard work today, it really makes a difference!`;
     return `${hello} It's ${cp.label} and you've logged ${plural(n, 'call', 'calls')} so far today. Just ${toDay} more to reach ${PACE_DAILY_TARGET}. You're nearly there, you can do it! Thank you for all your effort today.`;
   }
+  if (!n) return `${hello} Quick ${cp.label} check-in: no calls logged yet today, and that's okay! The ${cp.label} mark is ${cp.target}, so let's get going now, one friendly call at a time. You've got this, we're cheering you on!`;
   if (!toMark) return `${hello} Well done! It's ${cp.label} and you've logged ${plural(n, 'call', 'calls')} so far today, right on track for the ${cp.target} mark. Just ${toDay} more to reach ${PACE_DAILY_TARGET} today. Keep it up, you're doing brilliantly!`;
   return `${hello} Quick ${cp.label} check-in: you've logged ${plural(n, 'call', 'calls')} so far today. The ${cp.label} mark is ${cp.target}, so just ${toMark} more to get there, and ${toDay} to reach ${PACE_DAILY_TARGET} today. You've got this, we're cheering you on!`;
 }
