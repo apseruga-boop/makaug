@@ -3256,6 +3256,292 @@
       background: #e0157f;
       color: #fff;
     }
+    /* In memory of Jose Chameleone: the tribute band, on every house banner
+       until Sat 5 Dec 2026 07:00 in Kampala (HOUSE_AD_TRIBUTE and
+       tributeBandMarkup in assets/makaug-app.js). His photograph fades into
+       the night on both sides, a candle burns beside it and does not go out,
+       and the words change every 4.5 seconds. The layout follows the band's
+       own width (a container query), so one band fits the home page, a
+       results column and a phone. Uganda's colours run down the left edge.
+       Nothing moves for visitors who ask for less motion. */
+    .mk-house-band--tribute {
+      container: mk-tribute / inline-size;
+      background:
+        radial-gradient(70% 150% at 36% 60%, rgba(255, 150, 60, .10) 0%, rgba(255, 150, 60, 0) 60%),
+        radial-gradient(120% 140% at 30% 50%, #17130f 0%, #0d0b0a 55%, #080808 100%);
+      border-color: rgba(232, 195, 106, .34);
+    }
+    .mk-house-band--tribute::before {
+      content: "";
+      position: absolute;
+      z-index: 4;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 15px;
+      background: linear-gradient(to right, #151515 0 5px, #fcdc04 5px 10px, #d90000 10px 15px);
+    }
+    .mk-house-band--tribute .mk-tribute {
+      position: absolute;
+      inset: 0 0 0 15px;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+    }
+    .mk-house-band--tribute .mk-tribute__photo {
+      position: relative;
+      inset: auto;
+      width: auto;
+      z-index: 0;
+      flex: 0 0 300px;
+      height: 100%;
+      overflow: hidden;
+      -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22%, #000 58%, transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0, #000 22%, #000 58%, transparent 100%);
+    }
+    .mk-house-band--tribute .mk-tribute__photo img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      object-fit: cover;
+      object-position: 42% 50%;
+      transform-origin: 38% 40%;
+      animation: mk-tribute-drift 24s ease-in-out infinite alternate;
+    }
+    .mk-house-band--tribute .mk-tribute__candle {
+      position: relative;
+      z-index: 1;
+      flex: 0 0 72px;
+      margin-left: -46px;
+      pointer-events: none;
+    }
+    .mk-house-band--tribute .mk-tribute__wax,
+    .mk-house-band--tribute .mk-tribute__wick,
+    .mk-house-band--tribute .mk-tribute__flame,
+    .mk-house-band--tribute .mk-tribute__halo,
+    .mk-house-band--tribute .mk-tribute__embers {
+      position: absolute;
+      left: 50%;
+    }
+    .mk-house-band--tribute .mk-tribute__wax {
+      bottom: 0;
+      width: 20px;
+      height: 66px;
+      margin-left: -10px;
+      border-radius: 5px 5px 2px 2px;
+      background: linear-gradient(90deg, #7e6841 0%, #e4d2a4 28%, #fbf3dc 50%, #d6c08f 74%, #74603b 100%);
+      box-shadow: inset 0 10px 12px -8px rgba(255, 190, 90, .85), 0 0 18px rgba(255, 170, 70, .18);
+    }
+    .mk-house-band--tribute .mk-tribute__wax::before {
+      content: "";
+      position: absolute;
+      top: -2px;
+      left: 2px;
+      width: 16px;
+      height: 5px;
+      border-radius: 50%;
+      background: #fff4d8;
+    }
+    .mk-house-band--tribute .mk-tribute__wick {
+      bottom: 64px;
+      width: 2px;
+      height: 9px;
+      margin-left: -1px;
+      border-radius: 1px;
+      background: #2b1d12;
+    }
+    .mk-house-band--tribute .mk-tribute__flame {
+      bottom: 70px;
+      width: 17px;
+      height: 40px;
+      margin-left: -8.5px;
+      border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
+      background: radial-gradient(ellipse at 50% 84%, #fffbe6 0%, #ffd97c 26%, #ff9f31 60%, rgba(238, 100, 16, .2) 86%, rgba(238, 100, 16, 0) 100%);
+      transform-origin: 50% 92%;
+      animation: mk-tribute-flicker 2.3s ease-in-out infinite alternate;
+    }
+    .mk-house-band--tribute .mk-tribute__core {
+      position: absolute;
+      left: 50%;
+      bottom: 3px;
+      width: 7px;
+      height: 16px;
+      margin-left: -3.5px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at 50% 78%, #ffffff 0%, #fff6d0 48%, rgba(255, 246, 208, 0) 100%);
+      animation: mk-tribute-core 1.6s ease-in-out infinite alternate;
+    }
+    .mk-house-band--tribute .mk-tribute__halo {
+      bottom: 28px;
+      width: 190px;
+      height: 190px;
+      margin-left: -95px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 186, 92, .34) 0%, rgba(255, 146, 46, .12) 38%, rgba(255, 146, 46, 0) 68%);
+      animation: mk-tribute-glow 3.2s ease-in-out infinite;
+    }
+    .mk-house-band--tribute .mk-tribute__embers {
+      bottom: 100px;
+      width: 0;
+      height: 0;
+    }
+    .mk-house-band--tribute .mk-tribute__embers i {
+      position: absolute;
+      left: -1.5px;
+      bottom: 0;
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: #ffd88f;
+      box-shadow: 0 0 6px 2px rgba(255, 170, 60, .55);
+      opacity: 0;
+    }
+    .mk-house-band--tribute .mk-tribute__embers i {
+      --dx: 22px;
+      animation: mk-tribute-ember 6.4s linear infinite;
+      animation-delay: calc(var(--e) * -0.53s);
+    }
+    .mk-house-band--tribute .mk-tribute__embers i:nth-child(2n) { --dx: -26px; animation-duration: 7.1s; }
+    .mk-house-band--tribute .mk-tribute__embers i:nth-child(3n) { --dx: 38px; animation-duration: 5.6s; width: 2px; height: 2px; }
+    .mk-house-band--tribute .mk-tribute__embers i:nth-child(4n) { --dx: -44px; animation-duration: 8.2s; }
+    .mk-house-band--tribute .mk-tribute__embers i:nth-child(5n) { --dx: 10px; animation-duration: 6.9s; }
+    .mk-house-band--tribute .mk-tribute__copy {
+      position: relative;
+      z-index: 2;
+      flex: 0 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 16px 30px 16px 14px;
+    }
+    .mk-house-band--tribute .mk-tribute__kicker {
+      margin: 0;
+      color: #e8c36a;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: .14em;
+      line-height: 1.2;
+      text-transform: uppercase;
+    }
+    .mk-house-band--tribute .mk-tribute__years::before {
+      content: "\00b7\00a0";
+    }
+    .mk-house-band--tribute .mk-tribute__name,
+    .mk-house-band--tribute .mk-tribute__years {
+      white-space: nowrap;
+    }
+    .mk-house-band--tribute .mk-tribute__words {
+      margin: 0;
+      color: #fff;
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      font-size: 30px;
+      font-weight: 800;
+      line-height: 1.14;
+      letter-spacing: 0;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, .55);
+    }
+    .mk-house-band--tribute .mk-tribute__sr {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .mk-house-band--tribute .mk-tribute__lines {
+      display: grid;
+    }
+    .mk-house-band--tribute .mk-tribute__line {
+      grid-area: 1 / 1;
+      align-self: center;
+      opacity: 0;
+      text-wrap: balance;
+      animation: mk-tribute-line 27s ease-in-out infinite;
+      animation-delay: calc(var(--i) * 4.5s);
+    }
+    .mk-house-band--tribute .mk-tribute__candle,
+    .mk-house-band--tribute .mk-tribute__photo img {
+      transition: filter .6s ease;
+    }
+    .mk-house-band--tribute:hover .mk-tribute__candle {
+      filter: brightness(1.2) drop-shadow(0 0 14px rgba(255, 170, 70, .45));
+    }
+    .mk-house-band--tribute:hover .mk-tribute__photo img {
+      filter: brightness(1.07) saturate(1.05);
+    }
+    @keyframes mk-tribute-drift {
+      from { transform: scale(1); }
+      to { transform: scale(1.08) translate(-1.5%, 1%); }
+    }
+    @keyframes mk-tribute-flicker {
+      0% { transform: scale(1, 1) rotate(-1deg); }
+      18% { transform: scale(.95, 1.07) rotate(1.6deg); }
+      37% { transform: scale(1.04, .95) rotate(-.6deg); }
+      58% { transform: scale(.97, 1.09) rotate(2deg); }
+      79% { transform: scale(1.02, .97) rotate(-1.6deg); }
+      100% { transform: scale(.99, 1.04) rotate(.6deg); }
+    }
+    @keyframes mk-tribute-core {
+      0% { opacity: .85; transform: scale(1); }
+      100% { opacity: 1; transform: scale(1.1, .94); }
+    }
+    @keyframes mk-tribute-glow {
+      0%, 100% { opacity: .72; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.08); }
+    }
+    @keyframes mk-tribute-ember {
+      0% { opacity: 0; transform: translate(0, 0) scale(1); }
+      10% { opacity: .95; }
+      65% { opacity: .45; }
+      100% { opacity: 0; transform: translate(var(--dx), -150px) scale(.35); }
+    }
+    @keyframes mk-tribute-line {
+      0% { opacity: 0; transform: translateY(8px); }
+      2.8% { opacity: 1; transform: translateY(0); }
+      14% { opacity: 1; transform: translateY(0); }
+      16.6% { opacity: 0; transform: translateY(-8px); }
+      100% { opacity: 0; transform: translateY(-8px); }
+    }
+    @container mk-tribute (max-width: 760px) {
+      .mk-house-band--tribute .mk-tribute__photo { flex-basis: 210px; }
+      .mk-house-band--tribute .mk-tribute__candle { flex-basis: 62px; margin-left: -40px; }
+      .mk-house-band--tribute .mk-tribute__words { font-size: 26px; }
+      .mk-house-band--tribute .mk-tribute__copy { padding-right: 22px; }
+    }
+    @container mk-tribute (max-width: 560px) {
+      .mk-house-band--tribute .mk-tribute { justify-content: flex-start; }
+      .mk-house-band--tribute .mk-tribute__photo {
+        flex-basis: 136px;
+        -webkit-mask-image: linear-gradient(to right, #000 0, #000 52%, transparent 100%);
+        mask-image: linear-gradient(to right, #000 0, #000 52%, transparent 100%);
+      }
+      .mk-house-band--tribute .mk-tribute__photo img { object-position: 50% 30%; }
+      .mk-house-band--tribute .mk-tribute__candle { flex-basis: 40px; margin-left: -34px; transform: scale(.72); transform-origin: 50% 100%; }
+      .mk-house-band--tribute .mk-tribute__copy { flex: 1 1 0; gap: 7px; padding: 12px 12px 12px 2px; }
+      .mk-house-band--tribute .mk-tribute__kicker { display: flex; flex-direction: column; gap: 2px; font-size: 10px; letter-spacing: .12em; }
+      .mk-house-band--tribute .mk-tribute__years::before { content: none; }
+      .mk-house-band--tribute .mk-tribute__words { font-size: 22px; font-size: clamp(17px, 6.4cqw, 22px); }
+    }
+    @container mk-tribute (max-width: 320px) {
+      .mk-house-band--tribute .mk-tribute__photo { flex-basis: 112px; }
+      .mk-house-band--tribute .mk-tribute__kicker { font-size: 9px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .mk-house-band--tribute .mk-tribute__photo img,
+      .mk-house-band--tribute .mk-tribute__flame,
+      .mk-house-band--tribute .mk-tribute__core,
+      .mk-house-band--tribute .mk-tribute__halo,
+      .mk-house-band--tribute .mk-tribute__embers i {
+        animation: none !important;
+      }
+      .mk-house-band--tribute .mk-tribute__line { animation: none; }
+      .mk-house-band--tribute .mk-tribute__line:first-child { opacity: 1; }
+    }
     .mk-paid-placement {
 
       width: 100%;
@@ -11263,7 +11549,7 @@
       }
       function loadShortTermNow() {
         if (!window.__makaugShortTerm || window.__makaugShortTerm.enabled !== true) return Promise.resolve(false);
-        return loadPublicSectionScript("short-term", "/assets/short-term.js?v=20261130-st-banner-a2", function () {
+        return loadPublicSectionScript("short-term", "/assets/short-term.js?v=20261202-tribute", function () {
           return !!(window.makaugShortTerm && typeof window.makaugShortTerm.route === "function");
         });
       }
