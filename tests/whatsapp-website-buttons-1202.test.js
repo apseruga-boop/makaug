@@ -214,9 +214,22 @@ test('a search typed while "What are you listing?" waits is searched, with every
     assert.ok(searches.some((params) => params.includes('rent')), 'searched for a place to rent');
     assert.ok(searches.some((params) => params.some((value) => value === 2 || value === '2')), 'with the two bedrooms');
 
+    // Said without "I am looking for", as the apology to the visitor suggests:
+    // it names a place, so it is searched too.
+    searches.length = 0;
+    const short = '2 bedroom to rent in Ntinda under 1m';
+    const shortIntent = route.fastWhatsappRuntimeHints({ text: short }).intent;
+    const shortReply = await route.processMessage('256700000965', short, null, null, { session, language: 'en', intent: shortIntent || { intent: 'property_search', confidence: 0.9, entities: {} } });
+    assert.strictEqual(shortReply.nextStep, 'main_menu');
+    assert.doesNotMatch(shortReply.message, /What are you looking for\?/);
+    assert.match(shortReply.message, /Ntinda/);
+    assert.ok(searches.some((params) => params.includes('rent')), 'searched for a place to rent');
+
     // A choice is still a choice, and a listing is still a listing.
     const two = await route.processMessage('256700000965', '2', null, null, { session, language: 'en', intent: route.fastWhatsappRuntimeHints({ text: '2' }).intent });
     assert.strictEqual(two.nextStep, 'ownership');
+    const forRent = await route.processMessage('256700000965', 'For rent', null, null, { session, language: 'en', intent: { intent: 'property_search', confidence: 0.9, entities: { listing_type: 'rent' } } });
+    assert.strictEqual(forRent.nextStep, 'ownership', '"For rent" answers "What are you listing?"');
     // The search's bookkeeping runs after the reply: let it finish on the stand-in database.
     await new Promise((resolve) => setTimeout(resolve, 150));
   });

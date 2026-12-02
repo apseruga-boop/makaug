@@ -27814,9 +27814,13 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   // A search typed while "What are you listing?" waits is a search, with
   // everything it says (2 Dec 2026: "I am looking for a 2 bedroom house to rent
   // in Ntinda" was answered "What are you looking for? 1 For sale, 2 To rent").
+  // It was already taken for a search; only its details were dropped. One that
+  // says where ("2 bedroom to rent in Ntinda under 1m") is searched too. An
+  // answer to the question ("2", "For rent") is still that answer.
   const searchInsteadOfListing = ['listing_type', 'ownership'].includes(step)
     && globalRoute === 'search_type'
-    && looksLikeSearchBrief(cleanBody);
+    && !actionableStepReply
+    && (looksLikeSearchBrief(cleanBody) || namedSearchPlaces(cleanBody).length > 0);
   const naturalSearchHere = searchInsteadOfListing
     || ['greeting', 'main_menu'].includes(step)
     && cleanBody.length > 3
