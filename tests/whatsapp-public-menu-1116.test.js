@@ -262,10 +262,18 @@ test('a number after results is still that property, "more" says where the rest 
     assert.strictEqual(one, null, 'after the menu, 1 is List my property');
   });
 
+  // Half an hour on, a number is the menu again, unless the list is still the
+  // last thing we said to them: people answer the next morning (2 Dec 2026).
   const stale = { ...fresh, last_results_at: new Date(Date.now() - 31 * 60000).toISOString() };
-  await withFakeDb(resultsDb({ lastText: list, sessionPatches: [] }), async () => {
+  await withFakeDb(resultsDb({ lastText: 'Thank you. A member of our team will reply to you here soon.', sessionPatches: [] }), async () => {
     const late = await route.handleResultsReply({ phone: '256700000101', step: 'main_menu', text: '1', sessionData: stale });
-    assert.strictEqual(late, null, 'half an hour on, a number is the menu again');
+    assert.strictEqual(late, null, 'half an hour on, after anything else was said, a number is the menu again');
+  });
+  await withFakeDb(resultsDb({ lastText: list, sessionPatches: [] }), async () => {
+    const late = await route.handleResultsReply({ phone: '256700000101', step: 'main_menu', text: '2', sessionData: stale });
+    assert.match(late.message, /^🏡 \*3-bed house for rent in Kira\*/, 'with the list still the last thing said, it is the list');
+    const twoDaysOn = { ...fresh, last_results_at: new Date(Date.now() - 49 * 3600000).toISOString() };
+    assert.strictEqual(await route.handleResultsReply({ phone: '256700000101', step: 'main_menu', text: '2', sessionData: twoDaysOn }), null, 'two days on, it is the menu');
   });
 });
 

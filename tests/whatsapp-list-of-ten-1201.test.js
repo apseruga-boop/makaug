@@ -296,15 +296,19 @@ test('fewer than ten: the same thing close by, then just above the budget, then 
   ], 'what was found, then the close ones in that order, each once');
   assert.strictEqual(rows[2].distance_label, '1.3 km (0.8 mi) from Kyanja');
   // Close by is the same search with the place let go, and nothing else: the budget, the bedrooms and the kind stay.
+  // Since 2 Dec 2026 it is then looked for again whatever the advert calls the home: a flat with its bedrooms said
+  // is a home of that size.
   const near = asked.filter((a) => a.look === 'nearby');
-  assert.deepStrictEqual(near.map((a) => a.miles), [3, 6, 10]);
-  for (const a of near) {
-    assert.deepStrictEqual([a.searchType, a.filters.area, a.filters.district, a.filters.bedsMin, a.filters.maxBudgetUgx, a.filters.propertyType], ['rent', null, null, 3, 1000000, 'apartment']);
+  assert.deepStrictEqual(near.map((a) => a.miles), [3, 6, 10, 3, 6, 10]);
+  near.forEach((a, i) => {
+    assert.deepStrictEqual([a.searchType, a.filters.area, a.filters.district, a.filters.bedsMin, a.filters.maxBudgetUgx, a.filters.propertyType], ['rent', null, null, 3, 1000000, i < 3 ? 'apartment' : null]);
     assert.deepStrictEqual([a.point.lat, a.point.lng], [KYANJA.lat, KYANJA.lng]);
-  }
-  // In the place: never more than twice the budget, the nearest to it first, and never another kind of home.
+  });
+  // In the place: first the same size and budget whatever it is called; then never more than twice the budget,
+  // the nearest to it first; then smaller.
   const inPlace = asked.filter((a) => a.look === 'place').map((a) => a.filters);
   assert.deepStrictEqual(inPlace.map((f) => [f.area, f.propertyType, f.bedsMin, f.maxBudgetUgx, f.cheapestFirst === true]), [
+    ['Kyanja', null, 3, 1000000, false],
     ['Kyanja', 'apartment', 3, 2000000, true],
     ['Kyanja', 'apartment', 2, 1000000, false],
     ['Kyanja', 'apartment', 1, 1000000, false]
@@ -335,13 +339,12 @@ test('ten is enough, nothing is not made into something, and a look that fails c
   assert.deepStrictEqual((await route.withCloseMatches([home(1, 'kato')], { searchType: 'rent', area: 'Kyanja', maxBudgetUgx: 900000, bedsMin: 2 }, allBroken)).map((row) => row.id), [idOf(1)]);
 });
 
-test('a search that is already about distance, a road, several places or nowhere is left as it was found', async () => {
+test('a search that is already about distance, a road or nowhere is left as it was found', async () => {
   const found = [home(1, 'kato'), home(2, 'owner')];
   const cases = [
     { searchType: 'rent', area: 'Kyanja', proximity: { center: { lat: 0.39, lng: 32.59 }, label: 'Kyanja', radiusMiles: 2 } },
     { searchType: 'rent', area: 'Kyanja', useSharedLocation: true },
     { searchType: 'rent', area: 'Gayaza Road', road: { key: 'gayaza-road', name: 'Gayaza Road' } },
-    { searchType: 'rent', area: 'Kyanja', searchAreas: [{ key: 'kyanja', name: 'Kyanja' }, { key: 'kisaasi', name: 'Kisaasi' }] },
     { searchType: 'rent' },
     null
   ];
@@ -421,8 +424,11 @@ test('"just above your budget" stops at twice the budget when anything is that c
   // All of it close: as it was, count and all.
   const close = rows.slice(0, 2);
   assert.deepStrictEqual(route.withinReachOfBudget(close, 800000, { budget: true }), close);
-  // A listing with no price on it is not "far above".
-  assert.strictEqual(route.withinReachOfBudget([{ ...home(9, 'owner'), price: null }, rows[5]], 800000, { budget: true }).length, 1);
+  // A listing with no price on it is not "just above" either (2 Dec 2026): with one that is within reach, it is left off.
+  const noPrice = { ...home(9, 'owner'), price: null };
+  assert.deepStrictEqual(route.withinReachOfBudget([noPrice, rows[0], rows[5]], 800000, { budget: true }).map((row) => row.id), [rows[0].id]);
+  // With nothing priced within reach, what there is, as it was.
+  assert.strictEqual(route.withinReachOfBudget([noPrice, rows[5]], 800000, { budget: true }).length, 2);
   // Rows that are from somewhere else, or another kind, or found without letting the budget go, are not touched.
   for (const relaxed of [{ budget: true, near: true }, { budget: true, area: true }, { budget: true, type: true }, { extras: true }, {}]) {
     assert.deepStrictEqual(route.withinReachOfBudget(rows, 800000, relaxed), rows, JSON.stringify(relaxed));
@@ -456,7 +462,8 @@ test('nothing inside the budget: the closest in the place, filled up with what i
     const lines = reply.split('\n');
     assert.strictEqual(lines[0], "I don't have any 2-bedroom places to rent *in Kyanja* under *USh 800,000/mo* live on makaug.com right now. The lowest I have is *USh 1.2M/month*.", 'the lowest in the place, not the one close by');
     assert.strictEqual(lines[1], 'I have passed your request to our team. They will ask our agents in Kyanja and send you what they find.');
-    assert.strictEqual(lines[3], 'Meanwhile, here are the closest 2-bedroom places to rent *in Kyanja*, just above your budget:');
+    // USh 1.2M is half as much again as 800k: not "just above your budget" (2 Dec 2026).
+    assert.strictEqual(lines[3], 'Meanwhile, here are the closest 2-bedroom places to rent *in Kyanja*:');
     assert.strictEqual(lines[5], '🔎 *2 homes to rent in Kyanja*');
     assert.ok(reply.includes(`makaug.com/p/${codeOf(1)}`) && reply.includes(`makaug.com/p/${codeOf(2)}`));
     assert.ok(!reply.includes(`makaug.com/p/${codeOf(3)}`) && !reply.includes(`makaug.com/p/${codeOf(4)}`), 'nothing at four and five times the budget');
@@ -465,6 +472,20 @@ test('nothing inside the budget: the closest in the place, filled up with what i
     assert.doesNotMatch(reply, /Reply \*\d|MORE/);
     await settle();
     assert.ok(calls.some((c) => /INSERT INTO property_leads/.test(c.sql)), 'and the request is on the lead desk');
+  });
+  // With USh 1M to spend, 1.2M is just above it, and is said to be.
+  await withFakeDb(database, async () => {
+    const reply = await route.formatNoMatchOrFallbackReply({
+      lang: 'en',
+      userPhone: '+256700000941',
+      searchType: 'rent',
+      area: 'Kyanja',
+      queryText: '2 bedroom, 1m in Kyanja',
+      notes: 'Nothing live inside the budget.',
+      filters: { searchType: 'rent', area: 'Kyanja', bedsMin: 2, maxBudgetUgx: 1000000, hasSignal: true }
+    });
+    assert.strictEqual(reply.split('\n')[3], 'Meanwhile, here are the closest 2-bedroom places to rent *in Kyanja*, just above your budget:');
+    await settle();
   });
 });
 
@@ -671,10 +692,17 @@ test('after a list, their own words pick from it: "I want number 5" is not a sea
     assert.strictEqual(await say('2'), null);
     await settle();
   });
-  // Half an hour on, the list is no longer what a number means.
+  // Past the half hour the list is theirs to answer only while it is still the last thing we said to them
+  // (2 Dec 2026: people answer the next morning). After anything else, it is no longer what a number means.
   const stale = { ...session, last_results_at: new Date(Date.now() - 31 * 60000).toISOString() };
+  const later = (text) => route.handleResultsReply({ phone: '256700000944', step: 'main_menu', text, sessionData: stale });
   lastText = list;
   await withFakeDb(database, async () => {
-    assert.strictEqual(await route.handleResultsReply({ phone: '256700000944', step: 'main_menu', text: 'I want number 5', sessionData: stale }), null);
+    isWhoHolds(await later('I want number 5'), 5);
+    isCardOf(await later('7'), 7);
+    lastText = 'Thank you. A member of our team will reply to you here soon.';
+    assert.strictEqual(await later('I want number 5'), null);
+    assert.strictEqual(await later('7'), null);
+    await settle();
   });
 });

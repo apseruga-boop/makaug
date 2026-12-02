@@ -16176,6 +16176,9 @@ const SEARCH_TYPE_KEYWORDS = [
 ];
 
 const PROPERTY_TYPE_KEYWORDS = [
+  // "Studio apartment in Kulambiro or Kisaasi" (1 Dec 2026) was read as any
+  // apartment, and opened with a three-bedroom flat at USh 3M.
+  { value: 'studio', re: /\bstudio\s+(?:apartments?|flats?|rooms?|units?|houses?)\b/i },
   { value: 'house', re: /\b(houses?|home)\b/i },
   { value: 'villa', re: /\b(villas?)\b/i },
   { value: 'apartment', re: /\b(apartments?|flats?)\b/i },
@@ -18253,8 +18256,13 @@ async function buildAffordabilityAdviceReply({ phone, text, lang, filters = {} }
   // "A house" to rent is, as people say it, somewhere to live. A two-bedroom
   // flat inside the budget answers the question better than a house outside
   // it, so the word is let go before the budget is.
+  // So is "a one-bedroom apartment" (1 Dec 2026): four in five of our rentals
+  // have no kind on file, and "1 Bedroom & Sitting Room for Rent Kulambiro" at
+  // USh 600,000 does not say apartment anywhere. A renter who asked for a
+  // one-bedroom apartment in Kulambiro under 800k was told nothing was live at
+  // that, over flats at 1.3M. With the bedrooms said, the word is let go.
   if (!rows.length && ['rent', 'student'].includes(normalizedFilters.searchType)
-    && /^(?:house|houses|home|homes)$/i.test(normalizeInput(normalizedFilters.propertyType))) {
+    && homeWordGivesWay(normalizedFilters)) {
     const anyHome = { ...normalizedFilters, propertyType: null };
     const homes = await findAffordableWhatsappListings(anyHome, { includeBudget: true });
     if (homes.length) {
@@ -18331,7 +18339,8 @@ async function buildAffordabilityAdviceReply({ phone, text, lang, filters = {} }
   // place they named that are within reach of it, and never the ones far above
   // it when there are any closer; then what is close by inside the budget.
   if (!exactMatch) rows = withinReachOfBudget(rows, budget, { budget: true });
-  rows = await withCloseMatches(rows, normalizedFilters).catch(() => rows);
+  const placeFirst = !exactMatch && budget > 0 ? rows.slice(0, ABOVE_BUDGET_SHOWN_FIRST) : rows;
+  rows = await withCloseMatches(placeFirst, normalizedFilters).catch(() => rows);
   const message = formatAffordabilityAdviceMessage(lang, rows, areaStats, normalizedFilters, { exactMatch, teamLine });
   if (!teamLine || (resolveLangCode(lang) === 'en' && rows.length)) return message;
   return `${message}\n\n${teamLine}`;
@@ -20422,8 +20431,11 @@ async function propertyByShortCode(code = '') {
   return result.rows[0] || null;
 }
 
-// How long a list of results can be picked from by its numbers.
+// How long a list of results can be picked from by its numbers, whatever else has been said since.
 const RESULTS_PICK_MINUTES = 30;
+// How long a list is still what a short reply is about, while it is the last
+// thing we said to them. People answer the next morning (2 Dec 2026).
+const RESULTS_ANSWERED_HOURS = 48;
 const RESULTS_KEPT = 12;
 
 // Every list built in this process, found by the codes it shows. The no-match
@@ -20477,8 +20489,10 @@ async function rememberResultsShown(phone, text = '') {
     const data = session.rows[0]?.session_data && typeof session.rows[0].session_data === 'object' ? session.rows[0].session_data : {};
     const listed = Array.isArray(data.last_results) ? data.last_results : [];
     const listedAt = Date.parse(data.last_results_at || '');
+    // For as long as the list is theirs to answer: one picked from it the
+    // next morning leaves the rest of it to be picked from too.
     const fromTheirList = listed.length > 1 && listed.includes(ids[0])
-      && Number.isFinite(listedAt) && Date.now() - listedAt <= RESULTS_PICK_MINUTES * 60000;
+      && Number.isFinite(listedAt) && Date.now() - listedAt <= RESULTS_ANSWERED_HOURS * 3600000;
     await patchSessionData(phone, fromTheirList
       ? { last_results_at: now, listing_enquiry_property_id: ids[0], listing_enquiry_at: now }
       : { last_results: ids.slice(0, 1), last_results_shown: 1, last_results_at: now, last_results_total: null, last_results_url: null, listing_enquiry_property_id: ids[0], listing_enquiry_at: now });
@@ -20600,7 +20614,15 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
   if (!clean || clean.length > 90) return null;
   const ids = Array.isArray(sessionData.last_results) ? sessionData.last_results : [];
   const at = Date.parse(sessionData.last_results_at || '');
-  const fresh = ids.length && Number.isFinite(at) && Date.now() - at <= RESULTS_PICK_MINUTES * 60000;
+  const age = ids.length && Number.isFinite(at) ? Date.now() - at : Infinity;
+  const fresh = age <= RESULTS_PICK_MINUTES * 60000;
+  // 2 Dec 2026, 06:22 in Kampala: a renter answered "More" to the list she
+  // was sent at 18:17 the evening before, which had told her "MORE for more",
+  // and got the main menu. The one-bedroom flat at her budget was the fifth of
+  // five, and she had been shown three. For half an hour a list is theirs to
+  // answer whatever else was said; after that, for two days, while it (or one
+  // from it, or our question about it) is still the last thing we said.
+  const kept = age <= RESULTS_ANSWERED_HOURS * 3600000;
   const shown = Math.min(Number(sessionData.last_results_shown) || 0, ids.length);
 
   const meant = listNumberMeant(clean, shown);
@@ -20619,9 +20641,10 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
   // "Is it still available", "how do I contact the agent": about one property, and after a list of several, which one?
   const asksAboutOne = !meant.n && !wantsMore && !wantsContact && LISTING_FOLLOW_UP.test(clean);
   if (!meant.n && !wantsMore && !wantsContact && !asksAboutOne) return null;
-  if (!fresh) return null;
+  if (!kept) return null;
   const kind = await lastReplyKindFor(phone);
   if (kind === 'menu') return null;
+  if (!fresh && !['results', 'pick', 'which', 'enquiry'].includes(kind)) return null;
   // A number and nothing else is the menu's, unless a list, a property from it
   // or our own question came just before. Said in words ("number 5", "the
   // second one"), it is the list's while the list is fresh.
@@ -20684,11 +20707,14 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
     // live, got the main menu; the request was then sent again word for word
     // and got the same room. When they want more than is live, it goes to the
     // team, the way a search with nothing inside the budget does.
-    const brief = recentSearchBrief(sessionData);
+    // What they asked for, for as long as the list is theirs to answer: the
+    // next morning it is still the request the team is given.
+    const brief = recentSearchBrief(sessionData) || searchBriefKeptWithList(sessionData);
     if (brief && phone) {
       const where = normalizeInput(brief.places_label || (brief.road && brief.road.name) || brief.area || '');
       const budget = Number(brief.max_budget_ugx) || 0;
-      const atBudget = budget > 0 ? ` within ${formatPrice(budget, brief.budget_period || '')}` : '';
+      const period = brief.budget_period || (['rent', 'student'].includes(normalizeListingType(brief.search_type || 'any')) ? 'month' : '');
+      const atBudget = budget > 0 ? ` within ${formatPrice(budget, period)}` : '';
       const briefAt = Date.parse(brief.at || '');
       const passedAt = Date.parse(sessionData.search_passed_to_team_at || '');
       const passedBefore = (Boolean(brief.at) && normalizeInput(sessionData.more_passed_to_team_for || '') === normalizeInput(brief.at))
@@ -20699,7 +20725,7 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
           searchType: brief.search_type || 'any',
           preferredArea: where,
           notes: `Wanted more than the ${shown === 1 ? 'one' : shown} we had live. They asked: ${normalizeInput(brief.query || '').slice(0, 300)}`,
-          filters: { maxBudgetUgx: budget, bedsMin: brief.beds_min, propertyType: brief.property_type, pricePeriod: brief.budget_period },
+          filters: { maxBudgetUgx: budget, bedsMin: brief.beds_min, propertyType: brief.property_type, pricePeriod: period },
           queryText: brief.query || ''
         });
         await patchSessionData(phone, { more_passed_to_team_for: brief.at || new Date().toISOString() });
@@ -23230,6 +23256,43 @@ function recentSearchBrief(sessionData = {}, now = Date.now()) {
   return brief;
 }
 
+/**
+ * A word for somewhere to live that a search lets go before it lets the budget
+ * go: "house", as people say it, is any home; "apartment" or "flat" with the
+ * bedrooms said is a home of that size, whatever its advert calls it.
+ */
+function homeWordGivesWay(filters = {}) {
+  const home = normalizeInput(filters?.propertyType || '').toLowerCase();
+  if (/^(?:house|houses|home|homes)$/.test(home)) return true;
+  return /^(?:apartment|apartments|flat|flats)$/.test(home) && Number(filters?.bedsMin) > 0;
+}
+
+/**
+ * How big a home is, to tell a smaller one from a bigger one: a room, a
+ * studio, then its bedrooms. Null when the words do not say ("a house").
+ */
+function homeSizeOf(home = '', beds = 0) {
+  if (Number(beds) > 0) return Number(beds);
+  const clean = normalizeInput(home).toLowerCase();
+  if (/^(?:single room|room|rooms|bedsitter|bed sitter)$/.test(clean)) return 0.25;
+  if (/^(?:studio|studios)$/.test(clean)) return 0.5;
+  if (/^(?:double room)$/.test(clean)) return 0.75;
+  return null;
+}
+
+/**
+ * The search a list came from, for as long as a short reply to that list is
+ * still about it. Not for carrying a place or a budget into a new search:
+ * that is recentSearchBrief, and stops at six hours.
+ */
+function searchBriefKeptWithList(sessionData = {}, now = Date.now()) {
+  const brief = sessionData && typeof sessionData === 'object' ? sessionData.last_search_brief : null;
+  if (!brief || typeof brief !== 'object') return null;
+  const at = Date.parse(brief.at || '');
+  if (!Number.isFinite(at) || now - at > RESULTS_ANSWERED_HOURS * 3600000 || at - now > 60000) return null;
+  return brief;
+}
+
 /*
  * Renting stays renting for the day (28 Nov 2026). A renter looked at single
  * rooms in Kireka at half past one in the morning and came back at ten with
@@ -23283,8 +23346,15 @@ function continueFromLastSearch(filters = {}, sessionData = {}, { keepArea = tru
   const newHome = normalizeInput(filters.propertyType || '').toLowerCase();
   const newBeds = Number(filters.bedsMin) > 0 ? Number(filters.bedsMin) : 0;
   const namesHome = Boolean(newHome) || newBeds > 0;
+  // The same home keeps the budget, and so does a smaller one: "What about
+  // studios?" after a one-bedroom flat under 800k (1 Dec 2026) lost the 800k,
+  // and opened with a four-bedroom house at USh 7.6M. A bigger home is a new
+  // budget, as it was: a two-bedroom after a single room at 150k.
+  const newSize = homeSizeOf(newHome, newBeds);
+  const lastSize = homeSizeOf(brief.property_type || '', Number(brief.beds_min) || 0);
   const sameHome = !namesHome
-    || (newHome === normalizeInput(brief.property_type || '').toLowerCase() && newBeds === (Number(brief.beds_min) || 0));
+    || (newHome === normalizeInput(brief.property_type || '').toLowerCase() && newBeds === (Number(brief.beds_min) || 0))
+    || (newSize != null && lastSize != null && newSize <= lastSize);
   if (!namesHome) {
     if (brief.property_type) {
       out.propertyType = brief.property_type;
@@ -24021,6 +24091,21 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
   if (budget && area) {
     add({ budget: true }, () => byFilters({ ...filters, searchType, maxBudgetUgx: null, cheapestFirst: true }), placesLabel);
   }
+  // 1b. The same thing close by, before the kind of home is let go (2 Dec
+  // 2026). "What about studios?" in Kulambiro and Ntinda, where there is no
+  // studio at any price, was answered with flats there at USh 1.2M to 1.5M;
+  // three studios inside her 800k were live within two and a half kilometres.
+  if (area && (normalizeInput(filters.propertyType || '') || Number(filters.bedsMin) > 0)) {
+    add({ near: true }, async () => {
+      const points = await pointsOfPlaces(places.length ? places.map((place) => place.name) : [area], deps);
+      if (!points.length) return [];
+      for (const miles of NEARBY_FALLBACK_MILES) {
+        const found = await nearPlacesAtRadius(points, searchType, { ...filters, searchType }, miles, deps);
+        if (found.length) return found.map((row) => ({ ...row, proximity_header: `within ${miles} miles of ${placesLabel || points[0].label}` }));
+      }
+      return [];
+    });
+  }
   // 2. Their type and their area, without the bedroom count or property type.
   if (area) {
     add({ budget: Boolean(budget), extras: true }, () => byFilters({
@@ -24189,8 +24274,9 @@ async function formatNoMatchOrFallbackReply({
   // close by inside the budget. Rows that are already from somewhere else, or
   // another kind of place, are left as they are.
   const keptThePlace = placeRows.length && !fallback.relaxed.area && !fallback.relaxed.near && !fallback.relaxed.type;
+  const placeFirst = fallback.relaxed.budget && budgetUgx ? placeRows.slice(0, ABOVE_BUDGET_SHOWN_FIRST) : placeRows;
   const fallbackRows = keptThePlace
-    ? await withCloseMatches(placeRows, { ...filters, searchType: normalizedSearchType, area: preferredArea === 'any' ? '' : preferredArea }).catch(() => placeRows)
+    ? await withCloseMatches(placeFirst, { ...filters, searchType: normalizedSearchType, area: preferredArea === 'any' ? '' : preferredArea }).catch(() => placeRows)
     : placeRows;
 
   if (!fallbackRows.length) return formatNoMatchReply(lang, preferredArea === 'any' ? 'any area' : preferredArea);
@@ -24205,7 +24291,9 @@ async function formatNoMatchOrFallbackReply({
   // exact match" on its own left someone asking for a 500K rental staring at a
   // seven-bedroom house for sale with no idea why.
   // The lowest in the place they named: not one of the close ones added under it.
-  const lowest = fallback.relaxed.budget ? lowestPricedFallbackRow(placeRows) : null;
+  // And of the kind they asked for: with the kind let go as well, the lowest
+  // of whatever else is there is not the lowest studio.
+  const lowest = fallback.relaxed.budget && !fallback.relaxed.extras ? lowestPricedFallbackRow(placeRows) : null;
   // Only quote "the lowest I have" when it really is above the budget.
   const cheapest = lowest && (!budgetUgx || Number(lowest.price) > budgetUgx) ? lowest : null;
   const budgetPeriodForCopy = filters.pricePeriod
@@ -24233,7 +24321,7 @@ async function formatNoMatchOrFallbackReply({
         : fallback.relaxed.area
           ? `Meanwhile, here are the closest ${what} I have anywhere in ${ACTIVE_COUNTRY_NAME}:`
           // "Just above" is said only of what is: not of three times the budget.
-          : budgetUgx && fallback.relaxed.budget && !fallback.relaxed.extras && cheapest && cheapestMultiple < CLOSE_MATCH_BUDGET_TIMES
+          : budgetUgx && fallback.relaxed.budget && !fallback.relaxed.extras && cheapest && cheapestMultiple <= JUST_ABOVE_BUDGET_TIMES
             ? `Meanwhile, here are the closest ${what} *${placeWords}*, just above your budget:`
             // The kind of home was let go too: "the closest studios" stood over
             // two-bedroom flats and a five-bedroom house (1 Dec 2026, 18:16).
@@ -24290,6 +24378,14 @@ async function formatNoMatchOrFallbackReply({
 
 // "A little above the budget" on a list of close matches is never more than this many times it.
 const CLOSE_MATCH_BUDGET_TIMES = 2;
+// "Just above your budget" is said of this much over and no more: USh 1.5M
+// was called just above 800k (2 Dec 2026).
+const JUST_ABOVE_BUDGET_TIMES = 1.25;
+// With nothing inside the budget, this many of the place's own, the nearest
+// the budget first, before what is inside it close by. "1 bedroom in kiwatule,
+// 800k" filled all ten with Kiwatule at 850k to 1.5M, and left no room for the
+// one-bedroom homes at 800k and under a mile or two away (2 Dec 2026).
+const ABOVE_BUDGET_SHOWN_FIRST = 5;
 
 /**
  * Of the rows a search found once the budget was let go, the ones within reach
@@ -24301,10 +24397,48 @@ function withinReachOfBudget(rows = [], budgetUgx = 0, relaxed = {}) {
   const list = (Array.isArray(rows) ? rows : []).filter(Boolean);
   const budget = Number(budgetUgx) > 0 ? Number(budgetUgx) : 0;
   if (!budget || !relaxed || !relaxed.budget || relaxed.near || relaxed.area || relaxed.type) return list;
-  const near = list.filter((row) => !(Number(row.price) > budget * CLOSE_MATCH_BUDGET_TIMES));
+  // With a price, and within reach of theirs. "Price on application" stood in
+  // lists headed "just above your budget" (2 Dec 2026): nobody knows that it is.
+  const near = list.filter((row) => Number(row.price) > 0 && !(Number(row.price) > budget * CLOSE_MATCH_BUDGET_TIMES));
   if (!near.length || near.length === list.length) return list;
   // The count over the list is of what is on it, not of the ones left off.
   return near.map((row) => ({ ...row, total_count: near.length }));
+}
+
+/** Where each of these places is: the ones we can put on the map, in the order named. */
+async function pointsOfPlaces(names = [], deps = {}) {
+  const points = [];
+  for (const name of Array.isArray(names) ? names : []) {
+    const point = await areaPointFor(name, deps);
+    if (point) points.push(point);
+  }
+  return points;
+}
+
+/**
+ * What matches these filters within so many miles of any of these places, the
+ * place itself let go. One near two of them is said from the nearer. Around
+ * one place they come as the finder has them, nearest first; around several,
+ * the nearest to any of them first.
+ */
+async function nearPlacesAtRadius(points = [], searchType = 'any', filters = {}, miles = 3, deps = {}) {
+  const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
+  const { formatDistance } = require('../services/landmarkService');
+  const placeLetGo = { ...filters, searchType, area: null, district: null, searchAreas: null, searchAreaLabel: null };
+  const nearest = new Map();
+  for (const point of points) {
+    const near = await nearFinder(searchType, { lat: point.lat, lng: point.lng }, placeLetGo, miles);
+    if (!near || near.usedNearestFallback || !near.rows?.length) continue;
+    for (const row of near.rows) {
+      const id = String(row?.id || '');
+      const had = nearest.get(id);
+      if (!id || (had && !(Number(row.distance_km) < Number(had.distance_km)))) continue;
+      nearest.set(id, { ...row, distance_label: `${formatDistance(row.distance_km)} from ${point.label}` });
+    }
+  }
+  const found = [...nearest.values()];
+  if (points.length > 1) found.sort((a, b) => Number(a.distance_km) - Number(b.distance_km));
+  return found;
 }
 
 /**
@@ -24321,10 +24455,16 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   const want = WHATSAPP_PROPERTY_RESULT_LIMIT;
   if (!exact.length || exact.length >= want) return exact;
   if (!filters || typeof filters !== 'object' || filters.proximity?.center || filters.useSharedLocation) return exact;
-  // One place has a "close by". A road, or several places, is already the wider look.
-  if (filters.road || searchPlacesOf(filters).length) return exact;
+  // A road is already the wider look. One place has a "close by", and so have
+  // several: what is close to any of them. On 1 Dec 2026 a renter asked for a
+  // one-bedroom flat "in Kulambiro or Ntinda for less than 800k" and was told
+  // nothing was live at that, over flats at twice the money. A one-bedroom
+  // flat at USh 800,000 was live 2.3 km away, filed under Kisaasi.
+  if (filters.road) return exact;
   const area = normalizeInput(filters.area || '');
-  if (!area) return exact;
+  const named = searchPlacesOf(filters).map((place) => normalizeInput(place.name)).filter(Boolean);
+  const around = named.length ? named : (area ? [area] : []);
+  if (!around.length) return exact;
   const searchType = normalizeListingType(filters.searchType || 'any');
   const byFilters = deps.findPropertiesByNaturalFilters || findPropertiesByNaturalFilters;
   const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
@@ -24351,21 +24491,29 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   };
 
   const beds = Number(filters.bedsMin) > 0 ? Number(filters.bedsMin) : 0;
+  // 0. The same place, size and budget, whatever the advert calls the home. A
+  // one-bedroom "house", or a "1 bedroom & sitting room", in the place they
+  // named is closer to a one-bedroom flat there than a flat two miles off.
+  const wordLetGo = homeWordGivesWay(filters) && beds > 0 ? { ...filters, searchType, propertyType: null } : null;
+  if (wordLetGo) {
+    await look('other_kind', async () => take((await byFilters(wordLetGo)).filter((row) => !(Number(row.bedrooms) > beds + 1)), 'other_kind'));
+  }
   // 1. The same thing, close by: nearest first. Close in size as well as in
   // place: a five-bedroom house at USh 3.5M came up as "close to" a search for
   // one bedroom (1 Dec 2026), because a home with at least that many is found.
-  await look('nearby', async () => {
-    const point = await areaPointFor(area, deps);
-    if (!point) return;
-    const { formatDistance } = require('../services/landmarkService');
+  let points = null;
+  const nearby = (label, nearFilters) => look(label, async () => {
+    if (!points) points = await pointsOfPlaces(around, deps);
+    if (!points.length) return;
     for (const miles of NEARBY_FALLBACK_MILES) {
-      const near = await nearFinder(searchType, { lat: point.lat, lng: point.lng }, { ...filters, searchType, area: null, district: null }, miles);
-      if (!near || near.usedNearestFallback || !near.rows?.length) continue;
-      const sized = beds ? near.rows.filter((row) => !(Number(row.bedrooms) > beds + 1)) : near.rows;
-      take(sized.map((row) => ({ ...row, distance_label: `${formatDistance(row.distance_km)} from ${point.label}` })), 'nearby');
+      const found = await nearPlacesAtRadius(points, searchType, nearFilters, miles, deps);
+      take(beds ? found.filter((row) => !(Number(row.bedrooms) > beds + 1)) : found, 'nearby');
       if (room() <= 0) break;
     }
   });
+  await nearby('nearby', { ...filters, searchType });
+  // 1b. And the same size and budget close by, whatever the advert calls it.
+  if (wordLetGo) await nearby('nearby_other_kind', wordLetGo);
   // 2. The same place, a little above the budget (never more than twice it):
   // the one nearest the budget first.
   const budget = Number(filters.maxBudgetUgx) > 0 ? Number(filters.maxBudgetUgx) : 0;
@@ -31829,6 +31977,9 @@ module.exports.__test = {
   agentSelfIntakeSavedReply,
   agentPendingNotice,
   withCloseMatches,
+  homeWordGivesWay,
+  homeSizeOf,
+  searchBriefKeptWithList,
   withinReachOfBudget,
   areaPointFromListings,
   areaPointFor,
