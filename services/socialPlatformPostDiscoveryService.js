@@ -3950,9 +3950,20 @@ function emailFromText(text = '') {
   return match ? match[0] : '';
 }
 
+const BEDROOM_NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+/**
+ * The bedrooms an advert states. Until 2 Dec 2026 only the singular was read
+ * ("2 bedroom", "3-bed"): "2 bedrooms", "3bedrooms 2bathrooms" and "one
+ * bedroom & sitting room" were saved with no bedrooms at all, and a search for
+ * a number of bedrooms never showed them. That day 382 live listings said
+ * their bedrooms in their own title and had none on file.
+ */
 function bedroomsFromText(text = '') {
-  const match = cleanText(text).match(/\b(\d{1,2})\s*(?:-|–|—)?\s*(?:bed|bedroom|bdrm|br)\b/i);
-  return match ? Number(match[1]) : null;
+  const match = cleanText(text).match(/\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:-|–|—)?\s*(?:bed\s?rooms?|bedroomed|beds?|bdrms?|brs?)\b/i);
+  if (!match) return null;
+  const count = BEDROOM_NUMBER_WORDS[match[1].toLowerCase()] || Number(match[1]);
+  return count > 0 ? count : null;
 }
 
 function xPostUrl(username = '', id = '') {
@@ -5483,6 +5494,7 @@ module.exports = {
   normalizeYouTubeApiPost,
   normalizeXApiPost,
   extractArea,
+  bedroomsFromText,
   priceTextFromText,
   normalizeUgandanPhone,
   phoneFromText,

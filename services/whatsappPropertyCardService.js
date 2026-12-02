@@ -396,7 +396,7 @@ function resultLabel(row = {}) {
   if (!homeLine) return label;
   const what = homeLine
     .replace(/^(\d+) bedrooms? · (.+)$/, '$1-bed $2')
-    .replace(/^(\d+) bedrooms?$/, '$1 bedrooms');
+    .replace(/^(\d+) bedrooms?$/, (_all, n) => `${n} bedroom${Number(n) === 1 ? '' : 's'}`);
   const generic = label.match(/^(?:Property|Properties|Home|Listing)(, .+)?$/i);
   if (generic) return `${what.charAt(0).toUpperCase()}${what.slice(1)}${generic[1] || ''}`;
   return `${label} · ${what}`;
