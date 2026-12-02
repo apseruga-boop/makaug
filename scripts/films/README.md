@@ -12,9 +12,12 @@ own replies, because people who are asked to pay want to see the thing working.
 | How to post (agents) | `makaug-agent-how-to-post-v3.mp4` | An approved agent | Agent 007 → 5 → 1 |
 | How to list (owners) | `makaug-owner-how-to-list-v5.mp4` | An owner | Agent 007 → 5 → 2, by itself when an owner replies LIST to the owner film, and when somebody picks 1, List my property, on the menu |
 | Off-plan walkthroughs | `makaug-off-plan-walkthroughs-v1.mp4` | Agents, once (27 Nov 2026) | Sent as an afternoon brief to the agents who wrote in the last 7 days |
+| Welcome | `makaug-welcome-v1.mp4` | Somebody writing to makaug for the first time (2 Dec 2026) | By itself with the first hello, ahead of the fuller menu (`helloReply` in `routes/whatsapp.js`) |
 
-The paths and captions are in `EXPLAINER_VIDEOS` in `routes/whatsapp.js`. Each has a Luganda
-(`-lg.mp4`) and a Swahili (`-sw.mp4`) twin beside it; see below.
+The paths and captions are in `EXPLAINER_VIDEOS` in `routes/whatsapp.js`, and the welcome
+film's in `WELCOME_FILM` beside it. Each of the four has a Luganda (`-lg.mp4`) and a Swahili
+(`-sw.mp4`) twin beside it; see below. The welcome film is English for now: its twins are
+added to `WELCOME_FILM_LANGUAGES` when they are on the site.
 
 ## Rendering
 
@@ -164,3 +167,23 @@ Its two walkthrough clips are cut from the Vanta House films
   assistant's two replies are its own words for that message on 27 Nov 2026
   (`agentSelfIntakeSavedReply` with the plan as the photo, and
   `walkthroughReadyMessage`), and the film says so.
+
+## The welcome film (2 Dec 2026)
+
+About a minute: hello in every language the assistant answers in, what is on
+makaug, the site, a search on WhatsApp and the listing it leads to, voice
+notes, the menu, and "now, what are you looking for?". The person it goes to
+has already said hi, so it does not ask them to. `films/welcome.js` says what
+is real in it:
+
+- **The hellos** are ones the assistant recognises; each was replayed through
+  the real route on 2 Dec 2026 and answered with the menu in that language.
+- **The pages** are screenshots of makaug.com taken on 2 Dec 2026 with a phone
+  profile: the home page (`page-home-1202.jpg`) and the 2-bed house in Kira
+  (`page-listing-kira.jpg`, photographed a screen at a time so its map is
+  drawn). Every phone number on them is covered except its last three digits.
+  On the home page a note in the film's own style sits over the line that
+  counts the listings: the films show no figures about makaug.
+- **The chat** is the assistant's real reply to "2 bedroom to rent in Kira",
+  replayed the same day against a copy of the rentals then live.
+- **The voice note** is an example; the assistant's words under it are its own.

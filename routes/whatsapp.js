@@ -1620,6 +1620,132 @@ function friendlyGreetingReply(lang, sessionData = {}) {
   return welcomeMessage(lang, sessionData);
 }
 
+/**
+ * The name WhatsApp shows for somebody, taken out before they are greeted.
+ * Only one of our agents is greeted by name: anybody else did not tell us
+ * theirs, and being called by it reads as creepy (the owner, 2 Dec 2026).
+ */
+function withoutTheirName(sessionData = {}) {
+  return { ...(sessionData || {}), contact_name: '', display_name: '', name: '', profile_name: '' };
+}
+
+// Every language the assistant answers in, by name (the owner, 2 Dec 2026:
+// name them all, not "and 6 more").
+const ASSISTANT_LANGUAGE_NAMES = ['English', 'Luganda', 'Kiswahili', 'Acholi', 'Runyankole', 'Rukiga', 'Lusoga', 'Amharic', 'Arabic'];
+
+function languageNamesSaid(or = 'or') {
+  return `${ASSISTANT_LANGUAGE_NAMES.slice(0, -1).join(', ')} ${or} ${ASSISTANT_LANGUAGE_NAMES[ASSISTANT_LANGUAGE_NAMES.length - 1]}`;
+}
+
+/**
+ * The first hello (2 Dec 2026). Somebody writing to makaug for the first time
+ * gets the welcome film and then this: a welcome, what makaug has, what each
+ * number is for, examples, voice notes, and every language by name. No name:
+ * they are not one of our agents. The numbers mean what they mean on the short
+ * menu, so 1 to 6 are answered the same way. Luganda and Swahili have their
+ * own; the other languages get their own menu with the welcome and the
+ * languages named in theirs.
+ */
+function firstHelloMessage(lang) {
+  const code = resolveLangCode(lang);
+  const texts = {
+    en: [
+      '🏡 *Hi, and welcome to makaug.com!* 👋',
+      'We help you find property all over Uganda: homes to rent and to buy, land, student rooms, shops and offices, short stays and new projects.',
+      '',
+      '*What can I help you with?*',
+      '1️⃣ List my property · for owners and landlords',
+      '2️⃣ Search for a property · to rent, buy, land, rooms, shops, short stays',
+      '3️⃣ Find an agent near you',
+      '4️⃣ New off-plan projects · in Uganda and abroad',
+      '5️⃣ Join makaug as an agent',
+      '6️⃣ Talk to a person · 9am to 6pm',
+      '',
+      '💬 Or just tell me what you want, in your own words or a voice note:',
+      '_"2 bedroom to rent in Kira under 1m"_ · _"plot in Mukono"_ · _"room near Makerere"_',
+      '',
+      `🌍 Write in ${languageNamesSaid('or')}. Reply *LANGUAGE* to switch.`
+    ],
+    lg: [
+      '🏡 *Tukwaniriza ku makaug.com!* 👋',
+      "Tukuyamba okufuna ennyumba n'ettaka mu Uganda yonna: ez'okupangisa n'ez'okugula, ettaka, ebisenge by'abayizi, amaduuka ne woofiisi, short stays ne projects empya.",
+      '',
+      "*Londa ky'oyagala:*",
+      "1️⃣ Listing y'ennyumba yo",
+      '2️⃣ Noonya ennyumba',
+      '3️⃣ Funa agent ali okumpi naawe',
+      "4️⃣ Off-plan projects · mu Uganda n'ebweru",
+      '5️⃣ Yingira makaug nga agent',
+      "6️⃣ Yogera n'omuntu · 9am okutuuka 6pm",
+      '',
+      "💬 Oba wandiika ky'oyagala mu bigambo byo, oba weereza voice note:",
+      '_"ennyumba e Ntinda"_ · _"ettaka e Mukono"_',
+      '',
+      `🌍 Wandiika mu ${languageNamesSaid('oba')}. Wandiika *LANGUAGE* okukyusa olulimi.`
+    ],
+    sw: [
+      '🏡 *Karibu makaug.com!* 👋',
+      'Tunakusaidia kupata mali kote Uganda: nyumba za kupanga na za kununua, ardhi, vyumba vya wanafunzi, maduka na ofisi, malazi ya muda mfupi na miradi mipya.',
+      '',
+      '*Chagua unachohitaji:*',
+      '1️⃣ Orodhesha mali yangu',
+      '2️⃣ Tafuta nyumba/mali',
+      '3️⃣ Tafuta agent karibu nawe',
+      '4️⃣ Off-plan projects · Uganda na nje ya nchi',
+      '5️⃣ Jiunge na makaug kama agent',
+      '6️⃣ Ongea na mtu · 9am hadi 6pm',
+      '',
+      '💬 Au niambie unachotaka kwa maneno yako, au tuma voice note:',
+      '_"nyumba ya vyumba 2 Kampala"_ · _"kiwanja Mukono"_',
+      '',
+      `🌍 Andika kwa ${languageNamesSaid('au')}. Andika *LANGUAGE* kubadilisha lugha.`
+    ]
+  };
+  if (texts[code]) return texts[code].join('\n');
+  const menus = greetingMenus();
+  return `🏡 *makaug.com* 👋 ${menuQuestion(code)}\n\n${menus[code] || menus.en}\n\n🌍 ${languageComfortLine(code)}\n${menuLanguageLine(code)}`;
+}
+
+/**
+ * Whether this is the first time this number has written to makaug: no
+ * message from it before this one (a missed call does not count). When it
+ * cannot be told, it is not, and the short menu is sent.
+ */
+async function firstTimeWritingToUs(phone, waMessageId = '') {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 9) return false;
+  try {
+    const result = await db.query(
+      `SELECT 1 FROM whatsapp_messages
+        WHERE user_phone = ANY($1::text[])
+          AND direction = 'inbound'
+          AND message_type <> 'call'
+          AND COALESCE(wa_message_id, '') <> $2
+        LIMIT 1`,
+      [[String(phone), digits, `+${digits}`], String(waMessageId || '')]
+    );
+    return result.rows.length === 0;
+  } catch (_error) {
+    return false;
+  }
+}
+
+/**
+ * Hello, answered. Somebody writing for the first time (not one of our agents
+ * and not our team) gets the welcome film, then the fuller menu: film: true
+ * says so, and the film is queued once the reply is really going (a customer
+ * somebody on our team is talking to gets neither), ahead of it, so it
+ * arrives first. Anybody else gets the short menu, by name only if they are
+ * one of our agents.
+ */
+async function helloReply({ phone, lang, sessionData = {}, agent = null, waMessageId = '' } = {}) {
+  if (!IS_SOUTH_AFRICA && !agent && !staffNameForNumber(phone) && !isAiCeoOwnerPhone(phone)
+    && await firstTimeWritingToUs(phone, waMessageId)) {
+    return { message: firstHelloMessage(lang), film: true };
+  }
+  return { message: friendlyGreetingReply(lang, agent ? sessionData : withoutTheirName(sessionData)), film: false };
+}
+
 function whatsappContactConfirmationPrompt(lang, phone) {
   const code = resolveLangCode(lang);
   const displayPhone = controlRoom.prettyPhone(normalizeContactPhone(phone)) || normalizeContactPhone(phone) || 'this WhatsApp number';
@@ -22677,7 +22803,7 @@ async function handleWhatsappCallEvent({
 async function handleMissedCallNeedReply({ phone, lang, cleanBody, sessionData = {}, metadata = {} } = {}) {
   if (['menu', 'home'].includes(String(cleanBody || '').trim().toLowerCase())) {
     await patchSessionData(phone, { missed_call_flow: { status: 'abandoned_to_menu', abandoned_at: new Date().toISOString() } });
-    return { message: welcomeMessage(lang, sessionData), nextStep: 'main_menu' };
+    return { message: welcomeMessage(lang, withoutTheirName(sessionData)), nextStep: 'main_menu' };
   }
   if (!cleanBody || isGreetingText(cleanBody)) {
     return { message: missedCallNeedPrompt(lang), nextStep: 'missed_call_need' };
@@ -22804,7 +22930,7 @@ async function handleMissedCallResolutionReply({ phone, lang, cleanBody, session
         abandoned_at: new Date().toISOString()
       }
     });
-    return { message: welcomeMessage(lang, sessionData), nextStep: 'main_menu' };
+    return { message: welcomeMessage(lang, withoutTheirName(sessionData)), nextStep: 'main_menu' };
   }
 
   if (isAffirmativeReply(cleanBody)) {
@@ -26254,6 +26380,38 @@ const EXPLAINER_VIDEOS = {
   agent_howto: { path: '/assets/marketing/makaug-agent-how-to-post-v3.mp4', caption: '🎬 *How to post a property on makaug, right here on WhatsApp* — one property from start to finish, in about a minute.' }
 };
 
+// 2 Dec 2026: the welcome film, with the first hello, ahead of the menu
+// (helloReply). It is not one of Agent 007's four: nobody on the team sends it.
+const WELCOME_FILM = { path: '/assets/marketing/makaug-welcome-v1.mp4', caption: '🎬 *Welcome to makaug.com!* One minute on how it works: finding a place, listing yours and reaching an agent, here on WhatsApp and on makaug.com. Your options are in the next message.' };
+
+// The welcome film's Luganda and Swahili twins, once they are on the site.
+const WELCOME_FILM_LANGUAGES = new Set();
+
+/** The welcome film to somebody writing for the first time, queued before the menu that answers them. */
+async function queueWelcomeFilm({ phone, lang = '' } = {}) {
+  const video = WELCOME_FILM;
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!video || digits.length < 9 || IS_SOUTH_AFRICA) return false;
+  const twin = filmLanguages.filmLanguage(lang);
+  const filmLang = WELCOME_FILM_LANGUAGES.has(twin) ? twin : '';
+  try {
+    await queueWhatsappWebBridgeMessage({
+      recipient: digits,
+      text: (filmLang && filmLanguages.filmCaption('welcome', filmLang)) || video.caption,
+      mediaUrl: `${HOME_URL}${filmLanguages.filmPath(video.path, filmLang)}`,
+      mediaType: 'video',
+      source: 'whatsapp_runtime',
+      actorId: 'system',
+      metadata: { message_kind: 'explainer_video_welcome', reply_dedupe_key: `explainer:welcome:${digits}` }
+    });
+    await db.query(`INSERT INTO audit_logs (actor_id, action, details) VALUES ('whatsapp', 'explainer_video_sent', $1::jsonb)`, [JSON.stringify({ phone: digits, kind: 'welcome', ...(filmLang ? { lang: filmLang } : {}) })]).catch(() => null);
+    return true;
+  } catch (error) {
+    logger.warn('Welcome film not queued:', error.message || String(error));
+    return false;
+  }
+}
+
 /** The fee, in the words an agent reads — one source, so it cannot drift. */
 function agentMonthlyFeeLabel() {
   const { feeUgx } = require('../services/revenueService').feeConfig();
@@ -27185,6 +27343,13 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     Object.assign(draft, repairedDraft);
   }
   const sessionData = session.session_data || {};
+  // Only one of our agents is greeted by the name WhatsApp shows (the owner, 2 Dec 2026).
+  const greetAgent = await findApprovedAgentByPhone(phone).catch(() => null);
+  const greetData = greetAgent ? sessionData : withoutTheirName(sessionData);
+  const hello = async () => {
+    const said = await helloReply({ phone, lang, sessionData, agent: greetAgent, waMessageId: runtime.waMessageId });
+    return { message: said.message, nextStep: 'main_menu', ...(said.film ? { welcomeFilm: true } : {}) };
+  };
   const intentResult = runtime.intent || null;
   // A makaug.com button's message is read by its page, and only what the
   // visitor typed into it is theirs (websiteButtonMessage, 2 Dec 2026).
@@ -27196,6 +27361,9 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   const answeringListing = isListingAnswer(step, cleanBody);
 
   const respond = (msg, nextStep) => ({ message: msg, nextStep });
+  if (websiteButtonDecides(websiteButton) && websiteButton.route === 'welcome') {
+    return hello();
+  }
   if (websiteButtonDecides(websiteButton)) {
     const next = await websiteButtonReply({
       phone,
@@ -27421,7 +27589,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
 
   if (!STEPS.includes(step)) {
     await updateSession(phone, { current_step: 'greeting' });
-    return respond(welcomeMessage(lang, sessionData), 'main_menu');
+    return respond(welcomeMessage(lang, greetData), 'main_menu');
   }
 
   // Retire the consumer Field Agent question without abandoning people who
@@ -27464,7 +27632,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
         : stepReminderMessage(languageSwitch, continuingStep);
       return respond(`${t(languageSwitch, 'languageUpdated')}\n\n${reminder}`, continuingStep);
     }
-    return respond(welcomeMessage(languageSwitch, sessionData), 'main_menu');
+    return respond(welcomeMessage(languageSwitch, greetData), 'main_menu');
   }
 
   if (['STOP', 'UNSUBSCRIBE', 'OPTOUT', 'OPT-OUT'].includes(compactUpper)) {
@@ -27572,7 +27740,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
 
   if (bodyUpper === 'MENU' || bodyUpper === 'HOME') {
     await patchSessionData(phone, { idle_resume_prompt: null });
-    return respond(welcomeMessage(lang, sessionData), 'main_menu');
+    return respond(welcomeMessage(lang, greetData), 'main_menu');
   }
 
   if (explicitListingStart) {
@@ -27581,7 +27749,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   }
 
   if (isGenericWebsiteHelpLaunch(cleanBody) && ['greeting', 'main_menu', 'submitted'].includes(step)) {
-    return respond(friendlyGreetingReply(lang, sessionData), 'main_menu');
+    return respond(friendlyGreetingReply(lang, greetData), 'main_menu');
   }
 
   const listingFlowSteps = [
@@ -27681,7 +27849,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
           const next = await routeReply(lang, globalRoute, { phone, text: cleanBody });
           return respond(`Got it. I will treat this as a new request.\n\n${next.message}`, next.nextStep);
         }
-        return respond(`Got it. I will treat this as a new request.\n\n${friendlyGreetingReply(lang, sessionData)}`, 'main_menu');
+        return respond(`Got it. I will treat this as a new request.\n\n${friendlyGreetingReply(lang, greetData)}`, 'main_menu');
       }
     }
   }
@@ -27735,7 +27903,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
 
   if (isGreetingText(cleanBody)) {
     if (['greeting', 'main_menu', 'submitted'].includes(step)) {
-      return respond(friendlyGreetingReply(lang, sessionData), 'main_menu');
+      return hello();
     }
     return respond(stepReminderMessage(lang, step), step);
   }
@@ -28028,7 +28196,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     // menu came back; the person who wanted to list a property heard nothing
     // more. One numbered list only: the menu, which already says LANGUAGE
     // opens the language list, and a number after it means the menu.
-    return respond(friendlyGreetingReply(lang, sessionData), 'main_menu');
+    return hello();
   }
 
   // CHOOSE LANGUAGE
@@ -28042,7 +28210,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     if (sessionData.contact_name) {
       await patchSessionData(phone, { contact_name: sessionData.contact_name });
     }
-    return respond(welcomeMessage(chosen, sessionData), 'main_menu');
+    return respond(welcomeMessage(chosen, greetData), 'main_menu');
   }
 
   // MAIN MENU
@@ -28082,7 +28250,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
 
       if (isNegativeReply(cleanBody)) {
         await patchSessionData(phone, { pending_intent_confirmation: null });
-        return respond(`${welcomeMessage(lang, sessionData)}\n\n${t(lang, 'menuHint')}`, 'main_menu');
+        return respond(`${welcomeMessage(lang, greetData)}\n\n${t(lang, 'menuHint')}`, 'main_menu');
       }
 
       return respond(
@@ -29445,7 +29613,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   // SUBMITTED (restart)
   if (step === 'submitted') {
     await clearSessionData(phone);
-    return respond(welcomeMessage(lang, sessionData), 'main_menu');
+    return respond(welcomeMessage(lang, greetData), 'main_menu');
   }
 
   return respond(t(lang, 'invalidInput'), step);
@@ -30538,6 +30706,9 @@ async function processInboundRuntimeUnlocked({
     await updateSession(phone, { current_step: sessionStep, current_intent: intentResult.intent || null });
     return { message: '', nextStep: sessionStep };
   }
+
+  // The first hello: the welcome film goes ahead of the menu that answers it.
+  if (message && processed.welcomeFilm) await queueWelcomeFilm({ phone, lang: activeLang });
 
   if (transcriptRecord?.text) {
     const transcriptEcho = formatVoiceTranscriptEcho(activeLang, transcriptRecord.text);
@@ -32449,6 +32620,13 @@ module.exports.__test = {
   ambiguousPlaceBesideDistrict,
   websitePrefillOwnWords,
   websiteButtonMessage,
+  firstHelloMessage,
+  firstTimeWritingToUs,
+  helloReply,
+  withoutTheirName,
+  ASSISTANT_LANGUAGE_NAMES,
+  WELCOME_FILM,
+  queueWelcomeFilm,
   websiteButtonDecides,
   websiteButtonReply,
   brokerContactReply,

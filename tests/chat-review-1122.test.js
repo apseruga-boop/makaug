@@ -32,7 +32,9 @@ test('hello gets the menu alone: one numbered list, and LANGUAGE still opens the
   const end = source.indexOf('  // CHOOSE LANGUAGE', start);
   assert.ok(start > 0 && end > start, 'the greeting step is where it was');
   const greeting = source.slice(start, end);
-  assert.match(greeting, /return respond\(friendlyGreetingReply\(lang, sessionData\), 'main_menu'\);/);
+  // Since 2 Dec 2026 hello() answers: the short menu, or for somebody writing
+  // for the first time the fuller one with the welcome film.
+  assert.match(greeting, /return hello\(\);/);
   assert.doesNotMatch(greeting, /chooseLanguage/, 'no language list under the menu');
   assert.doesNotMatch(greeting, /'choose_language'\)/, 'a number after hello means the menu');
   assert.match(source, /if \(bodyUpper === 'LANG' \|\| bodyUpper === 'LANGUAGE'\) \{/);
