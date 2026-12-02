@@ -21,6 +21,8 @@ const FILMS = {
   'owner-intro': { out: 'makaug-owner-intro-v1.mp4', key: 5, seed: 11 },
   'agent-howto': { out: 'makaug-agent-how-to-post-v3.mp4', key: 2, seed: 13 },
   'owner-howto': { out: 'makaug-owner-how-to-list-v5.mp4', key: -3, seed: 17 },
+  // 2 Dec 2026: the welcome film, sent with the first hello to somebody new.
+  'welcome': { out: 'makaug-welcome-v1.mp4', key: 0, seed: 29 },
   // 27 Nov 2026: off-plan walkthroughs, for the agents. Its walkthrough clips
   // are cut from the Vanta House films into .build/clips before it is drawn.
   'off-plan-walkthroughs': {
