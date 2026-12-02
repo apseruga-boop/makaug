@@ -61,9 +61,9 @@ test('a reply that names a place none of them is in is a new search, whichever p
   assert.strictEqual(route.pickShownListing('is the house still available', SENT)?.id, NTINDA_HOUSE.id);
 });
 
-test('the size asked for comes first, among ours, listed with us and found online alike', async () => {
+test('the size asked for comes first, before whose listing it is (2 Dec 2026: "size before agents")', async () => {
   const within = searchOrderBySql('p', 'created_at DESC', 'ABS(COALESCE(p.bedrooms, 1) - 1), ');
-  assert.match(within, /END, ABS\(COALESCE\(p\.bedrooms, 1\) - 1\), p\.created_at DESC$/, 'after whose it is, before how new it is');
+  assert.match(within, /END, ABS\(COALESCE\(p\.bedrooms, 1\) - 1\), p\.created_at DESC$/, 'the helper still takes something between whose it is and how new');
   assert.strictEqual(searchOrderBySql('p', 'created_at DESC', ''), searchOrderBySql('p'), 'with no size asked for, as it was');
 
   const original = db.query;
@@ -74,11 +74,13 @@ test('the size asked for comes first, among ours, listed with us and found onlin
     await route.findPropertiesByNaturalFilters({ searchType: 'rent', area: 'Kisaasi' });
     await route.findPropertiesByNaturalFilters({ searchType: 'rent', area: 'Kisaasi', bedsMin: 3, cheapestFirst: true });
     const [oneBed, anySize, cheapest] = seen.filter((call) => /COUNT\(\*\) OVER\(\) AS total_count/.test(call.sql)).map((call) => call.sql);
-    assert.match(oneBed, /END, ABS\(COALESCE\(p\.bedrooms, 1\) - 1\), p\.created_at DESC\s+LIMIT/);
+    assert.match(oneBed, /ORDER BY ABS\(COALESCE\(p\.bedrooms, 1\) - 1\), CASE[\s\S]+END, p\.created_at DESC\s+LIMIT/, 'the size first, then whose it is, then how new');
+    assert.match(oneBed, /COUNT\(\*\) FILTER \(WHERE p\.bedrooms = 1\) OVER\(\) AS size_count, 1 AS size_asked/, 'how many of the size asked there are, for the heading');
     assert.match(oneBed, /COALESCE\(p\.bedrooms, 0\) >= \$\d+|COALESCE\(bedrooms, 0\) >= \$\d+/, 'a bigger home is still found: it comes after');
     assert.doesNotMatch(anySize, /ABS\(COALESCE\(p\.bedrooms/);
+    assert.doesNotMatch(anySize, /size_count/);
     // When the budget is what gave way, the nearest to it still comes first of all.
-    assert.match(cheapest, /ORDER BY p\.price ASC NULLS LAST, CASE[\s\S]+END, ABS\(COALESCE\(p\.bedrooms, 3\) - 3\), p\.created_at DESC/);
+    assert.match(cheapest, /ORDER BY p\.price ASC NULLS LAST, ABS\(COALESCE\(p\.bedrooms, 3\) - 3\), CASE[\s\S]+END, p\.created_at DESC/);
   } finally {
     db.query = original;
   }
@@ -99,7 +101,8 @@ test('close by is close in size too: a five-bedroom house is not close to a sear
   };
   const found = [{ id: 'f0000099-0000-4000-8000-000000000000', title: '1-bed apartment', listing_type: 'rent', area: 'Kisaasi', bedrooms: 1, price: 600000 }];
   const one = await route.withCloseMatches(found, { searchType: 'rent', area: 'Kisaasi', bedsMin: 1 }, deps);
-  assert.deepStrictEqual(one.filter((row) => row.close_match).map((row) => row.bedrooms), [2, 1, null], 'one or two bedrooms, and one that does not say; not three or five');
+  // At the same distance, the size asked before one more (2 Dec 2026).
+  assert.deepStrictEqual(one.filter((row) => row.close_match).map((row) => row.bedrooms), [1, 2, null], 'one or two bedrooms, and one that does not say; not three or five');
   // A search that names no size takes them as they come.
   const any = await route.withCloseMatches(found, { searchType: 'rent', area: 'Kisaasi' }, deps);
   assert.deepStrictEqual(any.filter((row) => row.close_match).map((row) => row.bedrooms), [2, 5, 1, 3, null]);

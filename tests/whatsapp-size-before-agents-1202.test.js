@@ -1,0 +1,95 @@
+'use strict';
+
+/**
+ * The size asked for comes before whose listing it is (the owner, 2 Dec 2026:
+ * "size before agents").
+ *
+ * "2 bedroom to rent in Kyanja" opened with our agents' three- and
+ * five-bedroom houses, and the two-bedroom flat found online that was asked
+ * for came sixth. A home with at least that many bedrooms is found, and our
+ * agents' came first whatever their size. Now every two-bedroom one comes
+ * first, ours first among them; one bedroom more goes under "Close to what you
+ * asked for" ahead of the rest, and two or more bedrooms more go last.
+ *
+ * Every name and number here is made up.
+ */
+process.env.NODE_ENV = 'test';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const route = require('../routes/whatsapp').__test;
+const card = require('../services/whatsappPropertyCardService');
+
+let next = 0;
+function home(beds, { tier = 0, close = '', size = 2, sizeCount = 3, total = 6 } = {}) {
+  next += 1;
+  return {
+    id: `d0000${String(next).padStart(3, '0')}-0000-4000-8000-000000000000`,
+    title: `${beds}-bed home, Kyanja`,
+    listing_type: 'rent',
+    area: 'Kyanja',
+    district: 'Kampala',
+    bedrooms: beds,
+    price: 1500000,
+    price_period: 'month',
+    source_tier: tier,
+    agent_id: tier === 0 ? 'a0000001-0000-4000-8000-000000000000' : null,
+    agent_name: tier === 0 ? 'Kato Daniel' : null,
+    size_asked: size,
+    size_count: sizeCount,
+    total_count: total,
+    ...(close ? { close_match: close } : {})
+  };
+}
+
+test('the size asked for first, from every source; one more next; much bigger last', () => {
+  const rows = [
+    home(2, { tier: 0 }), home(2, { tier: 1 }), home(2, { tier: 2 }), // the SQL brings the size asked first
+    home(3, { tier: 0 }), home(5, { tier: 0 }), home(5, { tier: 2 }),
+    { ...home(2, { tier: 2 }), close_match: 'nearby', size_asked: undefined }
+  ];
+  const sorted = route.sizeAskedFirst(rows);
+  assert.deepStrictEqual(sorted.map((row) => [row.bedrooms, row.close_match || '']), [
+    [2, ''], [2, ''], [2, ''],
+    [3, 'bigger'],
+    [2, 'nearby'],
+    [5, 'much_bigger'], [5, 'much_bigger']
+  ]);
+  assert.ok(sorted.filter((row) => !row.close_match).every((row) => row.total_count === 3), 'the heading counts the two-bedroom ones');
+
+  const list = card.buildWhatsappPropertySearchReply(card.orderRowsForList(sorted), { location: 'Kyanja', searchType: 'rent' });
+  assert.match(list, /🔎 \*3 homes to rent in Kyanja\*/);
+  const at = (text) => list.indexOf(text);
+  assert.ok(at('👔 *From makaug agents*') < at('🏠 *Listed with makaug*'));
+  assert.ok(at('🌐 *Found online*') < at('➕ *Close to what you asked for*'), 'every two-bedroom one before anything bigger');
+  const numbered = [...list.matchAll(/\*(\d+)\.\* (\d)-bed home/g)].map((match) => Number(match[2]));
+  assert.deepStrictEqual(numbered, [2, 2, 2, 3, 2, 5, 5]);
+});
+
+test('a list with none of the size asked, a list for no size, and a list of other sizes are left as they were', () => {
+  const noneOfIt = [home(3, { tier: 0 }), home(4, { tier: 2 })];
+  assert.deepStrictEqual(route.sizeAskedFirst(noneOfIt), noneOfIt);
+  const anySize = [{ ...home(3), size_asked: undefined }, { ...home(1), size_asked: undefined }];
+  assert.deepStrictEqual(route.sizeAskedFirst(anySize), anySize);
+  // Rows a smaller look found (asked one bedroom fewer) do not say what the list was asked.
+  const smallerOnly = [{ ...home(1, { size: 1 }), close_match: 'smaller' }, { ...home(2), size_asked: undefined }];
+  assert.deepStrictEqual(route.sizeAskedFirst(smallerOnly), smallerOnly);
+  assert.deepStrictEqual(route.sizeAskedFirst([]), []);
+});
+
+test('the close ones fill the list around the much bigger homes, not after them', async () => {
+  const found = [home(2, { tier: 2 }), home(5, { tier: 0 }), home(5, { tier: 0 }), home(6, { tier: 0 }), home(5, { tier: 2 }), home(5, { tier: 1 }), home(4, { tier: 0 }), home(5, { tier: 0 }), home(7, { tier: 2 }), home(5, { tier: 0 })];
+  const near = (n, beds) => ({ id: `e0000${n}00-0000-4000-8000-000000000000`, title: `${beds}-bed near`, listing_type: 'rent', area: 'Kisaasi', district: 'Kampala', bedrooms: beds, price: 1000000, distance_km: 1.2 });
+  const deps = {
+    resolveAreaPoint: () => ({ lat: 0.37, lng: 32.6, label: 'Kyanja' }),
+    findPropertiesNearWhatsappWithFilters: async (_type, _point, _filters, miles) => ({ rows: miles === 3 ? [near(1, 3), near(2, 2), near(3, 2)] : [], usedNearestFallback: false }),
+    findPropertiesByNaturalFilters: async () => []
+  };
+  const filled = await route.withCloseMatches(found, { searchType: 'rent', area: 'Kyanja', bedsMin: 2 }, deps);
+  const close = filled.filter((row) => row.close_match).map((row) => [row.bedrooms, row.close_match]);
+  assert.deepStrictEqual(close, [[2, 'nearby'], [2, 'nearby'], [3, 'nearby']], 'ten found in Kyanja, but only one of them the size asked: the same size close by is still looked for, nearest size first');
+  const shown = card.orderRowsForList(route.sizeAskedFirst(filled));
+  assert.strictEqual(shown.length, 10);
+  assert.deepStrictEqual(shown.slice(0, 4).map((row) => [row.bedrooms, row.close_match || '']), [[2, ''], [2, 'nearby'], [2, 'nearby'], [3, 'nearby']]);
+  assert.ok(shown.slice(4).every((row) => row.close_match === 'much_bigger'));
+});
