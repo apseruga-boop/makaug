@@ -163,5 +163,6 @@ test('a number sent as its emoji is the number', () => {
   assert.strictEqual(route.keycapChoiceToDigit(' 3️⃣ '), '3');
   assert.strictEqual(route.keycapChoiceToDigit('1️⃣ I am the owner'), '1️⃣ I am the owner');
   assert.strictEqual(route.keycapChoiceToDigit('10'), '10');
-  assert.match(source, /const cleanBody = keycapChoiceToDigit\(websitePrefillSearchText\(body\) \|\| normalizeInput\(body\)\);/);
+  // (2 Dec 2026: a website button's message is read without the site's own words first.)
+  assert.match(source, /const cleanBody = keycapChoiceToDigit\(websitePrefillSearchText\(body\) \|\| websiteButton\?\.own \|\| normalizeInput\(body\)\);/);
 });
