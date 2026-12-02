@@ -51588,12 +51588,95 @@ function vibeCityAdsSearch(search) {
   }
 }
 
+// In memory of Jose Chameleone (Joseph Mayanja, 1979 - 2026), who died in
+// Kampala on 1 Dec 2026. Until Sat 5 Dec 2026 07:00 in Kampala every house
+// banner is a tribute: his photograph fading into the night, a candle that
+// does not go out, and words that change every few seconds, in English,
+// Luganda and Swahili, with three of his songs. From 07:00 the usual banners
+// are back with no second deploy. It is not an advert, so it carries no
+// "Sponsored" label. ?tribute=off or ?noskin=1 turns it off at once,
+// ?tribute=preview shows it outside its dates, and ?skin_at=<time> sets the
+// clock for a check. Uganda only. Sold or staff-configured banners (a custom
+// image) keep their own art, copy and label. assets/short-term.js draws the
+// same band on the stays page; a test holds the two together.
+const HOUSE_AD_TRIBUTE = {
+  key: "tribute",
+  slug: "jose-chameleone",
+  startsAt: "2026-12-02T00:00:00+03:00",
+  endsAt: "2026-12-05T07:00:00+03:00",
+  photo: "/assets/house-ads-tribute/jose-wide.webp",
+  photoCompact: "/assets/house-ads-tribute/jose-face.webp",
+  compactMedia: "(max-width: 639px)",
+  version: "tribute-20261202c",
+  name: "Jose Chameleone",
+  years: "1979 –⁠ 2026",
+  lines: [
+    { text: "Forever a legend." },
+    { text: "Wummula mirembe, Jose.", lang: "lg" },
+    { text: "Enjoy life, like Jose did." },
+    { text: "Pumzika kwa amani, Jose.", lang: "sw" },
+    { text: "Valu Valu. Jamila. Badilisha." },
+    { text: "Weebale nnyo, Jose.", lang: "lg" }
+  ],
+  photoAlt: "Jose Chameleone on stage",
+  label: "In memory of Jose Chameleone"
+};
+
+// The band, the same on every page. Classes are the tribute's own (mk-tribute__*).
+function tributeBandMarkup(slotKey) {
+  const t = HOUSE_AD_TRIBUTE;
+  const lines = t.lines.map((line, index) => `<span class="mk-tribute__line" style="--i:${index}"${line.lang ? ` lang="${line.lang}"` : ""}>${adminEscape(line.text)}</span>`).join("");
+  const embers = Array.from({ length: 12 }, (_v, index) => `<i style="--e:${index}"></i>`).join("");
+  return `
+    <div class="mk-house-band-wrap max-w-7xl mx-auto">
+      <section class="mk-house-band mk-house-band--tribute" data-tribute="${t.slug}" data-house-placement="${adminAttr(slotKey)}" aria-label="${adminAttr(t.label)}">
+        <div class="mk-tribute">
+          <picture class="mk-tribute__photo">
+            <source media="${t.compactMedia}" srcset="${t.photoCompact}?v=${t.version}">
+            <img src="${t.photo}?v=${t.version}" alt="${adminAttr(t.photoAlt)}" loading="lazy" decoding="async">
+          </picture>
+          <div class="mk-tribute__candle" aria-hidden="true">
+            <span class="mk-tribute__halo"></span>
+            <span class="mk-tribute__embers">${embers}</span>
+            <span class="mk-tribute__flame"><span class="mk-tribute__core"></span></span>
+            <span class="mk-tribute__wick"></span>
+            <span class="mk-tribute__wax"></span>
+          </div>
+          <div class="mk-tribute__copy">
+            <p class="mk-tribute__kicker"><span class="mk-tribute__name">${adminEscape(t.name)}</span> <span class="mk-tribute__years">${t.years}</span></p>
+            <h2 class="mk-tribute__words">
+              <span class="mk-tribute__sr">${adminEscape(t.lines.map((line) => line.text).join(" "))}</span>
+              <span class="mk-tribute__lines" aria-hidden="true">${lines}</span>
+            </h2>
+          </div>
+        </div>
+      </section>
+    </div>`;
+}
+
+function houseAdTributeOn(now = Date.now(), search) {
+  if (typeof ACTIVE_LOCATION_COUNTRY !== "undefined" && ACTIVE_LOCATION_COUNTRY.countryCode !== "UG") return false;
+  let raw = "";
+  try { raw = String(search == null ? window.location.search : search); } catch (_) { raw = String(search || ""); }
+  let params;
+  try { params = new URLSearchParams(raw.indexOf("?") >= 0 ? raw.slice(raw.indexOf("?") + 1) : raw); } catch (_) { params = new URLSearchParams(); }
+  const flag = (name) => String(params.get(name) || "").trim().toLowerCase();
+  if (flag("tribute") === "off" || ["1", "true", "yes"].includes(flag("noskin"))) return false;
+  if (flag("tribute") === "preview") return true;
+  const at = params.get("skin_at");
+  const t = at ? Date.parse(at) : Number(now);
+  return Number.isFinite(t) && t >= Date.parse(HOUSE_AD_TRIBUTE.startsAt) && t < Date.parse(HOUSE_AD_TRIBUTE.endsAt);
+}
+
 function activeHouseAdCampaign(now = Date.now()) {
   let search = "";
   let pathname = "/";
   try { search = String(window.location.search || ""); } catch (_) {}
   try { pathname = String(window.location.pathname || "/"); } catch (_) {}
   const opts = { search: vibeCityAdsSearch(search), pathname, now };
+  // The tribute comes before the Vibe Week dates; asking for the Vibe preview by name still shows that.
+  const vibeAsked = /[?&]skin=(?:1|true|on|preview)(?:&|$)/i.test(opts.search);
+  if (!vibeAsked && houseAdTributeOn(now, search)) return HOUSE_AD_TRIBUTE;
   try {
     const api = (typeof globalThis !== "undefined" && globalThis.VibeCitySkinWindow) || null;
     if (api && typeof api.isVibeCitySkinActive === "function") {
@@ -51638,6 +51721,7 @@ function buildRevenuePlacementMarkup(slotKey, context) {
   const image = safeHouseAdUrl(configured?.preview_image_url, fallback.image);
   const usingBundledImage = image === fallback.image;
   const campaign = usingBundledImage ? activeHouseAdCampaign() : null;
+  if (campaign && campaign.key === "tribute") return tributeBandMarkup(slotKey);
   const campaignCopy = campaign?.copy?.[slotKey] || null;
   const mobileImage = usingBundledImage ? fallback.mobileImage : image;
   const imageUrl = campaign

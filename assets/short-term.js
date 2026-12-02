@@ -2476,9 +2476,90 @@
     return t >= Date.parse('2026-11-21T00:00:00+03:00') && t < Date.parse('2026-11-30T00:00:00+03:00');
   }
 
+  // In memory of Jose Chameleone: until Sat 5 Dec 2026 07:00 in Kampala this
+  // band is the same tribute as every house banner (HOUSE_AD_TRIBUTE and
+  // tributeBandMarkup in assets/makaug-app.js, which may not have loaded when
+  // this page draws), and the countdown is back after that with no second
+  // deploy. A test holds the two copies together.
+  var HOUSE_AD_TRIBUTE_ST = {
+    slug: 'jose-chameleone',
+    startsAt: '2026-12-02T00:00:00+03:00',
+    endsAt: '2026-12-05T07:00:00+03:00',
+    photo: '/assets/house-ads-tribute/jose-wide.webp',
+    photoCompact: '/assets/house-ads-tribute/jose-face.webp',
+    compactMedia: '(max-width: 639px)',
+    version: 'tribute-20261202c',
+    name: 'Jose Chameleone',
+    years: '1979 –⁠ 2026',
+    lines: [
+      { text: 'Forever a legend.' },
+      { text: 'Wummula mirembe, Jose.', lang: 'lg' },
+      { text: 'Enjoy life, like Jose did.' },
+      { text: 'Pumzika kwa amani, Jose.', lang: 'sw' },
+      { text: 'Valu Valu. Jamila. Badilisha.' },
+      { text: 'Weebale nnyo, Jose.', lang: 'lg' }
+    ],
+    photoAlt: 'Jose Chameleone on stage',
+    label: 'In memory of Jose Chameleone'
+  };
+
+  function tributeAdsOn(now) {
+    try {
+      var country = (window.__COUNTRY_CONFIG__ && window.__COUNTRY_CONFIG__.countryCode) || 'UG';
+      if (String(country).trim().toUpperCase() !== 'UG') return false;
+      var search = '';
+      try { search = String(window.location.search || ''); } catch (_e) {}
+      var params = new URLSearchParams(search.charAt(0) === '?' ? search.slice(1) : search);
+      var flag = function (name) { return String(params.get(name) || '').trim().toLowerCase(); };
+      var noskin = flag('noskin');
+      if (flag('tribute') === 'off' || noskin === '1' || noskin === 'true' || noskin === 'yes') return false;
+      if (flag('tribute') === 'preview') return true;
+      var at = params.get('skin_at');
+      var t = at ? Date.parse(at) : (now == null ? Date.now() : Number(now));
+      return isFinite(t) && t >= Date.parse(HOUSE_AD_TRIBUTE_ST.startsAt) && t < Date.parse(HOUSE_AD_TRIBUTE_ST.endsAt);
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function tributeBannerHtml() {
+    var t = HOUSE_AD_TRIBUTE_ST;
+    var lines = t.lines.map(function (line, index) {
+      return '<span class="mk-tribute__line" style="--i:' + index + '"' + (line.lang ? ' lang="' + line.lang + '"' : '') + '>' + esc(line.text) + '</span>';
+    }).join('');
+    var embers = '';
+    for (var e = 0; e < 12; e += 1) embers += '<i style="--e:' + e + '"></i>';
+    // Same markup as tributeBandMarkup in makaug-app.js. The id is the one the
+    // page looks for before adding its banner, so the band is drawn once.
+    return '<div class="mk-house-band-wrap max-w-7xl mx-auto st-ad-wrap">'
+      + '<section class="mk-house-band mk-house-band--tribute" id="st-countdown" data-tribute="' + t.slug + '" data-house-placement="short-term" aria-label="' + esc(t.label) + '">'
+      + '<div class="mk-tribute">'
+      + '<picture class="mk-tribute__photo">'
+      + '<source media="' + t.compactMedia + '" srcset="' + t.photoCompact + '?v=' + t.version + '">'
+      + '<img src="' + t.photo + '?v=' + t.version + '" alt="' + esc(t.photoAlt) + '" loading="lazy" decoding="async">'
+      + '</picture>'
+      + '<div class="mk-tribute__candle" aria-hidden="true">'
+      + '<span class="mk-tribute__halo"></span>'
+      + '<span class="mk-tribute__embers">' + embers + '</span>'
+      + '<span class="mk-tribute__flame"><span class="mk-tribute__core"></span></span>'
+      + '<span class="mk-tribute__wick"></span>'
+      + '<span class="mk-tribute__wax"></span>'
+      + '</div>'
+      + '<div class="mk-tribute__copy">'
+      + '<p class="mk-tribute__kicker"><span class="mk-tribute__name">' + esc(t.name) + '</span> <span class="mk-tribute__years">' + t.years + '</span></p>'
+      + '<h2 class="mk-tribute__words">'
+      + '<span class="mk-tribute__sr">' + esc(t.lines.map(function (line) { return line.text; }).join(' ')) + '</span>'
+      + '<span class="mk-tribute__lines" aria-hidden="true">' + lines + '</span>'
+      + '</h2>'
+      + '</div>'
+      + '</div>'
+      + '</section></div>';
+  }
+
   function adBannerHtml() {
     var config = window.__makaugShortTerm || {};
     if (!config.countdown) return '';
+    if (tributeAdsOn()) return tributeBannerHtml();
     var vibe = vibeCityAdsOn();
     var label = vibe ? 'Vibe City' : String(config.countdownLabel || 'AFCON 2027');
     // Same markup as the site's house ad placements, so it reads as one of
