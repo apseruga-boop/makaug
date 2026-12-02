@@ -8688,6 +8688,35 @@ const AI_DEMO_LABELS = {
   demoCommercialKampala: "Shops & offices in Kampala", demoBuyEntebbe: "Buy in Entebbe", demoRentNajjera: "Rent in Najjera"
 };
 function aiDemoLabel(key) { return AI_DEMO_LABELS[key] || aiTr(key); }
+
+// The chip the visitor tapped themselves, which the page's "Continue on
+// WhatsApp" button carries (buildPublicWhatsappMessage, 2 Dec 2026). Empty
+// until they tap one: the search shown when the page opens is ours, not
+// theirs. A var, so the button can be drawn before this line has run.
+var discoverChipPicked = "";
+
+/** A chip's search as one sentence for WhatsApp, or "" (the broker chip opens the brokers page's message). */
+function discoverChipWhatsappSentence(chip) {
+  if (!chip || chip.kind === "broker") return "";
+  const p = chip.params || {};
+  const place = String(p.area || p.district || p.q || "").trim();
+  if (!place) return "";
+  if (chip.kind === "short-term") return `Hi makaug, I'm looking for a short stay in ${place}.`;
+  if (p.student_portal) return `Hi makaug, I'm looking for a student room near ${place}.`;
+  if (p.listing_type === "rent") return `Hi makaug, I'm looking for a place to rent in ${place}.`;
+  if (p.listing_type === "sale") return `Hi makaug, I'm looking for a home to buy in ${place}.`;
+  if (p.listing_type === "land") return `Hi makaug, I'm looking for land for sale in ${place}.`;
+  if (p.listing_type === "commercial") return `Hi makaug, I'm looking for a shop or office in ${place}.`;
+  return "";
+}
+
+/** A chip the visitor tapped: its results on the page, and its search on the WhatsApp button. */
+function pickDiscoverChip(id) {
+  discoverChipPicked = DISCOVER_CHIPS.some((chip) => chip.id === id) ? id : "";
+  const cta = document.getElementById("ai-cta-btn");
+  if (cta && typeof syncPublicWhatsappLinks === "function") syncPublicWhatsappLinks(cta.parentElement || document);
+  return loadDiscoverChip(id);
+}
 function aiDemoTime() {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -30364,27 +30393,32 @@ function buildWhatsAppUrl(phone, message) {
 }
 
 const MAKAUG_SUPPORT_WHATSAPP = "256780863394";
+// One sentence each (2 Dec 2026): the visitor sees it in WhatsApp before
+// sending, and the assistant reads the page it came from ("Page: ..."), not the
+// words. The assistant on the server (WEBSITE_PREFILL_RULES and
+// WEBSITE_BUTTON_SITE_WORDS) knows these sentences and the longer ones used
+// before, so neither is ever taken for what the visitor typed.
 const PUBLIC_WHATSAPP_CONTEXTS = Object.freeze({
-  home: "Hi makaug, I'm on makaug.com and need property help. Please guide me with the best next step.",
-  sale: "Hi makaug, I'm on the For Sale page and I'm looking for a home or investment property. Please help me find suitable options, confirm availability, and connect me with a trusted owner or broker.",
-  rent: "Hi makaug, I'm on the To Rent page and I'm looking for a rental. Please help me with area, budget, bedrooms, availability, and viewing options.",
-  students: "Hi makaug, I'm looking for student accommodation. Please help me find safe rooms near campus, with price, distance, rules, and availability.",
-  commercial: "Hi makaug, I'm looking for commercial property for my business. Please help me with location, size, rent or sale price, and viewing options.",
-  land: "Hi makaug, I'm looking for land or a plot. Please help me find available land listings, compare details, and contact the seller or broker safely.",
-  brokers: "Hi makaug, I'm looking for a trusted broker or agent. Please help me find someone suitable for my area and property need.",
-  marketplace: "Hi makaug, I need help finding a trusted property service provider. Please help me with the service, location, and safest next step.",
-  mortgage: "Hi makaug, I need mortgage or affordability help. Please guide me on budget, deposit, monthly payments, and next steps.",
-  "ai-chatbot": "Hi makaug, I want to use the AI WhatsApp chatbot. Please help me search property, list property, or get connected to support.",
-  about: "Hi makaug, I'm learning about makaug.com and would like property help. Please guide me on the best next step.",
-  advertise: "Hi makaug, I want to advertise or boost a property or brand campaign on makaug.com. Please share the options and next steps.",
-  "how-it-works": "Hi makaug, I'm reading how makaug.com works. Please guide me through the right property journey.",
-  careers: "Hi makaug, I'm interested in careers or field operations. Please tell me the next step.",
-  help: "Hi makaug, I need help on makaug.com. Please connect me to support and guide me through the next step.",
-  safety: "Hi makaug, I need safety guidance before I continue with a property conversation. Please help me check the next step safely.",
-  fraud: "Hi makaug, I want to report or check a suspicious property issue. Please help me review it safely.",
-  "list-property": "Hi makaug, I want to list a property on makaug.com. Please help me choose the right listing path and prepare the details and photos.",
-  "broker-profile": "Hi makaug, I'm viewing a broker profile on makaug.com. Please help me confirm the best way to contact this broker safely.",
-  detail: "Hi makaug, I'm viewing a property on makaug.com. Please help me confirm availability and the next safe step."
+  home: "Hi makaug, I need help with a property.",
+  sale: "Hi makaug, I'm on the For Sale page and I'm looking for a home or investment property.",
+  rent: "Hi makaug, I'm on the To Rent page and I'm looking for a rental.",
+  students: "Hi makaug, I'm looking for student accommodation.",
+  commercial: "Hi makaug, I'm looking for commercial property for my business.",
+  land: "Hi makaug, I'm looking for land or a plot.",
+  brokers: "Hi makaug, I'm looking for a trusted broker or agent.",
+  marketplace: "Hi makaug, I'm looking for a trusted property service provider.",
+  mortgage: "Hi makaug, I need help with a mortgage and what I can afford.",
+  "ai-chatbot": "Hi makaug, I'd like to use the makaug WhatsApp assistant.",
+  about: "Hi makaug, I'm reading about makaug.com and need help with a property.",
+  advertise: "Hi makaug, I'd like to advertise on makaug.com.",
+  "how-it-works": "Hi makaug, I'm reading how makaug.com works and need help with a property.",
+  careers: "Hi makaug, I'd like to work with makaug.",
+  help: "Hi makaug, I need help on makaug.com.",
+  safety: "Hi makaug, I need safety advice before I go ahead with a property.",
+  fraud: "Hi makaug, I want to report a suspicious property or person.",
+  "list-property": "Hi makaug, I want to list a property on makaug.com.",
+  "broker-profile": "Hi makaug, I'd like to contact this broker.",
+  detail: "Hi makaug, I'm interested in this property."
 });
 
 function inferWhatsappContextFromText(text = "") {
@@ -30451,14 +30485,29 @@ function buildBrokerProfileSupportWhatsappMessage() {
 }
 
 function buildPublicWhatsappMessage(context = {}) {
-  const contextKey = currentPublicWhatsappContextKey(context.context || context.page || context.intent || "");
+  let contextKey = currentPublicWhatsappContextKey(context.context || context.page || context.intent || "");
+  // A search the visitor tapped on the chatbot page goes with them (2 Dec
+  // 2026): "Rent in Ntinda" opens WhatsApp asking for a place to rent in
+  // Ntinda, not with the page's general sentence. "Find a broker" is the
+  // brokers page's own message.
+  let chipMessage = "";
+  let chipPath = "";
+  if (contextKey === "ai-chatbot" && discoverChipPicked) {
+    const chip = DISCOVER_CHIPS.find((item) => item.id === discoverChipPicked) || null;
+    if (chip && chip.kind === "broker") {
+      contextKey = "brokers";
+      chipPath = "/brokers";
+    } else {
+      chipMessage = discoverChipWhatsappSentence(chip);
+    }
+  }
   const specialMessage = contextKey === "detail"
     ? buildDetailSupportWhatsappMessage()
     : (contextKey === "broker-profile" ? buildBrokerProfileSupportWhatsappMessage() : "");
   const stayMessage = typeof window.shortStaySupportMessage === "function" ? window.shortStaySupportMessage() : "";
-  const base = stayMessage || specialMessage || PUBLIC_WHATSAPP_CONTEXTS[contextKey] || PUBLIC_WHATSAPP_CONTEXTS.home;
+  const base = stayMessage || specialMessage || chipMessage || PUBLIC_WHATSAPP_CONTEXTS[contextKey] || PUBLIC_WHATSAPP_CONTEXTS.home;
   const topic = cleanWhatsappValue(context.topic || "");
-  const path = cleanWhatsappValue(context.path || `${window.location.pathname || "/"}${window.location.search || ""}`);
+  const path = cleanWhatsappValue(context.path || chipPath || `${window.location.pathname || "/"}${window.location.search || ""}`);
   return [
     base,
     topic ? `Topic: ${topic}.` : "",

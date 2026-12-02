@@ -1257,7 +1257,13 @@ function fastWhatsappRuntimeHints({
 
   let intent = '';
   const intentEntities = {};
-  if (compact === 'MENU' || compact === 'HOME') intent = 'menu';
+  // A makaug.com button: its page says what they want, and the site's own
+  // words are not guessed from (websiteButtonMessage, 2 Dec 2026).
+  const websiteButton = websiteButtonMessage(clean);
+  if (websiteButtonDecides(websiteButton)) {
+    intent = websiteButton.route === 'welcome' ? 'greeting' : 'website_button';
+    intentEntities.website_button = websiteButton.route;
+  } else if (compact === 'MENU' || compact === 'HOME') intent = 'menu';
   else if (compact === 'CONTINUE') intent = 'continue';
   else if (['STOP', 'UNSUBSCRIBE', 'OPTOUT', 'OPT-OUT'].includes(compact)) intent = 'marketing_opt_out';
   else if (['START', 'OPTIN', 'SUBSCRIBE'].includes(compact)) intent = 'marketing_opt_in';
@@ -1305,7 +1311,7 @@ function fastWhatsappRuntimeHints({
     // A message the website wrote is read as the search it stands for and
     // whatever the visitor added to it, as processMessage reads it. Read word
     // by word, the site's own "near campus" is a place called Campus.
-    const searchText = websitePrefillSearchText(clean) || clean;
+    const searchText = websitePrefillSearchText(clean) || websiteButton?.own || clean;
     const searchFilters = sanitizeNaturalSearchFilters(
       extractNaturalSearchFilters(searchText, {}, 'any', {}),
       searchText
@@ -2444,6 +2450,196 @@ function websitePrefillSearchText(input = '') {
   const where = university ? `near ${university.name}` : (area ? `in ${area}` : '');
   const search = where && !ownNamesPlace ? `${rule.query} ${where}` : rule.query;
   return own ? `${search}. ${own}` : search;
+}
+
+// ---------------------------------------------------------------------------
+// The "WhatsApp us" buttons on makaug.com, read by their page (2 Dec 2026)
+// ---------------------------------------------------------------------------
+// A visitor pressed "Continue on WhatsApp" on the page about this assistant
+// (makaug.com/discover-ai-chatbot). The page wrote for her: "Hi makaug, I want
+// to use the AI WhatsApp chatbot. Please help me search property, list
+// property, or get connected to support." The words "list property" started
+// the listing questions and sent her the film on how to list; she had come to
+// look. Replayed, three more buttons went wrong the same way: Advertise
+// started a listing too, Careers was read as a place called "careers or field
+// operations", and a broker's profile offered to make the visitor an agent.
+//
+// Every one of these messages ends with the page it came from ("Page:
+// makaug.com/..."), and the page says what the visitor wants. It is read
+// first, and the site's own sentences are never taken for the visitor's: only
+// what they typed themselves is.
+const WEBSITE_BUTTON_PAGES = [
+  { route: 'welcome', page: /^\/(?:discover-ai-chatbot|ai-chatbot|about|how-it-works)\/?$/i },
+  { route: 'advertise', page: /^\/advertis(?:e|ing)\/?$/i },
+  { route: 'careers', page: /^\/careers\/?$/i },
+  { route: 'broker_contact', page: /^\/(?:agents|brokers)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i }
+];
+// What the site writes on those buttons: the words it used before 2 Dec 2026,
+// which pages people already have open still send, and the one sentence since
+// (assets/makaug-app.js: PUBLIC_WHATSAPP_CONTEXTS and
+// buildBrokerProfileSupportWhatsappMessage; the chatbot page's own link before
+// its script runs).
+const WEBSITE_BUTTON_SITE_WORDS = [
+  /i want to use the ai whatsapp chatbot\.?(?:\s*please help me search property,? list property,? or get connected to support\.?)?/i,
+  /i want to use the ai chatbot\.?/i,
+  /i'?d like to use the makaug whatsapp assistant\.?/i,
+  /i'?m learning about makaug\.com and would like property help\.?(?:\s*please guide me on the best next step\.?)?/i,
+  /i'?m reading about makaug\.com and need help with a property\.?/i,
+  /i'?m reading how makaug\.com works(?: and need help with a property)?\.?(?:\s*please guide me through the right property journey\.?)?/i,
+  /i want to advertise or boost a property or brand campaign on makaug\.com\.?(?:\s*please share the options and next steps\.?)?/i,
+  /i'?d like to advertise on makaug\.com\.?/i,
+  /i'?m interested in careers or field operations\.?(?:\s*please tell me the next step\.?)?/i,
+  /i'?d like to work with makaug\.?/i,
+  /i'?m viewing (?:a|the) broker profile(?: on makaug\.com| for [^.]{1,120})?\.?(?:\s*they appear to cover [^.]{1,160}\.)?(?:\s*please help me confirm the best way to contact (?:this broker|them) safely\.?)?/i,
+  /i'?d like to contact this broker\.?/i,
+  /https?:\/\/(?:www\.)?makaug\.com\/(?:agents|a)\/\S+/i
+];
+
+/**
+ * A message one of those buttons wrote: { route, page, agentId, own }, or
+ * null. `own` is whatever the visitor typed themselves, which is read as any
+ * other message is; with nothing of theirs, the page decides the answer.
+ */
+function websiteButtonMessage(input = '') {
+  const text = normalizeInput(input).replace(/\s+/g, ' ').trim();
+  if (!/^(?:hi|hello|hey)\s+makaug\b/i.test(text)) return null;
+  // The chatbot page's link as it stood in the HTML before 2 Dec 2026, sent
+  // when the page's script had not run: it names no page.
+  if (/^hello makaug,? i want to use the ai chatbot\.?$/i.test(text)) return { route: 'welcome', page: '/discover-ai-chatbot', agentId: '', own: '' };
+  const pageMatch = text.match(WEBSITE_PREFILL_PAGE);
+  if (!pageMatch) return null;
+  const page = `/${String(pageMatch[1] || '').replace(/^\/+/, '')}`;
+  const entry = WEBSITE_BUTTON_PAGES.find((item) => item.page.test(page));
+  if (!entry) return null;
+  const agentId = entry.route === 'broker_contact' ? String((page.match(entry.page) || [])[1] || '').toLowerCase() : '';
+  let rest = text.replace(WEBSITE_PREFILL_PAGE, ' ').replace(/^(?:hi|hello|hey)\s+makaug\b[\s,.!:-]*/i, ' ');
+  for (const words of WEBSITE_BUTTON_SITE_WORDS) rest = rest.replace(words, ' ');
+  const own = rest.replace(/\s+/g, ' ').replace(/^[\s.,;:!?-]+|[\s.,;:-]+$/g, '').trim();
+  return { route: entry.route, page, agentId, own };
+}
+
+/**
+ * Whether the page answers the message by itself. Advertising, careers and a
+ * broker's profile always do, with anything the visitor added passed on; on
+ * the other pages what the visitor typed is read like any message (a search
+ * picked on the chatbot page is a search).
+ */
+function websiteButtonDecides(button = null) {
+  return Boolean(button && (button.route !== 'welcome' || !button.own));
+}
+
+/** The visitor's own words in a button's message, or '' (websiteButtonMessage). */
+function websiteButtonOwnWords(input = '') {
+  const button = websiteButtonMessage(input);
+  return button ? button.own : '';
+}
+
+/** An approved, active agent, for the WhatsApp button on their profile page. */
+async function findAgentForProfileButton(agentId = '') {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(agentId || ''))) return null;
+  const result = await db.query(
+    `SELECT id, full_name, company_name, phone, whatsapp, districts_covered
+       FROM agents
+      WHERE id = $1::uuid AND status = 'approved' AND removed_at IS NULL AND billing_suspended_at IS NULL
+      LIMIT 1`,
+    [agentId]
+  ).catch(() => ({ rows: [] }));
+  return result.rows[0] || null;
+}
+
+function prettyAgentNumber(digits = '') {
+  const clean = String(digits || '').replace(/\D/g, '');
+  const full = clean.length === 10 && clean.startsWith('0') ? `256${clean.slice(1)}` : clean;
+  return full.length === 12 && full.startsWith('256')
+    ? `+256 ${full.slice(3, 6)} ${full.slice(6, 9)} ${full.slice(9)}`
+    : (full ? `+${full}` : '');
+}
+
+/** "How do I contact this broker safely?", from their profile page: their number, a chat with the first line written, and the rules that keep a buyer safe. */
+function brokerContactReply(agent = {}, { profilePath = '' } = {}) {
+  const enquiry = require('../services/whatsappListingEnquiryService');
+  const host = HOME_URL.replace(/\/+$/, '').replace(/^https?:\/\//i, '');
+  const name = cleanAgentDisplayName(agent.full_name) || 'This agent';
+  const company = cleanAgentDisplayName(agent.company_name);
+  const companyShown = company && company.toLowerCase() !== name.toLowerCase() && !/^independent agent$/i.test(company) ? company : '';
+  const areas = Array.isArray(agent.districts_covered) ? agent.districts_covered.map((value) => normalizeInput(value)).filter(Boolean) : [];
+  const number = String(agent.whatsapp || agent.phone || '').replace(/\D/g, '');
+  const chat = number ? enquiry.whatsappChatLink(number, `Hi ${name}, I found your profile on makaug.com.`) : '';
+  const lines = [`👔 *${name}*${companyShown ? ` · ${companyShown}` : ''}`];
+  if (areas.length) lines.push(`📍 Covers ${areas.slice(0, 4).join(', ')}`);
+  lines.push(`👤 Their page: ${host}${profilePath || `/agents/${agent.id}`}`);
+  lines.push('');
+  if (chat) {
+    lines.push(`💬 Message them on WhatsApp: ${chat}`);
+    lines.push(`📞 Or call ${prettyAgentNumber(number)}`);
+  } else {
+    lines.push('We do not have a number on file for them. Reply *3* and tell me the area, and I will find you another agent.');
+  }
+  lines.push('');
+  lines.push('🛡️ *Before you pay anyone, anything:*');
+  enquiry.listingSafetySteps().slice(0, 3).forEach((step) => lines.push(step));
+  lines.push('');
+  lines.push('Looking for a place yourself? Tell me the area and your budget.');
+  return lines.join('\n');
+}
+
+function websiteAdvertiseReply() {
+  return [
+    `${whatsappBrandHeader('Advertising')}`,
+    'Thank you for thinking of us 🙌 You can feature a property, boost a listing or run a brand campaign on makaug.com.',
+    '',
+    'Tell me here what you would like to promote and roughly your budget, and a person from our team will reply with the options and prices. We answer between 9am and 6pm.',
+    '',
+    `The places an advert can go are also on ${HOME_URL.replace(/^https?:\/\//, '')}/advertise.`,
+    'Looking for a property instead? Reply *MENU*.'
+  ].join('\n');
+}
+
+function websiteCareersReply() {
+  return [
+    `${whatsappBrandHeader('Working with makaug')}`,
+    'Thank you for your interest 🙌 We may not have every role open today, but we are always glad to hear from good people.',
+    '',
+    'Send me here the kind of work you would like (field operations, customer support, market growth, product and engineering, trust and safety), a link to your CV if you have one, and a short note about yourself. A person from our team will read it and reply here.',
+    '',
+    `You can also use the form on ${HOME_URL.replace(/^https?:\/\//, '')}/careers.`
+  ].join('\n');
+}
+
+/** The answer to a button's message that has nothing of the visitor's in it, or null. */
+async function websiteButtonReply({ phone, lang = 'en', button = {}, sessionData = {}, contactName = '' } = {}) {
+  if (button.route === 'welcome') return { message: friendlyGreetingReply(lang, sessionData), nextStep: 'main_menu' };
+  if (button.route === 'broker_contact') {
+    const agent = await findAgentForProfileButton(button.agentId);
+    // A profile that is no longer live: find them somebody who is.
+    if (!agent) return { message: t(lang, 'askAgentArea'), nextStep: 'agent_area' };
+    // Their short link (makaug.com/a/their-name) when they have one, as under a list of results.
+    const profilePath = await require('../services/agentShortLink').shortPathForAgent(db, agent.id).catch(() => '');
+    return { message: brokerContactReply(agent, { profilePath }), nextStep: 'main_menu' };
+  }
+  if (button.route === 'advertise' || button.route === 'careers') {
+    // What they send next is for a person. MENU brings the assistant back, as
+    // it does for anybody who asked for a person (talkToPersonReply).
+    const advertising = button.route === 'advertise';
+    const reason = advertising ? 'Pressed WhatsApp on the Advertise page' : 'Pressed WhatsApp on the Careers page';
+    const own = normalizeInput(button.own || '').slice(0, 400);
+    await safeConversationControl(phone, {
+      status: 'needs_human',
+      priority: advertising ? 'high' : 'normal',
+      category: advertising ? 'marketing' : 'general',
+      last_summary: own ? `${reason}: "${own}"` : reason,
+      metadata: { needs_person_reason: 'asked_for_person', needs_person_at: new Date().toISOString(), needs_person_source: `website_${button.route}` }
+    }, `whatsapp_website_${button.route}`);
+    deferWhatsappWork(`website ${button.route} alert`, () => require('../services/leadDeskService').alertTeamConversationNeedsPerson(db, {
+      phone,
+      contactName,
+      summary: own,
+      reason,
+      language: languageDisplayName(lang)
+    }));
+    return { message: advertising ? websiteAdvertiseReply() : websiteCareersReply(), nextStep: 'main_menu' };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -26947,13 +27143,26 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   }
   const sessionData = session.session_data || {};
   const intentResult = runtime.intent || null;
-  const cleanBody = keycapChoiceToDigit(websitePrefillSearchText(body) || normalizeInput(body));
+  // A makaug.com button's message is read by its page, and only what the
+  // visitor typed into it is theirs (websiteButtonMessage, 2 Dec 2026).
+  const websiteButton = websiteButtonMessage(body);
+  const cleanBody = keycapChoiceToDigit(websitePrefillSearchText(body) || websiteButton?.own || normalizeInput(body));
   const bodyUpper = normUpper(body);
   const compactUpper = normalizeOptKeyword(bodyUpper);
   // Answering a listing question is answering it (isListingAnswer).
   const answeringListing = isListingAnswer(step, cleanBody);
 
   const respond = (msg, nextStep) => ({ message: msg, nextStep });
+  if (websiteButtonDecides(websiteButton)) {
+    const next = await websiteButtonReply({
+      phone,
+      lang,
+      button: websiteButton,
+      sessionData,
+      contactName: runtime.contactName || sessionData.contact_name || ''
+    });
+    if (next) return respond(next.message, next.nextStep);
+  }
   if (step === 'off_plan_where' && cleanBody && !['MENU', 'HOME', 'CANCEL', 'STOP', 'BACK'].includes(compactUpper)) {
     const where = offPlanWhereAnswer(cleanBody);
     if (where === 'uganda') return respond(offPlanUgandaReply(), 'main_menu');
@@ -27602,11 +27811,17 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond(reply, 'main_menu');
   }
 
-  if (
-    ['greeting', 'main_menu'].includes(step)
+  // A search typed while "What are you listing?" waits is a search, with
+  // everything it says (2 Dec 2026: "I am looking for a 2 bedroom house to rent
+  // in Ntinda" was answered "What are you looking for? 1 For sale, 2 To rent").
+  const searchInsteadOfListing = ['listing_type', 'ownership'].includes(step)
+    && globalRoute === 'search_type'
+    && looksLikeSearchBrief(cleanBody);
+  const naturalSearchHere = searchInsteadOfListing
+    || ['greeting', 'main_menu'].includes(step)
     && cleanBody.length > 3
-    && (!globalRoute || globalRoute === 'search_type')
-  ) {
+    && (!globalRoute || globalRoute === 'search_type');
+  if (naturalSearchHere) {
     let naturalFilters = await resolveNaturalSearchFilters({
       text: cleanBody,
       entities: intentResult?.entities || {},
@@ -32185,6 +32400,10 @@ module.exports.__test = {
   agentAlsoSavedReply,
   ambiguousPlaceBesideDistrict,
   websitePrefillOwnWords,
+  websiteButtonMessage,
+  websiteButtonDecides,
+  websiteButtonReply,
+  brokerContactReply,
   withoutLandmarkPhrase,
   parseAreaFromText,
   handleFilmLinkRequest,
