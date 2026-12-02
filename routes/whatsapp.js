@@ -18725,15 +18725,21 @@ async function findPropertiesByNaturalFilters(filters = {}) {
   const priceFirst = floor > 0 || filters.cheapestFirst === true;
   // "1 bedroom in kisaasi" (1 Dec 2026, 18:17 in Kampala) opened with a
   // three-bedroom flat at USh 3M: a home with at least that many bedrooms is
-  // found, and they came newest first. The size asked for now comes first,
-  // then the next size up, among each of ours, listed with us and found online.
+  // found, and they came newest first. The size asked for then came first
+  // among each of ours, listed with us and found online, so an agent's
+  // three-bedroom still came before a two-bedroom found online for "2 bedroom
+  // in Kyanja". The size asked for now comes before whose listing it is (the
+  // owner, 2 Dec 2026: "size before agents"); among the same size, our agents'
+  // come first. size_count is how many of the size asked there are, for the
+  // list's heading (sizeAskedFirst).
   const bedsAsked = Number(filters.bedsMin) > 0 ? Math.min(20, Math.round(Number(filters.bedsMin))) : 0;
   const sizeFirst = bedsAsked ? `ABS(COALESCE(p.bedrooms, ${bedsAsked}) - ${bedsAsked}), ` : '';
+  const sizeCount = bedsAsked ? `COUNT(*) FILTER (WHERE p.bedrooms = ${bedsAsked}) OVER() AS size_count, ${bedsAsked} AS size_asked,` : '';
 
   const result = await db.query(
     `SELECT p.id, p.title, p.listing_type, p.district, p.area, p.price, p.price_period, p.bedrooms, p.bathrooms, p.property_type,
             p.nearest_university, p.distance_to_uni_km, p.room_type, p.room_arrangement, p.students_welcome, p.extra_fields, ${searchSourceColumnsSql('p')},
-            COUNT(*) OVER() AS total_count,
+            COUNT(*) OVER() AS total_count, ${sizeCount}
             img.url AS primary_image_url
      FROM properties p
      LEFT JOIN LATERAL (
@@ -18744,13 +18750,39 @@ async function findPropertiesByNaturalFilters(filters = {}) {
        LIMIT 1
      ) img ON TRUE
      ${where}
-     ORDER BY ${priceFirst ? 'p.price ASC NULLS LAST, ' : ''}${searchOrderBySql('p', 'created_at DESC', sizeFirst)}
+     ORDER BY ${priceFirst ? 'p.price ASC NULLS LAST, ' : ''}${sizeFirst}${searchOrderBySql('p', 'created_at DESC')}
      LIMIT $${limitIdx}`,
     values
   );
 
   const websiteRows = findWebsitePublicListings(filters, WHATSAPP_PROPERTY_RESULT_LIMIT);
   return mergeSearchRows(result.rows, websiteRows, WHATSAPP_PROPERTY_RESULT_LIMIT);
+}
+
+/**
+ * A list for "2 bedroom in Kyanja" with the size asked for first (2 Dec 2026).
+ * Of the homes found there, the bigger ones go under "Close to what you asked
+ * for", after every two-bedroom one, whoever's they are; the heading counts
+ * the two-bedroom ones. One bedroom more comes first among the close ones; two
+ * or more bedrooms more comes last, after the same size close by (a
+ * five-bedroom house is not close to a two-bedroom flat; see withCloseMatches).
+ * A list with none of the size asked is left as it was.
+ */
+function sizeAskedFirst(rows = []) {
+  const list = (Array.isArray(rows) ? rows : []).filter(Boolean);
+  const asked = Number((list.find((row) => !row.close_match && Number(row.size_asked) > 0) || {}).size_asked || 0);
+  if (!asked) return list;
+  const rightSize = (row) => !row.close_match && Number(row.size_asked) === asked && Number(row.bedrooms) === asked;
+  if (!list.some(rightSize)) return list;
+  const marked = list.map((row) => {
+    if (row.close_match || Number(row.size_asked) !== asked) return row;
+    const beds = Number(row.bedrooms);
+    if (beds > asked + 1) return { ...row, close_match: 'much_bigger' };
+    if (beds > asked) return { ...row, close_match: 'bigger' };
+    const sizeTotal = Number(row.size_count);
+    return Number.isFinite(sizeTotal) && sizeTotal > 0 ? { ...row, total_count: sizeTotal } : row;
+  });
+  return [...marked.filter((row) => row.close_match !== 'much_bigger'), ...marked.filter((row) => row.close_match === 'much_bigger')];
 }
 
 function normalizeOptKeyword(value) {
@@ -24649,7 +24681,12 @@ async function nearPlacesAtRadius(points = [], searchType = 'any', filters = {},
 async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   const exact = (Array.isArray(rows) ? rows : []).filter(Boolean);
   const want = WHATSAPP_PROPERTY_RESULT_LIMIT;
-  if (!exact.length || exact.length >= want) return exact;
+  const beds = filters && Number(filters.bedsMin) > 0 ? Number(filters.bedsMin) : 0;
+  // A home two or more bedrooms bigger than asked is found ("at least that
+  // many") but goes last on the list (sizeAskedFirst, 2 Dec 2026): it does not
+  // take the place of the same size close by.
+  const fits = beds ? exact.filter((row) => !(Number(row.bedrooms) > beds + 1)) : exact;
+  if (!exact.length || fits.length >= want) return exact;
   if (!filters || typeof filters !== 'object' || filters.proximity?.center || filters.useSharedLocation) return exact;
   // A road is already the wider look. One place has a "close by", and so have
   // several: what is close to any of them. On 1 Dec 2026 a renter asked for a
@@ -24666,7 +24703,7 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
   const seen = new Set(exact.map((row) => String(row.id)));
   const close = [];
-  const room = () => want - exact.length - close.length;
+  const room = () => want - fits.length - close.length;
   const take = (found = [], why = '') => {
     for (const row of Array.isArray(found) ? found : []) {
       if (room() <= 0) break;
@@ -24686,7 +24723,6 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
     }
   };
 
-  const beds = Number(filters.bedsMin) > 0 ? Number(filters.bedsMin) : 0;
   // 0. The same place, size and budget, whatever the advert calls the home. A
   // one-bedroom "house", or a "1 bedroom & sitting room", in the place they
   // named is closer to a one-bedroom flat there than a flat two miles off.
@@ -24701,9 +24737,15 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   const nearby = (label, nearFilters) => look(label, async () => {
     if (!points) points = await pointsOfPlaces(around, deps);
     if (!points.length) return;
+    // Within each distance, the size asked before one bedroom more (2 Dec 2026).
+    const sizeGap = (row) => {
+      const count = Number(row.bedrooms);
+      return Number.isFinite(count) && count > 0 ? Math.abs(count - beds) : 9;
+    };
     for (const miles of NEARBY_FALLBACK_MILES) {
       const found = await nearPlacesAtRadius(points, searchType, nearFilters, miles, deps);
-      take(beds ? found.filter((row) => !(Number(row.bedrooms) > beds + 1)) : found, 'nearby');
+      const fitting = beds ? found.filter((row) => !(Number(row.bedrooms) > beds + 1)) : found;
+      take(beds ? fitting.map((row, index) => ({ row, index })).sort((a, b) => sizeGap(a.row) - sizeGap(b.row) || a.index - b.index).map((item) => item.row) : fitting, 'nearby');
       if (room() <= 0) break;
     }
   });
@@ -24753,8 +24795,9 @@ function searchResultsLinkType(searchType = 'any', rows = []) {
 
 function formatPropertySearchMessage(lang, rows, location, searchType, { linkArea = '' } = {}) {
   void lang;
-  // The order they are shown in (our agents' first) is the order their numbers go by.
-  rows = orderRowsForList(rows);
+  // The order they are shown in (the size asked first, then our agents' first)
+  // is the order their numbers go by.
+  rows = orderRowsForList(sizeAskedFirst(rows));
   recordResultList(rows);
   // "24 homes to rent along Gayaza Road", not "in along Gayaza Road".
   const along = /^along\s/i.test(normalizeInput(location || ''));
@@ -32196,6 +32239,7 @@ module.exports.__test = {
   agentSelfIntakeSavedReply,
   agentPendingNotice,
   withCloseMatches,
+  sizeAskedFirst,
   homeWordGivesWay,
   homeSizeOf,
   searchBriefKeptWithList,

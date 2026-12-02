@@ -72,8 +72,10 @@ test('every WhatsApp search path ranks, and none is left on newest-first', () =>
   // A search from a floor ("from 100k and above", 25 Nov 2026) opens at the
   // floor, and one whose budget gave way (1 Dec 2026) at the nearest to it:
   // price first, then the same ranking.
-  // And a search for a size of home (1 Dec 2026) puts that size first within each tier.
-  const ranked = (source.match(/ORDER BY \$\{(?:(?:floor > 0|priceFirst) \? 'p\.price ASC NULLS LAST, ' : ''\}\$\{)?searchOrderBySql\('p'(?:, 'created_at DESC', sizeFirst)?\)\}/g) || []).length;
+  // And a search for a size of home puts that size first: within each tier
+  // from 1 Dec 2026, and before the tier from 2 Dec 2026 ("size before
+  // agents"); among the same size, the ranking below decides.
+  const ranked = (source.match(/ORDER BY \$\{(?:(?:floor > 0|priceFirst) \? 'p\.price ASC NULLS LAST, ' : ''\}\$\{)?(?:sizeFirst\}\$\{)?searchOrderBySql\('p'(?:, 'created_at DESC')?\)\}/g) || []).length;
   assert.strictEqual(ranked, 5, 'two result queries, two nearby candidate pools, and the rooms that name a university');
 
   // Nothing in a property search may still sort purely by recency. The one
