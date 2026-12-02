@@ -133,10 +133,14 @@ test('from 07:00 on Saturday the usual banners are back, exactly as they were', 
   const fn = source.slice(source.indexOf('function buildRevenuePlacementMarkup('), source.indexOf('function ensureRevenuePlacements()'));
   assert.doesNotMatch(fn, /HOUSE_AD_TRIBUTE/, 'another test may copy this function on its own');
   assert.match(fn, /const campaign = usingBundledImage \? activeHouseAdCampaign\(\) : null;\n  if \(campaign && campaign\.key === "tribute"\) return tributeBandMarkup\(slotKey\);/);
+  // Main has had the tribute's line since #945, so the line is taken out of
+  // both before they are compared: before the merge this said "main's code
+  // plus one line", and it must not fail once main has that line too.
+  const withoutTribute = (text) => text.replace('  if (campaign && campaign.key === "tribute") return tributeBandMarkup(slotKey);\n', '');
   const main = require('node:child_process').spawnSync('git', ['show', 'origin/main:assets/makaug-app.js'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (main.status === 0) {
     const was = main.stdout.slice(main.stdout.indexOf('function buildRevenuePlacementMarkup('), main.stdout.indexOf('function ensureRevenuePlacements()'));
-    assert.equal(fn.replace('  if (campaign && campaign.key === "tribute") return tributeBandMarkup(slotKey);\n', ''), was);
+    assert.equal(withoutTribute(fn), withoutTribute(was));
     const ensure = (text) => text.slice(text.indexOf('function ensureRevenuePlacements()'), text.indexOf('async function hydrateRevenuePlacementCatalog()'));
     assert.equal(ensure(source), ensure(main.stdout), 'placements are put on the page as before');
   }
