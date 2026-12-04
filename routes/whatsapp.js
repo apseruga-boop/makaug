@@ -32515,6 +32515,14 @@ function pairForwardedAlbums(captions = [], media = []) {
   return orphans;
 }
 
+/** A voice note or other sound, by how it was stored. */
+function isVoiceNoteRow(row = {}, payload = {}) {
+  const type = String(row.message_type || payload.messageType || payload.message_type || '').toLowerCase();
+  if (['voice', 'audio', 'ptt', 'voice_note'].includes(type)) return true;
+  const mime = String(payload.mediaType || payload.media_type || payload.keptMediaType || (payload.metadata && payload.metadata.mime) || '').toLowerCase();
+  return mime.startsWith('audio/') || mime === 'ptt' || mime === 'voice';
+}
+
 async function groupForwardedAdverts(phone, { since = null, until = null } = {}) {
   const rows = (await db.query(
     `SELECT id, wa_message_id, created_at, message_type, payload
@@ -32530,6 +32538,11 @@ async function groupForwardedAdverts(phone, { since = null, until = null } = {})
   const media = [];
   for (const row of rows) {
     const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+    // A voice note is neither a picture of the place nor its description (4 Dec
+    // 2026: an agent's voice note, sent a few seconds before his shops in
+    // Nateete, was counted as one of their photos and its transcript, words
+    // the assistant could not make out, was written into their description).
+    if (isVoiceNoteRow(row, payload)) continue;
     const body = normalizeInput(foldAdvertText(payload.body || payload.effectiveBody || ''));
     // A former agent's photo kept when it arrived (keepFormerAgentMedia) is
     // used before the bridge's copy.
@@ -32593,6 +32606,7 @@ module.exports.forgetAgentPhone = (phone) => { try { agentByPhoneCache.delete(ag
 module.exports.pairForwardedAlbums = pairForwardedAlbums;
 module.exports.forwardedAdvertMimeType = forwardedAdvertMimeType;
 module.exports.importForwardedAdvert = importForwardedAdvert;
+module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
   holdAgentSavedReply,

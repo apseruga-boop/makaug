@@ -10705,8 +10705,35 @@ router.post('/agents/:id/restore', async (req, res, next) => {
     const { agent, snapshot: snap, loginReopened, personalDeleted } = restored;
     await client.query('COMMIT');
     if (snap.whatsapp_reset || snap.login_closed) await agentGoodbye.unmarkFormerAgentWhatsapp({ agent }).catch(() => null);
-    await writeAudit('admin_agent_restored', { agent_id: req.params.id, login_reopened: loginReopened, details_to_ask_again: personalDeleted }, adminActorId(req));
-    return res.json({ ok: true, data: { id: agent.id, full_name: agent.full_name, login_reopened: loginReopened, details_to_ask_again: personalDeleted } });
+    // What they sent while they were away goes to staff review, as when they
+    // pay (4 Dec 2026: an agent removed for not paying sent shops in Nateete
+    // and was told they would go for review "as soon as you rejoin"; brought
+    // back from King, they would have stayed in his chat).
+    const imported = await agentGoodbye.importAdvertsSentWhileAway(db, { agent, since: agent.removed_at })
+      .catch((error) => ({ imported: 0, error: error.message || String(error) }));
+    await writeAudit('admin_agent_restored', {
+      agent_id: req.params.id,
+      login_reopened: loginReopened,
+      details_to_ask_again: personalDeleted,
+      adverts_imported: imported.imported || 0,
+      adverts_not_saved: Array.isArray(imported.not_saved) ? imported.not_saved.length : 0
+    }, adminActorId(req));
+    if (imported.imported || (Array.isArray(imported.not_saved) && imported.not_saved.length) || imported.loose_media) {
+      await require('../services/leadDeskService').sendToTeam(db, agentGoodbye.restoredAdvertsNote({ agent, imported }), 'agent_restored_adverts').catch(() => null);
+    }
+    return res.json({
+      ok: true,
+      data: {
+        id: agent.id,
+        full_name: agent.full_name,
+        login_reopened: loginReopened,
+        details_to_ask_again: personalDeleted,
+        adverts_imported: imported.imported || 0,
+        property_ids: imported.property_ids || [],
+        adverts_not_saved: imported.not_saved || [],
+        loose_media: imported.loose_media || 0
+      }
+    });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     return next(error);
