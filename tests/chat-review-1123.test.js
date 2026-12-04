@@ -88,7 +88,9 @@ test('the short-stay reply lists stays with a link each, asks dates, people and 
 test("the website's help button gets the questions that find the right place", () => {
   const prefill = "Hi makaug, I'm on the To Rent page and I'm looking for a rental. Please help me with area, budget, bedrooms, availability, and viewing options. Page: makaug.com/to-rent/kisaasi-kampala";
   assert.deepStrictEqual(route.websiteHelpPrefill(prefill), { page: 'to-rent', kind: 'rent' });
-  assert.match(route.websiteHelpQuestions('rent'), /budget a month, how many bedrooms .* when do you want to move in\?/);
+  assert.match(route.websiteHelpQuestions('rent'), /budget a month, and how many bedrooms do you need\?$/);
+  // Only what a listing says (4 Dec 2026): none says when it is free.
+  for (const kind of ['rent', 'student', 'land', 'commercial', 'sale', '']) assert.doesNotMatch(route.websiteHelpQuestions(kind), /move in|moving in|when do you/i, kind);
   assert.match(route.websiteHelpQuestions('land'), /what size/);
   assert.strictEqual(route.websiteHelpPrefill('3 bedroom house in Kira'), null);
   assert.match(source, /const helpLine = prefill \? `\\n\\n\$\{websiteHelpQuestions\(prefill\.kind \|\| naturalFilters\.searchType\)\}` : '';/);

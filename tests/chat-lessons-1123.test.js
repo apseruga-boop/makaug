@@ -433,7 +433,9 @@ test("the website's help button gets its questions with the results", async () =
   const fake = runtimeDb();
   await withRuntime(fake, async () => {
     const [reply] = await say('+256700000674', ["Hi makaug, I'm on the To Rent page and I'm looking for a rental. Please help me with area, budget, bedrooms, availability, and viewing options. Page: makaug.com/to-rent/kisaasi-kampala"]);
-    assert.match(reply, /To find you the right place: what is your budget a month, how many bedrooms do you need, and when do you want to move in\?/);
+    assert.match(reply, /To find you the right place: what is your budget a month, and how many bedrooms do you need\?/);
+    // No listing says when it is free (4 Dec 2026).
+    assert.doesNotMatch(reply, /move in/i);
   });
 });
 
