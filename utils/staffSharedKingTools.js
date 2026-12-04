@@ -67,6 +67,8 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (['/calling/stats', '/calling/counts', '/calling/say-hi', '/calling/feed', '/calling/report', '/calling/summary', '/calling/whatsapp', '/calling/leads', '/calling/timeline'].includes(p) && m === 'GET') return true;
   // Read-only WhatsApp conversation view (no sending anywhere on the calling screen).
   if (/^\/calling\/whatsapp\/[^/]+$/.test(p) && m === 'GET') return true;
+  // Free days are a billing decision, King's alone (4 Dec 2026).
+  if (/^\/agent-manager\/agents\/[^/]+\/free-days$/.test(p)) return false;
   if (p.startsWith('/agent-manager/')) return true;
   if (p === '/featured-rotation' && m === 'GET') return true;
   if (p === '/featured-rotation/run-once' && m === 'POST') return true;
