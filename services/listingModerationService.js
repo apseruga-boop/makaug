@@ -220,7 +220,18 @@ function formatListingPrice(listing = {}) {
   const currencyLabel = ['UGX', 'USH', 'UG SHS', 'UGANDA SHILLINGS'].includes(currencyRaw) ? 'USh' : (listing.currency || 'USh');
   const amount = new Intl.NumberFormat('en-UG', { maximumFractionDigits: 0 }).format(Math.round(rawPrice));
   const period = String(listing.price_period || '').trim();
-  return `${currencyLabel} ${amount}${period && period !== 'once' ? `/${period}` : ''}`;
+  const per = period && period !== 'once' ? `/${period}` : '';
+  // Priced in dollars, it is told in dollars (4 Dec 2026: an agent's "Asking
+  // Price: USD 900,000" was announced live as "USh 3,420,000,000"). The
+  // shillings it is listed at follow, as the site shows them.
+  const extra = listing.extra_fields && typeof listing.extra_fields === 'object' ? listing.extra_fields : {};
+  const originalCurrency = String(extra.price_original_currency || '').trim().toUpperCase();
+  const original = Number(extra.price_original || 0);
+  if (/^[A-Z]{3}$/.test(originalCurrency) && !['UGX', 'USH'].includes(originalCurrency) && Number.isFinite(original) && original > 0) {
+    const originalAmount = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Math.round(original));
+    return `${originalCurrency} ${originalAmount}${per} (about ${currencyLabel} ${amount})`;
+  }
+  return `${currencyLabel} ${amount}${per}`;
 }
 
 function emailWordmarkHtml() {

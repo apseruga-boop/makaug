@@ -9996,6 +9996,13 @@ const AGENT_COURTESY = /^(ok(ay)?|thanks?|thank you|asante|webale|noted|alright|
 const SORRY_ONLY = /^(?:(?:ok(?:ay)?|oh|ah)[\s,]+)?(?:(?:i\s*a?m|i'm|im)\s+)?(?:so\s+|very\s+|really\s+)?(?:sorry|sori|sory|my bad|apologies|pardon)(?:\s+(?:sir|madam|boss|bro|dear|team|about that|for that|for the delay|for the late reply|for replying late))?[\s.!🙏😊]*$/i;
 
 /** Thanks, ok, sorry, a thumbs-up: courtesy, with nothing to answer or pass on. */
+/** "Yes", "no", "same house", "ok thanks": an answer, not a description of a property. */
+function shortAnswer(text = '') {
+  const said = normalizeInput(text);
+  if (!said || said.length > 80 || parseListingPriceDraft(said)) return false;
+  return isCourtesyOnly(said) || /^(?:yes|yeah|yep|yah|ya|yea|no|nope|not|same|correct|exactly|right|true|sure|they are|it is|it's)\b/i.test(said);
+}
+
 function isCourtesyOnly(text = '') {
   const said = normalizeInput(text);
   if (!said) return false;
@@ -11519,13 +11526,48 @@ function retireStaleAgentSubmissions(data = {}, now = Date.now()) {
 // agentPendingNotice's "now send the photos" for a description on its own.
 const AGENT_DETAILS_THEN_PHOTOS = /^📝 Got the details for [^\n]+\n\nNow send the \*photos or a short video\* of it/;
 
+/** "today at 2:40 pm", "yesterday at 2:40 pm", "Thu 3 Dec at 2:40 pm", in Kampala. */
+function kampalaWhenSaid(ms = 0, now = Date.now()) {
+  const tz = 'Africa/Kampala';
+  const day = (value) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(ms)).replace(/\s+/g, ' ').toLowerCase();
+  if (day(ms) === day(now)) return `today at ${time}`;
+  if (day(ms) === day(now - 86400000)) return `yesterday at ${time}`;
+  const date = new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(ms));
+  return `${date} at ${time}`;
+}
+
+/**
+ * Photos with no description that have waited since well before now: when
+ * they were sent, and the advert saved just before them, if one was. Null for
+ * photos that have only just come.
+ */
+function waitingPhotosFrom(item = {}, data = {}, now = Date.now()) {
+  const sent = Number(item.sentMs || 0);
+  if (!(sent > 0) || now - sent <= EMPLOYEE_STALE_CURRENT_PROPERTY_MS) return null;
+  const meta = data.property_media_meta && typeof data.property_media_meta === 'object' ? data.property_media_meta : {};
+  const before = Object.values(meta)
+    .map((entry) => ({ at: Number(entry?.at || 0) || Date.parse(String(entry?.at || '')) || 0, label: normalizeInput(entry?.label || '') }))
+    .filter((entry) => entry.label && entry.at > 0 && entry.at <= sent + 60000 && sent - entry.at <= 30 * 60 * 1000)
+    .sort((a, b) => b.at - a.at)[0];
+  return { when: kampalaWhenSaid(sent, now), after: before ? before.label : '' };
+}
+
 function agentPendingNotice(data = {}) {
   if (data.whatsapp_agent_self_intake !== true) return '';
   const items = [];
   const pendingMedia = employeePendingStoredMedia(data);
   const pendingCaption = normalizeInput(data.pending_property_caption || '');
-  if (pendingMedia.length || pendingCaption) items.push({ caption: pendingCaption, media: pendingMedia });
-  for (const entry of employeePendingSubmissionQueue(data)) items.push({ caption: normalizeInput(entry.caption || ''), media: entry.media || [] });
+  if (pendingMedia.length || pendingCaption) {
+    items.push({
+      caption: pendingCaption,
+      media: pendingMedia,
+      sentMs: Number(data.pending_orphan_sender_ms || 0) || Date.parse(data.pending_property_media_stored_at || '') || 0
+    });
+  }
+  for (const entry of employeePendingSubmissionQueue(data)) {
+    items.push({ caption: normalizeInput(entry.caption || ''), media: entry.media || [], sentMs: Number(entry.senderMs || 0) || Date.parse(entry.storedAt || '') || 0 });
+  }
   if (!items.length) return '';
 
   const mediaWords = (media) => {
@@ -11575,6 +11617,21 @@ function agentPendingNotice(data = {}) {
           `If ${projects.length === 1 ? 'this is' : 'these are'} for ${names}, reply with a line about it — e.g. _"${projects[0].name}: structure now at the 8th floor"_ — and I will add it to the page.`,
           '',
           'A different property? Tell me what it is, rent or sale, the area and district, and the price.'
+        ].join('\n');
+      }
+      // Photos waiting from earlier, not ones that just came (4 Dec 2026: "Got
+      // your 4 photos and 4 videos — tell me about this property", under the
+      // "Saved" for a house sent a moment before and again four minutes
+      // later, was about photos sent the day before, after another house).
+      // Said when they were sent, and what came just before them.
+      const earlier = waitingPhotosFrom(item, data);
+      if (earlier) {
+        return [
+          `📸 Still waiting from ${earlier.when}: the ${mediaWords(item.media) || 'photos'} you sent${earlier.after ? `, just after "${earlier.after}"` : ''}. They are not on any property yet.`,
+          '',
+          'Which property are they? Tell me in one message: what it is, rent or sale, the area and district, and the price.',
+          '',
+          'No need to send the photos again.'
         ].join('\n');
       }
       return [`📸 Got your ${mediaWords(item.media) || 'photos'} — thank you!`, '', ...askForDetails].join('\n');
@@ -15181,6 +15238,15 @@ async function handleEmployeeWhatsappIntake({
       // was asked which district *Okay* is in. While his photos wait for their
       // words, an "ok" or a "thank you" is him saying he heard us: the photos
       // stay safe and he is told, in a line, what to send when he is ready.
+      // An answer to somebody on our team is theirs, photos waiting or not (4 Dec
+      // 2026: we asked an agent whether the photos he sent after a house were
+      // more of it — "if so, just say and we'll add them" — and a "yes" would
+      // have been met with "tell me about this property in one message").
+      if (data.whatsapp_agent_self_intake === true && pendingStoredMedia.length && shortAnswer(cleanBody)
+        && await agentTalkIsForAPerson({ phone, agent: data.agent || {}, said: cleanBody })) {
+        await markTalkLeftUnanswered(phone);
+        return { handled: true, nextStep: currentStep, message: '', leftUnanswered: true };
+      }
       if (data.whatsapp_agent_self_intake === true && pendingStoredMedia.length && isCourtesyOnly(cleanBody)) {
         const photos = pendingStoredMedia.filter((item) => item.kind === 'image').length;
         const videos = pendingStoredMedia.filter((item) => item.kind === 'video').length;
@@ -20141,6 +20207,22 @@ async function buildEmployeeBatchSummary(phone, since) {
   return lines.join('\n');
 }
 
+/** Whether these words went to this number lately, alone or inside a longer message. */
+async function sameWordsSentLately(phone = '', text = '', hours = 6) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  const words = String(text || '').trim();
+  if (digits.length < 9 || words.length < 20) return false;
+  const row = (await db.query(
+    `SELECT 1 FROM outbound_message_queue
+      WHERE user_phone = ANY($1::text[]) AND channel = 'whatsapp'
+        AND created_at > NOW() - ($3 || ' hours')::interval
+        AND strpos(COALESCE(payload->>'text', ''), $2) > 0
+      LIMIT 1`,
+    [[String(phone), digits, `+${digits}`], words, String(hours)]
+  ).catch(() => ({ rows: [] }))).rows[0];
+  return Boolean(row);
+}
+
 // The last summary each phone was sent, so an unchanged one is not sent twice.
 const employeeBatchSummaryLastSent = new Map();
 
@@ -20156,6 +20238,10 @@ async function sendEmployeeBatchSummary(phone, since) {
   // is worth sending when it says something new.
   const key = String(phone || '');
   if (employeeBatchSummaryLastSent.get(key) === text) return null;
+  // Nor what they were told in the last six hours, on its own or under a
+  // "Saved" (4 Dec 2026: the same "Got your 4 photos and 4 videos" twice in
+  // four minutes, the second from here).
+  if (await sameWordsSentLately(phone, text)) return null;
   employeeBatchSummaryLastSent.set(key, text);
   return queueWhatsappWebBridgeAutoReply({
     phone,
@@ -32953,6 +33039,11 @@ module.exports.__test = {
   withNamedPlaces,
   namedSearchPlaces,
   sellerWantsAnAgent,
+  shortAnswer,
+  kampalaWhenSaid,
+  waitingPhotosFrom,
+  sameWordsSentLately,
+  sendEmployeeBatchSummary,
   unglueAgentCaption,
   employeePhotosSentApart,
   employeePhotosLongWaiting,
