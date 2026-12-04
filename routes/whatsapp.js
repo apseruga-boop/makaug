@@ -5704,6 +5704,7 @@ function rememberEmployeePendingMedia(sessionData = {}, storedMedia = [], inboun
 
 function clearEmployeePendingMedia(sessionData = {}) {
   delete sessionData.pending_media_from_burst;
+  delete sessionData.pending_orphan_sender_ms;
   delete sessionData.pending_property_media;
   delete sessionData.pending_property_media_message_id;
   delete sessionData.pending_property_media_stored_at;
@@ -7657,6 +7658,31 @@ function employeeMediaTowardsLimit(data = {}) {
     + employeeUnassignedMedia(data).length;
 }
 
+/**
+ * An advert written with dots between its parts, as agents' posters are:
+ * "Kira Kitukutwe●4Bedroom●30Decimals●UGX600M" (3 Dec 2026, 09:43 in
+ * Kampala). Read as written it had no type of property in it, so its photo was
+ * kept waiting for "the caption with the type, exact location and price" it
+ * already carried; the same words sent again as a text two minutes later were
+ * kept as a description with no photo, and the house never went in. The dots
+ * become line breaks, a number stuck to its unit is parted from it ("4Bedroom",
+ * "30Decimals"), and so is a currency stuck to its amount ("UGX600M").
+ */
+// Not "|": staff type "Name | phone" to Agent 007.
+const CAPTION_DOTS = /[ \t]*(?:[●•▪◾◼■◆♦►▶➤➢✦✧★☆⦿⚫·]|🔹|🔸|🔷|🔶|🔵|🟢|✅|✔️?|☑️?)+[ \t]*/gu;
+
+function unglueAgentCaption(value = '') {
+  const text = String(value || '');
+  if (!text) return text;
+  return text
+    .replace(CAPTION_DOTS, '\n')
+    .replace(/(\d)(bed(?:room)?s?|bdrms?|br|baths?|bathrooms?|decimals?|dec|acres?|sqm|sq\.?\s?(?:m|ft)|ft|plots?|units?|rooms?|floors?|stor(?:e)?ys?)\b/gi, '$1 $2')
+    .replace(/\b(ugx|ush|shs?|usd)(\d)/gi, '$1 $2')
+    .replace(/[ \t]*\n[ \t]*/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function employeeMediaMessageCaption({ cleanBody = '', placeholderBody = false, pendingCaption = '' } = {}) {
   const own = placeholderBody ? '' : normalizeInput(cleanBody);
   const pending = normalizeInput(pendingCaption);
@@ -7890,7 +7916,63 @@ function promoteEmployeeQueuedSubmission(data = {}) {
   data.pending_property_media = next.media;
   data.pending_property_media_message_id = next.inboundMessageId || null;
   data.pending_property_media_stored_at = next.storedAt || new Date().toISOString();
+  if (!next.caption && next.media.length && Number(next.senderMs) > 0) data.pending_orphan_sender_ms = Number(next.senderMs);
+  else delete data.pending_orphan_sender_ms;
   return next;
+}
+
+/**
+ * Photos sent on their own, and an advert with words of its own sent apart from
+ * them: more than an album's gap later. Told by the phone's send times, or, for
+ * photos kept before those were noted, by when they were stored.
+ */
+function employeePhotosSentApart(data = {}, senderMs = 0) {
+  const photosMs = Number(data.pending_orphan_sender_ms || 0);
+  if (photosMs > 0 && Number(senderMs) > 0) return Number(senderMs) - photosMs > EMPLOYEE_ALBUM_GAP_MS;
+  const storedAt = Date.parse(data.pending_property_media_stored_at || '');
+  return Number.isFinite(storedAt) && Date.now() - storedAt > 10000;
+}
+
+/** Photos waiting on their own for their words since long before this message. */
+function employeePhotosLongWaiting(data = {}, senderMs = 0) {
+  const at = Number(data.pending_orphan_sender_ms || 0) || Date.parse(data.pending_property_media_stored_at || '') || 0;
+  const now = Number(senderMs) || Number(data.current_sender_ms || 0) || Date.now();
+  return at > 0 && now - at > EMPLOYEE_STALE_CURRENT_PROPERTY_MS;
+}
+
+/** Photos waiting on their own, put in line to wait for their own words. */
+function setAsideWaitingPhotos(data = {}) {
+  const media = employeePendingStoredMedia(data);
+  if (!media.length || normalizeInput(data.pending_property_caption || '')) return false;
+  rememberEmployeeQueuedSubmission(data, {
+    caption: '',
+    storedMedia: media,
+    inboundMessageId: normalizeInput(data.pending_property_media_message_id || ''),
+    senderMs: Number(data.pending_orphan_sender_ms || 0) || Date.parse(data.pending_property_media_stored_at || '') || 0
+  });
+  clearEmployeePendingMedia(data);
+  return true;
+}
+
+/**
+ * A description, sent as a text, for photos that came on their own before it
+ * and wait in line for their words (4 Dec 2026). The newest such photos are
+ * its own; they take its words and its send time, so the description counts
+ * as sent after whatever is waiting ahead of it. Returns the entry, or null.
+ */
+function joinWordsToWaitingPhotos(data = {}, { caption = '', senderMs = 0 } = {}) {
+  const words = normalizeInput(caption);
+  if (!words) return null;
+  const queue = employeePendingSubmissionQueue(data);
+  for (let index = queue.length - 1; index >= 0; index -= 1) {
+    const entry = queue[index];
+    if (entry.caption || !entry.media.length) continue;
+    entry.caption = words;
+    entry.senderMs = Number(senderMs) || Date.now();
+    data.pending_property_queue = queue;
+    return entry;
+  }
+  return null;
 }
 
 /** A description's words, for telling a copy of it from another property. */
@@ -13445,7 +13527,8 @@ async function handleEmployeeWhatsappIntake({
   session = {}
 } = {}) {
   let currentStep = session.current_step || 'greeting';
-  const cleanBody = normalizeInput(body);
+  // "Kira Kitukutwe●4Bedroom●30Decimals●UGX600M" is read as it is meant (3 Dec 2026).
+  const cleanBody = unglueAgentCaption(normalizeInput(body));
   let triggered = isEmployeeIntakeTrigger(cleanBody);
   let active = isEmployeeIntakeStep(currentStep);
   // Who may use Agent 007 besides Arthur and Ronald, before anything below asks.
@@ -15079,6 +15162,18 @@ async function handleEmployeeWhatsappIntake({
         return { handled: true, nextStep: currentStep, message: unplaced.message, leftUnanswered: unplaced.leftUnanswered };
       }
       const existingBatchProperties = Array.isArray(data.property_ids) ? data.property_ids.length : 0;
+      // A description sent with photos of its own, still in line behind it, is
+      // theirs, not that of photos sent on their own long before (3 Dec 2026,
+      // 14:39 in Kampala: a Kira Town house, described and sent with eight
+      // photos and videos, went up with a video sent on its own four hours
+      // earlier, and its own eight were asked about as a new property). Those
+      // older photos keep waiting in line for their own words.
+      if (data.whatsapp_agent_self_intake === true
+        && Number(runtime.mediaWaiting || 0) > 0
+        && employeePhotosLongWaiting(data)
+        && looksLikePropertyCaption(cleanBody)) {
+        setAsideWaitingPhotos(data);
+      }
       const pendingStoredMedia = employeePendingStoredMedia(data);
       const pendingCaption = normalizeInput(data.pending_property_caption || '');
       // 26 Nov 2026, 13:21 in Kampala: a new agent sent a video, was asked what
@@ -15207,6 +15302,25 @@ async function handleEmployeeWhatsappIntake({
         // stayed stuck behind it. A reply we merged into the waiting caption IS
         // that property; only a separate full caption can be a different one.
         if (!mergedWithPendingCaption && pendingCaption && !employeeCaptionLikelySameProperty(pendingCaption, textCaption, data)) {
+          // Photos that came on their own before it, waiting in line for
+          // their words: this is their description (4 Dec 2026). Saved now,
+          // whatever the advert ahead of them is still waiting for.
+          const joined = data.whatsapp_agent_self_intake === true
+            ? joinWordsToWaitingPhotos(data, { caption: textCaption, senderMs: Number(data.current_sender_ms || 0) || Date.now() })
+            : null;
+          if (joined) {
+            const saved = await saveReadyKeptSubmissions({ phone, currentStep, data });
+            if (!saved.length) await replaceEmployeeSession(phone, currentStep, data);
+            const savedReplies = saved
+              .map((item) => agentSelfIntakeSavedReply({ data, facts: item.facts, storedMedia: item.storedMedia, caption: item.caption }))
+              .filter(Boolean);
+            return {
+              handled: true,
+              nextStep: currentStep,
+              ...(saved[0] ? { propertyId: saved[0].propertyId } : {}),
+              message: [...savedReplies, agentPendingNotice(data)].filter(Boolean).join('\n\n')
+            };
+          }
           const pendingMissing = employeePropertyMissing(employeePropertyFacts(pendingCaption, data));
           // Keep the new caption rather than asking for it again: refusing it left
           // Brian's Kira, Kyanja and Buwate captions stuck behind one plot.
@@ -15464,7 +15578,7 @@ async function handleEmployeeWhatsappIntake({
       };
     }
     const pendingCaptionBeforeMessage = normalizeInput(data.pending_property_caption || '');
-    const pendingStoredMediaBeforeMessage = employeePendingStoredMedia(data);
+    let pendingStoredMediaBeforeMessage = employeePendingStoredMedia(data);
     // Photos with no caption of their own belong to the caption that is WAITING
     // for photos, not to whatever property was finished a moment ago. Preferring
     // current_property_id here is what put 44 photos of four different
@@ -15530,6 +15644,23 @@ async function handleEmployeeWhatsappIntake({
       && pendingStoredMediaBeforeMessage.length > 0
       && employeeCaptionLikelySameProperty(pendingCaptionBeforeMessage, caption, data);
 
+    // Photos that came on their own, whose description we asked for, are not
+    // the next advert's. 3 Dec 2026, 09:43 in Kampala: an agent's Kitukutwe
+    // photo was given to the Kira Mamerito advert, the next one that still
+    // needed a detail, and the Kitukutwe description he sent two minutes later
+    // had no photo left. An advert with words of its own, sent apart from them,
+    // is its own; they wait in line for their description
+    // (joinWordsToWaitingPhotos).
+    if (data.whatsapp_agent_self_intake === true
+      && ownMediaCaption
+      && !shouldStartProperty
+      && pendingStoredMediaBeforeMessage.length
+      && !pendingCaptionBeforeMessage
+      && employeePhotosSentApart(data, mediaSenderMs)
+      && setAsideWaitingPhotos(data)) {
+      pendingStoredMediaBeforeMessage = [];
+    }
+
     // Photos with no words, sent after a description that was kept behind a
     // property still waiting for a detail: they are that description's photos.
     const keptIndex = (!ownMediaCaption && !shouldStartProperty) ? employeeNewerKeptCaptionIndex(data, mediaSenderMs) : -1;
@@ -15556,8 +15687,15 @@ async function handleEmployeeWhatsappIntake({
     // up long after the last thing the agent sent is the start of a new property,
     // not more of the old one: hold it until its caption arrives.
     const nowMs = Date.now();
-    const previousActivityMs = Number(data.last_inbound_ms || 0)
-      || Date.parse(data.property_media_meta?.[data.current_property_id]?.at || '') || 0;
+    // 3 Dec 2026, 14:40 in Kampala: an agent's Kira Town house was saved from
+    // his description, and he was told "send more and I will add them to this
+    // one". His next seven photos and videos, a few seconds later, were taken
+    // for a new property: the last photo he had sent was two hours old, and a
+    // property saved from words alone did not count as him sending anything.
+    // The property just saved counts.
+    const currentMadeAt = data.property_media_meta?.[data.current_property_id]?.at;
+    const currentMadeMs = Number(currentMadeAt || 0) || Date.parse(String(currentMadeAt || '')) || 0;
+    const previousActivityMs = Math.max(Number(data.last_inbound_ms || 0), currentMadeMs);
     if (
       !caption
       && data.current_property_id
@@ -15601,8 +15739,12 @@ async function handleEmployeeWhatsappIntake({
           inboundMessageId,
           provider: runtime.provider
         });
+        // Photos sent on their own long before these are another property's,
+        // waiting for their own words; these start afresh (3 Dec 2026).
+        if (!caption && data.whatsapp_agent_self_intake === true && employeePhotosLongWaiting(data, mediaSenderMs)) setAsideWaitingPhotos(data);
         rememberEmployeePendingMedia(data, pendingStoredMedia, inboundMessageId);
         if (caption) data.pending_property_caption = caption;
+        else data.pending_orphan_sender_ms = mediaSenderMs;
         if (caption && ownMediaCaption) data.pending_caption_sender_ms = mediaSenderMs;
         if (caption) noteEmployeeBatchDescription(data, caption);
         pendingNotice = employeeIncompleteNoticeOnce(data, caption, missing);
@@ -15970,6 +16112,7 @@ async function handleEmployeeWhatsappIntake({
         try {
           data.current_property_id = null;
           rememberEmployeePendingMedia(data, storedMedia, inboundMessageId);
+          if (!normalizeInput(data.pending_property_caption || '')) data.pending_orphan_sender_ms = mediaSenderMs;
           await replaceEmployeeSession(phone, currentStep, data);
           // 1 Dec 2026, 05:48 in Kampala: an agent's first video was answered
           // "now send the caption" while his second, with the caption, was
@@ -18306,10 +18449,16 @@ function websiteHelpPrefill(text = '') {
   return { page, kind };
 }
 
-/** What to ask someone who pressed the help button, so the team can find them the right place. */
+/**
+ * What to ask someone who pressed the help button, so the team can find them
+ * the right place. Only what a listing says and a search can use (the owner,
+ * 4 Dec 2026: "We can't do when do you want to move in ... be as accurate as
+ * possible based on the limitations of the website"): no listing says when it
+ * is free, so a moving-in date was a promise nothing here could keep.
+ */
 function websiteHelpQuestions(kind = '') {
   return ({
-    rent: 'To find you the right place: what is your budget a month, how many bedrooms do you need, and when do you want to move in?',
+    rent: 'To find you the right place: what is your budget a month, and how many bedrooms do you need?',
     student: 'To find you the right room: which university or campus, a single or shared room, and your budget a semester?',
     land: 'To find you the right plot: what size do you need, what is your budget, and which areas suit you?',
     commercial: 'To find you the right space: a shop, office or warehouse, about what size, your budget, and to rent or to buy?',
@@ -18320,8 +18469,12 @@ function websiteHelpQuestions(kind = '') {
 // Words that name a place in our list but are said for something else.
 const NOT_AN_AREA_WORD = /^(?:church|market|school|hospital|stage|road|hill|town|centre|center|bank|mosque|estate|park|police|station|junction|corner|village|trading|city|central|budget|month|room|rooms|house|single|double|self|contained|rent|place|areas?|looking|please|thanks|hello|hallo)$/i;
 
-/** Every place they named, in order, with its key on our map: "kisaasi, kyanja" is two places (23 Nov 2026). */
-function namedSearchPlaces(text = '', limit = 3) {
+/**
+ * Every place they named, in order, with its key on our map: "kisaasi, kyanja"
+ * is two places (23 Nov 2026). Up to five: "nakawa, kireka, banda,
+ * bweyogerere" (3 Dec 2026) is four, and each of them is searched.
+ */
+function namedSearchPlaces(text = '', limit = 5) {
   const { canonicalizeUgandaLocation } = require('../utils/ugandaLocationRegistry');
   const found = [];
   for (const word of normalizeInput(text).split(/[^A-Za-z'’-]+/)) {
@@ -18331,9 +18484,14 @@ function namedSearchPlaces(text = '', limit = 3) {
     if (!found.some((item) => item.name === place.name)) found.push({ name: place.name, key: String(place.key || ''), town: String(place.town || '') });
     if (found.length >= limit + 1) break;
   }
-  // "Kisaasi, Nakawa" and "Najjera, Kira" name one place and the town it is in.
-  return found
-    .filter((place) => !found.some((other) => other !== place && other.town && other.town.toLowerCase() === place.name.toLowerCase()))
+  // "Kisaasi, Nakawa" and "Najjera, Kira" name one place and the town it is in:
+  // two places, the second the first one's town. Three or more are a list,
+  // whatever their towns. 3 Dec 2026, 15:10 in Kampala: "within areas of
+  // nakawa, kireka, banda, bweyogerere" was searched without Nakawa, because
+  // Banda is in Nakawa, and the renter was told what there was in the other three.
+  const placeAndItsTown = found.length === 2
+    && Boolean(found[0].town) && found[0].town.toLowerCase() === found[1].name.toLowerCase();
+  return (placeAndItsTown ? found.slice(0, 1) : found)
     .slice(0, limit)
     .map(({ name, key }) => ({ name, key }));
 }
@@ -20951,6 +21109,76 @@ function listNumberMeant(text = '', shown = 0) {
   return none;
 }
 
+// "Okk", "thanks", "sawa" under a list: it was read, nothing more is asked.
+// 4 Dec 2026, 09:06 in Kampala: "Okk" under a list of plots got the menu.
+const LIST_ACKNOWLEDGED = /^(?:o+k+(?:a+y+)?|okey|okie|oky|kk|alright|all right|fine|noted|sawa|cool|good|great|nice|thanks?|thank you|thank u|thanx|thnx|tnx|webale|webale nyo|webale nnyo|asante|asante sana|👍|🙏|👌)(?:\s+(?:thanks?|thank you|thank u|sir|madam|boss|bro|dear|please|pls))*[\s.!👍🙏😊👌]*$/i;
+
+/**
+ * What would narrow a search down, from what it was: the place when it was a
+ * whole district or none, the bedrooms for a home, the budget when none was
+ * said; with an example of how to say it. { ask, example }.
+ */
+function narrowingAsk(brief = {}, heading = '') {
+  const b = brief && typeof brief === 'object' ? brief : {};
+  const type = normalizeListingType(b.search_type || 'any');
+  const words = `${b.property_type || ''} ${heading || ''}`.toLowerCase();
+  const land = type === 'land' || /\b(?:plots?|land)\b/.test(words);
+  const student = !land && (type === 'student' || /\b(?:student|hostel)/.test(words));
+  const rent = !land && !student && (type === 'rent' || /\bto rent\b|\ba month\b/.test(words));
+  const roomOrBusiness = /\b(?:rooms?|shops?|offices?|warehouses?|commercial)\b/.test(words);
+  const place = normalizeInput(b.places_label || (b.road && b.road.name) || b.area || '');
+  const wholeDistrict = Boolean(place) && DISTRICTS.some((district) => district.toLowerCase() === place.toLowerCase());
+  const parts = [];
+  if (!place) parts.push('the area');
+  else if (wholeDistrict) parts.push('the exact area');
+  if (!land && !student && !roomOrBusiness && !(Number(b.beds_min) > 0)) parts.push('how many bedrooms');
+  if (!(Number(b.max_budget_ugx) > 0)) parts.push(rent ? 'your budget a month' : 'your budget');
+  const ask = parts.length
+    ? (parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
+    : 'another area, or a different budget';
+  const example = land
+    ? 'plot in Kira under 50m, or 50x100 in Gayaza'
+    : student
+      ? 'single room near Kyambogo under 300k'
+      : rent
+        ? '2 bedrooms in Kira under 1m a month'
+        : '3 bedroom house in Kira under 400m';
+  return { ask, example };
+}
+
+/** The heading of a list ("🔎 *1018 plots and land in Wakiso*"), or ''. */
+function listHeadingOf(reply = '') {
+  return (String(reply || '').match(/^🔎 \*([^*\n]+)\*/m) || [])[1] || '';
+}
+
+/** "Okk" under the list we just sent: a nudge, not the menu. */
+function listAcknowledgedReply(sessionData = {}, said = '') {
+  const brief = recentSearchBrief(sessionData) || searchBriefKeptWithList(sessionData) || {};
+  const thanks = /thank|webale|asante|thanx|thnx|tnx|🙏/i.test(String(said || ''));
+  const { ask } = narrowingAsk(brief);
+  return `${thanks ? 'You are welcome 🙂' : '👍'} Tap a link on the list for the photos and who to contact. Or tell me ${ask}, and I will narrow it down.`;
+}
+
+/**
+ * The same list twice is no help. 4 Dec 2026, 09:07 in Kampala: "Need plot",
+ * a minute after a list of plots in Wakiso, was sent that list again, all ten
+ * of it. When a list would be the one we sent last, property for property,
+ * what would narrow it down is asked instead. '' when it is not that list.
+ */
+function sameListAgainReply({ reply = '', sessionData = {}, now = Date.now() } = {}) {
+  if (whatsappReplyKind(reply) !== 'results') return '';
+  const codes = shortCodesFromWhatsappReply(reply, HOME_URL).map((code) => String(code).toLowerCase());
+  const data = sessionData && typeof sessionData === 'object' ? sessionData : {};
+  const ids = Array.isArray(data.last_results) ? data.last_results : [];
+  const at = Date.parse(data.last_results_at || '');
+  if (codes.length < 2 || ids.length < codes.length || !Number.isFinite(at) || now - at > RESULTS_ANSWERED_HOURS * 3600000) return '';
+  const before = ids.slice(0, codes.length).map((id) => String(id).slice(0, 8).toLowerCase());
+  if (before.some((code, index) => code !== codes[index])) return '';
+  const brief = recentSearchBrief(data, now) || searchBriefKeptWithList(data, now) || {};
+  const { ask, example } = narrowingAsk(brief, listHeadingOf(reply));
+  return `That is the list I sent you just above 🙂 To narrow it down, tell me ${ask}. For example: _${example}_`;
+}
+
 /**
  * "2" after a list of results is the second property, not menu option 2.
  * "CONTACT" after a property is its owner's number, through the same enquiry
@@ -20994,10 +21222,13 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
   const wantsContact = /^(?:contact|contacts|call|call them|number|phone|phone number|their number|owner'?s? number|agent'?s? number|i want (?:it|this|this one|that one)|interested|i'?m interested|i am interested|book|book (?:it|a viewing|viewing)|viewing|view it|visit|how do i (?:get|see) it)$/.test(clean);
   // "Is it still available", "how do I contact the agent": about one property, and after a list of several, which one?
   const asksAboutOne = !meant.n && !wantsMore && !wantsContact && LISTING_FOLLOW_UP.test(clean);
-  if (!meant.n && !wantsMore && !wantsContact && !asksAboutOne) return null;
+  const acknowledged = !meant.n && !wantsMore && !wantsContact && !asksAboutOne && LIST_ACKNOWLEDGED.test(clean);
+  if (!meant.n && !wantsMore && !wantsContact && !asksAboutOne && !acknowledged) return null;
   if (!kept) return null;
   const kind = await lastReplyKindFor(phone);
   if (kind === 'menu') return null;
+  // "Okk" straight under the list: read, and nothing asked (4 Dec 2026).
+  if (acknowledged) return kind === 'results' ? { message: listAcknowledgedReply(sessionData, clean), nextStep: 'main_menu' } : null;
   if (!fresh && !['results', 'pick', 'which', 'enquiry'].includes(kind)) return null;
   // A number and nothing else is the menu's, unless a list, a property from it
   // or our own question came just before. Said in words ("number 5", "the
@@ -26970,6 +27201,78 @@ async function talkToPersonReply({ phone, lang = 'en', contactName = '', text = 
   return talkToPersonMessage(lang);
 }
 
+/**
+ * Somebody selling or letting their own place who asks us for an agent.
+ *
+ * 4 Dec 2026, 08:50 in Kampala: "I need to sell my land in Bududa, can you
+ * please connect me to genuine land blokers?" was answered with the listing
+ * questions ("Are you the owner of this property, or an agent?") and the
+ * five-minute film on listing it yourself. They had asked for an agent, so they
+ * are given one: our agents who work that place, or our team finds one.
+ */
+const ASKS_FOR_AN_AGENT = /\b(?:connect|link|introduce|refer|put)\b[^.?!]{0,40}\b(?:agents?|brokers?|blokers?|brokas?|dalali|middlem[ae]n)\b|\b(?:need|want|looking for|find|get|recommend|have you got|do you have)\b[^.?!]{0,30}\b(?:agents?|brokers?|blokers?|brokas?|dalali)\b[^.?!]{0,40}\b(?:to|who|that|which)\b[^.?!]{0,20}\b(?:sell|selling|rent (?:it )?out|let|market)\b/i;
+const SELLING_THEIR_OWN = /\b(?:i|we|am|i'm|im)\b[^.?!]{0,30}\b(?:sell|selling|rent (?:it |them )?out|renting (?:it |them )?out|let (?:it |them )?out)\b|\b(?:sell|selling|let(?:ting)? out|rent(?:ing)? out)\s+(?:my|our)\b|\bmy\s+(?:land|plot|plots|house|home|property|apartment|apartments|shop|building|kibanja|estate)\b[^.?!]{0,30}\b(?:for sale|to sell|on sale|to let|for rent)\b/i;
+
+function sellerWantsAnAgent(text = '') {
+  const clean = normalizeInput(text);
+  if (!clean || clean.length > 400) return false;
+  return ASKS_FOR_AN_AGENT.test(clean) && SELLING_THEIR_OWN.test(clean);
+}
+
+async function sellerAgentReply({ phone = '', lang = 'en', text = '', sessionData = {}, contactName = '' } = {}) {
+  const clean = normalizeInput(text);
+  const place = normalizeInput(parseAreaFromText(clean, sessionData) || '');
+  const land = /\b(?:land|plots?|acres?|decimals?|kibanja|estate)\b/i.test(clean);
+  const home = (clean.match(/\b(?:house|home|bungalow|villa|apartments?|flats?|building|shop|office|rentals?)\b/i) || [])[0];
+  const theirs = land ? 'your land' : `your ${home ? home.toLowerCase() : 'property'}`;
+  let local = [];
+  if (place) {
+    const rows = await findAgentsForWhatsappKeywords(extractAgentSearchKeywords(place, sessionData)).catch((error) => {
+      logger.warn('Agents for a seller could not be looked up:', error.message || String(error));
+      return [];
+    });
+    local = rows.filter((row) => agentWorksThePlace(row, place)).slice(0, 3);
+  }
+  if (local.length) {
+    return [
+      `👋 Thank you for reaching out to makaug. These makaug agents work in ${place}. Open one and message them about ${theirs}:`,
+      '',
+      formatAgentSearchMessage(lang, local, place)
+    ].join('\n');
+  }
+  // Nobody there: our team finds a trusted one, and the assistant steps back.
+  await safeConversationControl(phone, {
+    status: 'needs_human',
+    priority: 'high',
+    category: 'support',
+    last_summary: clean.slice(0, 400),
+    metadata: {
+      needs_person_reason: 'asked_for_person',
+      needs_person_at: new Date().toISOString(),
+      needs_person_source: 'seller_wants_an_agent'
+    }
+  }, 'whatsapp_seller_wants_an_agent');
+  deferWhatsappWork('seller-wants-an-agent alert', () => require('../services/leadDeskService').alertTeamConversationNeedsPerson(db, {
+    phone,
+    contactName,
+    summary: clean,
+    reason: `Wants an agent to sell or let ${theirs.replace(/^your /, 'their ')}${place ? ` in ${place}` : ''}, and we have no agent there. Please find them a trusted one.`,
+    language: languageDisplayName(lang),
+    extraRecipients: require('../services/agentFilmReplyService').agentJoinAlertRecipients(process.env, { staff: [] })
+  }));
+  const hour = kampalaHourNow();
+  const when = hour < 9 ? ' from 9am today' : (hour >= 18 ? ' from 9am tomorrow' : '');
+  return [
+    `👋 Thank you for reaching out to makaug. We don't have an agent based in ${place || 'your area'} yet, so I have asked our team to find you a trusted one. They will get back to you here${when}.`,
+    '',
+    land
+      ? 'Meanwhile, tell us the land size, whether it has a title, and your asking price, and they will see it.'
+      : 'Meanwhile, tell us what it is, how many bedrooms, and your price, and they will see it.',
+    '',
+    'Or, to list it yourself, reply *MENU* and pick *1*: buyers then call you directly.'
+  ].join('\n');
+}
+
 // After "Join makaug as an agent": what do you need, how do I start.
 const JOIN_FOLLOW_UP_QUESTION = /\b(?:what (?:do|does|did) (?:you|u) (?:need|want|require)|what (?:is|are) (?:needed|required|the requirements?)|requirements?|how (?:do|can|will) i (?:join|start|register|sign ?up|begin|be (?:an )?agent)|what next|next steps?|what should i (?:do|send|bring)|which documents?|what documents?)\b/i;
 // "I want to be sending my properties to you such that I get customs".
@@ -27741,6 +28044,12 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   if (bodyUpper === 'MENU' || bodyUpper === 'HOME') {
     await patchSessionData(phone, { idle_resume_prompt: null });
     return respond(welcomeMessage(lang, greetData), 'main_menu');
+  }
+
+  // A seller who asks for an agent is given one, not the listing questions and
+  // the film on listing it yourself (4 Dec 2026).
+  if (listingStartSteps.includes(step) && sellerWantsAnAgent(cleanBody)) {
+    return respond(await sellerAgentReply({ phone, lang, text: cleanBody, sessionData, contactName: runtime.contactName || '' }), 'main_menu');
   }
 
   if (explicitListingStart) {
@@ -30707,6 +31016,10 @@ async function processInboundRuntimeUnlocked({
     return { message: '', nextStep: sessionStep };
   }
 
+  // Never the same list twice: what would narrow it is asked instead (4 Dec 2026).
+  const listAgain = message ? sameListAgainReply({ reply: message, sessionData: sessionForMessage?.session_data || {} }) : '';
+  if (listAgain) message = listAgain;
+
   // The first hello: the welcome film goes ahead of the menu that answers it.
   if (message && processed.welcomeFilm) await queueWelcomeFilm({ phone, lang: activeLang });
 
@@ -32639,6 +32952,17 @@ module.exports.__test = {
   // 23 Nov 2026 lessons
   withNamedPlaces,
   namedSearchPlaces,
+  sellerWantsAnAgent,
+  unglueAgentCaption,
+  employeePhotosSentApart,
+  employeePhotosLongWaiting,
+  setAsideWaitingPhotos,
+  joinWordsToWaitingPhotos,
+  sellerAgentReply,
+  narrowingAsk,
+  listAcknowledgedReply,
+  sameListAgainReply,
+  LIST_ACKNOWLEDGED,
   mainRoadInText,
   mainRoadsInText,
   AGENT_DETAILS_THEN_PHOTOS,
