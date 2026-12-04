@@ -13487,7 +13487,9 @@ router.get('/whatsapp/outbox-health', async (req, res, next) => {
           AND created_at >= NOW() - INTERVAL '30 days'
         GROUP BY 1,2,3 ORDER BY total DESC LIMIT 30`
     );
-    return res.json({ ok: true, data, summary: summary.rows });
+    // Which Node and OpenSSL the server runs on (4 Dec 2026, the move to Node 22
+    // for post-quantum TLS on our own outgoing connections): staff only.
+    return res.json({ ok: true, data, summary: summary.rows, server: { node: process.versions.node, openssl: process.versions.openssl } });
   } catch (error) {
     return next(error);
   }
