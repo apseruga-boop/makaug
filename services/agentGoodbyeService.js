@@ -946,6 +946,22 @@ async function importAdvertsSentWhileAway(dbc, { agent = {}, since = null } = {}
   return { imported: propertyIds.length, property_ids: propertyIds, adverts: groups.length, not_saved: notSaved, loose_media: orphans.length };
 }
 
+/** The team's note when King brings an agent back and what they sent while away comes in. */
+function restoredAdvertsNote({ agent = {}, imported = {} } = {}) {
+  const count = Number(imported.imported || 0);
+  const notSaved = Array.isArray(imported.not_saved) ? imported.not_saved : [];
+  const loose = Number(imported.loose_media || 0);
+  return [
+    `✅ *${agent.full_name || 'An agent'} is back on makaug (restored in King)*`,
+    count ? `${count} propert${count === 1 ? 'y' : 'ies'} they sent while away ${count === 1 ? 'is' : 'are'} waiting in staff review.` : '',
+    ...(notSaved.length ? [
+      `⚠️ ${notSaved.length === 1 ? '1 advert' : `${notSaved.length} adverts`} they sent while away could not be saved by ${notSaved.length === 1 ? 'itself' : 'themselves'}. Please load ${notSaved.length === 1 ? 'it' : 'them'} from their chat:`,
+      ...notSaved.slice(0, 6).map((item) => `• "${item.caption}" (${item.why})`)
+    ] : []),
+    loose ? `📸 ${loose === 1 ? '1 photo' : `${loose} photos`} came without a description: check their chat.` : ''
+  ].filter(Boolean).join('\n');
+}
+
 module.exports = {
   REMOVAL_REASONS,
   AGENT_PERSONAL_COLUMNS,
@@ -978,5 +994,6 @@ module.exports = {
   canRejoin,
   restoreRemovedAgent,
   cancelQueuedForFormerAgent,
-  importAdvertsSentWhileAway
+  importAdvertsSentWhileAway,
+  restoredAdvertsNote
 };
