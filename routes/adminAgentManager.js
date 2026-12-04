@@ -6,7 +6,7 @@ const { registerPosterRosterRoutes } = require('./adminPosterRoster');
 const { addPublicWebAgentDirectoryFilters } = require('../services/publicAgentEligibilityService');
 const { approvedAgentListingsCountSql } = require('../services/agentListingCount');
 const { pagination, paymentHistory, recordManagerPayment, publicListingUrl } = require('../services/adminManagerPaymentService');
-const { feeConfig } = require('../services/revenueService');
+const { feeConfig, addDays } = require('../services/revenueService');
 
 // King → Agents: one place to see an agent, everything on file about them and
 // every listing they have, and to correct it. Nothing here hard-deletes: a
@@ -776,6 +776,64 @@ function registerAgentManagerRoutes(router, deps) {
       return res.json({ ok: true, data: { id: before.id, changed } });
     } catch (error) {
       if (error?.message) error.message = redactPhones(error.message);
+      return next(error);
+    }
+  });
+
+  // Free days for an approved agent who has not paid (4 Dec 2026: two more
+  // for an agent who wrote "I don't understand how it works" on the day his
+  // ended). Until then a free period could only be given at approval, and an
+  // agent still inside one could not be given more. The last free day moves on
+  // by `days` from the later of today and the current last free day, and
+  // paid_until with it: the reminders ("your free trial ends today"), the
+  // trial list the team chases and the take-down all follow the new date.
+  router.post('/agent-manager/agents/:id/free-days', async (req, res, next) => {
+    try {
+      if (!UUID_RE.test(String(req.params.id))) return badId(res);
+      const body = coerceBody(req.body);
+      const days = Math.round(Number(body.days));
+      const reason = cleanText(body.reason || '').slice(0, 300);
+      if (!Number.isFinite(days) || days < 1 || days > 31) return res.status(400).json({ ok: false, error: 'Free days must be between 1 and 31.' });
+      if (reason.length < 3) return res.status(400).json({ ok: false, error: 'Say why the free days are given.' });
+      const agent = (await db.query(
+        `SELECT id, status, removed_at, fee_exempt, fee_offer_mode,
+                to_char(fee_offer_until, 'YYYY-MM-DD') AS fee_offer_until, to_char(paid_until, 'YYYY-MM-DD') AS paid_until
+           FROM agents WHERE id = $1`,
+        [req.params.id]
+      )).rows[0];
+      if (!agent) return res.status(404).json({ ok: false, error: 'Agent not found' });
+      if (agent.removed_at || String(agent.status || '').toLowerCase() !== 'approved') {
+        return res.status(409).json({ ok: false, error: 'Free days are for an approved agent who has not been removed.' });
+      }
+      if (agent.fee_exempt === true) return res.status(409).json({ ok: false, error: 'This agent pays no fee already.' });
+      const today = kampalaDay();
+      const freeUntil = agent.fee_offer_mode === 'free_period' ? (agent.fee_offer_until || '') : '';
+      // Paid for days beyond any free ones: this is a paying agent.
+      const paidBeyond = agent.paid_until && agent.paid_until > (freeUntil || today);
+      if (paidBeyond) return res.status(409).json({ ok: false, error: `They have paid until ${agent.paid_until}. Free days are for an agent who has not paid.` });
+      const from = freeUntil && freeUntil > today ? freeUntil : today;
+      const until = addDays(from, days);
+      const actor = await actorOf(req);
+      await db.query(
+        `UPDATE agents
+            SET fee_offer_mode = 'free_period', fee_offer_until = $2::date,
+                paid_until = GREATEST(COALESCE(paid_until, $2::date), $2::date),
+                fee_offer_reason = $3, fee_offer_by = $4, fee_offer_at = COALESCE(fee_offer_at, NOW()),
+                updated_at = NOW()
+          WHERE id = $1`,
+        [agent.id, until, reason, actor.id || actor.label]
+      );
+      await writeAudit('admin_agent_free_days_given', {
+        agent_id: agent.id,
+        days,
+        from,
+        until,
+        reason,
+        by: actor.label,
+        before: { fee_offer_mode: agent.fee_offer_mode || null, fee_offer_until: agent.fee_offer_until || null, paid_until: agent.paid_until || null }
+      }, actor.id);
+      return res.json({ ok: true, data: { id: agent.id, days, free_until: until, paid_until: agent.paid_until && agent.paid_until > until ? agent.paid_until : until } });
+    } catch (error) {
       return next(error);
     }
   });
