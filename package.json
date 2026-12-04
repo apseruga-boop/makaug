@@ -91,7 +91,7 @@
     "prelaunch": "bash scripts/prelaunch-check.sh"
   },
   "engines": {
-    "node": "20.x"
+    "node": "22.x"
   },
   "files": [
     "packages/shared-country-core"

@@ -1,0 +1,31 @@
+'use strict';
+
+/**
+ * 4 Dec 2026. makaug moves from Node 20, whose support ended in 2026, to Node
+ * 22. Node 22 carries OpenSSL 3.5, which speaks the post-quantum key exchange
+ * (X25519MLKEM768) on the connections the server makes itself, as the browser
+ * side already does through Cloudflare. Render reads the version from
+ * package.json.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+
+test('package.json and its lockfile ask for Node 22', () => {
+  assert.strictEqual(JSON.parse(read('package.json')).engines.node, '22.x');
+  assert.strictEqual(JSON.parse(read('package-lock.json')).packages[''].engines.node, '22.x');
+});
+
+test('staff can see which Node and OpenSSL the live server runs', () => {
+  const admin = read('routes/admin.js');
+  const start = admin.indexOf("router.get('/whatsapp/outbox-health'");
+  const end = admin.indexOf('router.', start + 10);
+  assert.match(admin.slice(start, end), /server: \{ node: process\.versions\.node, openssl: process\.versions\.openssl \}/);
+});
+
+test('these tests run on Node 22 or later', () => {
+  assert.ok(Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
+});
