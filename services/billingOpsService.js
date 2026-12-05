@@ -160,9 +160,84 @@ function onFreeTrial(agent = {}) {
   return Boolean(until) && (!paid || paid <= until);
 }
 
+/**
+ * Already told their free days end, for an earlier end date: they have been
+ * given more days since. CB.Properties was told "Your free trial on makaug
+ * ends today" on 4 Dec 2026, given two more days that afternoon, and would
+ * have had the very same words again on the 6th.
+ */
+function trialEndToldBefore(agent = {}) {
+  const current = revenue.isoDay(agent.paid_until);
+  const log = agent.billing_reminder_log && typeof agent.billing_reminder_log === 'object' ? agent.billing_reminder_log : {};
+  return Boolean(current) && Object.keys(log).some((key) => {
+    const [kind, day] = String(key).split(':');
+    return (kind === 'pre_due' || kind === 'due_today') && /^\d{4}-\d{2}-\d{2}$/.test(day || '') && day < current;
+  });
+}
+
+// 5 Dec 2026: nine of the eleven new agents on the morning's payment list had
+// never posted a property. On their last free day each was told "To keep your
+// profile and listings live, the subscription is UGX 50,000 a month", with no
+// listings to keep. An agent whose page is empty is helped to their first
+// property instead. Whether that message also asks for the money is the
+// owner's choice: 'help_first' asks for nothing yet, 'ask_payment' asks in
+// words that are true of an empty page.
+const EMPTY_PAGE_TRIAL_END = 'help_first';
+
+/** How many of an agent's properties are live, waiting for review, and ever sent; null if it cannot be told. */
+async function agentPageCounts(db, agentId) {
+  try {
+    const result = await db.query(
+      `SELECT COUNT(*) FILTER (WHERE status = 'approved')::int AS live,
+              COUNT(*) FILTER (WHERE status = 'pending')::int AS waiting,
+              COUNT(*)::int AS sent
+         FROM properties
+        WHERE agent_id = $1::uuid`,
+      [agentId]
+    );
+    const row = result.rows && result.rows[0];
+    if (!row || !Number.isFinite(Number(row.sent))) return null;
+    return { live: Number(row.live) || 0, waiting: Number(row.waiting) || 0, sent: Number(row.sent) || 0 };
+  } catch (error) {
+    return null;
+  }
+}
+
+/** Nothing on their page and nothing waiting for review. */
+function pageIsEmpty(page) {
+  return Boolean(page) && Number(page.live) === 0 && Number(page.waiting) === 0;
+}
+
 // Blank lines between parts, but never two in a row (a part can be empty).
 function keepOneBlank(line, i, all) {
   return line !== '' || (i > 0 && all[i - 1] !== '' && i < all.length - 1);
+}
+
+/** The last free days of an agent with nothing on their page: help to the first property first. */
+function emptyPageTrialEndMessage(kind, { agent = {}, fee = 0, howToPay = '', again = false, askPayment = EMPTY_PAGE_TRIAL_END === 'ask_payment' } = {}) {
+  const name = agentGreetingName(agent, 'there');
+  const help = helpContact();
+  const when = kind === 'due_today' ? 'end *today*' : `end on *${prettyDate(agent.fee_offer_until)}*`;
+  const page = again ? 'your page still has no properties on it' : 'your page has no properties on it yet';
+  return [
+    `Hi ${name} 👋`, '',
+    `Your ${again ? 'extra ' : ''}free days on makaug ${when}, and ${page}, so let's get your first one up. It takes a minute, right here in this chat:`,
+    '1️⃣ Send photos or a short video of one property.',
+    '2️⃣ With them, write what it is, the area and the price.',
+    "We check it and send you the link once it's live.",
+    '',
+    ...(askPayment
+      ? [
+        `To stay on makaug ${kind === 'due_today' ? 'after today' : 'after that'}, the agent plan is ${ugx(fee)} a month.`,
+        howToPay, '',
+        `Questions? ${help.name} on ${help.pretty}.`
+      ]
+      : [
+        `Would a hand help? Reply *HELP* and ${help.name} from our team will get back to you.`,
+        '',
+        'Phillip, makaug.com'
+      ])
+  ].filter(keepOneBlank).join('\n');
 }
 
 /** "UGX 50,000" for a removed agent's messages. */
@@ -259,10 +334,15 @@ function buildAgentBillingMessage(kind, { agent = {}, settings = {}, payLink = '
     payLinkLine(payLink)
   ].filter(Boolean).join('\n');
   if (onFreeTrial(agent) && (kind === 'pre_due' || kind === 'due_today')) {
+    const again = trialEndToldBefore(agent);
+    if (extra.emptyPage === true) return emptyPageTrialEndMessage(kind, { agent, fee, howToPay, again });
     const end = prettyDate(agent.fee_offer_until);
+    const opening = again
+      ? (kind === 'due_today' ? 'Your extra free days on makaug end *today*.' : `Your extra free days on makaug end on *${end}*.`)
+      : (kind === 'due_today' ? 'Your free trial on makaug ends *today*.' : `Your free trial on makaug ends on *${end}*.`);
     return [
       `Hi ${name} 👋`, '',
-      kind === 'due_today' ? 'Your free trial on makaug ends *today*.' : `Your free trial on makaug ends on *${end}*.`,
+      opening,
       `To keep your profile and listings live, the subscription is ${ugx(fee)} a month.`,
       howToPay, '',
       `Questions? ${help.name} on ${help.pretty}.`
@@ -333,11 +413,15 @@ async function sendAgentBillingMessage(db, { agentId, kind, actor = 'admin', for
   }
   const to = String(agent.whatsapp || agent.phone || '').replace(/\D+/g, '');
   if (to.length < 9) throw revenue.httpError(400, 'This agent has no WhatsApp number');
-  const payLink = PAY_LINK_KINDS.has(kind) ? await payLinkFor(db, { purpose: 'agent_subscription', agent_id: agent.id }) : '';
-  const body = buildAgentBillingMessage(kind, { agent, settings, payLink, extra });
+  // The last free days of an agent with nothing on their page (5 Dec 2026).
+  const trialEnd = onFreeTrial(agent) && (kind === 'pre_due' || kind === 'due_today');
+  const emptyPage = trialEnd && pageIsEmpty(await agentPageCounts(db, agent.id));
+  const asksForMoney = PAY_LINK_KINDS.has(kind) && !(emptyPage && EMPTY_PAGE_TRIAL_END === 'help_first');
+  const payLink = asksForMoney ? await payLinkFor(db, { purpose: 'agent_subscription', agent_id: agent.id }) : '';
+  const body = buildAgentBillingMessage(kind, { agent, settings, payLink, extra: emptyPage ? { ...extra, emptyPage: true } : extra });
   const periodKey = `${kind}:${agent.paid_until ? revenue.isoDay(agent.paid_until) : 'none'}`;
   // Every message that asks for money carries the merchant-code card.
-  const card = PAY_LINK_KINDS.has(kind) ? payLinkCardUrl(payLink) : '';
+  const card = asksForMoney ? payLinkCardUrl(payLink) : '';
   const delivery = await deliver(to, body, `agent_billing_${kind}`, `${agent.id}:${periodKey}:${force ? Date.now() : ''}`, card);
   await markPayLinkSent(db, payLink, to, delivery.status);
   await db.query(
@@ -1315,6 +1399,28 @@ async function listAgentTrials(db, { includeClosed = false } = {}) {
     const signed = await db.query(`SELECT details->>'agent_id' AS agent_id, MIN(created_at) AS at FROM audit_logs WHERE action = 'agent_terms_accepted' GROUP BY 1`);
     for (const r of signed.rows || []) termsSigned.set(String(r.agent_id), r.at);
   } catch (error) { /* the tracker still works without it */ }
+  // 5 Dec 2026: nine of the eleven agents the team was asked to chase for
+  // money that morning had never posted a property. Each line now says what
+  // is on their page, so the team helps an empty page first.
+  const pages = new Map();
+  let pagesKnown = false;
+  try {
+    const ids = rows.map((row) => String(row.id || '')).filter(Boolean);
+    if (ids.length) {
+      const counted = await db.query(
+        `SELECT agent_id::text AS agent_id,
+                COUNT(*) FILTER (WHERE status = 'approved')::int AS live,
+                COUNT(*) FILTER (WHERE status = 'pending')::int AS waiting,
+                COUNT(*)::int AS sent
+           FROM properties
+          WHERE agent_id = ANY($1::uuid[])
+          GROUP BY 1`,
+        [ids]
+      );
+      for (const r of counted.rows || []) pages.set(String(r.agent_id), { live: Number(r.live) || 0, waiting: Number(r.waiting) || 0, sent: Number(r.sent) || 0 });
+      pagesKnown = true;
+    }
+  } catch (error) { /* the tracker still works without it */ }
   const out = rows.map((row) => {
     const payNow = row.fee_offer_mode === 'pay_later';
     const started = row.fee_offer_at ? revenue.kampalaDate(new Date(row.fee_offer_at)) : '';
@@ -1336,11 +1442,21 @@ async function listAgentTrials(db, { includeClosed = false } = {}) {
       paid_until: revenue.isoDay(row.paid_until),
       pay_link_waiting: linkWaiting.has(String(row.whatsapp || row.phone || '').replace(/\D/g, '').slice(-9)),
       terms_accepted_at: termsSigned.get(String(row.id)) || null,
+      page: pagesKnown ? (pages.get(String(row.id)) || { live: 0, waiting: 0, sent: 0 }) : null,
       state,
       closed: state === 'paid'
     };
   });
   return includeClosed ? out : out.filter((row) => !row.closed);
+}
+
+/** What is on the agent's page, for the team: " · nothing posted yet", " · 4 live". */
+function pageNote(page) {
+  if (!page) return '';
+  if (Number(page.live) > 0) return ` · ${page.live} live`;
+  if (Number(page.waiting) > 0) return ` · ${page.waiting} waiting for review`;
+  if (Number(page.sent) > 0) return ' · nothing live yet';
+  return ' · nothing posted yet';
 }
 
 const TRIAL_STATE_LABEL = {
@@ -1370,7 +1486,7 @@ function formatTrialLine(row) {
     when = `ends ${prettyDate(row.ends)} (${left} day${left === 1 ? '' : 's'} left)`;
   }
   const terms = row.terms_accepted_at ? '' : ' · terms not signed yet';
-  return `• *${row.name}* ${row.phone ? `(${row.phone})` : ''} — ${TRIAL_STATE_LABEL[row.state] || row.state}, ${when}${terms}`;
+  return `• *${row.name}* ${row.phone ? `(${row.phone})` : ''} — ${TRIAL_STATE_LABEL[row.state] || row.state}, ${when}${pageNote(row.page)}${terms}`;
 }
 
 function buildTrialDigest(rows = []) {
@@ -1385,6 +1501,10 @@ function buildTrialDigest(rows = []) {
   group('New agents who have not paid yet — chase today', unpaid);
   group('Unpaid after the trial — chase today', urgent.filter((row) => ['overdue', 'taken_down'].includes(row.state)));
   group('Trial ending in the next few days', urgent.filter((row) => row.state === 'ending_soon'));
+  const empty = urgent.filter((row) => row.page && Number(row.page.sent) === 0).length;
+  if (empty) {
+    lines.push(`📭 ${empty === urgent.length ? (empty === 1 ? 'This agent has' : `All ${empty} have`) : `${empty} of these ${urgent.length} ${empty === 1 ? 'has' : 'have'}`} not posted a single property yet. Help them post their first one (a call works best) before asking them to pay.`);
+  }
   if (fresh.length) lines.push(`${fresh.length} new agent${fresh.length === 1 ? '' : 's'} approved today ${fresh.length === 1 ? 'has' : 'have'} the payment link already.`);
   const notDelivered = rows.filter((row) => row.pay_link_waiting && ['unpaid', 'overdue', 'taken_down', 'ending_soon'].includes(row.state)).length;
   if (notDelivered) {
@@ -1506,6 +1626,12 @@ module.exports = {
   welcomeBackMessage,
   runAgentFeeReminders,
   onFreeTrial,
+  trialEndToldBefore,
+  EMPTY_PAGE_TRIAL_END,
+  emptyPageTrialEndMessage,
+  agentPageCounts,
+  pageIsEmpty,
+  pageNote,
   trialState,
   listAgentTrials,
   FIRST_PAYMENT_TRACKED_FROM,
