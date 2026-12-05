@@ -380,6 +380,8 @@ const SEEN_MAX = 5000;
 const seenMessages = new Map();
 let duplicateCount = 0;
 let lostCount = 0;
+// Messages whose file never came, that makaug was told about (missingMediaKindOf).
+let mediaMissingCount = 0;
 
 function messageKey(payload) {
   return String(payload?.id || '')
@@ -648,6 +650,48 @@ async function decodeVideoFrame(wahaMediaUrl) {
   }
 }
 
+/** A WAHA error, which may be an object, as one short line for the log. */
+function shortError(err) {
+  if (!err) return '';
+  if (typeof err === 'string') return err.slice(0, 160);
+  try { return JSON.stringify(err).slice(0, 160); } catch (_) { return String(err).slice(0, 160); }
+}
+
+// The kinds of WhatsApp message that carry a file, as GOWS names them in the
+// raw message. A sticker is not something anybody needs to send again.
+const RAW_MEDIA_KINDS = [
+  ['imageMessage', 'image'],
+  ['videoMessage', 'video'],
+  ['ptvMessage', 'video'],
+  ['audioMessage', 'audio'],
+  ['documentMessage', 'document'],
+  ['documentWithCaptionMessage', 'document'],
+];
+
+/**
+ * The kind of file a message was meant to carry when its file did not come:
+ * 'image', 'video', 'audio', 'document' or 'unknown'; '' when none was meant to.
+ *
+ * 5 Dec 2026. WAHA could not fetch the file of some photos and voice notes
+ * ("didn't find any attachments in message"). They came here with no file and
+ * often no words, makaug refused them as empty, and the sender was never told:
+ * twelve were lost from 28 Nov, eight of them adverts Ronald forwarded. makaug
+ * is now told a file was meant to come (media_missing), and asks for it again.
+ */
+function missingMediaKindOf(payload, mediaUrl = '') {
+  if (mediaUrl) return '';
+  const raw = payload?._data?.Message || payload?._data?.message || {};
+  if (raw && raw.stickerMessage) return '';
+  const mime = normalizeMime(payload?.media?.mimetype);
+  if (mime) {
+    const kind = mediaTypeOf(payload, mime);
+    return kind === 'text' ? 'unknown' : kind;
+  }
+  const rawKind = RAW_MEDIA_KINDS.find(([key]) => raw && raw[key]);
+  if (rawKind) return rawKind[1];
+  return payload?.hasMedia === true ? 'unknown' : '';
+}
+
 function mediaTypeOf(payload, correctedMime = '') {
   // Use the corrected MIME so a container mislabelled as application/mp4 is
   // still classified as a video rather than a document.
@@ -811,7 +855,12 @@ async function forwardInbound(p, evt, claimId) {
     log('WARN media present but no proxy url (ADAPTER_PUBLIC_URL unset?) id=', p.id);
   }
   if (p.media?.error) {
-    log('WARN waha reported media error id=', p.id, String(p.media.error).slice(0, 160));
+    log('WARN waha reported media error id=', p.id, shortError(p.media.error));
+  }
+  const missingKind = missingMediaKindOf(p, mediaUrl);
+  if (missingKind) {
+    mediaMissingCount += 1;
+    log('WARN file never came id=', p.id, `(${missingKind}): makaug will ask for it again`);
   }
 
   const body = {
@@ -821,6 +870,7 @@ async function forwardInbound(p, evt, claimId) {
     contact_name: String(p.notifyName || p._data?.notifyName || ''),
     created_at: p.timestamp ? new Date(Number(p.timestamp) * 1000).toISOString() : new Date().toISOString(),
     ...(mediaUrl ? { media_url: mediaUrl, media_type: mediaType, media_count: 1 } : {}),
+    ...(missingKind ? { media_missing: true, media_missing_kind: missingKind } : {}),
     ...(p.location ? { shared_location: { latitude: p.location.latitude, longitude: p.location.longitude } } : {}),
     metadata: {
       source: 'waha_gows_inbound',
@@ -1497,7 +1547,7 @@ const server = http.createServer(async (req, res) => {
         waha_status: sessionStatusCache,
         bridge_status: effectiveStatus(sessionStatusCache),
         consecutive_send_failures: consecutiveSendFailures,
-        stats: { sent: sentCount, failed: failedCount, inbound: inboundCount, duplicates_ignored: duplicateCount, undelivered_released: lostCount, resends_prevented: resendsPrevented, sent_but_unrecorded: ackRetriesExhausted, media_fallbacks: mediaFallbacksUsed, inbound_handover_retries: inboundHandoverRetries },
+        stats: { sent: sentCount, failed: failedCount, inbound: inboundCount, duplicates_ignored: duplicateCount, undelivered_released: lostCount, resends_prevented: resendsPrevented, sent_but_unrecorded: ackRetriesExhausted, media_fallbacks: mediaFallbacksUsed, inbound_handover_retries: inboundHandoverRetries, media_missing: mediaMissingCount },
         last_inbound_ms_ago: stale,
         // Does this service actually reach makaug? WAHA being WORKING says nothing about that.
         makaug_link: {

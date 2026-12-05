@@ -342,6 +342,48 @@ async function post(url, obj, headers = {}) {
     assert.ok(Array.isArray(med.metadata.image_previews), 'images also land in image_previews');
     console.log('✓ inbound media carries a real MIME type makaug will accept');
 
+    // 5a. A photo whose file WAHA could not fetch ("didn't find any attachments
+    //     in message", 5 Dec 2026): makaug is told a file was meant to come, so
+    //     it can ask for it again, instead of being sent an empty message it
+    //     refuses. A sticker, or a plain message, is not flagged.
+    const lostEvt = {
+      id: 'evt_lost', event: 'message', session: 'default',
+      payload: {
+        id: 'mid_lost_photo', from: '256700333445@c.us', fromMe: false, body: '', timestamp: 1789460110,
+        hasMedia: true, media: { url: null, mimetype: 'image/jpeg', filename: null, error: { message: "didn't find any attachments in message" } },
+      },
+    };
+    raw = Buffer.from(JSON.stringify(lostEvt));
+    await fetch(`${adapterUrl}/waha/webhook`, { method: 'POST', headers: { 'x-webhook-hmac': hmac(raw) }, body: raw });
+    await sleep(400);
+    const lost = received.inbound[received.inbound.length - 1];
+    assert.strictEqual(lost.message_id, 'mid_lost_photo', 'the message still reaches makaug');
+    assert.strictEqual(lost.media_missing, true, 'makaug is told the file never came');
+    assert.strictEqual(lost.media_missing_kind, 'image');
+    assert.ok(!lost.media_url, 'and no file is pretended');
+
+    const lostVoice = {
+      id: 'evt_lost_voice', event: 'message', session: 'default',
+      payload: { id: 'mid_lost_voice', from: '256700333445@c.us', fromMe: false, body: '', timestamp: 1789460111, hasMedia: true, media: null, _data: { Message: { audioMessage: { seconds: 9 } } } },
+    };
+    raw = Buffer.from(JSON.stringify(lostVoice));
+    await fetch(`${adapterUrl}/waha/webhook`, { method: 'POST', headers: { 'x-webhook-hmac': hmac(raw) }, body: raw });
+    await sleep(400);
+    assert.strictEqual(received.inbound[received.inbound.length - 1].media_missing_kind, 'audio', 'a voice note named from the raw message');
+
+    const sticker = {
+      id: 'evt_sticker', event: 'message', session: 'default',
+      payload: { id: 'mid_sticker', from: '256700333445@c.us', fromMe: false, body: '', timestamp: 1789460112, hasMedia: true, media: null, _data: { Message: { stickerMessage: {} } } },
+    };
+    raw = Buffer.from(JSON.stringify(sticker));
+    await fetch(`${adapterUrl}/waha/webhook`, { method: 'POST', headers: { 'x-webhook-hmac': hmac(raw) }, body: raw });
+    await sleep(400);
+    assert.ok(!received.inbound[received.inbound.length - 1].media_missing, 'a sticker is not asked for again');
+
+    const lostHealthNow = await fetch(`${adapterUrl}/health`).then((r) => r.json());
+    assert.strictEqual(lostHealthNow.stats.media_missing, 2, 'counted on /health');
+    console.log('✓ a file WAHA could not fetch is reported to makaug, so the sender can be asked again');
+
     // 5c. Same for video — the case that was silently failing in production.
     const videoEvt = {
       id: 'evt_4b', event: 'message', session: 'default',
