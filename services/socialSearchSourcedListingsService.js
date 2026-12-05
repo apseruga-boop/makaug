@@ -1735,7 +1735,8 @@ function publicDescriptionFor(item = {}) {
       bedrooms: item.beds || item.bedrooms,
       area: item.area,
       district: item.district,
-      price_period: item.price_period || item.pricePeriod
+      price_period: item.price_period || item.pricePeriod,
+      transaction_type: item.transactionType || item.transaction_type
     })
     : item.title;
   const intro = `${introTitle} is a ${listingType} around ${area}.`;

@@ -48,7 +48,15 @@ function normalizedListingType(value = '') {
   return type === 'students' ? 'student' : type;
 }
 
-function listingEvidenceText(record = {}) {
+// Older importer runs wrote "Commercial property for sale in <place>" into the
+// source text of every commercial advert whose intent was unknown. That is our
+// own filler, not what the advert said, so it is never sale evidence.
+const GENERATED_COMMERCIAL_SALE_FILLER = /\bcommercial\s+property\s+for\s+sale\s+in\b/gi;
+function withoutGeneratedFiller(value = '') {
+  return String(value ?? '').replace(GENERATED_COMMERCIAL_SALE_FILLER, 'Commercial property in');
+}
+
+function listingEvidenceTextRaw(record = {}) {
   const extra = object(record.extra_fields);
   const raw = object(extra.raw_source_post);
   return [
@@ -76,6 +84,10 @@ function listingEvidenceText(record = {}) {
   ].map(compact).filter(Boolean).join(' ');
 }
 
+function listingEvidenceText(record = {}) {
+  return withoutGeneratedFiller(listingEvidenceTextRaw(record));
+}
+
 function primaryListingEvidenceText(record = {}) {
   const extra = object(record.extra_fields);
   const raw = object(extra.raw_source_post);
@@ -91,7 +103,7 @@ function primaryListingEvidenceText(record = {}) {
   ].map(compact).filter(Boolean).join(' ');
 }
 
-function sourceClassificationEvidenceText(record = {}) {
+function sourceClassificationEvidenceTextRaw(record = {}) {
   const extra = object(record.extra_fields);
   const raw = object(extra.raw_source_post);
   return [
@@ -111,6 +123,10 @@ function sourceClassificationEvidenceText(record = {}) {
     raw.description,
     raw.source_text,
   ].map(compact).filter(Boolean).join(' ');
+}
+
+function sourceClassificationEvidenceText(record = {}) {
+  return withoutGeneratedFiller(sourceClassificationEvidenceTextRaw(record));
 }
 
 function hasLandAssetEvidence(value = '') {

@@ -492,7 +492,13 @@ function factualListingTitle(row = {}) {
   const bedPrefix = !isLand && listingCarriesBedrooms(row) && Number.isFinite(beds) && beds > 0 ? `${beds}-bed ` : '';
   const area = String(row.area || row.district || '').trim() || ACTIVE_COUNTRY_NAME;
   const type = bedPrefix ? typeLabel.toLowerCase() : typeLabel;
-  const title = `${bedPrefix}${type} for ${forRent ? 'rent' : 'sale'} in ${area}`;
+  // A commercial advert with no known sale/rent intent must not be written up
+  // as "for sale": the importer fed that line back in as source evidence and
+  // office/shop lettings were stored as sales (MC-10, Dec 2026).
+  const intentUnknown = listingType === 'commercial' && !publicListingTransaction(row);
+  const title = intentUnknown
+    ? `${bedPrefix}${type} in ${area}`
+    : `${bedPrefix}${type} for ${forRent ? 'rent' : 'sale'} in ${area}`;
   return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
