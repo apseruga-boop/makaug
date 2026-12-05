@@ -30036,6 +30036,69 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   return respond(t(lang, 'invalidInput'), step);
 }
 
+// ---------------------------------------------------------------------------
+// A photo, video or voice note that never reached us (5 Dec 2026)
+// ---------------------------------------------------------------------------
+// WhatsApp's connection here (WAHA) sometimes cannot fetch a message's file:
+// "didn't find any attachments in message". The message arrived with no file
+// and often no words, was refused as empty, and the sender was never told:
+// twelve were lost from 28 Nov, eight of them adverts Ronald forwarded, and
+// two of them an agent's voice notes. The bridge now says when a file was
+// meant to come (media_missing, with its kind), and the sender is asked for it
+// again, once in a burst, so a lost album of eight is one message, not eight.
+const MISSING_MEDIA_KINDS = new Set(['image', 'video', 'audio', 'document', 'unknown']);
+const MISSING_MEDIA_NOTICE_EVERY_MS = 10 * 60 * 1000;
+
+/** The kind of file the bridge says never came: 'image', 'video', 'audio', 'document' or 'unknown'; '' if none. */
+function missingMediaKind(input = {}) {
+  const flagged = input.media_missing === true || String(input.media_missing || '').toLowerCase() === 'true';
+  if (!flagged) return '';
+  const kind = String(input.media_missing_kind || '').toLowerCase();
+  if (kind === 'voice' || kind === 'ptt') return 'audio';
+  return MISSING_MEDIA_KINDS.has(kind) ? kind : 'unknown';
+}
+
+function missingMediaNotice(lang, kind = 'unknown', caption = '') {
+  const code = resolveLangCode(lang);
+  const words = normalizeInput(caption).replace(/\s+/g, ' ');
+  const quoted = words ? (words.length > 60 ? `${words.slice(0, 57).replace(/\s+\S*$/, '')}…` : words) : '';
+  const en = {
+    image: ['📸', 'a photo you just sent', 'the photo you sent with'],
+    video: ['🎬', 'a video you just sent', 'the video you sent with'],
+    audio: ['🎙️', 'your voice note', 'your voice note with'],
+    document: ['📄', 'a document you just sent', 'the document you sent with'],
+    unknown: ['📎', 'something you just sent', 'what you sent with']
+  }[kind] || ['📎', 'something you just sent', 'what you sent with'];
+  // Swahili agrees with the thing that was lost; Luganda says "what you sent".
+  const sw = {
+    image: ['picha uliyotuma haikutufikia', 'Tafadhali itume tena'],
+    video: ['video uliyotuma haikutufikia', 'Tafadhali itume tena'],
+    audio: ['ujumbe wa sauti uliotuma haukutufikia', 'Tafadhali utume tena, au uandike'],
+    document: ['hati uliyotuma haikutufikia', 'Tafadhali itume tena'],
+    unknown: ['ulichotuma hakikutufikia', 'Tafadhali kitume tena']
+  }[kind] || ['ulichotuma hakikutufikia', 'Tafadhali kitume tena'];
+  const messages = {
+    en: quoted
+      ? `${en[0]} Sorry, ${en[2]} "${quoted}" didn't come through on our side. Could you send it again, with its words?`
+      : `${en[0]} Sorry, ${en[1]} didn't come through on our side. Could you send it again${kind === 'audio' ? ', or type it' : ''}?`,
+    sw: `${en[0]} Samahani, ${sw[0]}. ${sw[1]}${quoted ? `, pamoja na maneno yake ("${quoted}")` : ''}.`,
+    lg: `${en[0]} Tusonyiwa, by'otuweerezza tebitutuuseeko. Osobola okubiweereza nate${quoted ? ` n'ebigambo byabyo ("${quoted}")` : ''}?`
+  };
+  return messages[code] || messages.en;
+}
+
+/** What to answer a message whose file never came: the notice, once in a burst, unless a person has the chat. */
+async function missingMediaReply({ phone, lang = 'en', kind = 'unknown', caption = '', session = {}, conversationControl = null, step = '' } = {}) {
+  const nextStep = step || session.current_step || 'main_menu';
+  const personHasIt = ['off', 'copilot'].includes(String(conversationControl?.ai_mode || '').toLowerCase());
+  if (personHasIt) return { message: '', nextStep };
+  const told = Date.parse(session.session_data?.media_missing_notice_at || '');
+  if (Number.isFinite(told) && Date.now() - told < MISSING_MEDIA_NOTICE_EVERY_MS) return { message: '', nextStep };
+  await patchSessionData(phone, { media_missing_notice_at: new Date().toISOString() });
+  logger.info(`WhatsApp ${kind || 'file'} from …${String(phone).slice(-3)} never came through; asked for it again`);
+  return { message: missingMediaNotice(lang, kind, caption), nextStep };
+}
+
 async function processInboundRuntimeUnlocked({
   phone,
   inboundMessageId = null,
@@ -30181,9 +30244,10 @@ async function processInboundRuntimeUnlocked({
     if (transcriptRecord?.text) effectiveBody = transcriptRecord.text;
   }
 
+  const fileNeverCame = inboundMetadata.media_missing === true && !effectiveMediaUrl && !sharedLocation;
   const messageType = sharedLocation
     ? 'location'
-    : (isAudioNote ? 'voice' : (effectiveMediaUrl ? 'media' : 'text'));
+    : (isAudioNote ? 'voice' : (effectiveMediaUrl ? 'media' : (fileNeverCame ? 'media_missing' : 'text')));
 
   // A short-stay host typing their ID number: the number goes to the listing's
   // private identity record, never into the message log (the short-stay brief).
@@ -30203,6 +30267,20 @@ async function processInboundRuntimeUnlocked({
       metadata: loggedInboundMetadata
     }
   });
+
+  // A photo, video or voice note whose file never reached us: the sender is
+  // asked for it again, and nothing else is read from it (missingMediaReply).
+  if (fileNeverCame) {
+    return missingMediaReply({
+      phone,
+      lang: sessionLang,
+      kind: inboundMetadata.media_missing_kind,
+      caption: effectiveBody,
+      session: sessionForMessage,
+      conversationControl,
+      step: sessionStep
+    });
+  }
 
   // Team payment commands (NEW AGENT / PAY LINK / STATUS / APPROVE) from
   // Ronald or Arthur's numbers come before anything else reads the message.
@@ -31792,6 +31870,9 @@ router.post('/web-bridge/inbound', asyncRoute(async (req, res) => {
   if (!mediaUrl && bridgeHasMedia) {
     mediaUrl = `whatsapp-web://${inboundMessageId}`;
   }
+  // A photo, video or voice note whose file never reached us (the bridge says
+  // so: missingMediaKind). Without it the message was refused as empty.
+  const mediaMissingKind = mediaUrl || sharedLocation ? '' : missingMediaKind(req.body);
   const bridgeMessageType = sharedLocation
     ? 'location'
     : (mediaUrl && (
@@ -31800,12 +31881,12 @@ router.post('/web-bridge/inbound', asyncRoute(async (req, res) => {
       || mediaType === 'audio'
       || mediaType.includes('opus')
       || mediaType.includes('ogg')
-    ) ? 'voice' : (mediaUrl ? 'media' : 'text'));
+    ) ? 'voice' : (mediaUrl ? 'media' : (mediaMissingKind ? 'media_missing' : 'text')));
 
   if (!phone) {
     return res.status(400).json({ ok: false, error: 'phone or chat_key is required' });
   }
-  if (!body && !mediaUrl && !sharedLocation) {
+  if (!body && !mediaUrl && !sharedLocation && !mediaMissingKind) {
     return res.status(400).json({ ok: false, error: 'body, media, or location is required' });
   }
 
@@ -31814,7 +31895,8 @@ router.post('/web-bridge/inbound', asyncRoute(async (req, res) => {
   const runtimeMetadata = {
     ...inboundMetadata,
     media_count: mediaCount,
-    ...(contactName && !dryRun ? { contact_name: contactName } : {})
+    ...(contactName && !dryRun ? { contact_name: contactName } : {}),
+    ...(mediaMissingKind ? { media_missing: true, media_missing_kind: mediaMissingKind } : {})
   };
   const ownerHistoryBackfillRequest = !dryRun && isAiCeoOwnerPhone(phone)
     ? parseOwnerHistoryBackfillCommand(body)
@@ -32565,6 +32647,9 @@ async function groupForwardedAdverts(phone, { since = null, until = null } = {})
     // Nateete, was counted as one of their photos and its transcript, words
     // the assistant could not make out, was written into their description).
     if (isVoiceNoteRow(row, payload)) continue;
+    // A photo whose file never reached us: there is no picture, and its words
+    // come again with it when it is sent again (missingMediaReply, 5 Dec 2026).
+    if (row.message_type === 'media_missing' || (payload.metadata && payload.metadata.media_missing === true)) continue;
     const body = normalizeInput(foldAdvertText(payload.body || payload.effectiveBody || ''));
     // A former agent's photo kept when it arrived (keepFormerAgentMedia) is
     // used before the bridge's copy.
@@ -32632,6 +32717,9 @@ module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
   holdAgentSavedReply,
+  missingMediaKind,
+  missingMediaNotice,
+  missingMediaReply,
   countAgentSavedMedia,
   releaseAgentSavedReply,
   websiteHelpPrefill,
