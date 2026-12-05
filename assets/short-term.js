@@ -2476,15 +2476,15 @@
     return t >= Date.parse('2026-11-21T00:00:00+03:00') && t < Date.parse('2026-11-30T00:00:00+03:00');
   }
 
-  // In memory of Jose Chameleone: until Sat 5 Dec 2026 07:00 in Kampala this
-  // band is the same tribute as every house banner (HOUSE_AD_TRIBUTE and
+  // In memory of Jose Chameleone: until his burial, Wed 9 Dec 2026 17:00 in
+  // Kampala, this band is the same tribute as every house banner (HOUSE_AD_TRIBUTE and
   // tributeBandMarkup in assets/makaug-app.js, which may not have loaded when
   // this page draws), and the countdown is back after that with no second
   // deploy. A test holds the two copies together.
   var HOUSE_AD_TRIBUTE_ST = {
     slug: 'jose-chameleone',
     startsAt: '2026-12-02T00:00:00+03:00',
-    endsAt: '2026-12-05T07:00:00+03:00',
+    endsAt: '2026-12-09T17:00:00+03:00',
     photo: '/assets/house-ads-tribute/jose-wide.webp',
     photoCompact: '/assets/house-ads-tribute/jose-face.webp',
     compactMedia: '(max-width: 639px)',
