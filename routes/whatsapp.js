@@ -1813,11 +1813,29 @@ function stepPromptFor(lang, step) {
   return prompts[step] || t(code, 'menuHint');
 }
 
+/**
+ * The question we were waiting on, for "Welcome back: carry on?": as it was
+ * asked, one option to a line, without the notes under it. Squashed onto one
+ * line and cut at 180 characters, "What are you listing?" ended "...6️⃣ Short
+ * stays (by the night) S..." (a website visitor, 4 Dec 2026), and he answered
+ * a question he could hardly read.
+ */
+const STEP_REMINDER_BRIEF_MAX = 360;
 function stepReminderBrief(lang, step) {
-  const prompt = stepPromptFor(lang, step)
-    .replace(/\s+/g, ' ')
-    .trim();
-  return prompt.length > 180 ? `${prompt.slice(0, 177)}...` : prompt;
+  const prompt = String(stepPromptFor(lang, step) || '').replace(/\r/g, '').trim();
+  const lines = prompt.split(/\n\s*\n/)[0].split('\n').map((line) => line.trim()).filter(Boolean);
+  const kept = [];
+  let length = 0;
+  for (const line of lines) {
+    if (kept.length && length + line.length + 1 > STEP_REMINDER_BRIEF_MAX) break;
+    kept.push(line);
+    length += line.length + 1;
+  }
+  const brief = kept.join('\n');
+  if (brief.length <= STEP_REMINDER_BRIEF_MAX) return brief;
+  // One very long line: cut at a word, never inside one.
+  const cut = brief.slice(0, STEP_REMINDER_BRIEF_MAX - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 1)).replace(/[\s,;:.-]+$/, '')}…`;
 }
 
 function stepReminderMessage(lang, step) {
@@ -28143,8 +28161,12 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return routeExplicitListingStart();
   }
 
+  // The homepage's "WhatsApp us" ("I need help with a property") is a hello:
+  // somebody writing for the first time gets the welcome film and the fuller
+  // menu like any first hello. A website visitor's very first message, on 4
+  // Dec 2026, got the short menu and no film.
   if (isGenericWebsiteHelpLaunch(cleanBody) && ['greeting', 'main_menu', 'submitted'].includes(step)) {
-    return respond(friendlyGreetingReply(lang, greetData), 'main_menu');
+    return hello();
   }
 
   const listingFlowSteps = [
@@ -32614,6 +32636,9 @@ module.exports.__test = {
   releaseAgentSavedReply,
   websiteHelpPrefill,
   websiteHelpQuestions,
+  stepReminderBrief,
+  idleResumePrompt,
+  isGenericWebsiteHelpLaunch,
   namedSearchAreas,
   buildAffordabilityAdviceReply,
   shortStayAsk,
