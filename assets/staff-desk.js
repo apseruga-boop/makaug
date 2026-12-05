@@ -170,7 +170,7 @@
   function drawSide() {
     var side = q('#sd-side'); if (!side) return;
     var m = me(); var behind = S.home && S.home.pace && S.home.pace.behind;
-    side.innerHTML = '<div class="sd-me" data-sd-go="profile"><div class="sd-av">' + avatar(m.photo, m.first_name) + '</div><div><b>' + esc(m.first_name || 'Staff') + '</b><div style="font-size:12px;color:#86b39a">' + (S.home && S.home.king_view ? 'Viewing as King' : (S.scope === 'caller' ? 'Calling team' : 'Staff')) + '</div></div></div>'
+    side.innerHTML = '<div class="sd-me" data-sd-go="profile"><div class="sd-av">' + avatar(m.photo, m.first_name) + '</div><div><b>' + esc(m.first_name || 'Staff') + '</b><div style="font-size:12px;color:#86b39a">' + (S.home && S.home.king_view ? (S.home.no_calling_name ? 'Review desk' : 'Viewing as King') : (S.scope === 'caller' ? 'Calling team' : 'Staff')) + '</div></div></div>'
       + NAV.map(function (g) {
         var list = g[1].filter(allowed);
         if (!list.length) return '';
@@ -341,7 +341,10 @@
 
   // ---------------------------------------------------- pipeline (3b) ----
   function when(at) { if (!at) return ''; try { return new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kampala' }); } catch (x) { return String(at).slice(0, 16); } }
-  function kingNote() { return '<div class="sd-king" data-sd-king-note>👑 Viewing as King. This is the staff desk as your team sees it; counts here are for the whole team.</div>'; }
+  function kingNote() {
+    if (S.home && S.home.no_calling_name) return '<div class="sd-king" data-sd-king-note data-sd-no-calling-name>You have no calling name, so the personal pages (your calls, pay and pipeline) are empty. The counts here are for the whole team. If you take calls, ask King to add you on Staff, pay &amp; targets.</div>';
+    return '<div class="sd-king" data-sd-king-note>👑 Viewing as King. This is the staff desk as your team sees it; counts here are for the whole team.</div>';
+  }
   function pageWrap(title, sub, body) { return '<div class="sd-page"><h1 class="sd-h1">' + esc(title) + '</h1>' + (sub ? '<p class="sd-muted" style="margin:4px 0 12px">' + sub + '</p>' : '') + body + '</div>'; }
   function failed(host, title, e) { host.innerHTML = pageWrap(title, '', '<div class="sd-card">' + esc(e.message) + '</div>'); }
   function duePipelineNote() {

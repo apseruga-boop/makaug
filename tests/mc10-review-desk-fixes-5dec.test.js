@@ -25,7 +25,8 @@ const PLACES = [
   ['Luunga', 'Wakiso', 'Entebbe', 'wakiso:luunga'],
   ['Kitwe', 'Mukono', 'Kasawo', 'mukono:kitwe'],
   ['Lusanje', 'Mukono', 'Kasawo', 'mukono:lusanje'],
-  ['Kyamujumbi', 'Mukono', 'Kasawo', 'mukono:kyamujumbi']
+  ['Kyamujumbi', 'Mukono', 'Kasawo', 'mukono:kyamujumbi'],
+  ['Nakirebe', 'Mpigi', 'Mpigi', 'mpigi:nakirebe']
 ];
 
 test('each place Fisher held is pickable under its town and clears the canonical check', () => {
@@ -140,4 +141,69 @@ test('migration 270 backs up, moves only what it found, and has a rollback', () 
   assert.doesNotMatch(up, /DELETE\s+FROM/i);
   assert.match(down, /FROM migration_270_mc10_backup/);
   assert.match(down, /rolled_back_at/);
+});
+
+
+// ---- Batch 2 (5 Dec 2026, after #956) ----
+
+test('Nakirebe resolves to Mpigi with the OpenStreetMap pin, and Maya is still Wakiso', () => {
+  const nakirebe = resolveCanonicalUgandaLocation('Nakirebe', 'Mpigi');
+  assert.equal(nakirebe.match.key, 'mpigi:nakirebe');
+  assert.ok(Math.abs(nakirebe.match.lat - 0.256) < 0.01 && Math.abs(nakirebe.match.lng - 32.4117) < 0.01);
+  assert.equal(resolveCanonicalUgandaLocation('Maya Nakirebe', 'Mpigi').match.key, 'mpigi:nakirebe');
+  assert.equal(resolveCanonicalUgandaLocation('Maya', 'Wakiso').match.key, 'wakiso:maya');
+});
+
+test('saving a pending listing does not clear the public caches (approve timeout)', () => {
+  const src = read('routes/staff.js');
+  assert.match(src, /isPublicLivePropertyStatus\(saved\.property\?\.status\)/);
+  assert.doesNotMatch(src, /if \(\(saved\.changed_fields \|\| \[\]\)\.length\) clearPublicListingCaches/);
+});
+
+test('the staff editor keeps the stored title when tidying would drop sale, rent or price wording', () => {
+  const { staffEditorCopy } = require('../routes/staff')._test;
+  const rent = {
+    id: 'x', title: 'Kampala, Uganda - Affordable Office Space, Kampala. As low as $550 appx UGX 2.5M per Month in the CBD. For Inquiries and Inspections',
+    listing_type: 'commercial', property_type: 'office', area: 'Kampala', district: 'Kampala', listed_via: 'found_online', source_platform: 'tiktok',
+    extra_fields: { found_online: true, source_title: 'Kampala, Uganda - Affordable Office Space, Kampala. As low as $550 appx UGX 2.5M per Month in the CBD. For Inquiries and Inspections' }
+  };
+  assert.match(staffEditorCopy(rent, rent.extra_fields).title, /per Month/i);
+  const plots = {
+    id: 'y', title: 'Wakiso, Uganda - BRAND NEW ESTATE, LUUNGA - WAKISO. Plot size 50 x 100 ft plots for sale, private mailo land titles.',
+    listing_type: 'land', property_type: 'Land', area: 'Wakiso', district: 'Wakiso', listed_via: 'found_online', source_platform: 'tiktok',
+    extra_fields: { found_online: true, source_title: 'Wakiso, Uganda - BRAND NEW ESTATE, LUUNGA - WAKISO. Plot size 50 x 100 ft plots for sale, private mailo land titles.' }
+  };
+  assert.match(staffEditorCopy(plots, plots.extra_fields).title, /plots for sale/i);
+});
+
+test('the staff preview header is patched after a save and live listings get a View live link', () => {
+  const src = read('assets/makaug-app.js');
+  assert.match(src, /function staffPatchPreviewHeaderAfterSave/);
+  assert.match(src, /staffPatchPreviewHeaderAfterSave\(saved\);/);
+  assert.match(src, /data-staff-preview-title/);
+  assert.match(src, /data-staff-view-live="1"[^`]*>[^`]*View live/);
+  assert.match(src, /staffLiveListingViewLinkHtml\(preview\)/);
+  assert.match(src, /staffLiveListingViewLinkHtml\(next\)/);
+  assert.match(src, /Rejected by <span/);
+});
+
+test('/desk/home answers a login with no calling name instead of 400', async () => {
+  const express = require('express');
+  const { registerStaffDeskRoutes } = require('../routes/staffDesk');
+  const router = express.Router();
+  registerStaffDeskRoutes(router);
+  const app = express();
+  app.use((req, _res, next) => { req.adminAuth = { type: 'moderator' }; req.userAuth = { id: 'u1', first_name: 'Fisher', profile_data: {} }; next(); });
+  app.use(router);
+  const server = app.listen(0);
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/desk/home`);
+    const body = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(body.ok, true);
+    assert.equal(body.data.no_calling_name, true);
+    assert.equal(body.data.me.first_name, 'Fisher');
+  } finally {
+    server.close();
+  }
 });

@@ -15738,7 +15738,50 @@ function staffLiveListingBadgeHtml() {
   return `<span class="inline-flex rounded-full bg-emerald-600 text-white px-2.5 py-1 text-[11px] font-black" data-live-listing-badge>Live listing</span>`;
 }
 
+// The public page of a live listing. The badge row had no link, so staff could
+// not open 91B6D6, E5D54A, CCC5A2 or 03F558 to see what the public sees
+// (5 Dec 2026). /property/<id> is the same address the listing cards use.
+function staffLiveListingPublicUrl(preview = {}) {
+  const id = String(preview?.id || "").trim();
+  if (!id || !staffListingIsLive(preview.status)) return "";
+  return `/property/${encodeURIComponent(id)}`;
+}
+
+function staffLiveListingViewLinkHtml(preview = {}) {
+  const url = staffLiveListingPublicUrl(preview);
+  if (!url) return "";
+  return `<a href="${adminAttr(url)}" target="_blank" rel="noopener" data-staff-view-live="1" class="inline-flex items-center gap-1 rounded-full bg-white text-emerald-900 hover:bg-emerald-50 px-2.5 py-1 text-[11px] font-black"><i class="fas fa-up-right-from-square" aria-hidden="true"></i>View live</a>`;
+}
+
+// After Save the header must show what was just saved. The editor is not
+// rebuilt on save (that locked the tab), so the title and place line are
+// patched in place. 91B6D6 kept saying "Nakasongola Central" after Karungi was
+// saved (5 Dec 2026).
+function staffPatchPreviewHeaderAfterSave(saved = {}) {
+  const modal = document.getElementById("staff-listing-preview-modal");
+  if (!modal || !saved?.id || String(modal.dataset.propertyId || "") !== String(saved.id)) return;
+  const heading = modal.querySelector("[data-staff-preview-title]");
+  const title = String(saved.editor_title || saved.title || "").trim();
+  if (heading && title) heading.textContent = title;
+  const line = modal.querySelector("[data-staff-preview-status-line]");
+  if (line) {
+    const place = [saved.area, saved.district].filter(Boolean).join(", ") || "Location needs checking";
+    line.textContent = `${place} • ${saved.status || "pending"}`;
+  }
+  const slot = modal.querySelector("[data-staff-preview-live-slot]");
+  if (slot && staffListingIsLive(saved.status) && !slot.querySelector("[data-staff-view-live]")) {
+    slot.insertAdjacentHTML("afterbegin", staffLiveListingViewLinkHtml(saved));
+  }
+}
+
 function staffApprovedByHtml(preview = {}) {
+  // A rejected card said nothing about who rejected it or when (A5A466, 15D465,
+  // 63BD96, 5F5549, E56293, 5 Dec 2026), so say it here.
+  if (String(preview.status || "").toLowerCase() === "rejected") {
+    const who = String(preview.rejected_by_name || "").trim();
+    const when = preview.reviewed_at ? formatListingDate(preview.reviewed_at) : "";
+    return `<p class="mt-2 text-xs text-gray-700" data-staff-rejected-by>Rejected by <span class="font-black">${adminEscape(who || "not recorded")}</span>${when ? ` on ${adminEscape(when)}` : ""}</p>`;
+  }
   const name = String(preview.approved_by_name || "").trim();
   if (!name) return `<p class="mt-2 text-xs text-gray-500" data-staff-approved-by>Approved by: not recorded</p>`;
   return `<p class="mt-2 text-xs text-gray-700" data-staff-approved-by>Approved by <span class="font-black">${adminEscape(name)}</span></p>`;
@@ -21429,10 +21472,10 @@ function renderStaffListingPreviewModal(preview = {}, options = {}) {
         <div>
           <div class="text-xs uppercase tracking-wide text-emerald-200 font-black" data-staff-preview-eyebrow>${staffListingIsLive(preview.status) ? "Live listing" : "Preview before publishing"}</div>
           ${staffPreviewRefBadgeHtml(preview)}
-          <h3 class="text-2xl font-black mt-1">${adminEscape(editorTitle || "Untitled listing")}</h3>
+          <h3 class="text-2xl font-black mt-1" data-staff-preview-title>${adminEscape(editorTitle || "Untitled listing")}</h3>
           <p class="text-sm text-slate-300 mt-1" data-staff-preview-status-line>${adminEscape([preview.area, preview.district].filter(Boolean).join(", ") || "Location needs checking")} • ${adminEscape(preview.status || "pending")}</p>
           <p class="text-xs text-emerald-100 mt-1" data-staff-preview-save-state></p>
-          <div class="mt-2 flex flex-wrap items-center gap-2${staffListingIsLive(preview.status) ? "" : " hidden"}" data-staff-preview-live-slot data-live-listing-edit="1">${staffListingIsLive(preview.status) ? `${staffLiveListingBadgeHtml()}<span class="text-xs font-bold text-emerald-100">Saving changes keeps this listing live. Every change is recorded.</span>` : ""}</div>
+          <div class="mt-2 flex flex-wrap items-center gap-2${staffListingIsLive(preview.status) ? "" : " hidden"}" data-staff-preview-live-slot data-live-listing-edit="1">${staffListingIsLive(preview.status) ? `${staffLiveListingBadgeHtml()}${staffLiveListingViewLinkHtml(preview)}<span class="text-xs font-bold text-emerald-100">Saving changes keeps this listing live. Every change is recorded.</span>` : ""}</div>
         </div>
         <div class="flex items-center gap-2">
           ${currentPage === "staff-review" ? "" : `<a href="/staff-dashboard/review/${adminAttr(encodeURIComponent(String(preview.id || "")))}" target="_blank" rel="noopener" class="hidden sm:inline-flex items-center rounded-full bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-black text-white">Open on its own page</a>`}
@@ -21994,6 +22037,7 @@ async function saveStaffListingPreview(propertyId, options = {}) {
       if (state) state.textContent = noteSent ? "Saved. Note saved." : "Saved. This editor stays open.";
       if (noteSent && options.prepareApproval !== true) staffShowSavedReviewNote(saved);
       staffClearLocationBannerAfterSave(saved);
+      staffPatchPreviewHeaderAfterSave(saved);
       const saveError = document.querySelector("#staff-listing-preview-modal [data-staff-save-error]");
       if (saveError) saveError.remove();
       queueStaffDashboardRefreshAfterModeration({ keepPreviewOpen: true });
@@ -22516,6 +22560,12 @@ function staffPatchQueueRowPublication(preview = {}) {
     const badge = title?.querySelector("[data-live-listing-badge]");
     if (live && title && !badge) title.insertAdjacentHTML("beforeend", ` ${staffLiveListingBadgeHtml()}`);
     if (!live && badge) badge.remove();
+    const hasLink = card.querySelector("[data-staff-live-property-link]");
+    const previewButton = card.querySelector("button[onclick^='openStaffListingPreview']");
+    if (live && !hasLink && previewButton) {
+      previewButton.insertAdjacentHTML("afterend", `<a href="/property/${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer" data-staff-live-property-link class="border border-emerald-200 text-emerald-800 hover:bg-emerald-50 px-3 py-2 rounded-lg text-xs font-black"><i class="fas fa-up-right-from-square mr-1"></i>View live page</a>`);
+    }
+    if (!live && hasLink) hasLink.remove();
   });
   ["main", "broker", "search"].forEach((segment) => {
     const rows = staffReviewQueueState[segment]?.rows;
@@ -22559,7 +22609,7 @@ function staffPatchPreviewPublication(preview = {}) {
     if (slot) {
       slot.classList.toggle("hidden", !live);
       slot.innerHTML = live
-        ? `${staffLiveListingBadgeHtml()}<span class="text-xs font-bold text-emerald-100">Saving changes keeps this listing live. Every change is recorded.</span>`
+        ? `${staffLiveListingBadgeHtml()}${staffLiveListingViewLinkHtml(next)}<span class="text-xs font-bold text-emerald-100">Saving changes keeps this listing live. Every change is recorded.</span>`
         : "";
     }
     const actions = modal.querySelector("[data-staff-publication-actions]");

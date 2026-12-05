@@ -827,6 +827,20 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     aliases: ['Kampala Central', 'Kampala CBD', 'CBD', 'Kampala Central Business District', 'Central Business District', 'Kampala Central Division', 'Kampala Central Division'],
     lat: 0.3136, lng: 32.5811,
     source: 'makaug_verified_location_override'
+  },
+  // 5 Dec 2026: Nakirebe, off Masaka Road beside Maya. FF0F12 went live as
+  // "Maya" with "Location needs checking" because Nakirebe was not in the
+  // catalog. Parent checked, not assumed: OpenStreetMap village node 9660234439
+  // "Nakirebe" (0.2559836, 32.4117345) sits in Mpigi District, and Mpigi
+  // District's own 2025/26-2029/30 development plan lists Nakirebe (market and
+  // access road) as one of its places. Maya itself is Wakiso (Nsangi), a few
+  // hundred metres east, so adverts say "near Maya (Wakiso)" while the
+  // boundary puts Nakirebe in Mpigi.
+  {
+    name: 'Nakirebe', district: 'Mpigi', town: 'Mpigi', level: 'area',
+    aliases: ['Nakirebe', 'Nakirebe Mpigi', 'Mpigi Nakirebe', 'Nakirebe Maya', 'Maya Nakirebe', 'Nakirebe Masaka Road'],
+    lat: 0.2560, lng: 32.4117,
+    source: 'makaug_verified_location_override'
   }
 ];
 
