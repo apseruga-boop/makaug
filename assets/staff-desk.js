@@ -36,13 +36,14 @@
   var NAV = [
     ['Today', [['home', '🏠', 'Dashboard'], ['calls', '📞', 'Calls', ['staff-calling-card']], ['perf', '📈', 'My performance']]],
     ['Pipeline', [['pipeline', '🧭', 'My pipeline'], ['approve', '✅', 'Agents to approve'], ['owes', '💸', 'Owes us money'], ['missed', '📵', 'Missed calls']]],
+    ['Payments', [['payments', '🧾', 'Record payments']]],
     ['Work', [['review', '🏡', 'Agent properties to review', ['staff-booking-escalations', 'staff-review-grid']], ['found', '🌐', 'Found online to review', ['staff-source-panel'], 1], ['stays', '🛏️', 'Short stays', ['staff-short-term-control', 'staff-video-caption-conflicts'], 1],
       ['leads', '💬', 'Leads & WhatsApp', [], 1], ['harvest', '🔎', 'Harvest', ['staff-source-panel'], 1], ['tools', '🧰', 'Desk tools', ['staff-king-tools'], 1], ['howto', '🎓', 'How to', ['staff-training-panel'], 1]]],
     ['Team', [['msgs', '📣', 'Messages from King'], ['rules', '📘', 'Rules, T&Cs & hours'], ['videos', '🎬', 'How-to videos'], ['lessons', '💡', 'Rejections & lessons']]],
     ['Me', [['pay', '💰', 'My pay'], ['connect', '📱', 'Connect your phone'], ['profile', '🪪', 'Profile'], ['settings', '⚙️', 'Settings', ['staff-settings-panel']]]]
   ];
   var KNOWN = ['staff-calling-card', 'staff-booking-escalations', 'staff-header-card', 'staff-short-term-control', 'staff-video-caption-conflicts', 'staff-settings-panel', 'staff-kpi-grid', 'staff-review-grid', 'staff-source-panel', 'staff-leads-grid', 'staff-home-seekers', 'staff-king-tools', 'staff-training-panel'];
-  var NEW_PAGES = ['home', 'perf', 'pay', 'profile', 'settings', 'pipeline', 'approve', 'owes', 'missed', 'leads', 'msgs', 'rules', 'videos', 'lessons'];
+  var NEW_PAGES = ['home', 'perf', 'pay', 'profile', 'settings', 'pipeline', 'approve', 'owes', 'missed', 'payments', 'leads', 'msgs', 'rules', 'videos', 'lessons'];
   function items() { var out = []; NAV.forEach(function (g) { g[1].forEach(function (i) { out.push(i); }); }); return out; }
   function item(id) { return items().filter(function (i) { return i[0] === id; })[0]; }
   function allowed(i) { return !(i[4] && S.scope === 'caller'); }
@@ -215,6 +216,7 @@
     else if (page === 'approve') loadApprove(host);
     else if (page === 'owes') loadOwes(host);
     else if (page === 'missed') loadMissed(host);
+    else if (page === 'payments') loadRecordPayments(host);
     else if (page === 'stays') staysOffNote();
     else if (page === 'review') { if (typeof window.staffLoadAgentReviewQueue === 'function') window.staffLoadAgentReviewQueue().then(function () { loadBadges(); }); }
     else if (page === 'found') { setTimeout(function () { var el = q('#staff-source-queue-list'); var box = el && el.closest('.rounded-xl'); if (box && box.scrollIntoView) box.scrollIntoView({ block: 'start' }); }, 50); }
@@ -341,6 +343,15 @@
 
   // ---------------------------------------------------- pipeline (3b) ----
   function when(at) { if (!at) return ''; try { return new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kampala' }); } catch (x) { return String(at).slice(0, 16); } }
+  // Payments › Record payments lives in its own file, loaded the first time it opens.
+  function loadRecordPayments(host) {
+    var run = function () { if (S.page === 'payments') window.makaugRecordPayments.mount(host, { person: (me() || {}).person_key || '' }); };
+    if (window.makaugRecordPayments) return run();
+    host.innerHTML = pageWrap('🧾 Record payments', '', '<div class="sd-card sd-muted">Loading…</div>');
+    var sc = document.createElement('script'); sc.src = '/assets/record-payments.js?v=20261205-rp1'; sc.async = true;
+    sc.onload = run; sc.onerror = function () { failed(host, '🧾 Record payments', new Error('Could not load this page. Check your internet and try again.')); };
+    document.head.appendChild(sc);
+  }
   function kingNote() {
     if (S.home && S.home.no_calling_name) return '<div class="sd-king" data-sd-king-note data-sd-no-calling-name>You have no calling name, so the personal pages (your calls, pay and pipeline) are empty. The counts here are for the whole team. If you take calls, ask King to add you on Staff, pay &amp; targets.</div>';
     return '<div class="sd-king" data-sd-king-note>👑 Viewing as King. This is the staff desk as your team sees it; counts here are for the whole team.</div>';

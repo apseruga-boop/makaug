@@ -24,6 +24,19 @@ function registerKingDeskRoutes(router, { writeAudit } = {}) {
       return next(error);
     }
   };
+  // Money in › Daily reconciliation (5 Dec 2026): week strip, three-way match, Arthur's arrived / not arrived tick.
+  const dayClose = require('../services/momoDayClose');
+  router.get('/king/money/recon', wrap(async (req, res) => res.json({ ok: true, data: await dayClose.week({ end: req.query?.end, account: req.query?.account, day: req.query?.day }) })));
+  router.post('/king/money/recon/bank', wrap(async (req, res) => {
+    const r = await dayClose.markBank({ day: req.body?.day, account: req.body?.account, status: req.body?.status, note: req.body?.note, by: actorOf(req) });
+    await audit(req, 'momo_transfer_bank_checked', { day: r.day, account: r.account.key, status: r.bank_check.status });
+    return res.json({ ok: true, data: r });
+  }));
+  router.post('/king/money/recon/explain', wrap(async (req, res) => {
+    const r = await dayClose.explain({ day: req.body?.day, account: req.body?.account, note: req.body?.note, by: actorOf(req) });
+    await audit(req, 'momo_balance_mismatch_explained', { day: r.day, account: r.account.key });
+    return res.json({ ok: true, data: r });
+  }));
   router.get('/king/overview', wrap(async (req, res) => res.json({ ok: true, data: await king.overview({ fresh: req.query.fresh === '1' }) })));
   router.get('/king/calls/:id', wrap(async (req, res) => res.json({ ok: true, data: await kingCalls.callDetail(req.params.id) })));
   router.put('/king/calls/:id/lesson', wrap(async (req, res) => {

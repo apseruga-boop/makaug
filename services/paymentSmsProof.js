@@ -136,7 +136,7 @@ async function checkFields(fields = {}, { phone = '', now = new Date() } = {}) {
   return { plan, hard, flags, amount, txn, sender_phone_key: sk || null };
 }
 
-async function storeImage(dataUrl) {
+async function storeImage(dataUrl, { prefix = 'payment-sms-proofs', label = 'payment SMS screenshot', filename = 'payment-sms.jpg' } = {}) {
   const raw = String(dataUrl || '');
   const m = raw.match(/^data:(image\/(?:png|jpe?g|webp));base64,([A-Za-z0-9+/=]+)$/);
   if (!m) throw err(400, 'Add the screenshot (PNG or JPG).');
@@ -146,7 +146,7 @@ async function storeImage(dataUrl) {
   const configured = typeof storage.cloudMediaStorageConfigured === 'function' ? storage.cloudMediaStorageConfigured() : false;
   if (configured) {
     const ref = await storage.prepareMediaUrlForStorage(raw, {
-      keyPrefix: `payment-sms-proofs/${require('crypto').randomUUID()}`, filename: 'payment-sms.jpg', label: 'payment SMS screenshot',
+      keyPrefix: `${prefix}/${require('crypto').randomUUID()}`, filename, label,
       allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'], maxBytes: MAX_IMAGE_BYTES, isPrivate: true
     });
     if (!ref || ref.startsWith('data:')) throw err(502, 'The screenshot could not be stored. Try again.');
@@ -230,4 +230,4 @@ async function imageFor(id) {
 }
 
 module.exports = {
-  methodForClaim, cleanOcr, parseSmsDate, parseSmsText, checkFields, submitProof, listProofs, syncFromClaim, imageFor, txnUsed, planFor, RECENT_HOURS, ProofError };
+  methodForClaim, cleanOcr, parseSmsDate, parseSmsText, checkFields, submitProof, listProofs, syncFromClaim, imageFor, txnUsed, planFor, storeImage, RECENT_HOURS, ProofError };
