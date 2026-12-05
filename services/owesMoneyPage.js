@@ -18,6 +18,11 @@ const LANG_NAMES = {
 };
 const DAY_MS = 7 * 86400000;
 
+// "**1 acre of land…**" reads as a title, not markdown (King desk, 5 Dec 2026).
+function plainTitle(v) {
+  try { return require('./billingOpsService').plainListingTitle(v || ''); } catch (_) { return String(v || '').replace(/\*\*|__/g, '').trim(); }
+}
+
 function firstName(name) {
   const n = String(name || '').trim().split(/\s+/)[0];
   return n || 'there';
@@ -395,7 +400,7 @@ async function enrich(board = {}, { now = Date.now(), query } = {}) {
       if (o.kind === 'staff' && (approver || reviewer)) o.created_by_name = reviewer || approver;
       return {
         ...o,
-        title: p.title || '',
+        title: plainTitle(p.title),
         property_id: p.id,
         created_at: p.created_at,
         approved_at: p.approved_at || p.reviewed_at,
@@ -516,9 +521,10 @@ async function enrich(board = {}, { now = Date.now(), query } = {}) {
     const o = originOf(p);
     const approved = Boolean(p.approved_at || (p.status === 'approved'));
     const already = onBoardProps.has(String(p.id));
+    const title = plainTitle(p.title);
     return {
-      name: p.lister_name || p.title || 'Listing',
-      title: p.title || '',
+      name: plainTitle(p.lister_name) || title || 'Listing',
+      title,
       property_id: p.id,
       origin: { ...o, created_by_name: o.created_by_name || userName(p.approved_first, p.approved_last, '') },
       state: already ? null : (approved ? 'approved' : 'listed'),
@@ -549,5 +555,5 @@ async function enrich(board = {}, { now = Date.now(), query } = {}) {
 
 module.exports = {
   LANGS, LANG_NAMES, originOf, copyTexts, chatUrl, callFirst, redactPhones,
-  itemState, STATE_LABEL, enrich, waMeDigits, firstName
+  itemState, STATE_LABEL, enrich, waMeDigits, firstName, plainTitle
 };

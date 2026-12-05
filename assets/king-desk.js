@@ -359,6 +359,15 @@
       return '<li><b>' + esc(when(r.at || r.created_at || r.sent_at || r.paid_at)) + '</b> · ' + esc(r.action || r.kind || r.status || r.method || '') + (r.by || r.recorded_by || r.created_by || r.channel ? ' · ' + esc(r.by || r.recorded_by || r.created_by || r.channel) : '') + (r.preview ? '<div class="kd-muted">' + esc(r.preview) + '</div>' : '') + (r.reason ? '<div class="kd-muted">' + esc(r.reason) + '</div>' : '') + (r.amount_ugx ? ' · ' + ugxFull(r.amount_ugx) : '') + (r.code ? ' · ' + esc(r.code) : '') + '</li>';
     }).join('') + '</ul>';
   }
+  // One plain line per person: where the ask is and who chased last (5 Dec 2026).
+  function owesLine(x) {
+    var d = Number(x.days_waiting || 0);
+    var parts = [x.never_sent ? 'Pay link made, not sent yet' : ('Asked ' + (d === 0 ? 'today' : d + ' day' + (d === 1 ? '' : 's') + ' ago')) + (x.opened ? ', opened the page' : '')];
+    if (x.last_chase && x.last_chase.at) parts.push('Chased ' + when(x.last_chase.at) + (x.last_chase.by ? ' by ' + x.last_chase.by : ''));
+    if (x.remove_flag) parts.push('Unpaid ' + Number(x.unpaid_days || 0) + ' days: remove?');
+    return parts.join(' · ');
+  }
+  var OWES_ORDER = { pay_link_ready: 0, asked: 1, chased: 2 };
   function owesPersonCard(x, langs, lang) {
     var texts = x.copy_texts || {};
     var text = texts[lang] || texts.en || '';
@@ -372,6 +381,8 @@
     return '<details class="kd-owes-person" data-kd-owes-code="' + esc(x.pay_code || x.chase_id || '') + '" data-kd-texts="' + esc(JSON.stringify(texts)) + '" data-no-translate>'
       + '<summary><div class="kd-row"><div><b>' + esc(x.name || 'No name') + '</b> <span class="kd-muted">' + esc(x.phone || '') + '</span>'
       + ' <span class="kd-tag ' + (x.call_first ? 'amber' : 'ok') + '">' + esc(x.state_label || x.state || '') + '</span>'
+      + (x.title && x.title !== x.name ? '<div style="font-size:13px">' + esc(x.title) + '</div>' : '')
+      + '<div class="kd-muted" style="font-size:12px" data-kd-owes-line>' + esc(owesLine(x)) + '</div>'
       + '<div class="kd-muted" style="font-size:12px">' + esc((origin.label || '') + (origin.created_by_name ? ' · ' + origin.created_by_name : '')) + '</div></div>'
       + '<div style="text-align:right"><b>' + ugxFull(x.owed_ugx) + '</b><div class="kd-muted" style="font-size:12px">Received ' + ugxFull(paySum) + '</div></div></div></summary>'
       + '<div class="kd-owes-body">'
@@ -397,7 +408,7 @@
     if (!silent) el.innerHTML = '<div class="kd-page" data-no-translate><p class="kd-muted">Loading who owes us money…</p></div>';
     api('/desk/owes').then(function (o) {
       o = o || {};
-      var items = o.items || [];
+      var items = (o.items || []).slice().sort(function (a, b) { return ((OWES_ORDER[a.state] || 0) - (OWES_ORDER[b.state] || 0)) || (Number(b.days_waiting || 0) - Number(a.days_waiting || 0)) || String(a.name || '').localeCompare(String(b.name || '')); });
       var langs = o.languages || [];
       var lang = currentCopyLang();
       if (langs.every(function (l) { return l.code !== lang; })) lang = 'en';
@@ -405,7 +416,7 @@
       var morning = ((o.morning && o.morning.groups) || []).map(function (g) {
         return '<div class="kd-card" style="margin-bottom:10px" data-kd-morning="' + esc(g.state) + '"><h3>' + esc(g.label) + ' (' + g.items.length + ')</h3>'
           + g.items.map(function (it) {
-            return '<div class="kd-need"><span class="kd-tag ' + (it.call_first ? 'amber' : 'ok') + '">' + esc(it.state_label || g.label) + '</span><span class="t"><b>' + esc(it.name || it.title || '') + '</b> ' + (it.owed_ugx ? ugxFull(it.owed_ugx) : '') + '<div class="kd-muted" style="font-size:12px">' + esc((it.origin && it.origin.label) || '') + '</div></span></div>';
+            return '<div class="kd-need"><span class="kd-tag ' + (it.call_first ? 'amber' : 'ok') + '">' + esc(it.state_label || g.label) + '</span><span class="t"><b>' + esc(it.name || it.title || '') + '</b> ' + (it.phone ? '<span class="kd-muted">' + esc(it.phone) + '</span> ' : '') + (it.owed_ugx ? ugxFull(it.owed_ugx) : '') + '<div class="kd-muted" style="font-size:12px">' + esc([it.title && it.title !== it.name ? it.title : '', it.owed_ugx ? owesLine(it) : '', (it.origin && it.origin.label) || ''].filter(Boolean).join(' · ')) + '</div></span></div>';
           }).join('') + '</div>';
       }).join('');
       el.innerHTML = '<div class="kd-page" data-kd-owes data-no-translate><div class="kd-row"><div><h1 class="kd-h1">💸 Owes us money</h1><p class="kd-sub">' + items.length + ' ' + (items.length === 1 ? 'person' : 'people') + ' · ' + ugxFull(o.total_ugx) + ' outstanding. Copy the text and send it from your own phone. The system never sends WhatsApp.</p></div>'

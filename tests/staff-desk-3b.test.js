@@ -118,7 +118,7 @@ test('owes is driven from the pay-link ledger, skips exempt and not-due, and sho
   await withDb(async (sql) => {
     if (/billing_settings/.test(sql)) return [{ value: { monthly_ugx: 50000 } }];
     if (/FROM pay_links/.test(sql)) return [
-      link({ code: 'MKWAIT1', agent_id: 'g1', agent_name: 'Waiting Payer (test)', agent_status: 'suspended',
+      link({ code: 'MKWAIT1', agent_id: 'g1', agent_name: 'Waiting Payer (test)', agent_status: 'suspended', agent_billing_suspended_at: daysAgo(10),
         agent_phone: '+256700900310', amount_ugx: 50000, sent_at: daysAgo(45), created_at: daysAgo(45) }),
       link({ code: 'MKWAIT2', agent_id: 'g2', agent_name: 'Unsent Payer (test)', agent_status: 'approved',
         agent_phone: '+256700900311', amount_ugx: 50000, sent_at: null, created_at: daysAgo(10) }),
@@ -126,7 +126,7 @@ test('owes is driven from the pay-link ledger, skips exempt and not-due, and sho
         agent_phone: '+256700900312', amount_ugx: 50000, sent_at: daysAgo(20), created_at: daysAgo(20), fee_exempt: true }),
       link({ code: 'MKNOTDUE', agent_id: 'g4', agent_name: 'Not Due Yet (test)', agent_status: 'approved',
         agent_phone: '+256700900313', amount_ugx: 50000, sent_at: daysAgo(5), created_at: daysAgo(5), paid_until: nextMonth }),
-      link({ code: 'MKLAPSED', agent_id: 'g5', agent_name: 'Trial Ended (test)', agent_status: 'suspended',
+      link({ code: 'MKLAPSED', agent_id: 'g5', agent_name: 'Trial Ended (test)', agent_status: 'approved',
         agent_phone: '+256700900314', amount_ugx: 50000, sent_at: daysAgo(20), created_at: daysAgo(20),
         paid_until: new Date('2026-11-05T00:00:00.000Z') }),
       link({ code: 'MKFORTUNE', agent_id: 'g6', agent_name: 'Fortune', agent_status: 'suspended',

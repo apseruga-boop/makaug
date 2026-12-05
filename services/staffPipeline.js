@@ -245,40 +245,110 @@ async function feeUgx() {
 
 /**
  * Who owes us money, from the pay-link ledger (the same grouping as King's
- * "Asked for money" board). Open links on approved or suspended agents are
- * included. Fee-exempt and "not due yet" are skipped. Unsent open links still
- * appear so staff can copy the URL and call. Phones leave this function masked
- * except `dial`, which is only for a tel: button on the desk.
+ * "Asked for money" board), kept to the people Sales says owe (5 Dec 2026):
+ *   - an agent link counts only while the agent is on the books the way Sales
+ *     reads them: approved, or taken down for not paying, and not removed.
+ *     Removed, rejected and still-pending agents owe nothing here;
+ *   - a listing link counts only while that listing is on Sales' "due" or
+ *     "taken down" list (billingOps.listerBillingRows): a deleted, rejected,
+ *     sold, agent-owned, paid or still-free listing drops off, and a second
+ *     copy of the same plot by the same person owes nothing of its own;
+ *   - fee-exempt, "not due yet" and paid-up agents are skipped, as before.
+ * Unsent open links still appear so staff can copy the URL and call. Titles
+ * lose their markdown (**bold**). Phones leave this function masked except
+ * `dial`, which is only for a tel: button on the desk.
  */
+const OWING_LISTING_STATES = new Set(['due', 'taken_down']);
+
+/** Listing id -> the Sales row for every listing Sales says owes (null when that read failed). */
+async function owingListings() {
+  try {
+    const billingOps = require('./billingOpsService');
+    const list = await billingOps.listerBillingRows(db);
+    const out = new Map();
+    for (const r of list || []) {
+      if (!OWING_LISTING_STATES.has(r.billing_state)) continue;
+      out.set(String(r.id), r);
+    }
+    return out;
+  } catch (e) {
+    logger.warn('owes: listing billing read failed, falling back to listing status', { error: e.message });
+    return null;
+  }
+}
+
+/** Does this open link still stand for money someone owes us? (pure, tested) */
+function linkStillOwed(l, owingByListing) {
+  if (l.agent_id) {
+    if (!l.agent_status) return false; // the agent row is gone
+    if (l.agent_removed_at) return false;
+    return l.agent_status === 'approved' || Boolean(l.agent_billing_suspended_at);
+  }
+  if (l.property_id) {
+    if (owingByListing) {
+      const row = owingByListing.get(String(l.property_id));
+      return Boolean(row && !row.duplicate_of);
+    }
+    // Fallback: the listing must still be live (or taken down for not paying) and not an agent's.
+    if (l.property_agent_id) return false;
+    return l.property_status === 'approved' || (l.property_status === 'hidden' && Boolean(l.lister_billing_suspended_at));
+  }
+  return true;
+}
+
 async function owes(personKey) {
   const fee = await feeUgx();
-  const links = await rows(
-    `SELECT l.code, l.purpose, l.status, l.description, l.amount_ugx, l.payer_name, l.payer_phone, l.sent_to,
-            l.sent_at, l.opened_at, l.paid_at, l.paid_method, l.entry_id, l.created_at, COALESCE(l.is_test, FALSE) AS is_test,
-            l.agent_id, l.property_id, l.st_listing_id,
-            a.full_name AS agent_name, a.status AS agent_status, a.fee_exempt, a.fee_exempt_reason,
-            a.fee_offer_mode, a.fee_offer_until, a.billing_reminder_log, a.last_payment_on,
-            a.paid_until, COALESCE(NULLIF(a.phone, ''), a.whatsapp) AS agent_phone,
-            p.title AS property_title,
-            (SELECT MIN(e.paid_at) FROM revenue_entries e
-              WHERE l.agent_id IS NOT NULL AND e.agent_id = l.agent_id AND e.direction = 'in' AND e.voided_at IS NULL
-                AND e.paid_at >= COALESCE(l.sent_at, l.created_at) - INTERVAL '1 day') AS paid_elsewhere_at
-       FROM pay_links l
-       LEFT JOIN agents a ON a.id = l.agent_id
-       LEFT JOIN properties p ON p.id = l.property_id
-      WHERE l.status <> 'cancelled'`);
-  const rawByCode = new Map(links.map((l) => [l.code, l]));
-  const adjusted = links.map((l) => ((!l.sent_at && l.status === 'open') ? { ...l, sent_at: l.created_at, unsent: true } : l));
+  const [links, owingByListing] = await Promise.all([
+    rows(
+      `SELECT l.code, l.purpose, l.status, l.description, l.amount_ugx, l.payer_name, l.payer_phone, l.sent_to,
+              l.sent_at, l.opened_at, l.paid_at, l.paid_method, l.entry_id, l.created_at, COALESCE(l.is_test, FALSE) AS is_test,
+              l.agent_id, l.property_id, l.st_listing_id,
+              a.full_name AS agent_name, a.status AS agent_status, a.fee_exempt, a.fee_exempt_reason,
+              a.fee_offer_mode, a.fee_offer_until, a.billing_reminder_log, a.last_payment_on,
+              a.paid_until, a.approved_at AS agent_approved_at, a.removed_at AS agent_removed_at,
+              a.billing_suspended_at AS agent_billing_suspended_at,
+              COALESCE(NULLIF(a.phone, ''), a.whatsapp) AS agent_phone,
+              p.title AS property_title, p.status AS property_status, p.agent_id AS property_agent_id,
+              p.lister_billing_suspended_at, p.lister_paid_until,
+              (SELECT MIN(e.paid_at) FROM revenue_entries e
+                WHERE l.agent_id IS NOT NULL AND e.agent_id = l.agent_id AND e.direction = 'in' AND e.voided_at IS NULL
+                  AND e.paid_at >= COALESCE(l.sent_at, l.created_at) - INTERVAL '1 day') AS paid_elsewhere_at
+         FROM pay_links l
+         LEFT JOIN agents a ON a.id = l.agent_id
+         LEFT JOIN properties p ON p.id = l.property_id
+        WHERE l.status <> 'cancelled'`),
+    owingListings()
+  ]);
+  const { plainListingTitle } = require('./billingOpsService');
   const now = Date.now();
   const today = new Date(now + 3 * 3600000).toISOString().slice(0, 10);
+  // Every link is cleaned (title markdown) and the owner's name comes from Sales when the link has none.
+  const cleaned = links.map((l) => {
+    const sales = l.property_id && owingByListing ? owingByListing.get(String(l.property_id)) : null;
+    const title = plainListingTitle(l.property_title || '') || null;
+    const ownerName = sales ? String(sales.owner_name || sales.lister_name || '').trim() : '';
+    return {
+      ...l,
+      property_title: title,
+      description: l.description ? plainListingTitle(l.description) : l.description,
+      payer_name: l.payer_name || ownerName || null
+    };
+  });
+  // Paid links stay in, so a person who paid on any link reads as paid (buildPayChase).
+  const kept = cleaned.filter((l) => l.status === 'paid' || l.is_test || linkStillOwed(l, owingByListing));
+  const rawByCode = new Map(kept.map((l) => [l.code, l]));
+  const adjusted = kept.map((l) => ((!l.sent_at && l.status === 'open') ? { ...l, sent_at: l.created_at, unsent: true } : l));
   const { people } = buildPayChase(adjusted, { now });
   const waiting = people.filter((p) => {
     if (p.status !== 'opened' && p.status !== 'never_opened') return false;
-    if (isFortune(p) || isFortune(rawByCode.get(p.code) || {})) return false;
-    const until = isoDay((rawByCode.get(p.code) || {}).paid_until);
+    const raw = rawByCode.get(p.code) || {};
+    if (isFortune(p) || isFortune(raw)) return false;
+    if (!linkStillOwed(raw, owingByListing)) return false;
+    const until = isoDay(raw.paid_until) || isoDay(raw.lister_paid_until);
     return !(until && until >= today);
   });
   const keys = [];
+  const nowDate = new Date(now);
   const items = waiting.map((p) => {
     const raw = rawByCode.get(p.code) || {};
     const full = raw.agent_phone || raw.sent_to || raw.payer_phone || '';
@@ -286,10 +356,12 @@ async function owes(personKey) {
     const k = phoneKey9(canon) || key9(full);
     if (k) keys.push(k);
     const neverSent = Boolean(raw && !raw.sent_at && raw.status === 'open');
+    const flag = raw.agent_id ? rules.removeFlag({ paid_until: isoDay(raw.paid_until) || null, since: raw.agent_approved_at || null }, nowDate) : { unpaid_days: null, remove: false };
     return {
       id: raw.agent_id || null,
       chase_id: raw.agent_id || (p.code ? `pay:${p.code}` : ''),
       name: p.name || '',
+      title: raw.property_title || '',
       phone: last3(full),
       dial: canon,
       agent_status: p.agent_status || '',
@@ -302,11 +374,21 @@ async function owes(personKey) {
       days_waiting: Number(p.days_waiting || 0),
       overdue_days: Number(p.days_waiting || 0),
       owed_ugx: Number(p.outstanding_ugx || p.amount_ugx || 0),
-      never_paid: !raw.paid_until,
-      paid_until: isoDay(raw.paid_until) || null,
+      never_paid: raw.purpose === 'listing_fee' ? !raw.lister_paid_until : !raw.paid_until,
+      paid_until: isoDay(raw.paid_until) || isoDay(raw.lister_paid_until) || null,
+      remove_flag: Boolean(flag.remove),
+      unpaid_days: flag.unpaid_days,
       phone_key: k || '',
       last_chase: null
     };
+  });
+  // One row per person. buildPayChase already folds an agent's links together; a loose link (no agent,
+  // no listing) sent to an agent's own number is that agent too, not a second person. Listings stay one
+  // row each, because each listing owes its own fee.
+  const agentPhones = new Set(items.filter((it) => it.id && it.phone_key).map((it) => it.phone_key));
+  const unique = items.filter((it) => {
+    const raw = rawByCode.get(it.pay_code) || {};
+    return it.id || raw.property_id || raw.st_listing_id || !it.phone_key || !agentPhones.has(it.phone_key);
   });
   const chase = new Map();
   if (keys.length) {
@@ -314,13 +396,13 @@ async function owes(personKey) {
       `SELECT DISTINCT ON (phone_key) phone_key, person_key, at, note FROM call_payment_actions
         WHERE phone_key = ANY($1::text[]) AND kind = 'chase' ORDER BY phone_key, at DESC`, [keys])) chase.set(c.phone_key, c);
   }
-  for (const it of items) {
+  for (const it of unique) {
     const c = it.phone_key ? chase.get(it.phone_key) : null;
     it.last_chase = c ? { at: c.at, by: c.person_key, note: c.note || '', mine: c.person_key === personKey } : null;
     delete it.phone_key;
   }
-  const total = items.reduce((s, x) => s + Number(x.owed_ugx || 0), 0);
-  return { fee_ugx: fee, total_ugx: total, items };
+  const total = unique.reduce((s, x) => s + Number(x.owed_ugx || 0), 0);
+  return { fee_ugx: fee, total_ugx: total, items: unique };
 }
 
 /** Chase one agent: log it and put the number at the top of my "Get payments in" list. */
@@ -456,4 +538,4 @@ async function dismissMissed(personKey, id) {
   return { ok: true };
 }
 
-module.exports = { owed, lateOutcome, stageOf, pipeline, callAgain, STAGES, STAGE_LABELS, toApprove, owes, chase, missed, whatsappMissed, takeWhatsappMissed, followUpsDue, logMissed, dismissMissed, feeUgx, last3 };
+module.exports = { linkStillOwed, owingListings, owed, lateOutcome, stageOf, pipeline, callAgain, STAGES, STAGE_LABELS, toApprove, owes, chase, missed, whatsappMissed, takeWhatsappMissed, followUpsDue, logMissed, dismissMissed, feeUgx, last3 };
