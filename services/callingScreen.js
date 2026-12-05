@@ -1740,17 +1740,20 @@ async function performance({ day = kampalaDay(), now = new Date() } = {}) {
     dayAttempts(null, day), daySessions(null, day), callbacksDue(null, now), listSubmissions({ status: 'pending' }), roadTo1000()
   ]);
   const keys = new Set([...callers.filter((p) => !p.sandbox).map((p) => p.key), ...attempts.map((a) => a.person_key), ...sessions.map((s) => s.person_key)]);
-  const people = [];
-  for (const key of keys) {
+  // One person's reads do not wait for the next person's (5 Dec 2026: King's Overview was slow).
+  const people = await Promise.all([...keys].map(async (key) => {
     const mine = attempts.filter((a) => a.person_key === key);
     const ses = sessions.filter((s) => s.person_key === key);
     const latest = ses[ses.length - 1] || null;
-    const events = latest ? await rows('SELECT kind, at FROM call_session_events WHERE session_id = $1 ORDER BY at DESC LIMIT 1', [latest.id]) : [];
-    const targets = await targetsFor(key, day);
+    const [events, targets, week, taskMs] = await Promise.all([
+      latest ? rows('SELECT kind, at FROM call_session_events WHERE session_id = $1 ORDER BY at DESC LIMIT 1', [latest.id]) : [],
+      targetsFor(key, day),
+      callsByDay(key, addDays(day, -6), day),
+      dayTaskTime(ses, now)
+    ]);
     const sum = summarize(mine, tasks);
-    const week = await callsByDay(key, addDays(day, -6), day);
     const info = callers.find((p) => p.key === key) || { key, name: key };
-    people.push({
+    return {
       person_key: key,
       name: info.name,
       role: info.role || (info.commission_active ? 'closer' : ''),
@@ -1764,14 +1767,14 @@ async function performance({ day = kampalaDay(), now = new Date() } = {}) {
       callbacks_overdue: cbs.filter((c) => c.person_key === key && c.overdue_days > 0).length,
       flags: sum.flags, flagged_calls: sum.flagged_calls,
       by_task: sum.by_task,
-      task_ms: await dayTaskTime(ses, now),
+      task_ms: taskMs,
       outcomes: sum.outcomes,
       work: sessionTotals(ses, now),
       last_7_days: perf.listDays(addDays(day, -6), day).map((d) => ({ day: d, calls: week[d] || 0 })),
       calls_hit: sum.calls >= targets.calls_per_day,
       closes_hit: sum.closes >= targets.closes_per_day
-    });
-  }
+    };
+  }));
   people.sort((a, b) => (b.calls - a.calls) || a.name.localeCompare(b.name));
   const team = summarize(attempts, tasks);
   return {
