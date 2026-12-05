@@ -11,6 +11,7 @@
  */
 const db = require('../config/database');
 const logger = require('../config/logger');
+const { buildTemplates } = require('./teamHubTemplates');
 
 async function rows(sql, params = []) {
   try { return (await db.query(sql, params)).rows || []; } catch (e) { logger.warn('teamHub read failed', { error: e.message }); return []; }
@@ -36,6 +37,63 @@ async function staffPeople() {
                               AND COALESCE(profile_data->>'sandbox', 'false') <> 'true'
                             ORDER BY first_name, last_name`);
   return list.map((u) => ({ user_id: u.id, name: `${u.first_name || ''}${u.last_name && u.last_name !== 'Makaug' ? ` ${u.last_name}` : ''}`.trim() || 'Staff', person_key: u.person_key || '', scope: u.scope || '' }));
+}
+
+// ------------------------------------------------------------ templates --
+// Live numbers for the composer's "Use a template" picker. Read-only: callers
+// get today's calls and paid against target, follow-ups due and the week so
+// far; everyone else (Sharon, the shared moderator logins) gets wording
+// without numbers. Nothing here sends or saves a message.
+const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || '';
+async function liveNumbers({ now = new Date() } = {}) {
+  const people = await staffPeople();
+  const callers = people.filter((p) => p.person_key && p.scope === 'caller');
+  const byKey = {};
+  if (callers.length) {
+    let perf = { people: [] };
+    try { perf = await require('./callingScreen').performance({ now }); } catch (e) { logger.warn('teamHub live numbers: today failed', { error: e.message }); }
+    for (const x of perf.people || []) byKey[x.person_key] = x;
+  }
+  const kd = require('./kingDesk');
+  const r = kd.ranges(now);
+  const weekRows = callers.length ? await rows(
+    `SELECT person_key,
+            COUNT(*) FILTER (WHERE status = 'done' AND COALESCE(outcome, '') <> 'no_answer')::int AS calls,
+            COUNT(*) FILTER (WHERE status = 'done' AND is_close AND outcome IN ('paid', 'renewed'))::int AS paid
+       FROM call_attempts WHERE person_key = ANY($1::text[]) AND tapped_at >= $2 GROUP BY 1`,
+    [callers.map((p) => p.person_key), new Date(`${r.weekStart}T00:00:00+03:00`)]) : [];
+  const weekBy = Object.fromEntries(weekRows.map((w) => [w.person_key, w]));
+  const pipe = callers.length ? require('./staffPipeline') : null;
+  const out = [];
+  for (const p of people) {
+    const base = { user_id: p.user_id, name: p.name, first: firstName(p.name), person_key: p.person_key, scope: p.scope, has_numbers: false };
+    const t = p.person_key && p.scope === 'caller' ? byKey[p.person_key] : null;
+    if (!t) { out.push(base); continue; }
+    const wk = weekBy[p.person_key] || {};
+    out.push({
+      ...base, has_numbers: true,
+      calls: Number(t.calls) || 0, target_calls: Number((t.targets || {}).calls_per_day) || 0,
+      paid: Number(t.closes) || 0, target_paid: Number((t.targets || {}).closes_per_day) || 0,
+      followups: await pipe.followUpsDue(p.person_key, { now }).catch(() => 0),
+      week_calls: Number(wk.calls) || 0, week_paid: Number(wk.paid) || 0, week_days: r.elapsedWeekDays
+    });
+  }
+  return out;
+}
+
+/** The templates filled for the whole team (totals) or for one person (their own numbers). */
+async function templatesFor(to, opts = {}) {
+  const numbers = await liveNumbers(opts);
+  if (!to || to === 'team') {
+    const live = numbers.filter((x) => x.has_numbers);
+    const sum = (k) => live.reduce((t, x) => t + (x[k] || 0), 0);
+    return buildTemplates({ team: true, count: numbers.length, has_numbers: live.length > 0,
+      calls: sum('calls'), target_calls: sum('target_calls'), paid: sum('paid'), target_paid: sum('target_paid'),
+      followups: sum('followups'), week_calls: sum('week_calls'), week_paid: sum('week_paid'), week_days: live[0] ? live[0].week_days : 0 });
+  }
+  const who = numbers.find((x) => x.user_id === String(to));
+  if (!who) throw httpError(400, 'Pick someone on the team.');
+  return buildTemplates({ team: false, ...who });
 }
 
 async function pagesAndVideos() {
@@ -165,4 +223,4 @@ async function markRead(userId, ids) {
   return { marked: r.rowCount || 0, unread: await unreadCount(userId) };
 }
 
-module.exports = { PAGES, safeVideoUrl, staffPeople, kingHub, send, withdraw, savePage, saveVideo, removeVideo, staffHub, unreadCount, markRead };
+module.exports = { PAGES, safeVideoUrl, staffPeople, liveNumbers, templatesFor, kingHub, send, withdraw, savePage, saveVideo, removeVideo, staffHub, unreadCount, markRead };

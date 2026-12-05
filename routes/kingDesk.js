@@ -36,6 +36,7 @@ function registerKingDeskRoutes(router, { writeAudit } = {}) {
   const audit = async (req, action, details) => { if (typeof writeAudit === 'function') await writeAudit(action, { ...details, by: actorOf(req) }, req.adminAuth?.userId || actorOf(req)); };
   // Team hub (ops 3c): messages to the team or one person, Rules, T&Cs, Working hours, how-to video slots.
   router.get('/king/hub', wrap(async (req, res) => res.json({ ok: true, data: await teamHub.kingHub() })));
+  router.get('/king/hub/templates', wrap(async (req, res) => res.json({ ok: true, data: { templates: await teamHub.templatesFor(String(req.query?.to || 'team')) } })));
   router.post('/king/hub/messages', wrap(async (req, res) => {
     const out = await teamHub.send(req.body || {}, { actor: actorOf(req) });
     await audit(req, 'king_team_message_sent', { id: out.id, audience: out.audience, kind: out.kind });

@@ -133,7 +133,7 @@ test('pages: staff Team menu for everyone (callers too), unread badge, King Team
   assert.match(read('assets/makaug-app.js'), /"k-team", "k-hub"/);
   const idx = read('index.html');
   assert.match(idx, /id="king-hub" data-admin-tab-panel="k-hub"/);
-  assert.match(idx, /team-hub\.js\?v=20261121-th1/);
+  assert.match(idx, /team-hub\.js\?v=20261205-th2/);
   assert.match(idx, /king-desk\.js\?v=202611\d{2}-[a-z0-9]+/);
   const th = read('assets/team-hub.js');
   assert.doesNotMatch(th, /wa\.me|sms:|tel:|whatsapp\/send|\/send-sms/i);

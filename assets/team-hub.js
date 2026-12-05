@@ -123,6 +123,10 @@
       + '<div class="th-cols"><div class="th-card"><h3>✍️ New message</h3><form class="th-form" data-th-send autocomplete="off">'
       + '<div class="th-g2"><label>To<select name="to"><option value="team">Whole team (' + people.length + ')</option>' + people.map(function (p) { return '<option value="' + esc(p.user_id) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label>'
       + '<label>Kind<select name="kind"><option value="note">Message</option><option value="target">🎯 Target (one person only)</option></select></label></div>'
+      + '<label>Use a template<select name="tpl" data-th-tpl><option value="">Pick a ready-made message…</option>'
+      + '<option value="morning">🌅 Morning targets</option><option value="midday">⏱️ Midday pace check</option><option value="endofday">🌙 End-of-day wrap-up</option>'
+      + '<option value="weekly">📊 Weekly results</option><option value="nudge">👋 Missed-target nudge</option><option value="welldone">🎉 Well done</option></select></label>'
+      + '<div class="th-note" data-th-tplnote>Fills the title and message with the live numbers for who you picked. You can edit every word before sending.</div>'
       + '<label>Title (optional)<input name="title" maxlength="120" placeholder="e.g. This week"></label>'
       + '<label>Message<textarea name="body" maxlength="2000" required placeholder="Write to the team…"></textarea></label>'
       + '<div class="th-note" data-th-kindnote>Shows on their desk only. Nothing is sent by WhatsApp, text or email.</div>'
@@ -141,7 +145,23 @@
       kind.options[1].disabled = team; if (team && kind.value === 'target') kind.value = 'note';
       q('[data-th-kindnote]', el).textContent = kind.value === 'target' ? 'A target goes to one person only. It shows on their desk; nothing is sent by WhatsApp, text or email.' : 'Shows on their desk only. Nothing is sent by WhatsApp, text or email.';
     };
-    to.onchange = syncKind; kind.onchange = syncKind; syncKind();
+    var tpl = f.elements.tpl; var tplNote = q('[data-th-tplnote]', el); var tplCache = {};
+    // Picking a template asks the server for the numbers of whoever is in "To" right now, then pre-fills Title and Message.
+    var applyTemplate = function () {
+      if (!tpl.value) return;
+      var key = tpl.value; var target = to.value;
+      tplNote.className = 'th-note'; tplNote.textContent = 'Getting today\u2019s numbers…';
+      api('/king/hub/templates?to=' + encodeURIComponent(target)).then(function (d) {
+        var t = (d.templates || []).filter(function (x) { return x.key === key; })[0];
+        if (!t) return;
+        f.elements.title.value = t.title; f.elements.body.value = t.body;
+        if (target !== 'team' && t.kind === 'target') kind.value = 'target'; else if (kind.value === 'target' && target === 'team') kind.value = 'note';
+        syncKind();
+        tplNote.className = 'th-ok'; tplNote.textContent = t.live ? 'Filled with live numbers. Check it, then send.' : 'No live numbers for this person, so the wording is general. Check it, then send.';
+      }, function (e) { tplNote.className = 'th-err'; tplNote.textContent = e.message; });
+    };
+    tpl.onchange = applyTemplate;
+    to.onchange = function () { syncKind(); if (tpl.value && !f.elements.body.value.trim()) applyTemplate(); }; kind.onchange = syncKind; syncKind();
     f.onsubmit = function (ev) {
       ev.preventDefault();
       var btn = q('[data-th-send-btn]', el); var err = q('[data-th-send-err]', el); err.textContent = ''; btn.disabled = true;

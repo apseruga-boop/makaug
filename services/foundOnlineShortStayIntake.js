@@ -7,7 +7,7 @@
 const { foundOnlineStayPublicRule } = require('./shortStayDisplay');
 const { pricePlausibility } = require('../utils/pricePlausibility');
 const { FOUND_ONLINE_LABEL } = require('./freeCategoryHashtagSources');
-const { youtubePreviewFields } = require('../utils/staffSourceMedia');
+const { youtubePreviewFields, stableStaffImageUrl, isOurMediaHostUrl } = require('../utils/staffSourceMedia');
 
 const MESSAGING_POLICY = 'found_online_never_message';
 
@@ -54,6 +54,37 @@ function placeTypeFor(item = {}) {
   return 'entire_place';
 }
 
+// The harvest stores a cover frame for every TikTok and YouTube post it
+// imports (234 of 234 TikTok posts in the 14 days before this fix). Houses and
+// flats keep it as their photo; short stays used to drop it, so they reached
+// review with no photo and could never pass the "at least one photo" check.
+// Only photos that are ours (media.makaug.com) or official YouTube thumbnails
+// are kept. Signed TikTok CDN links expire and are never stored.
+function sourcePhotoUrls(item = {}) {
+  const harvest = item.harvestCapture && typeof item.harvestCapture === 'object' ? item.harvestCapture : {};
+  const raw = [
+    harvest.harvest_cover_frame_url,
+    item.imageUrl, item.thumbnailUrl, item.coverImageUrl,
+    ...(Array.isArray(item.photoUrls) ? item.photoUrls : []),
+    ...(Array.isArray(item.imageUrls) ? item.imageUrls : []),
+  ];
+  const seen = new Set();
+  const urls = [];
+  for (const value of raw) {
+    const url = stableStaffImageUrl(typeof value === 'string' ? value : '');
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    urls.push(url);
+  }
+  return urls.slice(0, 5);
+}
+
+// Generated titles can say "for sale" for a nightly stay. A short stay is
+// never for sale, so the staff queue should not read as if it were.
+function stayTitle(value = '') {
+  return compact(compact(value).replace(/\bfor sale\b/gi, 'short stay'));
+}
+
 function buildFoundOnlineShortStayRecord(item = {}, agent = {}) {
   const record = buildFoundOnlineShortStayRecordBase(item, agent);
   // A found-online stay goes public only with a price and a specific place.
@@ -75,13 +106,16 @@ function buildFoundOnlineShortStayRecordBase(item = {}, agent = {}) {
   });
   const implausible = nightly > 0 && plausibility.plausible === false;
   const sourceUrl = compact(item.sourceUrl || item.source_url || item.postUrl || '');
-  const title = compact(item.title || item.sourceTitle || 'Short stay found online').slice(0, 160);
+  const title = stayTitle(item.title || item.sourceTitle || 'Short stay found online').slice(0, 160);
   const description = stripContradictoryPricePeriodText(
     item.description || item.sourceText || item.caption || title
   );
   const safeDescription = description.length >= 20
     ? description
     : `${description || title} Found online. Pending short-stay moderation.`.trim();
+  const photoUrls = sourcePhotoUrls(item);
+  const harvest = item.harvestCapture && typeof item.harvestCapture === 'object' ? item.harvestCapture : {};
+  const hostedCover = photoUrls.find((url) => isOurMediaHostUrl(url)) || '';
   const hostName = compact(agent.name || item.sourceAgent?.name || FOUND_ONLINE_LABEL).slice(0, 120) || FOUND_ONLINE_LABEL;
   return {
     title,
@@ -127,9 +161,24 @@ function buildFoundOnlineShortStayRecordBase(item = {}, agent = {}) {
       source_key: compact(item.agentKey || item.source_key || ''),
       source_listing_key: compact(item.key || ''),
       imported_at: new Date().toISOString(),
+      // Phone numbers in the capture (poster_bio_phone and the like) stay out of a
+      // found-online stay: nobody messages these sources.
+      ...(harvest.harvest_cover_frame_url ? {
+        harvest_cover_frame_url: harvest.harvest_cover_frame_url,
+        harvest_cover_source_url: harvest.harvest_cover_source_url || '',
+        harvest_captured_at: harvest.harvest_captured_at || '',
+        harvest_capture_platform: harvest.harvest_capture_platform || '',
+      } : {}),
       ...youtubePreviewFields(item, sourceUrl),
+      ...(hostedCover ? { rehosted_cover_url: hostedCover } : {}),
     },
     moderation_notes: 'Found online. Pending short-stay moderation. Do not message this source.',
+    photos: photoUrls.map((url, index) => ({
+      url,
+      caption: index === 0 ? 'Source cover' : 'Source image',
+      is_primary: index === 0,
+      sort_order: index,
+    })),
   };
 }
 
@@ -221,8 +270,16 @@ async function insertFoundOnlineShortStayListing(client, item = {}, agent = {}) 
     ]
   );
   const row = inserted.rows[0];
+  for (const photo of record.photos || []) {
+    await client.query(
+      `INSERT INTO st_listing_media (listing_id, url, caption, is_primary, sort_order)
+       VALUES ($1::uuid, $2, $3, $4, $5)`,
+      [row.id, photo.url, photo.caption, photo.is_primary, photo.sort_order]
+    );
+  }
   return {
     already_present: false,
+    photo_count: (record.photos || []).length,
     destination: 'st_listing',
     id: row.id,
     reference: row.reference,
