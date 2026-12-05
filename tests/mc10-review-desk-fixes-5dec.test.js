@@ -26,7 +26,7 @@ const PLACES = [
   ['Kitwe', 'Mukono', 'Kasawo', 'mukono:kitwe'],
   ['Lusanje', 'Mukono', 'Kasawo', 'mukono:lusanje'],
   ['Kyamujumbi', 'Mukono', 'Kasawo', 'mukono:kyamujumbi'],
-  ['Nakirebe', 'Mpigi', 'Mpigi', 'mpigi:nakirebe']
+  ['Nakirebe', 'Mpigi', 'Mpigi Town', 'mpigi:nakirebe']
 ];
 
 test('each place Fisher held is pickable under its town and clears the canonical check', () => {
@@ -206,4 +206,50 @@ test('/desk/home answers a login with no calling name instead of 400', async () 
   } finally {
     server.close();
   }
+});
+
+
+test('Nakirebe sits under Mpigi Town and Nkozi in the staff dropdown tree', () => {
+  const tree = getDistrictLocationTree('Mpigi');
+  const under = (city) => (tree.find((item) => item.city === city)?.neighborhoods || []).some((item) => item.name === 'Nakirebe');
+  assert.equal(under('Mpigi Town'), true);
+  assert.equal(under('Nkozi'), true);
+});
+
+test('the preview header prefers the saved canonical place, not an old confirmed area', () => {
+  const { staffPreviewDisplayLocation } = require('../routes/staff')._test;
+  const row = {
+    area: 'Nakirebe',
+    district: 'Mpigi',
+    extra_fields: {
+      neighborhood: 'Nakirebe',
+      city: 'Nkozi',
+      canonical_location_id: 'mpigi:nakirebe',
+      canonical_location_level: 'area',
+      location_review_confirmed_area: 'Maya',
+      location_review_confirmed_district: 'Wakiso',
+      location_review_confirmed_canonical_location_id: 'wakiso:maya'
+    }
+  };
+  assert.equal(staffPreviewDisplayLocation(row), 'Nakirebe, Mpigi');
+});
+
+test('a location save overwrites the approval-time confirmed place, and preview GET is not cached', () => {
+  const src = read('routes/staff.js');
+  const start = src.indexOf('Keep the approval-time confirmation in step');
+  assert.ok(start > 0);
+  assert.match(src.slice(start, start + 800), /location_review_confirmed_area = canonical\.name/);
+  assert.match(src.slice(start, start + 800), /location_review_confirmed_district = canonical\.district/);
+  const preview = src.indexOf("router.get('/properties/:id/preview'");
+  assert.match(src.slice(preview, preview + 1200), /res\.set\('Cache-Control', 'no-store'\)/);
+});
+
+test('View live sits next to Open on its own page, and on found-online cards', () => {
+  const src = read('assets/makaug-app.js');
+  assert.match(src, /staffLiveListingViewLinkHtml\(preview, \{ header: true \}\)/);
+  assert.match(src, /Open on its own page/);
+  assert.match(src, /function staffPreviewPlaceLine/);
+  assert.match(src, /staffPreviewPlaceLine\(preview\)/);
+  assert.match(src, /staffPreviewPlaceLine\(saved\)/);
+  assert.match(src, /function staffFoundOnlineCardHtml[\s\S]*data-staff-view-live="1"[\s\S]*View live/);
 });

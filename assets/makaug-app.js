@@ -15747,10 +15747,34 @@ function staffLiveListingPublicUrl(preview = {}) {
   return `/property/${encodeURIComponent(id)}`;
 }
 
-function staffLiveListingViewLinkHtml(preview = {}) {
+function staffLiveListingViewLinkHtml(preview = {}, options = {}) {
   const url = staffLiveListingPublicUrl(preview);
   if (!url) return "";
-  return `<a href="${adminAttr(url)}" target="_blank" rel="noopener" data-staff-view-live="1" class="inline-flex items-center gap-1 rounded-full bg-white text-emerald-900 hover:bg-emerald-50 px-2.5 py-1 text-[11px] font-black"><i class="fas fa-up-right-from-square" aria-hidden="true"></i>View live</a>`;
+  const header = options.header === true;
+  const className = header
+    ? "inline-flex items-center gap-1 rounded-full bg-emerald-500 hover:bg-emerald-400 px-3 py-2 text-xs font-black text-white"
+    : "inline-flex items-center gap-1 rounded-full bg-white text-emerald-900 hover:bg-emerald-50 px-2.5 py-1 text-[11px] font-black";
+  return `<a href="${adminAttr(url)}" target="_blank" rel="noopener noreferrer" data-staff-view-live="1" class="${className}"><i class="fas fa-up-right-from-square" aria-hidden="true"></i>View live</a>`;
+}
+
+// The place line in the preview header. Prefer the server display_location
+// (canonical place just saved). Never use the approval-time confirmed area,
+// which can lag behind a later location save (FF0F12 still said Maya, Wakiso).
+function staffPreviewPlaceLine(preview = {}) {
+  const extra = preview?.extra_fields && typeof preview.extra_fields === "object" ? preview.extra_fields : {};
+  const facts = extra.staff_review_public_listing_facts && typeof extra.staff_review_public_listing_facts === "object"
+    ? extra.staff_review_public_listing_facts
+    : {};
+  const fromServer = String(preview.display_location || "").trim();
+  if (fromServer) return fromServer;
+  const area = String(extra.neighborhood || preview.area || facts.neighborhood || facts.area || "").trim();
+  const district = String(preview.district || extra.district || facts.district || "").trim();
+  const parts = [area, district].filter(Boolean);
+  const unique = [];
+  parts.forEach((part) => {
+    if (!unique.some((item) => item.toLowerCase() === part.toLowerCase())) unique.push(part);
+  });
+  return unique.join(", ") || "Location needs checking";
 }
 
 // After Save the header must show what was just saved. The editor is not
@@ -15765,8 +15789,7 @@ function staffPatchPreviewHeaderAfterSave(saved = {}) {
   if (heading && title) heading.textContent = title;
   const line = modal.querySelector("[data-staff-preview-status-line]");
   if (line) {
-    const place = [saved.area, saved.district].filter(Boolean).join(", ") || "Location needs checking";
-    line.textContent = `${place} • ${saved.status || "pending"}`;
+    line.textContent = `${staffPreviewPlaceLine(saved)} • ${saved.status || "pending"}`;
   }
   const slot = modal.querySelector("[data-staff-preview-live-slot]");
   if (slot && staffListingIsLive(saved.status) && !slot.querySelector("[data-staff-view-live]")) {
@@ -16762,6 +16785,7 @@ function staffFoundOnlineCardHtml(row = {}) {
         <div class="text-xs text-gray-500 mt-1">${adminEscape([row.platform || row.source_platform, row.area, row.district, row.status].filter(Boolean).join(" • "))}</div>
         <div class="mt-2 flex gap-2 flex-wrap">
           <button type="button" onclick="openStaffListingPreview(${propertyIdArg(row.id)})" class="border border-slate-300 text-slate-800 hover:bg-slate-50 px-3 py-1.5 rounded-lg text-xs font-black">Preview</button>
+          ${staffListingIsLive(row.status) && row.id ? `<a href="/property/${encodeURIComponent(String(row.id))}" target="_blank" rel="noopener noreferrer" data-staff-view-live="1" class="border border-emerald-200 text-emerald-800 hover:bg-emerald-50 px-3 py-1.5 rounded-lg text-xs font-black"><i class="fas fa-up-right-from-square mr-1"></i>View live</a>` : ""}
           ${row.source_url ? `<a href="${adminAttr(row.source_url)}" target="_blank" rel="noopener noreferrer" class="border border-blue-200 text-blue-700 hover:bg-blue-50 px-3 py-1.5 rounded-lg text-xs font-black">Source</a>` : ""}
         </div>
       </article>
@@ -21473,11 +21497,12 @@ function renderStaffListingPreviewModal(preview = {}, options = {}) {
           <div class="text-xs uppercase tracking-wide text-emerald-200 font-black" data-staff-preview-eyebrow>${staffListingIsLive(preview.status) ? "Live listing" : "Preview before publishing"}</div>
           ${staffPreviewRefBadgeHtml(preview)}
           <h3 class="text-2xl font-black mt-1" data-staff-preview-title>${adminEscape(editorTitle || "Untitled listing")}</h3>
-          <p class="text-sm text-slate-300 mt-1" data-staff-preview-status-line>${adminEscape([preview.area, preview.district].filter(Boolean).join(", ") || "Location needs checking")} • ${adminEscape(preview.status || "pending")}</p>
+          <p class="text-sm text-slate-300 mt-1" data-staff-preview-status-line>${adminEscape(staffPreviewPlaceLine(preview))} • ${adminEscape(preview.status || "pending")}</p>
           <p class="text-xs text-emerald-100 mt-1" data-staff-preview-save-state></p>
           <div class="mt-2 flex flex-wrap items-center gap-2${staffListingIsLive(preview.status) ? "" : " hidden"}" data-staff-preview-live-slot data-live-listing-edit="1">${staffListingIsLive(preview.status) ? `${staffLiveListingBadgeHtml()}${staffLiveListingViewLinkHtml(preview)}<span class="text-xs font-bold text-emerald-100">Saving changes keeps this listing live. Every change is recorded.</span>` : ""}</div>
         </div>
         <div class="flex items-center gap-2">
+          ${staffListingIsLive(preview.status) ? staffLiveListingViewLinkHtml(preview, { header: true }) : ""}
           ${currentPage === "staff-review" ? "" : `<a href="/staff-dashboard/review/${adminAttr(encodeURIComponent(String(preview.id || "")))}" target="_blank" rel="noopener" class="hidden sm:inline-flex items-center rounded-full bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-black text-white">Open on its own page</a>`}
           <button type="button" onclick="closeStaffListingPreview()" aria-label="Close preview" data-staff-preview-close class="inline-flex items-center gap-2 rounded-full bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-black text-white"><i class="fas fa-xmark" aria-hidden="true"></i><span>Close</span></button>
         </div>
@@ -22602,8 +22627,7 @@ function staffPatchPreviewPublication(preview = {}) {
     if (eyebrow) eyebrow.textContent = live ? "Live listing" : "Preview before publishing";
     const line = modal.querySelector("[data-staff-preview-status-line]");
     if (line) {
-      const place = [next.area, next.district].filter(Boolean).join(", ") || "Location needs checking";
-      line.textContent = `${place} • ${next.status || "pending"}`;
+      line.textContent = `${staffPreviewPlaceLine(next)} • ${next.status || "pending"}`;
     }
     const slot = modal.querySelector("[data-staff-preview-live-slot]");
     if (slot) {
