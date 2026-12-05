@@ -30,6 +30,14 @@ function registerStaffDeskRoutes(router) {
   router.get('/desk/home', wrap(async (req, res) => {
     const pk = personFor(req);
     if (!pk && isKing(req)) return res.json({ ok: true, data: { king_view: true, me: { first_name: 'King', name: 'King', scope: '', king: true, photo: '' }, profile_missing: [] } });
+    // A staff login with no calling name (a moderator who reviews listings but
+    // takes no calls) used to get 400 "no calling name yet" and a desk that
+    // would not load (5 Dec 2026). The desk opens on the team counts instead.
+    if (!pk) {
+      const u = req.userAuth || {};
+      const first = String(u.first_name || '').trim() || 'Staff';
+      return res.json({ ok: true, data: { king_view: true, no_calling_name: true, me: { first_name: first, name: me(req).name, scope: scopeOf(req), king: false, photo: '' }, profile_missing: [] } });
+    }
     return res.json({ ok: true, data: await desk.home(pk) });
   }));
   router.get('/desk/performance', wrap(async (req, res) => res.json({ ok: true, data: await desk.performance(personFor(req)) })));

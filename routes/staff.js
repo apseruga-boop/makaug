@@ -9,7 +9,7 @@ const { requireStaffAccess } = require('../middleware/auth');
 const { cleanText, isValidEmail, isValidPhone } = require('../middleware/validation');
 const { parsePagination, toPagination } = require('../utils/pagination');
 const { DISTRICTS, LISTING_TYPES, listingTypeMatchSql } = require('../utils/constants');
-const { publicLivePropertyStatusSql } = require('../utils/publicInventoryStatus');
+const { publicLivePropertyStatusSql, isPublicLivePropertyStatus } = require('../utils/publicInventoryStatus');
 const { socialSweepPublishedAfter } = require('../utils/socialSweepWindow');
 const {
   invalidatePublicInventoryMetricsCache,
@@ -3735,6 +3735,7 @@ async function loadStaffPropertyPreview(propertyId) {
       bulk_gate_preview: bulkGatePreview
     },
     approved_by_name: await staffApprovedByName(property.approved_by),
+    rejected_by_name: String(property.status || '').toLowerCase() === 'rejected' ? await staffApprovedByName(property.reviewed_by) : '',
     editor_title: staffEditorTitle(property, extra),
     editor_description: staffEditorDescription(property, extra),
     video_caption_ocr: await staffPreviewOcr(property),
@@ -3766,7 +3767,12 @@ function staffEditorCopy(property = {}, extra = {}) {
     try {
       const review = copyReviewState(property, extra);
       if (!(review.staffTitle || review.kingTitle)) {
-        title = cleanText(tidyCreatorListingTitle(property, extra)) || title;
+        const tidied = cleanText(tidyCreatorListingTitle(property, extra));
+        // Tidying clips the advert at its first sentence. For 15D465 and 5F5549
+        // that dropped "plots for sale" and "UGX 2,500,000 per month", and the
+        // editor then saved the clipped line as the title (5 Dec 2026). A tidied
+        // title that loses the sale/rent wording or the price is not offered.
+        if (tidied && !staffTidyTitleLosesFacts(storedTitle, tidied)) title = tidied;
       }
     } catch (_) { /* keep stored */ }
   }
@@ -3775,6 +3781,20 @@ function staffEditorCopy(property = {}, extra = {}) {
     description,
     changed: title !== storedTitle || description !== storedDescription
   };
+}
+
+const STAFF_TITLE_FACT_PATTERNS = [
+  /\b(for\s+sale|for\s+rent|to\s+let|for\s+lease|plots?\s+for\s+sale|per\s+(month|night|day|week|year|acre|plot)|a\s+month|monthly)\b/i,
+  /\b(ugx|usd|shs?|ush)\s*[\d.,]+\s*[mk]?\b|\b\d[\d.,]*\s*(m|k|million|b|billion)\b/i
+];
+
+// True when the stored title says something about sale/rent or price that the
+// tidied title no longer says.
+function staffTidyTitleLosesFacts(stored = '', tidied = '') {
+  const before = String(stored || '');
+  const after = String(tidied || '');
+  if (!before || !after || before === after) return false;
+  return STAFF_TITLE_FACT_PATTERNS.some((pattern) => pattern.test(before) && !pattern.test(after));
 }
 
 function staffEditorTitle(property = {}, extra = {}) {
@@ -5445,7 +5465,10 @@ router.patch('/properties/:id/review', async (req, res, next) => {
     }
     const saved = await updateStaffEditableListing(req, req.params.id, listingPatch, reviewPatch);
     mainSaveDone = true;
-    if ((saved.changed_fields || []).length) clearPublicListingCaches('staff_listing_preview_saved');
+    // Saving a pending listing must not clear the public caches (FF0F12 timeout).
+    if ((saved.changed_fields || []).length && isPublicLivePropertyStatus(saved.property?.status)) {
+      clearPublicListingCaches('staff_listing_preview_saved');
+    }
     // C5: the queue showed the old title after Preview & edit saved a new one.
     clearStaffFastDashboardCache();
     const preview = await loadStaffPropertyPreview(req.params.id);
