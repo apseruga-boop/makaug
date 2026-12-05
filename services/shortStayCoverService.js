@@ -9,7 +9,7 @@
 // frame from that video instead. Nothing else about the stay changes: not its
 // stage, price, text or approval checks. A stay that already has any photo row is
 // never touched. The row added is captioned COVER_CAPTION, so removing it undoes
-// the job (see scripts/rollback-272-short-stay-cleanup.sql).
+// the job (see scripts/rollback-short-stay-covers.sql).
 //
 // When it runs: services/tiktokCoverScheduler.js, right after the rental covers.
 
@@ -48,14 +48,18 @@ function backoffSql(alias = 'l') {
           END`;
 }
 
-// Stays that wait for or have a public page, with no photo row at all, a TikTok
-// link or a video of ours to take the cover from, and not given up on.
+// Stays that wait for or have a public page, with no usable photo (none, or only
+// an expired TikTok link: usable means a copy on our media host or a YouTube
+// thumbnail), a TikTok link or a video of ours to take the cover from, and not
+// given up on.
+const USABLE_PHOTO_SQL = `m.url ~* '^https://(media\\.makaug\\.com|i\\.ytimg\\.com)/'`;
+
 function selectionQuery() {
   return `
     SELECT l.id::text AS id, l.moderation_stage, l.extra_fields
       FROM st_listing l
      WHERE l.moderation_stage = ANY(ARRAY[${LIVE_OR_WAITING.map((stage) => `'${stage}'`).join(',')}])
-       AND NOT EXISTS (SELECT 1 FROM st_listing_media m WHERE m.listing_id = l.id)
+       AND NOT EXISTS (SELECT 1 FROM st_listing_media m WHERE m.listing_id = l.id AND ${USABLE_PHOTO_SQL})
        AND (
          l.extra_fields::text ~* 'tiktok\\.com/@[^/"]+/video/[0-9]'
          OR l.extra_fields::text ~* 'media\\.makaug\\.com[^"]*\\.(mp4|mov|webm)'
@@ -82,11 +86,13 @@ async function insertCoverRow(db, stayId, { hostedUrl, kind, sourceUrl }) {
     await client.query('BEGIN');
     // Lock the stay so two ticks can't both add a cover.
     await client.query('SELECT 1 FROM st_listing WHERE id = $1::uuid FOR UPDATE', [stayId]);
-    const existing = await client.query('SELECT 1 FROM st_listing_media WHERE listing_id = $1::uuid LIMIT 1', [stayId]);
+    const existing = await client.query(`SELECT 1 FROM st_listing_media m WHERE m.listing_id = $1::uuid AND ${USABLE_PHOTO_SQL} LIMIT 1`, [stayId]);
     if (existing.rows.length) {
       await client.query('COMMIT');
       return { saved: false, reason: 'already_has_photo' };
     }
+    // An expired link stays on the stay but no longer leads.
+    await client.query('UPDATE st_listing_media SET is_primary = FALSE WHERE listing_id = $1::uuid', [stayId]);
     await client.query(
       `INSERT INTO st_listing_media (listing_id, url, caption, is_primary, sort_order)
        VALUES ($1::uuid, $2, $3, TRUE, 0)`,

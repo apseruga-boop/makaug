@@ -40,8 +40,13 @@ test('picks only waiting or live stays with no photo and a TikTok link or a vide
   await stay(pg, 6, { source_url: 'https://www.youtube.com/watch?v=abcdefghijk' });
   await stay(pg, 7, { source_url: 'https://www.tiktok.com/@a/video/7711404404087246104', stay_cover_status: 'unavailable' });
   await stay(pg, 8, { source_url: 'https://www.tiktok.com/@a/video/7711404404087246105', stay_cover_attempts: 3 });
+  await stay(pg, 9, { source_url: 'https://www.tiktok.com/@a/video/7711404404087246106' });
+  await pg.query("INSERT INTO st_listing_media (listing_id, url, is_primary) VALUES ($1,'https://p16-sign.tiktokcdn-us.com/c.jpg?x-expires=1', TRUE)", [ID(9)]);
+  await stay(pg, 10, { source_url: 'https://www.youtube.com/watch?v=abcdefghijk', video_urls: ['https://media.makaug.com/a.mp4'] }, 'staff_review');
+  await pg.query("INSERT INTO st_listing_media (listing_id, url) VALUES ($1,'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg')", [ID(10)]);
   const { rows } = await db.query(cover.selectionQuery(), [20]);
-  assert.deepEqual(rows.map((r) => r.id).sort(), [ID(1), ID(2), ID(5)].sort());
+  // ST-9 has only an expired TikTok link, so it is picked; ST-10 has a YouTube thumbnail, so it is not.
+  assert.deepEqual(rows.map((r) => r.id).sort(), [ID(1), ID(2), ID(5), ID(9)].sort());
   assert.equal(rows[0].moderation_stage, 'approved', 'live stays first');
 });
 
@@ -67,6 +72,23 @@ test('saves our own copy of a TikTok cover as the primary photo, once, and chang
   const again = await cover.saveCoverForStay(db, row, deps);
   assert.equal(again.status, 'skipped');
   assert.equal((await pg.query('SELECT count(*)::int AS n FROM st_listing_media')).rows[0].n, 1);
+});
+
+test('an expired TikTok link stops leading when our own copy is saved', { skip: !PGlite }, async () => {
+  const { pg, db } = await scratch();
+  await stay(pg, 1, { source_url: 'https://www.tiktok.com/@a/video/7711404404087246100' });
+  await pg.query("INSERT INTO st_listing_media (listing_id, url, is_primary) VALUES ($1,'https://p16-sign.tiktokcdn-us.com/c.jpg?x-expires=1', TRUE)", [ID(1)]);
+  const deps = {
+    findSource: async () => ({ coverUrl: 'https://p16-sign.tiktokcdn-us.com/c2.jpg', kind: 'oembed', errors: [] }),
+    storeRemoteImage: async () => 'https://media.makaug.com/tiktok-covers/1.jpg', delayMs: 0
+  };
+  const row = (await db.query(cover.selectionQuery(), [5])).rows[0];
+  assert.equal((await cover.saveCoverForStay(db, row, deps)).status, 'saved');
+  const media = (await pg.query('SELECT url, is_primary FROM st_listing_media ORDER BY is_primary DESC')).rows;
+  assert.equal(media.length, 2);
+  assert.deepEqual(media[0], { url: 'https://media.makaug.com/tiktok-covers/1.jpg', is_primary: true });
+  assert.equal(media[1].is_primary, false);
+  assert.equal((await db.query(cover.selectionQuery(), [5])).rows.length, 0);
 });
 
 test('a stay with a video of ours gets one frame; failures back off and unavailable posts are left alone', { skip: !PGlite }, async () => {
