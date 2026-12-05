@@ -257,7 +257,7 @@ const T = {
     welcome: "🏠 Welcome to *makaug* - Uganda's property platform!\n\nWhat would you like to do?\n1️⃣ List my property\n2️⃣ Search for a property\n3️⃣ Find an agent\n4️⃣ Off-plan projects\n5️⃣ Join makaug as an agent\n\nReply with a number",
     chooseLanguage: 'Choose your language / ቋንቋዎን ይምረጡ / اختر لغتك:\n1. English\n2. Luganda\n3. Kiswahili\n4. Acholi\n5. Runyankole\n6. Rukiga\n7. Lusoga\n8. Amharic / አማርኛ\n9. Arabic / العربية',
     askListingType: '🏠 What are you listing?\n1️⃣ House/Property for SALE\n2️⃣ House/Property for RENT\n3️⃣ Land/Plot\n4️⃣ Student accommodation\n5️⃣ Commercial property\n6️⃣ Short stays (by the night)\n\nShort stays (by the night): ordinary listers pay UGX 20,000 a month, with no free days. Approved agents include short stays in the UGX 50,000 a month agent plan.',
-    askOwnership: '✅ Are you the owner of this property, or an agent listing on behalf of an owner?\n1️⃣ I am the owner\n2️⃣ I am an agent',
+    askOwnership: 'Are you the owner of this property, or an agent listing on behalf of an owner?\n1️⃣ I am the owner\n2️⃣ I am an agent',
     askTitle: '✏️ Give your property a short title (e.g. "3-bedroom house in Ntinda Kampala"):',
     askDistrict: '📍 Which district is the property in? If there is more than one, list them all. (e.g. Kampala, Wakiso, Mukono, Jinja...)',
     askArea: '🗺️ What area or neighbourhood? If there is more than one, list them all. (e.g. Kololo, Ntinda, Bugolobi...)',
@@ -338,7 +338,7 @@ const T = {
     welcome: "🏠 Tukusuubiza ku *makaug* - eyitwa wangu ya property mu Uganda!\n\nOyagala kukola ki?\n1️⃣ Okwetayirira eby'ensi byange\n2️⃣ Okunoonyereza ensi\n3️⃣ Okunoonya musomesa\n\nSuula 1, 2 oba 3",
     chooseLanguage: 'Choose your language / ቋንቋዎን ይምረጡ / اختر لغتك:\n1. English\n2. Luganda\n3. Kiswahili\n4. Acholi\n5. Runyankole\n6. Rukiga\n7. Lusoga\n8. Amharic / አማርኛ\n9. Arabic / العربية',
     askListingType: "🏠 Kyoyetaagadde okutereka kya ki?\n1️⃣ Enju/Ensi okutunda\n2️⃣ Enju okusasula\n3️⃣ Ttaka\n4️⃣ Eby'okulala by'abayizi\n5️⃣ Ensi ez'ebikolwa\n6️⃣ Short stays (okusula okumpi)\n\nShort stays (okusula okumpi): abatali ba agent basasula UGX 20,000 buli mwezi, tewali nnaku za bwereere. Ba agent abakkirizibwa bafuna short stays mu pulani ya UGX 50,000 buli mwezi.",
-    askOwnership: "✅ Ggwe nnyini ensi ono oba agent?\n1️⃣ Nze nnyini\n2️⃣ Nze agent",
+    askOwnership: "Ggwe nnyini ensi ono oba agent?\n1️⃣ Nze nnyini\n2️⃣ Nze agent",
     askTitle: '✏️ Nyumba yoyo ejjiire etya? (e.g. "Enyumba esatu Ntinda Kampala"):',
     askDistrict: '📍 Ensi eno eri mu kitundu ki? (e.g. Kampala, Wakiso, Mukono...)',
     askArea: '🗺️ Ekitundu ekitonotono ki? (e.g. Kololo, Ntinda, Bugolobi...)',
@@ -492,7 +492,7 @@ const T = {
 Object.assign(T.sw, {
   languageUpdated: '✅ Lugha imesasishwa.',
   restarted: '🔄 Mazungumzo yameanza upya.',
-  askOwnership: '✅ Wewe ndiye mmiliki wa mali hii, au ni wakala?\n1️⃣ Mimi ni mmiliki\n2️⃣ Mimi ni wakala',
+  askOwnership: 'Wewe ndiye mmiliki wa mali hii, au ni wakala?\n1️⃣ Mimi ni mmiliki\n2️⃣ Mimi ni wakala',
   askBedrooms: '🛏 Mali ina vyumba vingapi vya kulala? (Andika nambari, au 0 kama haihusiki)',
   askDescription: '📝 Eleza mali yako kwa sentensi chache (eneo, vipengele, hali...)',
   askPublicName: '👤 Jina gani lionekane kwenye tangazo? (mfano Amina, Amina Properties, au Private Owner)',
@@ -514,7 +514,7 @@ Object.assign(T.sw, {
 
 Object.assign(T.ac, {
   askListingType: '🏠 Itye keto ngo?\n1️⃣ Ot/property me acata\n2️⃣ Ot/property me rent\n3️⃣ Ngom/plot\n4️⃣ Kabedo me students\n5️⃣ Property me business\n6️⃣ Short stay (bedo me nino manok)\n\nShort stay (bedo me nino manok): jo ma pe agent culo UGX 20,000 dwe ki dwe, peke nino ma nono. Agent ma oyee keto short stay i plan me UGX 50,000 dwe ki dwe.',
-  askOwnership: '✅ In aye won property man, onyo agent?\n1️⃣ An won-ne\n2️⃣ An agent',
+  askOwnership: 'In aye won property man, onyo agent?\n1️⃣ An won-ne\n2️⃣ An agent',
   askTitle: '✏️ Coo nying property macek:',
   askDistrict: '📍 Property man tye i district mene?',
   askArea: '🗺️ Kabedo/neighbourhood mene?',
@@ -571,7 +571,7 @@ Object.assign(T.ac, {
 
 Object.assign(T.ny, {
   askListingType: '🏠 Niki eki orikuteeka?\n1️⃣ Enju/property kugurisha\n2️⃣ Enju/property kukodisa\n3️⃣ Itaka/plot\n4️⃣ Ebyokutuuramu byaba students\n5️⃣ Commercial property\n6️⃣ Short stays (okuraara ahake)\n\nShort stays (okuraara ahake): abatari agent baherera UGX 20,000 buri kwezi, tihari ebiro bya busha. Agent eyikirizibwe ashyira short stays omu plan ya UGX 50,000 buri kwezi.',
-  askOwnership: '✅ Niwe nyini property egi, nari ori agent?\n1️⃣ Ndi nyini\n2️⃣ Ndi agent',
+  askOwnership: 'Niwe nyini property egi, nari ori agent?\n1️⃣ Ndi nyini\n2️⃣ Ndi agent',
   askTitle: '✏️ Ha property yaawe omutwe mugufi:',
   askDistrict: '📍 Property eri mu district ki?',
   askArea: '🗺️ Area/neighbourhood ki?',
@@ -605,7 +605,7 @@ Object.assign(T.ny, {
 
 Object.assign(T.rn, {
   askListingType: '🏠 Uriko ushira ikiho?\n1️⃣ Inzu/property yo kugurisha\n2️⃣ Inzu/property yo gukodesha\n3️⃣ Ubutaka/plot\n4️⃣ Aho abanyeshuri baba\n5️⃣ Commercial property\n6️⃣ Short stays (kuguma igihe gito)\n\nShort stays (kuguma igihe gito): abatari agent barishura UGX 20,000 buri kwezi, nta minsi y\'ubuntu. Agent yemejwe ashyira short stays mu plan ya UGX 50,000 buri kwezi.',
-  askOwnership: '✅ Ni wewe nyiri property, canke uri agent?\n1️⃣ Ndi nyiri\n2️⃣ Ndi agent',
+  askOwnership: 'Ni wewe nyiri property, canke uri agent?\n1️⃣ Ndi nyiri\n2️⃣ Ndi agent',
   askTitle: '✏️ Andika umutwe mugufi wa property:',
   askDistrict: '📍 Property iri muri district iyihe?',
   askArea: '🗺️ Area/neighbourhood iyihe?',
@@ -639,7 +639,7 @@ Object.assign(T.rn, {
 
 Object.assign(T.sm, {
   askListingType: "🏠 Oteeka ki?\n1️⃣ Ennyumba/property okutunda\n2️⃣ Ennyumba/property okukodisa\n3️⃣ Ettaka/plot\n4️⃣ Obutuuze bw'abayizi\n5️⃣ Commercial property\n6️⃣ Short stays (okusula okumpi)\n\nShort stays (okusula okumpi): abatali agent basasula UGX 20,000 buli mwezi, tewali nnaku za bwereere. Agent eyakkirizibwa afuna short stays mu pulani ya UGX 50,000 buli mwezi.",
-  askOwnership: '✅ Ggwe nyini property eno, oba agent?\n1️⃣ Nze nyini\n2️⃣ Nze agent',
+  askOwnership: 'Ggwe nyini property eno, oba agent?\n1️⃣ Nze nyini\n2️⃣ Nze agent',
   askTitle: '✏️ Wa property yo omutwe omumpi:',
   askDistrict: '📍 Property eri mu district ki?',
   askArea: '🗺️ Area/neighbourhood ki?',
@@ -679,7 +679,7 @@ T.am = Object.assign({}, T.en, {
   welcome: "🏠 ወደ *makaug* እንኳን በደህና መጡ - የኡጋንዳ ነፃ የንብረት መድረክ!\n\nምን ማድረግ ይፈልጋሉ?\n1️⃣ ንብረቴን ዘርዝር\n2️⃣ ንብረት ፈልግ\n3️⃣ ወኪል ፈልግ\n\n1፣ 2 ወይም 3 ብለው ይመልሱ",
   chooseLanguage: WHATSAPP_LANGUAGE_MENU,
   askListingType: '🏠 ምን እየዘረዘሩ ነው?\n1️⃣ ለሽያጭ ቤት/ንብረት\n2️⃣ ለኪራይ ቤት/ንብረት\n3️⃣ መሬት/ፕሎት\n4️⃣ የተማሪ መኖሪያ\n5️⃣ የንግድ ንብረት\n6️⃣ አጭር ጊዜ ማረፊያ (በሌሊት)\n\nአጭር ጊዜ ማረፊያ (በሌሊት)፦ ተራ አስተዋዋቂዎች በወር UGX 20,000 ይከፍላሉ፣ ነፃ ቀናት የሉም። የተፈቀዱ ወኪሎች አጭር ጊዜ ማረፊያዎችን በወር UGX 50,000 የወኪል ፓኬጅ ውስጥ ያካትታሉ።',
-  askOwnership: '✅ የዚህ ንብረት ባለቤት ነዎት ወይስ በባለቤት ስም የሚዘረዝር ወኪል?\n1️⃣ ባለቤት ነኝ\n2️⃣ ወኪል ነኝ',
+  askOwnership: 'የዚህ ንብረት ባለቤት ነዎት ወይስ በባለቤት ስም የሚዘረዝር ወኪል?\n1️⃣ ባለቤት ነኝ\n2️⃣ ወኪል ነኝ',
   askTitle: '✏️ ለንብረቱ አጭር ርዕስ ይስጡ፣ ለምሳሌ "3-bedroom house in Ntinda Kampala":',
   askDistrict: '📍 ንብረቱ በየትኛው ዲስትሪክት ነው? ለምሳሌ Kampala, Wakiso, Mukono',
   askArea: '🗺️ የትኛው አካባቢ/መንደር ነው?',
@@ -759,7 +759,7 @@ T.ar = Object.assign({}, T.en, {
   welcome: "🏠 مرحباً بك في *makaug* - منصة العقارات المجانية في أوغندا!\n\nماذا تريد أن تفعل؟\n1️⃣ أدرج عقاري\n2️⃣ ابحث عن عقار\n3️⃣ ابحث عن وكيل\n\nأرسل 1 أو 2 أو 3",
   chooseLanguage: WHATSAPP_LANGUAGE_MENU,
   askListingType: '🏠 ماذا تريد أن تدرج؟\n1️⃣ بيت/عقار للبيع\n2️⃣ بيت/عقار للإيجار\n3️⃣ أرض/قطعة\n4️⃣ سكن طلاب\n5️⃣ عقار تجاري\n6️⃣ الإقامة القصيرة (بالليلة)\n\nالإقامة القصيرة (بالليلة): المعلنون العاديون يدفعون UGX 20,000 شهرياً بلا أيام مجانية. الوكلاء المعتمدون تشمل إقاماتهم القصيرة في باقة الوكيل البالغة UGX 50,000 شهرياً.',
-  askOwnership: '✅ هل أنت مالك هذا العقار أم وكيل يدرجه نيابة عن المالك؟\n1️⃣ أنا المالك\n2️⃣ أنا وكيل',
+  askOwnership: 'هل أنت مالك هذا العقار أم وكيل يدرجه نيابة عن المالك؟\n1️⃣ أنا المالك\n2️⃣ أنا وكيل',
   askTitle: '✏️ أعط العقار عنواناً قصيراً، مثل "3-bedroom house in Ntinda Kampala":',
   askDistrict: '📍 في أي district يقع العقار؟ مثال: Kampala, Wakiso, Mukono',
   askArea: '🗺️ ما المنطقة أو الحي؟',
@@ -3303,6 +3303,9 @@ function nextListingDraftStep(draft = {}) {
 
 function savedListingFieldSummary(patch = {}) {
   const saved = [];
+  // "✅ Saved" after "I am an agent" said nothing of what was saved (5 Dec 2026).
+  if (patch.lister_type === 'agent') saved.push('listing as an agent');
+  else if (patch.lister_type === 'owner') saved.push('listing as the owner');
   if (patch.title) saved.push('title');
   if (patch.district || patch.area) saved.push([patch.area, patch.district].filter(Boolean).join(', '));
   if (patch.price) saved.push(`USh ${Number(patch.price).toLocaleString('en-UG')}`);
@@ -3347,8 +3350,40 @@ function fastListingProgressReply(lang, patch = {}, updatedDraft = {}, intro = '
   }
   return {
     nextStep,
-    message: `✅ ${savedLine}\n\nNext: ${nextStep === 'price' ? listingPricePrompt(lang, updatedDraft) : stepPromptFor(lang, nextStep)}`
+    message: `✅ ${savedLine}\n\nNext: ${nextStep === 'price' ? listingPricePrompt(lang, updatedDraft) : (nextStep === 'title' ? listingTitlePrompt(lang, updatedDraft) : stepPromptFor(lang, nextStep))}`
   };
+}
+
+/**
+ * The title question, with an example of the kind of place being listed. A
+ * visitor listing land on 4 Dec 2026 was asked for a title like "3-bedroom
+ * house in Ntinda Kampala", and went no further.
+ */
+const LISTING_TITLE_EXAMPLES = {
+  sale: '3-bedroom house for sale in Ntinda',
+  rent: '2-bedroom house for rent in Kira',
+  land: '50x100 plot for sale in Gayaza',
+  student: 'Single rooms near Makerere University',
+  commercial: 'Shop for rent on Kampala Road'
+};
+function listingTitlePrompt(lang, draft = {}) {
+  const example = LISTING_TITLE_EXAMPLES[String(draft.listing_type || '').toLowerCase()];
+  if (resolveLangCode(lang) === 'en' && !IS_SOUTH_AFRICA && example) return `✏️ Give it a short title (e.g. "${example}"):`;
+  return stepPromptFor(lang, 'title');
+}
+
+/**
+ * The choice somebody made from "What are you listing?", in their language,
+ * as the menu showed it: "Land/Plot". A bare tick over the next question left
+ * a visitor who had answered "3" to guess what it was taken as (5 Dec 2026).
+ */
+const LISTING_TYPE_NUMBERS = { sale: 1, rent: 2, land: 3, student: 4, commercial: 5 };
+function listingTypeChoiceLabel(lang, type) {
+  const number = LISTING_TYPE_NUMBERS[String(type || '').toLowerCase()];
+  if (!number) return '';
+  const keycap = `${number}️⃣`;
+  const line = String(t(lang, 'askListingType') || '').split('\n').map((l) => l.trim()).find((l) => l.startsWith(keycap));
+  return line ? line.slice(keycap.length).trim() : '';
 }
 
 /**
@@ -29465,7 +29500,8 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     const chosen = mapListingTypeInput(cleanBody);
     if (!chosen) return respond(t(lang, 'invalidInput') + '\n\n' + t(lang, 'askListingType'), 'listing_type');
     await patchDraft(phone, { listing_type: chosen });
-    return respond(t(lang, 'askOwnership'), 'ownership');
+    const picked = listingTypeChoiceLabel(lang, chosen);
+    return respond(picked ? `✅ *${picked}*\n\n${t(lang, 'askOwnership')}` : t(lang, 'askOwnership'), 'ownership');
   }
 
   // OWNERSHIP
@@ -32720,6 +32756,10 @@ module.exports.__test = {
   missingMediaKind,
   missingMediaNotice,
   missingMediaReply,
+  listingTitlePrompt,
+  listingTypeChoiceLabel,
+  savedListingFieldSummary,
+  stepPromptFor,
   countAgentSavedMedia,
   releaseAgentSavedReply,
   websiteHelpPrefill,
