@@ -4700,7 +4700,12 @@ router.get('/properties', async (req, res, next) => {
 router.get('/properties/review-counts', async (_req, res, next) => {
   try {
     const result = await staffQuery(
-      `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${foundOnlineReviewWhere('p')})::int AS found_online
+      // The agent badge counts with the exact filter its page lists with (the
+      // actionable queue AND NOT found-online, exclude_found_online=1), not
+      // total minus found: a row the list leaves out must not be in the badge.
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE ${foundOnlineReviewWhere('p')})::int AS found_online,
+              COUNT(*) FILTER (WHERE NOT ${foundOnlineReviewWhere('p')})::int AS agent
          FROM properties p WHERE ${staffReviewQueueWhereSql('all', 'p')}`,
       [],
       { timeoutMs: STAFF_REVIEW_QUEUE_QUERY_TIMEOUT_MS, acquireTimeoutMs: STAFF_REVIEW_QUEUE_ACQUIRE_TIMEOUT_MS, label: 'staff_review_counts' }
@@ -4708,7 +4713,7 @@ router.get('/properties/review-counts', async (_req, res, next) => {
     const row = result.rows[0] || {};
     const total = Number(row.total || 0); const foundOnline = Number(row.found_online || 0);
     res.set('Cache-Control', 'no-store');
-    return res.json({ ok: true, data: { total, found_online: foundOnline, agent: Math.max(0, total - foundOnline) } });
+    return res.json({ ok: true, data: { total, found_online: foundOnline, agent: Number(row.agent || 0) } });
   } catch (error) {
     return next(error);
   }

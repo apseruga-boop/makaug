@@ -43556,14 +43556,14 @@ function playVideoEmbed(button) {
 // video can't be played" in many browsers). A source that has been deleted
 // keeps our cover and says so, with no broken player and no dead link.
 const SOCIAL_VIDEO_I18N = {
-  lg: { "This video won't play here": "Vidiyo eno tezannya wano", "Play video": "Zannya vidiyo", "This video is no longer available": "Vidiyo eno tekyalabika", "Showing a still from the video.": "Tulaga ekifaananyi okuva mu vidiyo.", "Loading video…": "Vidiyo etikka…" },
-  sm: { "This video won't play here": "Vidiyo eno tezannya wano", "Play video": "Zannya vidiyo", "This video is no longer available": "Vidiyo eno tekyalabika", "Showing a still from the video.": "Tulaga ekifaananyi okuva mu vidiyo.", "Loading video…": "Vidiyo etikka…" },
-  sw: { "This video won't play here": "Video hii haichezi hapa", "Play video": "Cheza video", "This video is no longer available": "Video hii haipatikani tena", "Showing a still from the video.": "Tunaonyesha picha kutoka kwenye video.", "Loading video…": "Inapakia video…" },
-  ac: { "This video won't play here": "Video man pe tug kany", "Play video": "Tug video", "This video is no longer available": "Video man pe tye kombedi", "Showing a still from the video.": "Wanyuto cal ma ki i video.", "Loading video…": "Video tye ka cakke…" },
-  ny: { "This video won't play here": "Vidiyo egi terikuzaanira hanu", "Play video": "Zana vidiyo", "This video is no longer available": "Vidiyo egi terikubaasa kurebwa", "Showing a still from the video.": "Nitworeka ekishushani kuruga omu vidiyo.", "Loading video…": "Vidiyo neeija…" },
-  rn: { "This video won't play here": "Vidiyo egi terikuzaanira hanu", "Play video": "Zana vidiyo", "This video is no longer available": "Vidiyo egi terikubaasa kurebwa", "Showing a still from the video.": "Nitworeka ekishushani kuruga omu vidiyo.", "Loading video…": "Vidiyo neeija…" },
-  am: { "This video won't play here": "ይህ ቪዲዮ እዚህ አይጫወትም", "Play video": "ቪዲዮ አጫውት", "This video is no longer available": "ይህ ቪዲዮ ከአሁን በኋላ አይገኝም", "Showing a still from the video.": "ከቪዲዮው የተወሰደ ምስል እያሳየን ነው።", "Loading video…": "ቪዲዮ በመጫን ላይ…" },
-  ar: { "This video won't play here": "لا يمكن تشغيل هذا الفيديو هنا", "Play video": "تشغيل الفيديو", "This video is no longer available": "هذا الفيديو لم يعد متاحًا", "Showing a still from the video.": "نعرض صورة ثابتة من الفيديو.", "Loading video…": "جارٍ تحميل الفيديو…" }
+  lg: { "Open on YouTube": "Ggulawo ku YouTube", "Video will not load? Show the still": "Vidiyo tekola? Laba ekifaananyi", "This video won't play here": "Vidiyo eno tezannya wano", "Play video": "Zannya vidiyo", "This video is no longer available": "Vidiyo eno tekyalabika", "Showing a still from the video.": "Tulaga ekifaananyi okuva mu vidiyo.", "Loading video…": "Vidiyo etikka…" },
+  sm: { "Open on YouTube": "Ggulawo ku YouTube", "Video will not load? Show the still": "Vidiyo tekola? Laba ekifaananyi", "This video won't play here": "Vidiyo eno tezannya wano", "Play video": "Zannya vidiyo", "This video is no longer available": "Vidiyo eno tekyalabika", "Showing a still from the video.": "Tulaga ekifaananyi okuva mu vidiyo.", "Loading video…": "Vidiyo etikka…" },
+  sw: { "Open on YouTube": "Fungua kwenye YouTube", "Video will not load? Show the still": "Video haichezi? Onyesha picha", "This video won't play here": "Video hii haichezi hapa", "Play video": "Cheza video", "This video is no longer available": "Video hii haipatikani tena", "Showing a still from the video.": "Tunaonyesha picha kutoka kwenye video.", "Loading video…": "Inapakia video…" },
+  ac: { "Open on YouTube": "Yab ka YouTube", "Video will not load? Show the still": "Video pe tiyo? Nen cal", "This video won't play here": "Video man pe tug kany", "Play video": "Tug video", "This video is no longer available": "Video man pe tye kombedi", "Showing a still from the video.": "Wanyuto cal ma ki i video.", "Loading video…": "Video tye ka cakke…" },
+  ny: { "Open on YouTube": "Ingura aha YouTube", "Video will not load? Show the still": "Vidiyo terikukora? Reeba ekishushani", "This video won't play here": "Vidiyo egi terikuzaanira hanu", "Play video": "Zana vidiyo", "This video is no longer available": "Vidiyo egi terikubaasa kurebwa", "Showing a still from the video.": "Nitworeka ekishushani kuruga omu vidiyo.", "Loading video…": "Vidiyo neeija…" },
+  rn: { "Open on YouTube": "Ingura aha YouTube", "Video will not load? Show the still": "Vidiyo terikukora? Reeba ekishushani", "This video won't play here": "Vidiyo egi terikuzaanira hanu", "Play video": "Zana vidiyo", "This video is no longer available": "Vidiyo egi terikubaasa kurebwa", "Showing a still from the video.": "Nitworeka ekishushani kuruga omu vidiyo.", "Loading video…": "Vidiyo neeija…" },
+  am: { "Open on YouTube": "በዩቲዩብ ክፈት", "Video will not load? Show the still": "ቪዲዮው አይሰራም? ምስሉን አሳይ", "This video won't play here": "ይህ ቪዲዮ እዚህ አይጫወትም", "Play video": "ቪዲዮ አጫውት", "This video is no longer available": "ይህ ቪዲዮ ከአሁን በኋላ አይገኝም", "Showing a still from the video.": "ከቪዲዮው የተወሰደ ምስል እያሳየን ነው።", "Loading video…": "ቪዲዮ በመጫን ላይ…" },
+  ar: { "Open on YouTube": "افتح على يوتيوب", "Video will not load? Show the still": "الفيديو لا يعمل؟ اعرض الصورة", "This video won't play here": "لا يمكن تشغيل هذا الفيديو هنا", "Play video": "تشغيل الفيديو", "This video is no longer available": "هذا الفيديو لم يعد متاحًا", "Showing a still from the video.": "نعرض صورة ثابتة من الفيديو.", "Loading video…": "جارٍ تحميل الفيديو…" }
 };
 
 function socialVideoLabel(text) {
@@ -43732,6 +43732,42 @@ function youtubeVideoLooksDeleted(id) {
   });
 }
 
+// YouTube sometimes answers an embed with "Sign in to confirm you're not a
+// bot" (a 403 inside the player, which the page cannot see). The working embed
+// is left alone; a small bar under it always offers the still and the YouTube
+// link, so a reviewer can still check the video (5 Dec 2026, MC-10).
+function socialVideoYoutubeWatchUrl(id) {
+  return `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
+}
+
+function socialVideoAddYoutubeFallback(wrap, id, url) {
+  if (!wrap || !id || wrap.parentElement?.querySelector("[data-youtube-fallback-bar]")) return;
+  const watch = socialVideoYoutubeWatchUrl(id);
+  const bar = document.createElement("div");
+  bar.setAttribute("data-youtube-fallback-bar", "1");
+  bar.className = "flex flex-wrap items-center justify-center gap-2 bg-white px-2 py-2 text-xs font-black";
+  bar.innerHTML = `<a href="${adminAttr(watch)}" target="_blank" rel="noopener noreferrer" data-youtube-open-link="1" class="rounded-full border border-red-200 px-3 py-1 text-red-700 hover:bg-red-50"><i class="fab fa-youtube mr-1"></i>${adminEscape(socialVideoLabel("Open on YouTube"))}</a>`
+    + `<button type="button" data-youtube-show-still="1" class="rounded-full border border-slate-300 px-3 py-1 text-slate-800 hover:bg-slate-50">${adminEscape(socialVideoLabel("Video will not load? Show the still"))}</button>`;
+  bar.querySelector("[data-youtube-show-still]").addEventListener("click", (event) => {
+    event.stopPropagation();
+    socialVideoShowYoutubeStill(wrap, id);
+  });
+  wrap.insertAdjacentElement("afterend", bar);
+}
+
+function socialVideoShowYoutubeStill(wrap, id) {
+  if (!wrap || !id) return;
+  wrap.setAttribute("data-social-video-state", "still");
+  const still = `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`;
+  const watch = socialVideoYoutubeWatchUrl(id);
+  wrap.innerHTML = `
+    <img src="${adminAttr(still)}" alt="" data-youtube-still="1" class="absolute inset-0 h-full w-full object-cover" referrerpolicy="no-referrer" onerror="this.remove()">
+    <a href="${adminAttr(watch)}" target="_blank" rel="noopener noreferrer" data-youtube-still-play="1" class="absolute inset-0 z-10 grid place-items-center bg-gradient-to-t from-black/45 via-black/10 to-transparent text-white" aria-label="${adminAttr(socialVideoLabel("Open on YouTube"))}">
+      <span class="grid h-16 w-16 place-items-center rounded-full bg-black/65 ring-2 ring-white/90 shadow-lg"><i class="fas fa-play text-2xl" style="margin-inline-start:4px"></i></span>
+      <span class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/65 px-3 py-1 text-xs font-black">${adminEscape(socialVideoLabel("Open on YouTube"))}</span>
+    </a>`;
+}
+
 async function playSocialVideo(button) {
   const wrap = button?.closest?.("[data-social-video]");
   if (!wrap || wrap.getAttribute("data-social-video-state") === "loading") return false;
@@ -43750,6 +43786,7 @@ async function playSocialVideo(button) {
     const origin = window.location?.origin && window.location.origin !== "null" ? window.location.origin : "";
     if (origin) params.set("origin", origin);
     wrap.innerHTML = iframe(`https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?${params.toString()}`, "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
+    socialVideoAddYoutubeFallback(wrap, id, url);
   } else if (kind === "tiktok") {
     const id = tiktokVideoIdFromUrl(url);
     wrap.innerHTML = iframe(`https://www.tiktok.com/player/v1/${id}?autoplay=1&rel=0&description=0&music_info=0`, "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen; web-share");

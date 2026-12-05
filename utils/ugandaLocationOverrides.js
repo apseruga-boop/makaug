@@ -731,6 +731,102 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     ],
     lat: 0.4675, lng: 32.7030,
     source: 'makaug_verified_location_override'
+  },
+
+  // 5 Dec 2026 (MC-10): Fisher held listings because these places were
+  // missing, or the everyday spelling did not resolve, so Approve returned
+  // "Canonical location confirmation is required before approval". Pins come
+  // from OpenStreetMap Nominatim on 2026-12-05 where OSM has the place. Where
+  // OSM has no node for the place the pin is the parent town centre, so the
+  // map shows the right town and staff can move it when the exact spot is known.
+
+  // Karungi (10 acres, Nakasongola). No OSM node in Nakasongola (the only
+  // Karungi in OSM is in Kibaale), so the pin is Nakasongola town, OSM node
+  // 1655924498 (1.3165, 32.4652).
+  {
+    name: 'Karungi', district: 'Nakasongola', town: 'Nakasongola', level: 'area',
+    aliases: ['Karungi', 'Karungi Nakasongola', 'Nakasongola Karungi'],
+    lat: 1.3165, lng: 32.4652,
+    source: 'makaug_verified_location_override'
+  },
+  // Bulaamu estate along Mityana Road. No OSM node; pin is Mityana town.
+  {
+    name: 'Bulaamu', district: 'Mityana', town: 'Mityana', level: 'area',
+    aliases: ['Bulaamu', 'Bulaamu Estate', 'Bulaamu Mityana', 'Mityana Bulaamu', 'Bulaamu Mityana Road'],
+    lat: 0.568, lng: 32.21,
+    source: 'makaug_verified_location_override'
+  },
+  // Kyesiga in Hoima city. OSM only has Kyesiga A and B in Kyegegwa, not
+  // Hoima, so the pin is Hoima town centre.
+  {
+    name: 'Kyesiga', district: 'Hoima', town: 'Hoima Town', level: 'area',
+    aliases: ['Kyesiga', 'Kyesiga Hoima', 'Hoima Kyesiga', 'Kyesiga Hoima City'],
+    lat: 1.434, lng: 31.352,
+    source: 'makaug_verified_location_override'
+  },
+  // Butiki, Jinja. Pin: OSM village node 9435910796 "Butiki-mataala LC I",
+  // Jinja City (0.4810471, 33.1847149), on the Jinja-Kamuli road.
+  {
+    name: 'Butiki', district: 'Jinja', town: 'Jinja Town', level: 'area',
+    aliases: ['Butiki', 'Butiki Jinja', 'Jinja Butiki', 'Butiki Mataala', 'Butiki-Mataala', 'Butiki Kyekidde'],
+    lat: 0.4810, lng: 33.1847,
+    source: 'makaug_verified_location_override'
+  },
+  // Luunga estate, "LUUNGA - WAKISO". Wakiso district's only Luunga in OSM is
+  // the village in Entebbe (Entebbe Municipality is in Wakiso district): node
+  // 2229118200 (0.1370237, 32.5869164). The other Luunga in OSM is in Masaka.
+  {
+    name: 'Luunga', district: 'Wakiso', town: 'Entebbe', level: 'area',
+    aliases: ['Luunga', 'Luunga Estate', 'Luunga Wakiso', 'Wakiso Luunga', 'Luunga Entebbe', 'Luunga Estate Wakiso'],
+    lat: 0.1370, lng: 32.5869,
+    source: 'makaug_verified_location_override'
+  },
+  // Mukono-Kayunga road, north of Mukono. Kitwe: OSM village node
+  // 9417498197 "Kitwe, Mukono" (0.6430274, 32.8016415), next to Kasawo.
+  // Lusanje and Kyamujumbi have no OSM node, so their pin is Kasawo town.
+  {
+    name: 'Kitwe', district: 'Mukono', town: 'Kasawo', level: 'area',
+    aliases: ['Kitwe', 'Kitwe Mukono', 'Mukono Kitwe', 'Kitwe Kayunga Road', 'Kitwe Mukono Kayunga Road'],
+    lat: 0.6430, lng: 32.8016,
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Lusanje', district: 'Mukono', town: 'Kasawo', level: 'area',
+    aliases: ['Lusanje', 'Lusanje Mukono', 'Mukono Lusanje', 'Lusanje Kayunga Road'],
+    lat: 0.68, lng: 32.825,
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Kyamujumbi', district: 'Mukono', town: 'Kasawo', level: 'area',
+    aliases: ['Kyamujumbi', 'Kyamujumbi Mukono', 'Mukono Kyamujumbi', 'Kyamujumbi Kayunga Road'],
+    lat: 0.68, lng: 32.825,
+    source: 'makaug_verified_location_override'
+  },
+  // Namalili is a spelling of the existing Namaliri parish under Kasawo in
+  // Mukono. Same key (mukono:namaliri), so no duplicate row. Pin: OSM village
+  // node 9417498215 "Namaliri, Mukono" (0.6313929, 32.8385063).
+  {
+    name: 'Namaliri', district: 'Mukono', town: 'Kasawo', level: 'parish',
+    aliases: ['Namaliri', 'NAMALIRI', 'Namalili', 'Namalili Mukono', 'Mukono Namalili', 'Namaliri Mukono'],
+    lat: 0.6314, lng: 32.8385,
+    source: 'makaug_verified_location_override'
+  },
+  // "Jeza, Mityana Road" is spelt Jjeza in the official list (Muduma parish,
+  // Mpigi district; OSM village node 9658394244 "Jjeza B", 0.3605090,
+  // 32.2769710, about 5 km off Mityana Road). Same key (mpigi:jjeza), so one
+  // row with Jeza as an alias. No source puts a Jeza inside Mityana district.
+  {
+    name: 'Jjeza', district: 'Mpigi', town: 'Muduma', level: 'parish',
+    aliases: ['Jjeza', 'JJEZA', 'Jeza', 'Jeza Mpigi', 'Jjeza Mpigi', 'Jeza Mityana Road', 'Jjeza Mityana Road'],
+    lat: 0.3605, lng: 32.2770,
+    source: 'makaug_verified_location_override'
+  },
+  // Kampala CBD is the Central Division. Same key (kampala:kampala central).
+  {
+    name: 'Kampala Central', district: 'Kampala', town: 'Central', level: 'town',
+    aliases: ['Kampala Central', 'Kampala CBD', 'CBD', 'Kampala Central Business District', 'Central Business District', 'Kampala Central Division', 'Kampala Central Division'],
+    lat: 0.3136, lng: 32.5811,
+    source: 'makaug_verified_location_override'
   }
 ];
 

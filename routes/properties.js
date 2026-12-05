@@ -6027,6 +6027,19 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
         human_location_confirmation_source: cleanText(req.body.location_confirmation_source) || 'king_review',
         location_resolution_status: 'canonical_human_confirmed',
         location_review_required: false,
+        // A listing approved on a human location confirmation with no stored
+        // canonical id went live showing only its district (1E4B6D Ntinda,
+        // 03F558 Bwebajja, 5 Dec 2026). Keep the id the approval just confirmed.
+        ...(!currentExtraFields.canonical_location_id
+          && humanConfirmedCanonicalLocation?.key
+          && !['district', 'region'].includes(humanConfirmedCanonicalLocation.level)
+          && normalizeDistrict(current.district) === normalizeDistrict(humanConfirmedCanonicalLocation.district)
+          && areaTextMatchesCanonicalLocation(current.area, humanConfirmedCanonicalLocation)
+          ? {
+            canonical_location_id: humanConfirmedCanonicalLocation.key,
+            canonical_location_level: humanConfirmedCanonicalLocation.level
+          }
+          : {}),
         location_review_confirmed_canonical_location_id: humanConfirmedCanonicalLocation?.key || currentExtraFields.canonical_location_id || null,
         location_review_confirmed_canonical_location_level: humanConfirmedCanonicalLocation?.level || currentExtraFields.canonical_location_level || null,
         location_review_confirmed_area: humanConfirmedCanonicalLocation?.name || current.area || null,
