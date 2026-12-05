@@ -233,13 +233,15 @@ function moneyChecks(m = {}, tiles = {}) {
 }
 
 async function payChaseOverview(db, { now = Date.now() } = {}) {
-  const links = (await db.query(
+  const allLinks = (await db.query(
     `SELECT l.code, l.purpose, l.status, l.description, l.amount_ugx, l.payer_name, l.payer_phone, l.sent_to,
             l.sent_at, l.opened_at, l.paid_at, l.paid_method, l.entry_id, l.created_at, COALESCE(l.is_test, FALSE) AS is_test,
             l.agent_id, l.property_id, l.st_listing_id,
             a.full_name AS agent_name, a.status AS agent_status, a.fee_exempt, a.fee_exempt_reason,
             a.fee_offer_mode, a.fee_offer_until, a.billing_reminder_log, a.last_payment_on,
-            p.title AS property_title,
+            a.removed_at AS agent_removed_at, a.billing_suspended_at AS agent_billing_suspended_at,
+            p.title AS property_title, p.status AS property_status, p.agent_id AS property_agent_id,
+            p.lister_billing_suspended_at,
             (SELECT MIN(e.paid_at) FROM revenue_entries e
               WHERE l.agent_id IS NOT NULL AND e.agent_id = l.agent_id AND e.direction = 'in' AND e.voided_at IS NULL
                 AND e.paid_at >= COALESCE(l.sent_at, l.created_at) - INTERVAL '1 day') AS paid_elsewhere_at
@@ -249,6 +251,12 @@ async function payChaseOverview(db, { now = Date.now() } = {}) {
       WHERE l.status <> 'cancelled'
       ORDER BY l.created_at`
   )).rows;
+  // The same people as King's "Owes us money" (5 Dec 2026): an open link to a removed agent, or to a
+  // listing Sales no longer says owes (deleted, rejected, a second copy), is not someone waiting to pay.
+  // Paid and test links stay, so paid history and the test count are unchanged.
+  const { linkStillOwed, owingListings } = require('./staffPipeline');
+  const owingByListing = await owingListings();
+  const links = allLinks.filter((l) => l.status === 'paid' || l.is_test || linkStillOwed(l, owingByListing));
   const money = (await db.query(
     `SELECT (SELECT COUNT(*) FROM revenue_entries WHERE direction = 'in' AND voided_at IS NULL AND paid_at > NOW() - INTERVAL '30 days')::int AS entries_30d,
             (SELECT COALESCE(SUM(amount_ugx), 0) FROM revenue_entries WHERE direction = 'in' AND voided_at IS NULL AND paid_at > NOW() - INTERVAL '30 days')::bigint AS entries_30d_ugx,
