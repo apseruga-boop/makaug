@@ -9,8 +9,10 @@ const { getAdvertisingPlacements } = require('../services/advertisingCatalogServ
 
 // In memory of Jose Chameleone (1979 - 2026). From 2 Dec 2026 every house
 // banner on makaug.com is a tribute: his photograph, a candle that does not go
-// out, and words that change in English, Luganda and Swahili. At 07:00 in
-// Kampala on Saturday 5 Dec the usual banners are back with no second deploy.
+// out, and words that change in English, Luganda and Swahili. It first ran
+// until Saturday 5 Dec 07:00; the owner brought it back that afternoon until
+// his burial, Wednesday 9 Dec 17:00 in Kampala, when the usual banners are
+// back with no second deploy.
 // These tests set the clock themselves, so they say the same thing during the
 // tribute and long after it.
 
@@ -22,8 +24,8 @@ const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
 const DURING = '2026-12-03T12:00:00+03:00';
-const LAST_SECOND = '2026-12-05T06:59:59+03:00';
-const BACK = '2026-12-05T07:00:00+03:00';
+const LAST_SECOND = '2026-12-09T16:59:59+03:00';
+const BACK = '2026-12-09T17:00:00+03:00';
 const at = (iso, more = '') => `?skin_at=${encodeURIComponent(iso)}${more}`;
 
 function load(search, globals = {}) {
@@ -71,7 +73,7 @@ function webpSize(file) {
 
 const tributeRules = () => index.slice(index.indexOf('/* In memory of Jose Chameleone: the tribute band'), index.indexOf('    .mk-paid-placement {'));
 
-test('until Saturday 07:00 in Kampala every house banner is the tribute', () => {
+test('until the burial, Wednesday 17:00 in Kampala, every house banner is the tribute', () => {
   for (const clock of [DURING, LAST_SECOND]) {
     const { render, tribute } = load(at(clock));
     for (const placement of getAdvertisingPlacements()) {
@@ -119,7 +121,7 @@ test('the tribute is not an advert: no "Sponsored" label, nothing to buy, no num
   }
 });
 
-test('from 07:00 on Saturday the usual banners are back, exactly as they were', () => {
+test('from 17:00 on Wednesday the usual banners are back, exactly as they were', () => {
   const back = load(at(BACK));
   const usual = load('?noskin=1');
   for (const placement of getAdvertisingPlacements()) {
@@ -146,14 +148,15 @@ test('from 07:00 on Saturday the usual banners are back, exactly as they were', 
   }
 });
 
-test('the dates: on from 2 Dec, off at 04:00 UTC on Sat 5 Dec, whatever the visitor\'s own time zone', () => {
+test('the dates: on from 2 Dec, off at 14:00 UTC on Wed 9 Dec, whatever the visitor\'s own time zone', () => {
   const { on, active, tribute } = load('');
-  assert.equal(Date.parse(tribute.endsAt), Date.UTC(2026, 11, 5, 4, 0, 0));
-  assert.equal(new Date(Date.parse(tribute.endsAt)).getUTCDay(), 6, 'a Saturday');
+  assert.equal(Date.parse(tribute.endsAt), Date.UTC(2026, 11, 9, 14, 0, 0));
+  assert.equal(new Date(Date.parse(tribute.endsAt)).getUTCDay(), 3, 'a Wednesday');
+  assert.equal(on(Date.parse('2026-12-05T15:00:00+03:00'), ''), true, 'back on the Saturday afternoon it was asked for');
   assert.equal(on(Date.parse('2026-12-01T23:59:59+03:00'), ''), false);
   assert.equal(on(Date.parse('2026-12-02T00:00:00+03:00'), ''), true);
-  assert.equal(on(Date.UTC(2026, 11, 5, 3, 59, 59), ''), true);
-  assert.equal(on(Date.UTC(2026, 11, 5, 4, 0, 0), ''), false);
+  assert.equal(on(Date.UTC(2026, 11, 9, 13, 59, 59), ''), true);
+  assert.equal(on(Date.UTC(2026, 11, 9, 14, 0, 0), ''), false);
   assert.equal(on(Date.parse('2027-12-03T12:00:00+03:00'), ''), false, 'not again next year');
   assert.equal(on(NaN, ''), false);
   assert.equal(active(Date.parse(DURING)), tribute);
@@ -191,7 +194,7 @@ test('Uganda only: another country\'s site keeps its own banners', () => {
   assert.equal(loadStays(at(DURING), { countryCode: 'UG' }).on(), true);
 });
 
-test('the stays page draws the very same band, and its countdown is back on Saturday', () => {
+test('the stays page draws the very same band, and its countdown is back on Wednesday', () => {
   const appHtml = load(at(DURING)).band('home-featured');
   const staysHtml = loadStays(at(DURING)).html();
   assert.equal(
@@ -216,7 +219,7 @@ test('the stays page draws the very same band, and its countdown is back on Satu
 
   assert.ok(staysHtml.includes('id="st-countdown" data-tribute="jose-chameleone" data-house-placement="short-term"'));
   assert.match(stays, /function adBannerHtml\(\) \{\s+var config = window\.__makaugShortTerm \|\| \{\};\s+if \(!config\.countdown\) return '';\s+if \(tributeAdsOn\(\)\) return tributeBannerHtml\(\);/);
-  assert.match(index, /short-term\.js\?v=20261202-tribute/);
+  assert.match(index, /short-term\.js\?v=20261205-tribute/);
 });
 
 test('the photographs are in the repo, at twice the size they are shown, and light', () => {
@@ -261,7 +264,7 @@ test('the band\'s styles: its own, under the tribute band, still for those who a
 
 test('the bundle the site serves carries the tribute, and nothing on the page talks to the server', () => {
   const built = fs.readFileSync(path.join(root, 'assets/build/makaug-app.min.js'), 'utf8');
-  for (const piece of ['/assets/house-ads-tribute/jose-wide.webp', '2026-12-05T07:00:00+03:00', 'mk-tribute__line', 'Wummula mirembe, Jose.']) {
+  for (const piece of ['/assets/house-ads-tribute/jose-wide.webp', '2026-12-09T17:00:00+03:00', 'mk-tribute__line', 'Wummula mirembe, Jose.']) {
     assert.ok(built.includes(piece), `the bundle carries ${piece}`);
   }
   const tributeCode = source.slice(source.indexOf('const HOUSE_AD_TRIBUTE = {'), source.indexOf('function houseAdTributeOn('));

@@ -51749,11 +51749,12 @@ function vibeCityAdsSearch(search) {
 }
 
 // In memory of Jose Chameleone (Joseph Mayanja, 1979 - 2026), who died in
-// Kampala on 1 Dec 2026. Until Sat 5 Dec 2026 07:00 in Kampala every house
-// banner is a tribute: his photograph fading into the night, a candle that
-// does not go out, and words that change every few seconds, in English,
-// Luganda and Swahili, with three of his songs. From 07:00 the usual banners
-// are back with no second deploy. It is not an advert, so it carries no
+// Kampala on 1 Dec 2026. Until his burial, Wed 9 Dec 2026 17:00 in Kampala,
+// every house banner is a tribute: his photograph fading into the night, a
+// candle that does not go out, and words that change every few seconds, in
+// English, Luganda and Swahili, with three of his songs. It first ran until
+// Sat 5 Dec 07:00; the owner brought it back that afternoon until the burial.
+// From 17:00 on Wednesday the usual banners are back with no second deploy. It is not an advert, so it carries no
 // "Sponsored" label. ?tribute=off or ?noskin=1 turns it off at once,
 // ?tribute=preview shows it outside its dates, and ?skin_at=<time> sets the
 // clock for a check. Uganda only. Sold or staff-configured banners (a custom
@@ -51763,7 +51764,7 @@ const HOUSE_AD_TRIBUTE = {
   key: "tribute",
   slug: "jose-chameleone",
   startsAt: "2026-12-02T00:00:00+03:00",
-  endsAt: "2026-12-05T07:00:00+03:00",
+  endsAt: "2026-12-09T17:00:00+03:00",
   photo: "/assets/house-ads-tribute/jose-wide.webp",
   photoCompact: "/assets/house-ads-tribute/jose-face.webp",
   compactMedia: "(max-width: 639px)",
