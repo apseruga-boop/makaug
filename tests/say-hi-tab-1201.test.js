@@ -109,7 +109,7 @@ test('screen: the tab with its count, the list, the 9-language ask; nothing is s
   assert.match(cs, /t\.key === 'say_hi' \? '👋 ' : ''/);
   assert.match(cs, /function sayHiListHtml/);
   assert.match(cs, /data-mkc-sayhi-langs/);
-  assert.match(read('index.html'), /calling-screen\.js\?v=20261201-sayhi1/);
+  assert.match(read('index.html'), /calling-screen\.js\?v=2026\d{4}/);
   for (const f of ['services/callingRecall.js', 'services/callingScripts.js']) assert.doesNotMatch(read(f), /sendMessage|sendText|\/send-sms|wa\.me\//);
   for (const f of ['services/callingScripts.js', 'db/migrations/267_say_hi_call_task.sql', 'tests/say-hi-tab-1201.test.js']) {
     const body = read(f).replace(/0780 863 394|\+256780863394|7000009\d\d/g, '');

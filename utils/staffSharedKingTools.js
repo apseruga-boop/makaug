@@ -50,7 +50,7 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (m === 'POST' && (/^\/desk\/owed\/[0-9a-f-]{36}$/i.test(p) || /^\/desk\/owes\/([0-9a-f-]{36}|pay:MK[A-Za-z0-9]+)\/chase$/i.test(p) || p === '/desk/missed' || /^\/desk\/missed\/\d+\/dismiss$/.test(p) || /^\/desk\/missed\/wa\/[0-9a-f-]{36}\/call-back$/i.test(p))) return true;
   if (p === '/calling/bootstrap' && m === 'GET') return true;
   if (p === '/calling/sessions' && m === 'POST') return true;
-  if (/^\/calling\/sessions\/[^/]+\/(heartbeat|task|next|end|claim|inbound)$/.test(p) && m === 'POST') return true;
+  if (/^\/calling\/sessions\/[^/]+\/(heartbeat|task|next|end|claim|inbound|callback)$/.test(p) && m === 'POST') return true;
   if (/^\/calling\/attempts\/[^/]+\/contact$/.test(p) && m === 'GET') return true;
   if (/^\/calling\/attempts\/[^/]+\/(sms|video-request|seeker)$/.test(p) && m === 'POST') return true;
   if (['/calling/sms-proof/parse', '/calling/sms-proof'].includes(p) && m === 'POST') return true;
@@ -64,7 +64,7 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (/^\/calling\/attempts\/[^/]+\/payment$/.test(p) && m === 'GET') return true;
   if (['/calling/plan', '/calling/cash'].includes(p) && (m === 'GET' || m === 'POST')) return true;
   if (p === '/calling/numbers' && m === 'POST') return true;
-  if (['/calling/stats', '/calling/counts', '/calling/say-hi', '/calling/feed', '/calling/report', '/calling/summary', '/calling/whatsapp', '/calling/leads', '/calling/timeline'].includes(p) && m === 'GET') return true;
+  if (['/calling/stats', '/calling/counts', '/calling/say-hi', '/calling/callback/search', '/calling/callback/recent', '/calling/feed', '/calling/report', '/calling/summary', '/calling/whatsapp', '/calling/leads', '/calling/timeline'].includes(p) && m === 'GET') return true;
   // Read-only WhatsApp conversation view (no sending anywhere on the calling screen).
   if (/^\/calling\/whatsapp\/[^/]+$/.test(p) && m === 'GET') return true;
   // Free days are a billing decision, King's alone (4 Dec 2026).

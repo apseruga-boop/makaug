@@ -1983,6 +1983,7 @@ async function bootstrap({ userId = '', scope = '', isKing = false } = {}) {
     name_ask: callingNames.ASK,
     coach: scripts.COACH,
     say_hi: scripts.SAY_HI,
+    callback_text: scripts.CALLBACK_TEXT,
     scope: isKing ? 'king' : (scope || 'staff'),
     flag_labels: FLAG_LABELS
   };
