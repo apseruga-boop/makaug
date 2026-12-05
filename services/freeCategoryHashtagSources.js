@@ -26,6 +26,17 @@ const SHORT_STAY_HASHTAGS = Object.freeze([
   { tag: 'shortstayuganda', districts: ['Kampala', 'Wakiso', 'Entebbe', 'Jinja'] },
   { tag: 'entebbeairbnb', districts: ['Wakiso'] },
   { tag: 'jinjaairbnb', districts: ['Jinja'] },
+  // 5 Dec 2026: more tags that only short-stay posts use. Nothing long-term
+  // (no #apartmentsforrent, #furnishedapartment): those would send monthly
+  // rentals into the stay queue, which is what migration 272 undid. No #guesthouse
+  // tags either: they bring in guest houses for sale.
+  { tag: 'airbnbuganda', districts: ['Kampala', 'Wakiso', 'Entebbe', 'Jinja'] },
+  { tag: 'ugandaairbnb', districts: ['Kampala', 'Wakiso', 'Entebbe', 'Jinja'] },
+  { tag: 'airbnbentebbe', districts: ['Wakiso'] },
+  { tag: 'entebbeshortstay', districts: ['Wakiso'] },
+  { tag: 'kampalashortstay', districts: ['Kampala'] },
+  { tag: 'jinjashortstay', districts: ['Jinja'] },
+  { tag: 'pernightkampala', districts: ['Kampala'] },
 ]);
 
 const NIGHTLY_TEXT = /\b(?:per\s+night|nightly|a\s+night|per\s+day|daily\s+rate)\b|\/\s*night\b/i;

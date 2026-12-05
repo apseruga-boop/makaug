@@ -109,13 +109,14 @@
 
   var STAGE_LABELS = {
     submitted: 'New', staff_review: 'With a moderator', changes_requested: 'Changes asked',
-    king_review: 'With the King', approved: 'Live', rejected: 'Rejected', suspended: 'Suspended'
+    king_review: 'With the King', approved: 'Live', rejected: 'Rejected', suspended: 'Suspended',
+    needs_price: 'Needs price'
   };
 
   function stageChipsHtml(counts, active, which) {
     var order = which === 'king'
-      ? ['king_review', 'approved', 'suspended', 'rejected']
-      : ['submitted', 'staff_review', 'changes_requested', 'king_review', 'approved', 'rejected'];
+      ? ['king_review', 'approved', 'needs_price', 'suspended', 'rejected']
+      : ['submitted', 'staff_review', 'changes_requested', 'king_review', 'approved', 'needs_price', 'rejected'];
     return '<div class="st-desk-chips">' + order.map(function (stage) {
       return '<button type="button" class="st-desk-chip' + (stage === active ? ' is-on' : '') + '"'
         + ' data-st-desk-stage="' + stage + '" data-st-desk-which="' + which + '">'

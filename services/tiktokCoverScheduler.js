@@ -23,6 +23,7 @@ const { monitorEventLoopDelay } = require('perf_hooks');
 const logger = require('../config/logger');
 const { realHostedPhotoExistsSql } = require('../utils/realListingPhoto');
 const { saveTikTokCoverForListing } = require('./tiktokCoverService');
+const stayCovers = require('./shortStayCoverService');
 
 const MAX_ATTEMPTS = Math.max(1, parseInt(process.env.TIKTOK_COVER_MAX_ATTEMPTS || '3', 10) || 3);
 const BATCH_PER_TICK = Math.max(1, parseInt(process.env.TIKTOK_COVER_BATCH || '8', 10) || 8);
@@ -155,6 +156,60 @@ async function tickTikTokCovers(db, { eventLoopP95Ms, budgetMs = TICK_BUDGET_MS,
   }
 }
 
+// Short stays with no photo: same job, same limits, a smaller batch. A stay that
+// is already public gets its photo without a moderator doing anything.
+async function tickStayCovers(db, { eventLoopP95Ms, budgetMs = TICK_BUDGET_MS, batch = Math.max(1, Math.floor(BATCH_PER_TICK / 2)), deps = {} } = {}) {
+  if (running) return { skipped: 'busy' };
+  const busy = siteBusyReason(db, eventLoopP95Ms === undefined ? undefined : eventLoopP95Ms);
+  if (busy) return { skipped: 'busy_traffic', ...busy };
+  running = true;
+  const summary = { picked: 0, saved: 0, failed: 0, unavailable: 0, skipped: 0 };
+  const deadline = Date.now() + budgetMs;
+  try {
+    const found = await db.query(stayCovers.selectionQuery(), [batch]);
+    const rows = found.rows || [];
+    if (!rows.length) return { skipped: 'nothing_to_do' };
+    let publicSaved = 0;
+    for (const row of rows) {
+      if (Date.now() > deadline) break;
+      summary.picked += 1;
+      let result;
+      try {
+        result = await stayCovers.saveCoverForStay(db, row, deps);
+      } catch (error) {
+        result = { status: 'failed', error: String(error?.message || error).slice(0, 160) };
+      }
+      try {
+        await stayCovers.writeOutcome(db, row.id, result);
+      } catch (error) {
+        logger.warn('Stay cover outcome not recorded', { stayId: row.id, message: error.message });
+      }
+      if (result.status === 'saved') {
+        summary.saved += 1;
+        if (row.moderation_stage === 'approved') publicSaved += 1;
+      } else if (result.status === 'unavailable') summary.unavailable += 1;
+      else if (result.status === 'skipped') summary.skipped += 1;
+      else summary.failed += 1;
+      if (result.status !== 'saved') logger.info('Stay cover not saved', { stayId: row.id, status: result.status, error: result.error });
+      await new Promise((resolve) => setTimeout(resolve, deps.delayMs ?? DELAY_BETWEEN_MS));
+    }
+    if (publicSaved > 0) {
+      try {
+        require('./publicInventoryMetricsService').invalidatePublicInventoryMetricsCache('stay_cover_saved');
+      } catch (error) {
+        logger.warn('Public caches could not be cleared after stay covers', { message: error.message });
+      }
+    }
+    logger.info('Stay covers tick', summary);
+    return summary;
+  } catch (error) {
+    logger.warn('Stay cover tick failed', { message: String(error?.message || error).slice(0, 300) });
+    return { error: String(error?.message || error).slice(0, 300), ...summary };
+  } finally {
+    running = false;
+  }
+}
+
 function startTikTokCoverScheduler(db) {
   if (timer) return timer;
   if (String(process.env.TIKTOK_COVER_AUTO || '').trim().toLowerCase() === 'false') {
@@ -162,7 +217,9 @@ function startTikTokCoverScheduler(db) {
     return null;
   }
   startLoopMonitor();
-  const run = () => tickTikTokCovers(db).catch((error) => logger.warn('TikTok cover tick threw', { message: error.message }));
+  const run = () => tickTikTokCovers(db)
+    .then(() => tickStayCovers(db))
+    .catch((error) => logger.warn('TikTok cover tick threw', { message: error.message }));
   const first = setTimeout(() => {
     run();
     timer = setInterval(run, TICK_INTERVAL_MS);
@@ -174,4 +231,4 @@ function startTikTokCoverScheduler(db) {
   return timer;
 }
 
-module.exports = { startTikTokCoverScheduler, tickTikTokCovers, selectionQuery, MAX_ATTEMPTS };
+module.exports = { startTikTokCoverScheduler, tickTikTokCovers, tickStayCovers, selectionQuery, MAX_ATTEMPTS };

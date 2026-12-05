@@ -885,10 +885,18 @@ router.post('/staff/booking-requests/:reference/close', requireStaffAccess, asyn
 // Staff review queue
 // ---------------------------------------------------------------------------
 
+const NEEDS_PRICE_SQL = `(l.moderation_stage NOT IN ('rejected', 'suspended', 'draft')
+  AND l.reference <> 'ST-000001'
+  AND (COALESCE(l.base_nightly_ugx, 0) = 0 OR COALESCE(l.extra_fields->>'price_on_application', '') = 'true'))`;
+
 router.get('/staff/queue', requireStaffAccess, async (req, res) => {
   try {
     const requested = String(req.query.stage || req.query.status || '').trim();
-    const stage = Object.keys(STAGES).includes(requested) ? requested : 'submitted';
+    // 'needs_price' is a list, not a stage: every stay still waiting for or showing
+    // "price on request", so whoever checks the source posts can chase the price.
+    // It empties itself as prices are filled in.
+    const needsPrice = requested === 'needs_price';
+    const stage = needsPrice ? 'needs_price' : (Object.keys(STAGES).includes(requested) ? requested : 'submitted');
     const result = await db.query(
       `SELECT l.id, l.reference, l.slug, l.title, l.district, l.area, l.status,
               l.moderation_stage, l.king_facts_confirmed,
@@ -927,7 +935,9 @@ router.get('/staff/queue', requireStaffAccess, async (req, res) => {
          ORDER BY is_primary DESC, sort_order ASC
          LIMIT 1
        ) cover ON TRUE
-       WHERE l.moderation_stage = $1
+       WHERE (CASE WHEN $1 = 'needs_price'
+                   THEN ${NEEDS_PRICE_SQL}
+                   ELSE l.moderation_stage = $1 END)
           OR ($1 = 'submitted' AND l.reference = 'ST-000001')
        ORDER BY l.created_at DESC
        LIMIT 200`,
@@ -937,7 +947,9 @@ router.get('/staff/queue', requireStaffAccess, async (req, res) => {
     // So the queue screen can show both gates at once.
     const counts = await db.query(
       `SELECT moderation_stage, COUNT(*)::int AS total
-       FROM st_listing GROUP BY moderation_stage`
+       FROM st_listing GROUP BY moderation_stage
+       UNION ALL
+       SELECT 'needs_price', COUNT(*)::int FROM st_listing l WHERE ${NEEDS_PRICE_SQL}`
     );
 
     res.set('Cache-Control', 'no-store');
@@ -945,7 +957,7 @@ router.get('/staff/queue', requireStaffAccess, async (req, res) => {
       ok: true,
       marker: SHORT_TERM_MARKER,
       stage,
-      stage_label: STAGES[stage],
+      stage_label: needsPrice ? 'Needs a nightly price' : STAGES[stage],
       listings: result.rows.map((row) => {
         const sourceUrl = publicSourceUrl(row);
         const media = row.cover_url ? [{ url: row.cover_url }] : [];
