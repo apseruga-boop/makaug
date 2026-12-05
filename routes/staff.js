@@ -3364,6 +3364,13 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
     extraPatch.canonical_location_level = canonical.level;
     extraPatch.location_resolution_status = 'canonical_staff_edit';
     extraPatch.location_resolution_confidence = 1;
+    // Keep the approval-time confirmation in step with the place just saved,
+    // or the preview header can keep showing the old confirmed area (FF0F12
+    // still read Maya, Wakiso after Nakirebe was saved, 5 Dec 2026).
+    extraPatch.location_review_confirmed_canonical_location_id = canonical.key;
+    extraPatch.location_review_confirmed_canonical_location_level = canonical.level;
+    extraPatch.location_review_confirmed_area = canonical.name;
+    extraPatch.location_review_confirmed_district = canonical.district;
   } else if (locationFieldsTouched) {
     // A town with no specific place, and a cleared location, must not keep a
     // district node or a previous canonical id. Town lives in extra_fields.city.
@@ -3371,6 +3378,10 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
     extraPatch.canonical_location_level = null;
     extraPatch.location_resolution_status = 'unresolved';
     extraPatch.location_resolution_confidence = null;
+    extraPatch.location_review_confirmed_canonical_location_id = null;
+    extraPatch.location_review_confirmed_canonical_location_level = null;
+    extraPatch.location_review_confirmed_area = cleanText(patch.area) || null;
+    extraPatch.location_review_confirmed_district = cleanText(patch.district) || null;
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'amenities')) {
     values.push(JSON.stringify(cleanArray(patch.amenities)));
@@ -3736,11 +3747,36 @@ async function loadStaffPropertyPreview(propertyId) {
     },
     approved_by_name: await staffApprovedByName(property.approved_by),
     rejected_by_name: String(property.status || '').toLowerCase() === 'rejected' ? await staffApprovedByName(property.reviewed_by) : '',
+    display_location: staffPreviewDisplayLocation(property),
     editor_title: staffEditorTitle(property, extra),
     editor_description: staffEditorDescription(property, extra),
     video_caption_ocr: await staffPreviewOcr(property),
     events
   };
+}
+
+// The preview header must show the place staff just saved, not an older
+// confirmation or a caption-facts guess. location_review_confirmed_* stays at
+// the approval-time place (Maya, Wakiso on FF0F12) unless we refresh it on
+// save, so the header never reads those fields (5 Dec 2026).
+function staffPreviewDisplayLocation(property = {}) {
+  const extra = safeJsonObject(property.extra_fields, {});
+  const facts = safeJsonObject(extra.staff_review_public_listing_facts, {});
+  let canonicalArea = '';
+  let canonicalDistrict = '';
+  try {
+    const display = require('../utils/ugandaLocationRegistry').canonicalDisplayLocationForRow(property) || {};
+    canonicalArea = cleanText(display.area);
+    canonicalDistrict = cleanText(display.district);
+  } catch (_) { /* keep stored */ }
+  const area = firstNonEmpty(extra.neighborhood, canonicalArea, property.area, facts.area, facts.neighborhood);
+  const district = firstNonEmpty(canonicalDistrict, property.district, extra.district, facts.district);
+  const parts = [area, district].filter(Boolean);
+  const unique = [];
+  parts.forEach((part) => {
+    if (!unique.some((item) => item.toLowerCase() === part.toLowerCase())) unique.push(part);
+  });
+  return unique.join(', ');
 }
 
 function staffEditorCopy(property = {}, extra = {}) {
@@ -5148,6 +5184,7 @@ router.get('/properties/:id/preview', async (req, res, next) => {
       targetId: preview.id,
       metadata: { duplicate_count: preview.duplicate_review?.count || 0 }
     });
+    res.set('Cache-Control', 'no-store');
     return res.json({ ok: true, data: preview });
   } catch (error) {
     return next(error);
@@ -6588,4 +6625,4 @@ router._dashboardLane = { staffQuery, staffDashboardDbLane, STAFF_DASHBOARD_DB_C
 module.exports = router;
 // King → Agents → Manage → Edit reuses the staff live-edit save (routes/adminAgentManager.js).
 module.exports.updateStaffEditableListing = updateStaffEditableListing;
-module.exports._test = { staffBulkDuplicateMatch, buildApprovedDuplicateIndex, staffPossibleDuplicateOf, normalizeStaffListingPatch, staffEditorCopy, applyStaffCopyCleanupToPatch, applyStaffBulkRealPhotoGate, toIsoTimestampOrNull, isMissingPin, updateStaffEditableListing, persistStaffReviewSafeFields, loadStaffPropertyPreview, liveEditSnapshot, staffLocationWarnings, staffLocationSoftWarnings, staffWeakEvidenceDistricts, staffFastSourceSummary, stripRoadNamePhrases };
+module.exports._test = { staffPreviewDisplayLocation, staffBulkDuplicateMatch, buildApprovedDuplicateIndex, staffPossibleDuplicateOf, normalizeStaffListingPatch, staffEditorCopy, applyStaffCopyCleanupToPatch, applyStaffBulkRealPhotoGate, toIsoTimestampOrNull, isMissingPin, updateStaffEditableListing, persistStaffReviewSafeFields, loadStaffPropertyPreview, liveEditSnapshot, staffLocationWarnings, staffLocationSoftWarnings, staffWeakEvidenceDistricts, staffFastSourceSummary, stripRoadNamePhrases };

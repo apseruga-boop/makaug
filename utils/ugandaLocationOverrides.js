@@ -828,17 +828,15 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     lat: 0.3136, lng: 32.5811,
     source: 'makaug_verified_location_override'
   },
-  // 5 Dec 2026: Nakirebe, off Masaka Road beside Maya. FF0F12 went live as
-  // "Maya" with "Location needs checking" because Nakirebe was not in the
-  // catalog. Parent checked, not assumed: OpenStreetMap village node 9660234439
-  // "Nakirebe" (0.2559836, 32.4117345) sits in Mpigi District, and Mpigi
-  // District's own 2025/26-2029/30 development plan lists Nakirebe (market and
-  // access road) as one of its places. Maya itself is Wakiso (Nsangi), a few
-  // hundred metres east, so adverts say "near Maya (Wakiso)" while the
-  // boundary puts Nakirebe in Mpigi.
+  // 5 Dec 2026: Nakirebe, off Masaka Road beside Maya. OSM village node
+  // 9660234439 (0.2559836, 32.4117345) is in Mpigi District. Maya is Wakiso.
+  // Town is Mpigi Town (Masaka Road, just before Mpigi town centre). It is
+  // also listed under Nkozi in the staff dropdowns (subcounty), because that
+  // is the town Fisher files it under. The first ship put town: 'Mpigi', which
+  // is a different dropdown from 'Mpigi Town', so staff could not find it.
   {
-    name: 'Nakirebe', district: 'Mpigi', town: 'Mpigi', level: 'area',
-    aliases: ['Nakirebe', 'Nakirebe Mpigi', 'Mpigi Nakirebe', 'Nakirebe Maya', 'Maya Nakirebe', 'Nakirebe Masaka Road'],
+    name: 'Nakirebe', district: 'Mpigi', town: 'Mpigi Town', subcounty: 'Nkozi', level: 'area',
+    aliases: ['Nakirebe', 'Nakirebe Mpigi', 'Mpigi Nakirebe', 'Nakirebe Maya', 'Maya Nakirebe', 'Nakirebe Masaka Road', 'Nakirebe Nkozi'],
     lat: 0.2560, lng: 32.4117,
     source: 'makaug_verified_location_override'
   }
