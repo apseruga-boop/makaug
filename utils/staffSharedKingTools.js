@@ -48,6 +48,10 @@ function isStaffSharedKingTool(path, method = 'GET') {
   // Rejections & lessons (ops 3c part 2): read, and suggest a lesson. Only King approves (/king/lessons).
   if (p === '/desk/lessons' && (m === 'GET' || m === 'POST')) return true;
   if (m === 'POST' && (/^\/desk\/owed\/[0-9a-f-]{36}$/i.test(p) || /^\/desk\/owes\/([0-9a-f-]{36}|pay:MK[A-Za-z0-9]+)\/chase$/i.test(p) || p === '/desk/missed' || /^\/desk\/missed\/\d+\/dismiss$/.test(p) || /^\/desk\/missed\/wa\/[0-9a-f-]{36}\/call-back$/i.test(p))) return true;
+  // Record payments (5 Dec 2026): the day's MoMo payments, balance photo and transfer to the bank.
+  if (p === '/desk/payments' && m === 'GET') return true;
+  if (['/desk/payments/balance', '/desk/payments/transfer'].includes(p) && m === 'POST') return true;
+  if (/^\/desk\/payments\/photo\/\d{4}-\d{2}-\d{2}\/[a-z_]+\/(balance|transfer)$/.test(p) && m === 'GET') return true;
   if (p === '/calling/bootstrap' && m === 'GET') return true;
   if (p === '/calling/sessions' && m === 'POST') return true;
   if (/^\/calling\/sessions\/[^/]+\/(heartbeat|task|next|end|claim|inbound|callback)$/.test(p) && m === 'POST') return true;

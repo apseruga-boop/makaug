@@ -25,7 +25,7 @@
   // made of parts of the existing tabs; the chips at the top switch between the parts. Nothing is deleted:
   // every old tab is still reachable from a chip, and "Full calling desk" shows the old page whole.
   var NAV = [
-    ['King', [['k-overview', '👑', 'Overview'], ['k-owes', '💸', 'Owes us money', 'owes'], ['v:team', '👥', 'Team & calls'], ['v:staff', '🧾', 'Staff, pay & targets'], ['v:hub', '📣', 'Team hub', 'lessons_waiting'], ['v:money', '💳', 'Money in', 'momo_unmatched']]],
+    ['King', [['k-overview', '👑', 'Overview'], ['k-owes', '💸', 'Owes us money', 'owes'], ['v:team', '👥', 'Team & calls'], ['v:staff', '🧾', 'Staff, pay & targets'], ['v:hub', '📣', 'Team hub', 'lessons_waiting'], ['v:money', '💳', 'Money in', 'money_in']]],
     ['To review', [['review:found', '🌐', 'Found online to review', 'found_online'], ['review:agent', '🏠', 'Agent properties to review', 'agent_props'], ['review:stays', '🛏️', 'Short stays', 'short_stays'], ['k-removals', '🗑️', 'Removal requests', 'removal_requests'], ['agent-reports', '🚩', 'Agent reports']]],
     ['Agents & listings', [['v:agents', '👩‍💼', 'Agents & owners'], ['listings', '📋', 'All listings'], ['live', '⭐', 'Live & featured']]],
     ['Leads & calls', [['v:leads', '💬', 'Leads & WhatsApp'], ['v:lists', '📞', 'Calling lists']]],
@@ -37,7 +37,7 @@
     'v:team': [['Team', 'k-team', null], ['Calls today', 'performance', 'team']],
     'v:staff': [['Staff & pay', 'k-staff', null], ['Commission, targets & logins', 'performance', 'staff'], ['Staff logins (advanced)', 'staff', null]],
     'v:hub': [['Messages, rules & videos', 'k-hub', null], ['Rejections & lessons', 'k-lessons', null]],
-    'v:money': [['Payments & MoMo', 'k-payments', null], ['Owes us money', 'k-owes', null], ['Cash check & payment SMS proofs', 'performance', 'money'], ['Sales', 'revenue', null], ['Ad slots', 'revenue', 'ads']],
+    'v:money': [['Payments & MoMo', 'k-payments', null], ['Owes us money', 'k-owes', null], ['Cash check & payment SMS proofs', 'performance', 'money'], ['Sales', 'revenue', null], ['Ad slots', 'revenue', 'ads'], ['Daily reconciliation', 'k-payments', 'recon']],
     'v:agents': [['Agents', 'agents', null], ['Owners', 'public', null], ['Posted on website', 'posters', null], ['Find a person', 'accounts', null]],
     'v:leads': [['WhatsApp inbox', 'whatsapp', null], ['Lead desk & CRM', 'notifications', 'leads'], ['Find a person', 'accounts', null], ['Home seekers & consent', 'whatsapp', 'seekers']],
     'v:lists': [['Numbers & call-backs', 'performance', 'lists'], ['Outreach', 'outreach', null], ['Full calling desk', 'performance', null]],
@@ -77,6 +77,7 @@
     '.kd-need .t{flex:1;min-width:0}.kd-link{background:none;border:0;color:#15603f;font-weight:800;cursor:pointer;font-size:12px;text-decoration:underline}',
     '.kd-table{width:100%;border-collapse:collapse;font-size:13px}.kd-table th{text-align:left;font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.05em;padding:6px 4px;border-bottom:1px solid #e2e8f0}.kd-table td{padding:8px 4px;border-bottom:1px solid #f1f5f9;vertical-align:middle}',
     '.kd-bar{height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;min-width:70px}.kd-bar i{display:block;height:100%;background:#15603f}',
+    '.kd-rweek{display:grid;grid-template-columns:repeat(7,minmax(118px,1fr));gap:8px;overflow-x:auto;padding-bottom:4px}.kd-rt{display:grid;gap:3px;text-align:left;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px;font-size:12px;cursor:pointer;color:#0f172a}.kd-rt.on{border:2px solid #15603f}.kd-rt.bad{background:#fff7ed}.kd-grid3r{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}@media(max-width:1000px){.kd-grid3r{grid-template-columns:1fr}}.kd-in{border:1px solid #cbd5e1;border-radius:10px;padding:8px;font-size:13px}.kd-tag.grey{background:#e2e8f0;color:#334155}',
     '.kd-btn{border:0;border-radius:10px;padding:8px 12px;font-weight:800;font-size:13px;cursor:pointer;background:#15603f;color:#fff}.kd-btn.ghost{background:#f1f5f9;color:#0f172a}.kd-btn.red{background:#be123c}',
     '.kd-owes-person{border:1px solid #e2e8f0;border-radius:16px;background:#fff;margin:0 0 12px;overflow:hidden}',
     '.kd-owes-person summary{list-style:none;cursor:pointer;padding:14px;display:block}',
@@ -116,6 +117,8 @@
   function go(tab, idx) {
     closeDrawer();
     tab = String(tab || '');
+    // Needs-you items about the MoMo day close open Money in › Daily reconciliation.
+    if (tab === 'k-recon') { tab = 'v:money'; idx = VIEWS['v:money'].length - 1; }
     if (VIEWS[tab]) {
       var i = Math.max(0, Math.min(VIEWS[tab].length - 1, Number(idx) || 0)); var pt = VIEWS[tab][i];
       setPart(tab, i);
@@ -236,7 +239,8 @@
     clearInterval(S.timer); S.timer = null;
     // The sidebar's own one-minute refresh (mount) already keeps the Overview current: no second timer.
     if (tab === 'k-overview') { if (S.overview) drawOverview(S.overview); refreshCounts(Boolean(force)); }
-    if (tab === 'k-payments') { loadPayments(); S.timer = setInterval(function () { if (!document.hidden) loadPayments(true); }, 30000); }
+    if (tab === 'k-payments' && document.body.getAttribute('data-kd-part') === 'recon') loadRecon();
+    else if (tab === 'k-payments') { loadPayments(); S.timer = setInterval(function () { if (!document.hidden) loadPayments(true); }, 30000); }
     if (tab === 'k-owes') { loadOwesMoney(); S.timer = setInterval(function () { if (!document.hidden) loadOwesMoney(true); }, 60000); }
     if (tab === 'k-removals') loadRemovals();
     if (tab === 'posters' && typeof window.adminPosterRosterLoad === 'function') window.adminPosterRosterLoad();
@@ -292,7 +296,7 @@
     }).join('') || '<tr><td colspan="6" class="kd-muted">Nobody has called today yet.</td></tr>';
     el.innerHTML = '<div class="kd-page" data-kd-overview>'
       + '<div class="kd-row"><div><h1 class="kd-h1">' + esc(greet()) + ', ' + esc(who) + ' 👑</h1><p class="kd-sub">' + esc(new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Kampala' }).format(new Date())) + ' · everything the team did, and what needs you</p></div>'
-      + '<div class="kd-chips">' + (c.removal_requests ? '<button type="button" class="kd-chip red" data-kd-open="k-removals">' + c.removal_requests + ' removal request' + (c.removal_requests === 1 ? '' : 's') + '</button>' : '') + (c.momo_unmatched ? '<button type="button" class="kd-chip amber" data-kd-open="k-payments">' + c.momo_unmatched + ' MoMo text' + (c.momo_unmatched === 1 ? '' : 's') + ' to match</button>' : '') + (c.behind ? '<button type="button" class="kd-chip grey" data-kd-open="k-team">' + c.behind + ' behind target</button>' : '') + (c.targets_unset ? '<button type="button" class="kd-chip amber" data-kd-open="k-staff" data-kd-chip="targets">☀️ Set today\'s targets (' + c.targets_unset + ')</button>' : '') + '</div></div>'
+      + '<div class="kd-chips">' + (c.removal_requests ? '<button type="button" class="kd-chip red" data-kd-open="k-removals">' + c.removal_requests + ' removal request' + (c.removal_requests === 1 ? '' : 's') + '</button>' : '') + (c.momo_unmatched ? '<button type="button" class="kd-chip amber" data-kd-open="k-payments">' + c.momo_unmatched + ' MoMo text' + (c.momo_unmatched === 1 ? '' : 's') + ' to match</button>' : '') + (c.money_flags ? '<button type="button" class="kd-chip amber" data-kd-open="k-recon" data-kd-chip="money-flags">' + c.money_flags + ' MoMo day' + (c.money_flags === 1 ? '' : 's') + ' to check</button>' : '') + (c.behind ? '<button type="button" class="kd-chip grey" data-kd-open="k-team">' + c.behind + ' behind target</button>' : '') + (c.targets_unset ? '<button type="button" class="kd-chip amber" data-kd-open="k-staff" data-kd-chip="targets">☀️ Set today\'s targets (' + c.targets_unset + ')</button>' : '') + '</div></div>'
       + '<div class="kd-kpis">'
       + '<div class="kd-card kd-kpi" data-kd-kpi="money"><div class="l">Money in this month</div><div class="v">' + esc(ugx(o.money_month.ugx)) + '</div>' + trend(o.money_month.ugx, o.money_month.prev_ugx, 'last month so far').replace(/▲ ([\d,]+)/, function (m, n) { return '▲ ' + esc(ugx(Number(n.replace(/,/g, '')))); }).replace(/▼ ([\d,]+)/, function (m, n) { return '▼ ' + esc(ugx(Number(n.replace(/,/g, '')))); }) + '</div>'
       + '<div class="kd-card kd-kpi" data-kd-kpi="paid"><div class="l">Paid agents (closed)</div><div class="v">' + o.paid_agents_month.n + '</div>' + trend(o.paid_agents_month.n, o.paid_agents_month.prev, 'last month so far') + '</div>'
@@ -313,7 +317,7 @@
     var el = q('#king-payments'); if (!el) return;
     if (!silent) el.innerHTML = '<div class="kd-page"><p class="kd-muted">Loading payments…</p></div>';
     api('/king/payments?days=30').then(function (p) {
-      S.counts.momo_unmatched = p.unmatched; drawSide();
+      S.counts.momo_unmatched = p.unmatched; S.counts.money_in = Number(p.unmatched || 0) + Number(S.counts.money_flags || 0); drawSide();
       var fwd = p.forwarder_last_seen && (Date.now() - new Date(p.forwarder_last_seen).getTime()) < 48 * 3600000;
       var ent = (p.entries || []).map(function (e) { return '<tr data-kd-entry><td>' + esc(when(e.at)) + '</td><td><b>' + esc(ugxFull(e.amount_ugx)) + '</b></td><td>' + esc(e.who || '—') + ' <span class="kd-muted">' + esc(e.phone) + '</span></td><td>' + esc(String(e.method || '').replace(/_/g, ' ')) + '</td><td>' + (e.verified === 'verified' ? '<span class="kd-tag ok">verified</span>' : '<span class="kd-tag momo">' + esc(e.verified || 'unverified') + '</span>') + (e.from_sms ? ' <span class="kd-tag flag">from SMS</span>' : '') + '</td></tr>'; }).join('') || '<tr><td colspan="5" class="kd-muted">No payments recorded in the last 30 days.</td></tr>';
       var sms = (p.sms || []).map(function (s) { return '<tr data-kd-sms="' + (s.matched ? 'matched' : 'unmatched') + '"><td>' + esc(when(s.at)) + '</td><td><b>' + esc(ugxFull(s.amount_ugx)) + '</b></td><td>' + esc(s.from || '—') + '</td><td>' + (s.matched ? '<span class="kd-tag ok">✓ matched · marked paid</span>' : '<span class="kd-tag momo">needs matching</span> <button type="button" class="kd-link" data-kd-open="revenue">Match</button>') + '</td></tr>'; }).join('') || '<tr><td colspan="4" class="kd-muted">No MoMo texts in the last 30 days.</td></tr>';
@@ -327,6 +331,69 @@
         + '<p class="kd-muted" style="font-size:11px;margin-top:8px">Updated ' + esc(when(new Date())) + ' Kampala · last 30 days</p></div>';
       bindOpen(el);
     }, function (e) { if (!silent) el.innerHTML = '<div class="kd-page"><div class="kd-card" style="color:#be123c">' + esc(e.message) + '</div></div>'; });
+  }
+
+  // ------------------------------------------------------ daily reconciliation --
+  // Design B2 (Arthur, 5 Dec 2026). One MoMo account, one week: for each day what staff recorded,
+  // whether the balance photo matches, and whether the transfer reached the bank. Arthur ticks
+  // Arrived / Not arrived each morning after checking the Absa UGX account.
+  function loadRecon(day) {
+    var el = q('#king-payments'); if (!el) return;
+    if (day) S.reconDay = day;
+    if (!S.recon) el.innerHTML = '<div class="kd-page"><p class="kd-muted">Loading the daily check…</p></div>';
+    var qs = '?account=' + encodeURIComponent(S.reconAccount || '') + (S.reconEnd ? '&end=' + S.reconEnd : '') + (S.reconDay ? '&day=' + S.reconDay : '');
+    api('/king/money/recon' + qs).then(function (r) { S.recon = r; S.reconAccount = r.account.key; S.reconDay = r.day.day; drawRecon(); },
+      function (e) { el.innerHTML = '<div class="kd-page"><div class="kd-card" style="color:#be123c">' + esc(e.message) + '</div></div>'; });
+  }
+  function reconShift(d, k) { var x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); }
+  function reconDayLabel(d) { return new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }); }
+  function drawRecon() {
+    var el = q('#king-payments'); var r = S.recon; if (!el || !r) return;
+    var v = r.day; var chk = v.bank_check || {};
+    var bankTag = function (st) { return st === 'arrived' ? '<span class="kd-tag ok">✓ arrived</span>' : st === 'not_arrived' ? '<span class="kd-tag removal">✗ not arrived</span>' : st === 'waiting' ? '<span class="kd-tag momo">to check</span>' : '<span class="kd-muted">no transfer</span>'; };
+    var tiles = r.tiles.map(function (t) {
+      var bal = t.balance_ugx == null ? '<span class="kd-muted">no photo</span>' : t.mismatch ? '<span class="kd-down">⚠ off by ' + esc(ugxFull(Math.abs(t.difference_ugx))) + '</span>' : t.explained ? '<span class="kd-flat">explained</span>' : t.difference_ugx == null ? '<span class="kd-flat">first photo</span>' : '<span class="kd-up">✓ matches</span>';
+      return '<button type="button" class="kd-rt' + (t.day === v.day ? ' on' : '') + (t.mismatch || t.bank === 'not_arrived' ? ' bad' : '') + '" data-kd-rday="' + esc(t.day) + '"><b>' + esc(reconDayLabel(t.day)) + '</b><span>' + esc(ugx(t.recorded_ugx)) + ' · ' + t.payments + '</span><span>' + bal + '</span><span>' + bankTag(t.bank) + '</span>' + (t.not_recorded ? '<span class="kd-down">' + t.not_recorded + ' text' + (t.not_recorded === 1 ? '' : 's') + ' not recorded</span>' : '') + '</button>';
+    }).join('');
+    var smsRows = (v.sms || []).map(function (s) {
+      var st = { matched: '<span class="kd-tag ok">✓ recorded</span>', not_recorded: '<span class="kd-tag removal">not recorded by staff</span>', money_out: '<span class="kd-tag grey">money out</span>', unknown: '<span class="kd-tag grey">other text</span>' }[s.state] || '';
+      return '<tr data-kd-rsms="' + esc(s.state) + '"><td>' + esc(when(s.at)) + '</td><td><b>' + esc(ugxFull(s.amount_ugx)) + '</b></td><td>' + esc(s.from || '—') + '</td><td>' + st + '</td></tr>';
+    }).join('') || '<tr><td colspan="4" class="kd-muted">The forwarder phone sent no texts this day.</td></tr>';
+    var payRows = (v.payments || []).map(function (p) {
+      return '<tr data-kd-rpay><td>' + esc(when(p.at)) + '</td><td><b>' + esc(ugxFull(p.amount_ugx)) + '</b></td><td>' + esc(p.for_name || p.for_phone || '—') + ' <span class="kd-muted">' + esc(p.payer || '') + '</span></td><td>' + (p.image ? '<a class="kd-link" target="_blank" rel="noopener" href="' + esc(p.image) + '">SMS proof</a>' : '<span class="kd-tag momo">no proof</span>') + ' ' + (p.sms ? '<span class="kd-tag ok">✓ text</span>' : '') + ' <span class="kd-muted">' + esc(p.by || '') + '</span></td></tr>';
+    }).join('') || '<tr><td colspan="4" class="kd-muted">Staff recorded no payments this day.</td></tr>';
+    var diff = v.difference_ugx == null ? '—' : (v.difference_ugx > 0 ? '+' : v.difference_ugx < 0 ? '−' : '') + ugxFull(Math.abs(v.difference_ugx));
+    var t = v.transfer;
+    var accSel = (r.accounts || []).length > 1 ? '<select class="kd-in" data-kd-racct>' + r.accounts.map(function (a) { return '<option value="' + esc(a.key) + '"' + (a.key === r.account.key ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select>' : '';
+    el.innerHTML = '<div class="kd-page" data-kd-recon>'
+      + '<div class="kd-row"><div><h1 class="kd-h1">🧮 Daily reconciliation</h1><p class="kd-sub">' + esc(r.account.name) + ' → ' + esc(r.bank.name) + '. Texts from the forwarder phone, what staff recorded, and the balance photo, day by day.</p></div><div class="kd-row" style="gap:6px">' + accSel + '<button type="button" class="kd-btn ghost" data-kd-rweek="-7">‹ Week before</button><button type="button" class="kd-btn ghost" data-kd-rweek="7"' + (r.end >= (v.today || r.end) ? ' disabled' : '') + '>Next week ›</button></div></div>'
+      + '<div class="kd-rweek">' + tiles + '</div>'
+      + '<h2 style="font-size:17px;font-weight:900;margin:14px 0 8px">' + esc(reconDayLabel(v.day)) + '</h2>'
+      + '<div class="kd-grid3r">'
+      + '<div class="kd-card"><h3>1 · MoMo texts <span class="kd-muted" style="font-weight:600">(' + (v.sms_count || 0) + ')</span></h3><div class="kd-scroll"><table class="kd-table" data-kd-rsmslist><tr><th>When</th><th>Amount</th><th>From</th><th></th></tr>' + smsRows + '</table></div>' + (v.sms_count ? '' : '<p class="kd-muted" style="font-size:12px">If payments came in, the MoMo forwarder is not sending. Payments & MoMo shows its status.</p>') + '</div>'
+      + '<div class="kd-card"><h3>2 · Staff recorded <span class="kd-muted" style="font-weight:600">(' + (v.payments || []).length + ')</span></h3><div class="kd-scroll"><table class="kd-table" data-kd-rpaylist><tr><th>When</th><th>Amount</th><th>For</th><th></th></tr>' + payRows + '</table></div></div>'
+      + '<div class="kd-card" data-kd-rbal><h3>3 · Balance photo</h3><table class="kd-table"><tr><td>Opening</td><td><b>' + (v.opening_ugx == null ? '—' : esc(ugxFull(v.opening_ugx))) + '</b></td></tr><tr><td>+ recorded</td><td><b>' + esc(ugxFull(v.recorded_ugx)) + '</b></td></tr><tr><td>Should be</td><td><b>' + (v.expected_ugx == null ? '—' : esc(ugxFull(v.expected_ugx))) + '</b></td></tr><tr><td>Photo</td><td><b>' + (v.balance ? esc(ugxFull(v.balance.ugx)) : '—') + '</b>' + (v.balance && v.balance.read_ugx != null && v.balance.read_ugx !== v.balance.ugx ? ' <span class="kd-muted">(reader saw ' + esc(ugxFull(v.balance.read_ugx)) + ')</span>' : '') + '</td></tr><tr><td>Difference</td><td><b class="' + (v.mismatch ? 'kd-down' : 'kd-up') + '">' + esc(diff) + '</b></td></tr></table>'
+      + (v.balance && v.balance.photo ? '<p><a class="kd-link" target="_blank" rel="noopener" href="' + esc(v.balance.photo) + '">Open balance photo</a> <span class="kd-muted">' + esc(v.balance.by || '') + ' · ' + esc(when(v.balance.at)) + '</span></p>' : '<p class="kd-muted">No balance photo yet.</p>')
+      + (v.explained ? '<p class="kd-muted" style="font-size:12px">Explained by ' + esc(v.explained.by || '') + ': ' + esc(v.explained.note || '') + '</p>' : (v.mismatch ? '<div class="kd-row" style="gap:6px;flex-wrap:nowrap"><input class="kd-in" style="flex:1" data-kd-rnote placeholder="Why it is different (e.g. agent fee paid out)"><button type="button" class="kd-btn ghost" data-kd-rexplain>Explain</button></div>' : ''))
+      + '</div></div>'
+      + '<div class="kd-card" data-kd-rbank style="margin-top:12px"><h3>Transfer to ' + esc(r.bank.name) + '</h3>'
+      + (t ? '<p><b>' + esc(ugxFull(t.ugx)) + '</b> · ref <b>' + esc(t.ref) + '</b> <span class="kd-muted">' + esc(t.by || '') + ' · ' + esc(when(t.at)) + '</span>' + (t.photo ? ' · <a class="kd-link" target="_blank" rel="noopener" href="' + esc(t.photo) + '">receipt</a>' : '') + '</p>'
+        + '<div class="kd-row" style="gap:8px;justify-content:flex-start">' + bankTag(chk.status) + (chk.by ? ' <span class="kd-muted">' + esc(chk.by) + ' · ' + esc(when(chk.at)) + '</span>' : '') + '</div>'
+        + '<div class="kd-row" style="gap:6px;margin-top:8px;justify-content:flex-start"><input class="kd-in" style="flex:1;min-width:180px" data-kd-bnote placeholder="Note (optional)"><button type="button" class="kd-btn" data-kd-bank="arrived">✓ Arrived</button><button type="button" class="kd-btn red" data-kd-bank="not_arrived">✗ Not arrived</button></div>'
+        : '<p class="kd-muted">Staff have not logged a transfer for this day.</p>')
+      + '<div class="kd-msg" data-kd-rmsg style="font-size:13px;font-weight:700;margin-top:6px"></div></div></div>';
+    qa('[data-kd-rday]', el).forEach(function (b) { b.onclick = function () { loadRecon(b.getAttribute('data-kd-rday')); }; });
+    qa('[data-kd-rweek]', el).forEach(function (b) { b.onclick = function () { S.reconEnd = reconShift(r.end, Number(b.getAttribute('data-kd-rweek'))); S.reconDay = S.reconEnd; loadRecon(); }; });
+    var as = q('[data-kd-racct]', el); if (as) as.onchange = function () { S.reconAccount = as.value; loadRecon(); };
+    var say = function (m, ok) { var x = q('[data-kd-rmsg]', el); if (x) { x.textContent = m; x.style.color = ok ? '#166534' : '#be123c'; } };
+    qa('[data-kd-bank]', el).forEach(function (b) { b.onclick = function () {
+      var st = b.getAttribute('data-kd-bank'); var note = (q('[data-kd-bnote]', el) || {}).value || '';
+      api('/king/money/recon/bank', { method: 'POST', body: { day: v.day, account: r.account.key, status: st, note: note } }).then(function () { refreshCounts(true); loadRecon(); }, function (e) { say(e.message); });
+    }; });
+    var ex = q('[data-kd-rexplain]', el); if (ex) ex.onclick = function () {
+      var note = (q('[data-kd-rnote]', el) || {}).value || '';
+      api('/king/money/recon/explain', { method: 'POST', body: { day: v.day, account: r.account.key, note: note } }).then(function () { refreshCounts(true); loadRecon(); }, function (e) { say(e.message); });
+    };
   }
 
   // -------------------------------------------------------------- owes money --

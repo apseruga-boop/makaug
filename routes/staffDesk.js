@@ -27,6 +27,24 @@ function registerStaffDeskRoutes(router) {
       return next(error);
     }
   };
+  // Record payments (Arthur, 5 Dec 2026, design B2): the day's MoMo payments (recorded with SMS proof
+  // through /calling/sms-proof, King approves the claim as before), the balance photo and the transfer
+  // to Absa UGX. King ticks "money arrived" on the King desk, not here.
+  const dayClose = require('../services/momoDayClose');
+  const byOf = (req) => me(req).name || 'staff';
+  router.get('/desk/payments', wrap(async (req, res) => res.json({ ok: true, data: await dayClose.dayView({ day: req.query?.day, account: req.query?.account }) })));
+  router.post('/desk/payments/balance', wrap(async (req, res) => res.json({ ok: true, data: await dayClose.saveBalance({
+    day: req.body?.day, account: req.body?.account, by: byOf(req), king: isKing(req), imageDataUrl: req.body?.image, ocrText: req.body?.ocr_text, ocrConfidence: req.body?.ocr_confidence, balanceUgx: req.body?.balance_ugx
+  }) })));
+  router.post('/desk/payments/transfer', wrap(async (req, res) => res.json({ ok: true, data: await dayClose.saveTransfer({
+    day: req.body?.day, account: req.body?.account, by: byOf(req), king: isKing(req), amountUgx: req.body?.amount_ugx, reference: req.body?.reference, imageDataUrl: req.body?.image
+  }) })));
+  router.get('/desk/payments/photo/:day/:account/:kind', wrap(async (req, res) => {
+    const img = await dayClose.photoFor(req.params.day, req.params.account, req.params.kind === 'transfer' ? 'transfer' : 'balance');
+    res.set('Cache-Control', 'private, no-store');
+    if (img.redirect) return res.redirect(302, img.redirect);
+    res.type(img.type); return res.send(img.buffer);
+  }));
   router.get('/desk/home', wrap(async (req, res) => {
     const pk = personFor(req);
     if (!pk && isKing(req)) return res.json({ ok: true, data: { king_view: true, me: { first_name: 'King', name: 'King', scope: '', king: true, photo: '' }, profile_missing: [] } });

@@ -124,7 +124,7 @@ async function buildOverview({ now = new Date() } = {}) {
   // does not need.
   const callersP = rows(`SELECT profile_data->>'person_key' AS key, first_name AS name FROM users
       WHERE role = 'moderator' AND status = 'active' AND profile_data->>'staff_scope' = 'caller' AND COALESCE(profile_data->>'sandbox', 'false') <> 'true'`).catch(() => []);
-  const [behindList, lowList, owing, trackedFrom, targetsUnsetN, lessonsWaiting, reviewCounts] = await Promise.all([
+  const [behindList, lowList, owing, trackedFrom, targetsUnsetN, lessonsWaiting, reviewCounts, moneyFlags] = await Promise.all([
     Promise.all(worked.map(async (x) => {
       const pl = await planner.dayPlan(x.person_key, { now }).catch(() => null);
       const pc = pl ? planner.pace(pl, nowMin) : null;
@@ -137,13 +137,17 @@ async function buildOverview({ now = new Date() } = {}) {
     calling.trackingSince().catch(() => null),
     targetsUnset(r.today),
     require('./teamLearnings').waitingCount().catch(() => 0),
-    kingReview.counts().catch(() => ({}))
+    kingReview.counts().catch(() => ({})),
+    // Record payments: open balance mismatches and transfers that did not reach Absa (5 Dec 2026).
+    require('./momoDayClose').flagCount().catch(() => ({ mismatch: 0, not_arrived: 0, total: 0 }))
   ]);
   const behind = behindList.filter(Boolean);
   for (const { c, left } of lowList) {
     if (left && left.low) needs.push({ kind: 'low_list', person_key: c.key, text: `${c.name || c.key} has ${left.fresh} fresh numbers left (under ${left.threshold}). Upload the next list.`, open: 'k-staff' });
   }
   for (const o of (owing.items || []).filter((x) => x.remove_flag).slice(0, 10)) needs.push({ kind: 'remove', id: o.id, text: `Remove? ${o.name || 'Agent'} ${o.phone} unpaid ${o.unpaid_days} days`, open: 'k-removals' });
+  if (moneyFlags.mismatch) needs.push({ kind: 'momo', text: `${moneyFlags.mismatch} day${moneyFlags.mismatch === 1 ? '' : 's'} where the MoMo balance photo does not match the payments recorded`, open: 'k-recon' });
+  if (moneyFlags.not_arrived) needs.push({ kind: 'momo', text: `${moneyFlags.not_arrived} transfer${moneyFlags.not_arrived === 1 ? '' : 's'} to Absa marked not arrived`, open: 'k-recon' });
   for (const b of behind) needs.push({ kind: 'behind', person_key: b.person_key, text: `${b.name} is behind: ${b.done} calls, ${b.expected} expected by now (${b.short_by} short)`, open: 'k-team' });
   return {
     day: r.today,
@@ -155,7 +159,7 @@ async function buildOverview({ now = new Date() } = {}) {
     live_notes: { spoke: num(n.spoke), with_notes: num(n.with_notes), pct: n.spoke ? Math.round((100 * num(n.with_notes)) / num(n.spoke)) : null, flagged: num(n.flagged) },
     pipeline: { contacted: num(p.contacted), interested: num(p.interested), said_hi: num(p.said_hi), submitted: num(p.submitted), approved: num(p.approved), paid: num(p.paid_funnel), paid_all: num(paidNow[0]?.v), other_submitted: num(p.other_submitted), other_approved: num(p.other_approved), said_hi_not_interested: num(p.said_hi_not_interested) },
     needs_you: needs,
-    counts: { removal_requests: num(reqCount), momo_unmatched: unmatched.length, behind: behind.length, targets_unset: targetsUnsetN, lessons_waiting: lessonsWaiting, ...reviewCounts },
+    counts: { removal_requests: num(reqCount), momo_unmatched: unmatched.length, money_flags: moneyFlags.total, money_in: unmatched.length + moneyFlags.total, behind: behind.length, targets_unset: targetsUnsetN, lessons_waiting: lessonsWaiting, ...reviewCounts },
     staff_today: (perf.people || []).map((x) => {
       const spoke = num(x.connected); const noTxP = num((x.flags || {}).no_transcript);
       return { person_key: x.person_key, name: x.name, calls: num(x.calls), target_calls: num(x.targets?.calls_per_day), paid: num(x.closes), target_paid: num(x.targets?.closes_per_day), notes_pct: spoke ? Math.round((100 * (spoke - noTxP)) / spoke) : null, live: x.live || null,
