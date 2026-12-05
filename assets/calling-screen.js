@@ -350,6 +350,10 @@
     '.mkc-check-lg{display:inline-block;background:#fde68a;color:#78350f;font-size:11px;font-weight:800;border-radius:6px;padding:2px 6px;margin-left:6px}',
     '.mkc-obj{border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin:6px 0;font-size:13px}.mkc-obj b{display:block}.mkc-obj[data-mkc-teamtip]{border-color:#fde68a;background:#fffbeb}.mkc-teamtip{display:inline-block;font-size:11px;font-weight:900;color:#92400e;margin-bottom:2px}',
     '.mkc-feed div{font-size:13px;padding:6px 0;border-bottom:1px solid #f1f5f9}.mkc-feed .k{font-size:10px;font-weight:900;text-transform:uppercase;color:#64748b;margin-right:4px}',
+    '.mkc-cbbadge{background:#dc2626;color:#fff;border-radius:999px;padding:1px 7px;font-size:12px;margin-left:6px}',
+    '.mkc-cbrow{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:8px 0}.mkc-cbwho{flex:1;min-width:190px}',
+    '.mkc-cbbtn{font-size:18px;padding:14px 22px;min-width:132px;white-space:nowrap}@media(max-width:560px){.mkc-cbbtn{width:100%}}',
+    '.mkc-cbchip{border:0;cursor:pointer;font-family:inherit}.mkc-cbchip.on{background:#15603f;color:#fff}',
     '.mkc-nudge{background:#ecfdf5;color:#065f46;border-radius:10px;padding:8px 10px;font-weight:800;font-size:13px;margin-bottom:8px}',
     '.mkc-lb div{display:flex;justify-content:space-between;font-size:13px;padding:4px 0}.mkc-lb .me{font-weight:900;color:#047857}',
     '.mkc-work{display:flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:6px 14px 6px 6px;background:#7f1d1d;color:#fff;cursor:pointer;font:inherit}.mkc-work .knob{width:30px;height:30px;border-radius:50%;background:#fca5a5;box-shadow:0 0 0 3px rgba(255,255,255,.2)}.mkc-work.on{background:#047857}.mkc-work.on .knob{background:#6ee7b7}.mkc-work b{font-size:15px;letter-spacing:.04em}.mkc-work small{display:block;font-size:11px;opacity:.85}.mkc-downbar{grid-column:1/-1;background:#fee2e2;border:2px solid #fca5a5;color:#7f1d1d;border-radius:14px;padding:12px 14px;font-size:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}.mkc-tl{position:relative;height:22px;background:#f1f5f9;border-radius:6px;overflow:hidden;margin:4px 0}.mkc-tl i{position:absolute;top:0;bottom:0}.mkc-tl .work{background:#10b981}.mkc-tl .break{background:#f59e0b}.mkc-tl .down{background:#ef4444}.mkc-tl .login{background:#0f172a;width:2px!important}.mkc-pay{border:2px solid #e2e8f0;border-radius:14px;padding:8px 10px;margin:8px 0;font-size:14px}.mkc-tpl{border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin:8px 0;font-size:13px;line-height:1.45}',
@@ -814,6 +818,7 @@
       + '<div class="mkc-road"><div style="font-size:11px;color:#94a3b8">Road to 1000 · <b style="color:#fff">' + road.paying_now + '</b> paying</div><div class="bar"><i style="width:' + Math.max(1, Math.min(100, road.percent || 0)) + '%"></i></div></div>'
       + '<div class="sp"></div>'
       + '<button type="button" class="mkc-btn sm" style="background:#7c3aed;color:#fff" data-mkc-meet>🗓 Meeting</button>'
+      + '<button type="button" class="mkc-btn go mkc-cb" data-mkc-callback title="' + esc(cbT('hint')) + '">📞 ' + esc(cbT('title')) + cbBadge() + '</button>'
       + '<button type="button" class="mkc-btn mkc-in" data-mkc-in title="Someone rang the company phone and you answered in Phone Link">📲 Incoming call</button>'
       + '<button type="button" class="mkc-btn sm" style="background:#0ea5e9;color:#fff" data-mkc-live>🌐 Live site</button>'
       + '<button type="button" class="mkc-btn sm go" data-mkc-add>➕ Add number</button>'
@@ -826,6 +831,7 @@
     q('[data-mkc-lang-ui]', el).onchange = function (e) { setLang(e.target.value); };
     q('[data-mkc-add]', el).onclick = openAddNumber;
     q('[data-mkc-in]', el).onclick = openInbound;
+    q('[data-mkc-callback]', el).onclick = openCallBack;
     q('[data-mkc-meet]', el).onclick = function () { openTeamMeeting(); };
     checkMeeting(true);
     q('[data-mkc-live]', el).onclick = openLive;
@@ -849,6 +855,86 @@
     var t = (boot && boot.say_hi && boot.say_hi[kind]) || {};
     var l = S && S.lang && S.lang !== 'en' ? S.lang : siteLang();
     return t[l] || t.en || (kind === 'label' ? 'Ask to say Hi' : '');
+  }
+  // ---- Call back (Arthur, 5 Dec 2026): every word comes from boot.callback_text (9 languages, English fallback).
+  function cbT(k, vars) {
+    var all = (boot && boot.callback_text) || {};
+    var l = S && S.lang && S.lang !== 'en' ? S.lang : siteLang();
+    var t = (all[l] && all[l][k]) || (all.en && all.en[k]) || k;
+    return String(t).replace(/\{(\w+)\}/g, function (m, x) { return vars && vars[x] != null ? vars[x] : m; });
+  }
+  function cbOutcome(o) { if (!o) return ''; if (o === 'on_call') return cbT('on_call'); var t = cbT('o_' + o); return t === 'o_' + o ? String(o).replace(/_/g, ' ') : t; }
+  function cbErr(e) { var k = { dnc: 'err_dnc', busy: 'err_busy', wrapup: 'err_wrapup', practice: 'err_practice', not_found: 'err_not_found' }[e && e.code]; return k ? cbT(k) : ((e && e.message) || cbT('err_generic')); }
+  function cbBadge() { var n = S && S.cb ? S.cb.waiting_count : 0; return n ? '<span class="mkc-cbbadge" data-mkc-cbbadge title="' + esc(cbT('badge')) + '">' + n + '</span>' : '<span class="mkc-cbbadge" data-mkc-cbbadge style="display:none"></span>'; }
+  function loadWaiting() {
+    if (!S) return;
+    api('/callback/recent?person_key=' + encodeURIComponent(S.person)).then(function (d) {
+      if (!S) return; S.cb = d;
+      var b = q('[data-mkc-cbbadge]'); if (b) { b.textContent = d.waiting_count || ''; b.style.display = d.waiting_count ? '' : 'none'; b.title = cbT('badge'); }
+    }, function () {});
+  }
+  // One tap: put this person on the call screen (full number + Call now), whatever the queue says.
+  function cbCallBack(body, btn, errEl, close) {
+    if (!S) return;
+    if (S.phase === 'calling' || S.phase === 'wrapup') { errEl.innerHTML = '<div class="mkc-err">' + esc(cbT('err_wrapup')) + '</div>'; return; }
+    btn.disabled = true; errEl.innerHTML = '';
+    api('/sessions/' + S.id + '/callback', { method: 'POST', body: body }).then(function () {
+      if (close) close(); toast(cbT('on_screen')); next(); refreshSide(); loadWaiting();
+      var o = q('#mkc-overlay'); if (o) o.scrollTo(0, 0);
+    }, function (e) { btn.disabled = false; errEl.innerHTML = '<div class="mkc-err" data-cb-error>' + esc(cbErr(e)) + '</div>'; });
+  }
+  function cbRow(x, extraLine) {
+    var lc = x.last_call;
+    var pills = (x.said_hi_at ? '<span class="mkc-pill">💬 ' + esc(cbT('saidhi', { when: kDayTime(x.said_hi_at) })) + '</span> ' : '')
+      + (lc && lc.outcome ? '<span class="mkc-pill in">' + esc(cbOutcome(lc.outcome)) + '</span> ' : '')
+      + (!lc ? '<span class="mkc-pill flag">' + esc(cbT('never')) + '</span> ' : '')
+      + (x.why === 'dnc' ? '<span class="mkc-pill flag">⛔ ' + esc(cbT('dnc')) + '</span>' : '') + (x.why === 'busy' ? '<span class="mkc-pill flag">' + esc(cbT('busy')) + '</span>' : '');
+    var line = lc ? cbT('last_call', { when: kDayTime(lc.at), by: lc.by === S.person ? cbT('you') : personName(lc.by), outcome: cbOutcome(lc.outcome) }) : '';
+    return '<div class="mkc-tpl mkc-cbrow" data-cb-row><div class="mkc-cbwho"><div style="font-weight:900;font-size:17px">' + esc(x.name || '—') + ' <span class="mkc-muted" style="font-weight:700">' + esc(x.phone) + '</span></div>'
+      + '<div style="margin:4px 0">' + pills + '</div>' + (extraLine ? '<div class="mkc-muted" style="font-size:13px">' + extraLine + '</div>' : '') + (line ? '<div class="mkc-muted" style="font-size:13px">' + esc(line) + '</div>' : '') + '<div data-cb-err></div></div>'
+      + (x.can_call ? '<button type="button" class="mkc-btn go mkc-cbbtn" data-cb-call="' + esc(x.ref) + '">📞 ' + esc(cbT('btn')) + '</button>' : '') + '</div>';
+  }
+  function openCallBack() {
+    if (!S) return;
+    var filter = 'all';
+    var chips = function () { return [['all', 'f_all'], ['wa', 'f_wa'], ['called', 'f_called'], ['agents', 'f_agents']].map(function (f) { return '<button type="button" class="mkc-pill mkc-cbchip' + (filter === f[0] ? ' on' : '') + '" data-cb-f="' + f[0] + '">' + esc(cbT(f[1])) + '</button>'; }).join(' '); };
+    modal('<div class="mkc-row" style="justify-content:space-between"><h3 style="margin:0;font-weight:900">📞 ' + esc(cbT('title')) + '</h3><button class="mkc-btn sm" data-x>' + esc(cbT('close')) + '</button></div>'
+      + '<p class="mkc-muted" style="margin:6px 0">' + esc(cbT('hint')) + '</p>'
+      + '<input class="mkc-input" style="width:100%;box-sizing:border-box;font-size:22px;padding:12px" placeholder="' + esc(cbT('ph')) + '" data-cb-q autocomplete="off">'
+      + '<div class="mkc-row" style="margin:8px 0;gap:6px;flex-wrap:wrap" data-cb-chips>' + chips() + '</div>'
+      + '<div data-cb-results><div class="mkc-muted">' + esc(cbT('type_more')) + '</div></div>'
+      + '<div data-cb-lists></div>', function (m, close) {
+      q('[data-x]', m).onclick = close;
+      var inp = q('[data-cb-q]', m); var out = q('[data-cb-results]', m); var lists = q('[data-cb-lists]', m); var tmr; var seq = 0;
+      var bindCalls = function (root) {
+        qa('[data-cb-call]', root).forEach(function (b) {
+          b.onclick = function () { cbCallBack({ ref: b.getAttribute('data-cb-call') }, b, q('[data-cb-err]', b.closest('[data-cb-row]')), close); };
+        });
+      };
+      var run = function () {
+        var v = inp.value.trim(); var mine = ++seq; var digits = v.replace(/\D/g, '');
+        if (!(digits.length >= 3 || (!digits && v.length >= 2))) { out.innerHTML = '<div class="mkc-muted">' + esc(cbT('type_more')) + '</div>'; return; }
+        out.innerHTML = '<div class="mkc-muted">' + esc(cbT('searching')) + '</div>';
+        api('/callback/search?person_key=' + encodeURIComponent(S.person) + '&filter=' + filter + '&q=' + encodeURIComponent(v)).then(function (r) {
+          if (mine !== seq) return;
+          out.innerHTML = (r.results || []).map(function (x) { return cbRow(x); }).join('') || '<div class="mkc-muted">' + esc(cbT('none')) + '</div>';
+          if ((r.results || []).length) out.innerHTML += '<div class="mkc-muted" style="font-size:12px;margin:2px 0 10px">' + esc(cbT('same')) + '</div>';
+          bindCalls(out);
+        }, function (e) { if (mine === seq) out.innerHTML = '<div class="mkc-err">' + esc(cbErr(e)) + '</div>'; });
+      };
+      inp.oninput = function () { clearTimeout(tmr); tmr = setTimeout(run, 250); };
+      q('[data-cb-chips]', m).onclick = function (e) { var b = e.target.closest ? e.target.closest('[data-cb-f]') : null; if (!b) return; filter = b.getAttribute('data-cb-f'); this.innerHTML = chips(); run(); };
+      var drawLists = function (d) {
+        var inc = (d.incoming || []).map(function (x) { return cbRow(x, esc(kDayTime(x.at)) + ' · ' + esc(cbOutcome(x.outcome))); }).join('') || '<div class="mkc-muted" style="margin-bottom:6px" data-cb-noinc>' + esc(cbT('inc_none')) + '</div>';
+        var wa = (d.waiting || []).slice(0, 8).map(function (x) { return cbRow(x, '💬 ' + esc(cbT('wa_new', { when: kDayTime(x.at) }))); }).join('');
+        lists.innerHTML = '<h4 style="margin:14px 0 4px">📲 ' + esc(cbT('incoming')) + '</h4><div class="mkc-muted" style="font-size:12px;margin-bottom:4px">' + esc(cbT('inc_note')) + '</div>' + inc
+          + (wa ? '<h4 style="margin:14px 0 4px">💬 ' + esc(cbT('wa_head')) + '</h4>' + wa : '');
+        bindCalls(lists);
+      };
+      if (S.cb) drawLists(S.cb);
+      api('/callback/recent?person_key=' + encodeURIComponent(S.person)).then(function (d) { S.cb = d; drawLists(d); loadWaiting(); }, function () {});
+      setTimeout(function () { inp.focus(); }, 30);
+    });
   }
   function modeName(k, fallback) { return k === 'say_hi' ? sayHiText('label') : (MODE_LABEL[k] || fallback || k); }
   function taskLabel(k) { return k === 'housekeeping' ? 'Housekeeping' : modeName(k); }
@@ -945,7 +1031,7 @@
       if (S.loadT0) { S.lastGapMs = Date.now() - S.loadT0; S.loadT0 = null; }
     }, function (e) { if (S) { S.phase = isNetErr(e) ? 'offline_wait' : 'error'; S.error = e.message; if (S.phase === 'offline_wait') setNet(true); renderNum(); } });
   }
-  function loadCounts() { if (!S) return; api('/counts?person_key=' + encodeURIComponent(S.person)).then(function (c) { if (S) { S.counts = c; renderTop(); } }, function () {}); if (S.task === 'say_hi') loadSayHi(); }
+  function loadCounts() { if (!S) return; loadWaiting(); api('/counts?person_key=' + encodeURIComponent(S.person)).then(function (c) { if (S) { S.counts = c; renderTop(); } }, function () {}); if (S.task === 'say_hi') loadSayHi(); }
   // "Ask to say Hi" list: everyone in this tab, oldest yes first (names and the last 3 digits only).
   function loadSayHi() {
     if (!S) return;
@@ -2050,11 +2136,11 @@
       modal('<div class="mkc-row" style="justify-content:space-between"><h3 style="margin:0;font-weight:900">' + esc(t.name || t.phone) + ' <span class="mkc-muted">' + esc(t.phone) + '</span></h3><button class="mkc-btn sm" data-x>Close</button></div>'
         + '<p class="mkc-muted">Read only: nothing is sent from here. Reply from the company phone.</p><div style="max-height:45vh;overflow:auto;border:1px solid #e2e8f0;border-radius:12px;padding:8px" data-thread>' + msgs + '</div>'
         + '<h4 style="margin:12px 0 4px">Suggested replies (copy, then send from the phone)</h4>' + sug
-        + (S ? '<button type="button" class="mkc-btn go" data-callwa style="margin-top:8px">Call this person now</button>' : ''), function (m, close) {
+        + (S ? '<button type="button" class="mkc-btn go" data-callwa style="margin-top:8px">📞 ' + esc(cbT('btn')) + '</button><div data-callwa-err></div>' : ''), function (m, close) {
         q('[data-x]', m).onclick = close;
         var th = q('[data-thread]', m); th.scrollTop = th.scrollHeight;
         qa('[data-sug]', m).forEach(function (b) { b.onclick = function () { copy(t.suggestions[Number(b.getAttribute('data-sug'))]); }; });
-        var cw = q('[data-callwa]', m); if (cw) cw.onclick = function () { close(); claim('whatsapp', ref); };
+        var cw = q('[data-callwa]', m); if (cw) cw.onclick = function () { cbCallBack({ wa_ref: ref }, cw, q('[data-callwa-err]', m), close); };
       });
     }, function (e) { toast(e.message, 'bad'); });
   }
@@ -2245,7 +2331,9 @@
             var hist = (d.history || []).map(function (h) { return '<li><b>' + esc(kDayTime(h.at)) + '</b> · ' + esc(personName(h.by)) + ' · ' + esc(String(h.outcome || '').replace(/_/g, ' ')) + (h.note ? ' – ' + esc(h.note) : '') + (h.callback_at ? ' · call back ' + esc(kDayTime(h.callback_at)) : '') + '</li>'; }).join('');
             q('[data-e]', m).innerHTML = '<div class="mkc-tpl" style="background:#fef3c7;border-color:#fde68a;margin-top:8px"><b>We already have ' + esc(d.phone) + '</b> – ' + esc(d.duplicate_of) + '. Not added again.'
               + (d.owner ? '<div>Own number of ' + esc(personName(d.owner.person_key)) + ' since ' + esc(kDayTime(d.owner.added_at)) + '.</div>' : '')
-              + (hist ? '<div style="margin-top:4px"><b>History</b><ul style="margin:4px 0 0 18px;padding:0">' + hist + '</ul></div>' : '<div class="mkc-muted">Not called yet. It is already in a queue.</div>') + '</div>';
+              + (hist ? '<div style="margin-top:4px"><b>History</b><ul style="margin:4px 0 0 18px;padding:0">' + hist + '</ul></div>' : '<div class="mkc-muted">Not called yet. It is already in a queue.</div>')
+              + (d.ref && S ? '<div style="margin-top:8px"><button type="button" class="mkc-btn go mkc-cbbtn" data-cb-exists>📞 ' + esc(cbT('btn')) + '</button><div data-cb-exists-err></div></div>' : '') + '</div>';
+            var eb = q('[data-cb-exists]', m); if (eb) eb.onclick = function () { cbCallBack({ ref: d.ref }, eb, q('[data-cb-exists-err]', m), close); };
             return;
           }
           if (callNext && S && S.id) {
@@ -2341,16 +2429,33 @@
     if (S.phase === 'calling' || S.phase === 'wrapup') { toast('Finish the wrap-up for this call first.'); return; }
     modal('<div class="mkc-row" style="justify-content:space-between"><h3 style="margin:0;font-weight:900">📲 Incoming call</h3><button class="mkc-btn sm" data-x>Close</button></div>'
       + '<p class="mkc-muted">You answered in Phone Link. Type the number shown in Phone Link, or a name / last digits to pick someone you spoke to before. The timer and notes start when you press Start.</p>'
+      + '<div class="mkc-muted" style="font-weight:800;margin-top:6px">' + esc(cbT('recent_head')) + '</div><div class="mkc-row" style="flex-wrap:wrap;margin:4px 0 8px" data-in-recent></div>'
       + '<input class="mkc-input" style="width:100%;box-sizing:border-box;font-size:20px" inputmode="tel" placeholder="0772 123 456" data-in-phone>'
       + '<div class="mkc-row" style="margin-top:6px" data-in-picks></div>'
       + '<input class="mkc-input" style="width:100%;box-sizing:border-box;margin-top:6px" placeholder="Their name (if new)" data-in-name>'
       + '<div data-in-who style="margin-top:8px"></div><div data-in-err></div>'
       + '<button type="button" class="mkc-btn go" style="width:100%;margin-top:10px;font-size:18px" data-in-go>▶ Start incoming call</button>', function (m, close) {
     q('[data-x]', m).onclick = close;
-    var from = null;
+    var from = null; var fromRef = null;
+    var recentBox = q('[data-in-recent]', m);
+    var drawRecent = function (d) {
+      recentBox.innerHTML = (d.recent || []).map(function (x) { return '<button type="button" class="mkc-btn sm ghost" data-in-ref="' + esc(x.ref) + '">' + esc((x.name || '—') + ' ' + x.phone) + '</button>'; }).join('');
+      qa('[data-in-ref]', recentBox).forEach(function (b) {
+        b.onclick = function () {
+          var x = (d.recent || []).filter(function (y) { return y.ref === b.getAttribute('data-in-ref'); })[0] || {}; fromRef = x.ref; from = null;
+          qa('[data-in-ref]', recentBox).forEach(function (o) { o.classList.toggle('dark', o === b); });
+          var full = ((S.cb && (S.cb.incoming || []).concat(S.cb.waiting || [])) || []).filter(function (y) { return y.ref === x.ref; })[0];
+          q('[data-in-phone]', m).value = '';
+          q('[data-in-who]', m).innerHTML = '<div class="mkc-tpl" data-in-kind="known"><b>' + esc(x.name || '—') + ' ' + esc(x.phone) + '</b>' + (full && full.last_call ? '<div>' + esc(cbT('last_call', { when: kDayTime(full.last_call.at), by: full.last_call.by === S.person ? cbT('you') : personName(full.last_call.by), outcome: cbOutcome(full.last_call.outcome) })) + '</div>' : '') + '</div>';
+          var nm = q('[data-in-name]', m); if (x.name && !nm.value) nm.value = String(x.name).replace(/ \(agent\)$/, '');
+        };
+      });
+    };
+    if (S.cb && S.cb.recent) drawRecent(S.cb);
+    api('/callback/recent?person_key=' + encodeURIComponent(S.person)).then(function (d) { S.cb = d; drawRecent(d); }, function () {});
     var ph = q('[data-in-phone]', m); var who = q('[data-in-who]', m); var tmr;
     var look = function () {
-      var dg = ph.value.replace(/\D/g, ''); from = null;
+      var dg = ph.value.replace(/\D/g, ''); from = null; if (ph.value.trim()) fromRef = null;
       var pk = q('[data-in-picks]', m);
       if (dg.length < 9) {
         who.innerHTML = '';
@@ -2377,7 +2482,7 @@
     setTimeout(function () { ph.focus(); }, 30);
     q('[data-in-go]', m).onclick = function () {
       var err = q('[data-in-err]', m); err.innerHTML = '';
-      api('/sessions/' + S.id + '/inbound', { method: 'POST', body: { phone: from ? '' : ph.value, from_attempt: from, name: q('[data-in-name]', m).value } }).then(function (r) {
+      api('/sessions/' + S.id + '/inbound', { method: 'POST', body: { phone: from || fromRef ? '' : ph.value, from_attempt: from, ref: fromRef || undefined, name: q('[data-in-name]', m).value } }).then(function (r) {
         ev('inbound_start'); close(); if (r && r.blocked) toast('On the do-not-contact list: talk, but do not call back.'); next();
       }, function (e) { err.innerHTML = '<div class="mkc-err">' + esc(e.message) + '</div>'; });
     };

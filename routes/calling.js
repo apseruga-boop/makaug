@@ -3,6 +3,7 @@
 const calling = require('../services/callingScreen');
 const extras = require('../services/callingExtras');
 const day = require('../services/callingDay');
+const callBack = require('../services/callingCallBack');
 
 /**
  * Calling screen. Staff (Ronald, Harriet, anyone on the desk) use the session,
@@ -113,6 +114,8 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
 
   router.post('/calling/numbers', wrap(async (req, res) => {
     const out = await calling.submitNumber({ personKey: req.body?.person_key, name: req.body?.name, phone: req.body?.phone, note: req.body?.note, howKnown: req.body?.how_known, mode: req.body?.mode, addedBy: actorOf(req) });
+    // A number we already know: offer Call back (an opaque ref, never the number).
+    if (out.status === 'exists') { const k = require('../utils/ugPhone').phoneKey9(req.body?.phone); if (k) out.ref = callBack.encodeRef(k); }
     await audit(req, 'calling_number_added', { submission_id: out.id, status: out.status, person: req.body?.person_key });
     return res.status(201).json({ ok: true, data: out });
   }));
@@ -135,8 +138,18 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
 
   // Incoming call answered on the laptop: put it on screen as a live call.
   router.post('/calling/sessions/:id/inbound', wrap(async (req, res) => {
-    const r = await calling.startInbound(req.params.id, { phone: req.body?.phone, fromAttempt: req.body?.from_attempt, name: req.body?.name });
+    // A person picked from the recent-numbers list arrives as an opaque ref, never a number.
+    const picked = req.body?.ref ? callBack.decodeRef(req.body.ref) : '';
+    const r = await calling.startInbound(req.params.id, { phone: picked ? `0${picked}` : req.body?.phone, fromAttempt: picked ? '' : req.body?.from_attempt, name: req.body?.name });
     await audit(req, 'calling_inbound_started', { session_id: req.params.id, attempt_id: r.attempt_id });
+    return res.json({ ok: true, data: r });
+  }));
+  // Call back (5 Dec 2026): find anyone by name or last digits, one tap to put them on the call screen.
+  router.get('/calling/callback/search', wrap(async (req, res) => res.json({ ok: true, data: await callBack.searchPeople(req.query?.q, { personKey: req.query?.person_key, filter: req.query?.filter }) })));
+  router.get('/calling/callback/recent', wrap(async (req, res) => res.json({ ok: true, data: await callBack.recent(req.query?.person_key) })));
+  router.post('/calling/sessions/:id/callback', wrap(async (req, res) => {
+    const r = await callBack.callBack(req.params.id, { ref: req.body?.ref, waRef: req.body?.wa_ref });
+    await audit(req, 'calling_call_back', { session_id: req.params.id, attempt_id: r.attempt_id, phone: r.tail });
     return res.json({ ok: true, data: r });
   }));
   // SMS from the company SIM (sms: link) and the agent-video unlock.
