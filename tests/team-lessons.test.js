@@ -149,7 +149,9 @@ test('pages: staff "Rejections & lessons" for every login; King Team hub has a R
   const kd = read('assets/king-desk.js');
   assert.match(kd, /'v:hub': \[\['Messages, rules & videos', 'k-hub', null\], \['Rejections & lessons', 'k-lessons', null\]\]/);
   assert.match(kd, /\['v:hub', '📣', 'Team hub', 'lessons_waiting'\]/);
-  assert.match(read('services/kingDesk.js'), /lessons_waiting: await require\('\.\/teamLearnings'\)\.waitingCount\(\)\.catch\(\(\) => 0\)/);
+  // 5 Dec 2026: read alongside the Overview's other counts instead of after them.
+  assert.match(read('services/kingDesk.js'), /require\('\.\/teamLearnings'\)\.waitingCount\(\)\.catch\(\(\) => 0\)/);
+  assert.match(read('services/kingDesk.js'), /lessons_waiting: lessonsWaiting/);
   const idx = read('index.html');
   assert.match(idx, /id="king-lessons" data-admin-tab-panel="k-lessons"/);
   assert.match(idx, /team-lessons\.js\?v=20261121-tl1/);

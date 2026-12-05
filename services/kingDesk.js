@@ -13,6 +13,7 @@ const rules = require('./callingRules');
 const removals = require('./agentRemovalRequestService');
 const planner = require('./callingPlanner');
 const kingReview = require('./kingReview');
+const logger = require('../config/logger');
 
 const TZ_OFFSET_H = 3; // Kampala, no DST
 async function rows(sql, params = []) { try { return (await db.query(sql, params)).rows || []; } catch (_) { return []; } }
@@ -62,7 +63,7 @@ async function targetsUnset(day) {
   return Number((r.rows[0] || {}).n || 0);
 }
 
-async function overview({ now = new Date() } = {}) {
+async function buildOverview({ now = new Date() } = {}) {
   const r = ranges(now);
   const [moneyNow, moneyPrev, paidNow, paidPrev, callRows, notesRow, pipe, unmatched, noTx, perf, openReq, reqCount] = await Promise.all([
     rows(`SELECT COALESCE(SUM(amount_ugx),0)::bigint AS v FROM revenue_entries WHERE direction='in' AND voided_at IS NULL AND paid_at >= $1 AND paid_at < $2`, [startOf(r.monthStart), startOf(r.tomorrow)]),
@@ -116,24 +117,34 @@ async function overview({ now = new Date() } = {}) {
   // Behind (Arthur, 21 Nov 2026): anyone who worked today and is under 70% of the calls their day plan expects by now.
   const nowMin = planner.kampalaMinutes(now);
   const worked = (perf.people || []).filter((x) => x.work && x.work.open_ms > 0);
-  const behind = [];
-  for (const x of worked) {
-    const pl = await planner.dayPlan(x.person_key, { now }).catch(() => null);
-    const pc = pl ? planner.pace(pl, nowMin) : null;
-    if (pc && pc.behind) behind.push({ person_key: x.person_key, name: x.name, ...pc });
-  }
-  // Low list (Arthur, 22 Nov 2026): a caller with fewer than 100 fresh numbers left.
-  const callers = await rows(`SELECT profile_data->>'person_key' AS key, first_name AS name FROM users
+  // Everything below used to run one after another (5 Dec 2026, "the overview is slow"): each staff
+  // member's day plan, then each caller's fresh-number count, then who owes, then four small counts.
+  // They do not depend on each other, so they now start together. The database still serves them
+  // through the same small staff pool (DB_POOL_MAX is not raised); nothing waits on anything it
+  // does not need.
+  const callersP = rows(`SELECT profile_data->>'person_key' AS key, first_name AS name FROM users
       WHERE role = 'moderator' AND status = 'active' AND profile_data->>'staff_scope' = 'caller' AND COALESCE(profile_data->>'sandbox', 'false') <> 'true'`).catch(() => []);
-  for (const c of callers.filter((x) => x.key)) {
-    const left = await calling.freshLeft(c.key, { now }).catch(() => null);
+  const [behindList, lowList, owing, trackedFrom, targetsUnsetN, lessonsWaiting, reviewCounts] = await Promise.all([
+    Promise.all(worked.map(async (x) => {
+      const pl = await planner.dayPlan(x.person_key, { now }).catch(() => null);
+      const pc = pl ? planner.pace(pl, nowMin) : null;
+      return pc && pc.behind ? { person_key: x.person_key, name: x.name, ...pc } : null;
+    })),
+    // Low list (Arthur, 22 Nov 2026): a caller with fewer than 100 fresh numbers left.
+    callersP.then((callers) => Promise.all(callers.filter((x) => x.key).map(async (c) => ({ c, left: await freshLeftCached(c.key, now) })))),
+    // Unpaid 30+ days: King decides. Flag only, nothing is removed automatically.
+    require('./staffPipeline').owes('').catch(() => ({ items: [] })),
+    calling.trackingSince().catch(() => null),
+    targetsUnset(r.today),
+    require('./teamLearnings').waitingCount().catch(() => 0),
+    kingReview.counts().catch(() => ({}))
+  ]);
+  const behind = behindList.filter(Boolean);
+  for (const { c, left } of lowList) {
     if (left && left.low) needs.push({ kind: 'low_list', person_key: c.key, text: `${c.name || c.key} has ${left.fresh} fresh numbers left (under ${left.threshold}). Upload the next list.`, open: 'k-staff' });
   }
-  // Unpaid 30+ days: King decides. Flag only, nothing is removed automatically.
-  const owing = await require('./staffPipeline').owes('').catch(() => ({ items: [] }));
   for (const o of (owing.items || []).filter((x) => x.remove_flag).slice(0, 10)) needs.push({ kind: 'remove', id: o.id, text: `Remove? ${o.name || 'Agent'} ${o.phone} unpaid ${o.unpaid_days} days`, open: 'k-removals' });
   for (const b of behind) needs.push({ kind: 'behind', person_key: b.person_key, text: `${b.name} is behind: ${b.done} calls, ${b.expected} expected by now (${b.short_by} short)`, open: 'k-team' });
-  const trackedFrom = await calling.trackingSince().catch(() => null);
   return {
     day: r.today,
     tracking_since: trackedFrom,
@@ -144,7 +155,7 @@ async function overview({ now = new Date() } = {}) {
     live_notes: { spoke: num(n.spoke), with_notes: num(n.with_notes), pct: n.spoke ? Math.round((100 * num(n.with_notes)) / num(n.spoke)) : null, flagged: num(n.flagged) },
     pipeline: { contacted: num(p.contacted), interested: num(p.interested), said_hi: num(p.said_hi), submitted: num(p.submitted), approved: num(p.approved), paid: num(p.paid_funnel), paid_all: num(paidNow[0]?.v), other_submitted: num(p.other_submitted), other_approved: num(p.other_approved), said_hi_not_interested: num(p.said_hi_not_interested) },
     needs_you: needs,
-    counts: { removal_requests: num(reqCount), momo_unmatched: unmatched.length, behind: behind.length, targets_unset: await targetsUnset(r.today), lessons_waiting: await require('./teamLearnings').waitingCount().catch(() => 0), ...(await kingReview.counts().catch(() => ({}))) },
+    counts: { removal_requests: num(reqCount), momo_unmatched: unmatched.length, behind: behind.length, targets_unset: targetsUnsetN, lessons_waiting: lessonsWaiting, ...reviewCounts },
     staff_today: (perf.people || []).map((x) => {
       const spoke = num(x.connected); const noTxP = num((x.flags || {}).no_transcript);
       return { person_key: x.person_key, name: x.name, calls: num(x.calls), target_calls: num(x.targets?.calls_per_day), paid: num(x.closes), target_paid: num(x.targets?.closes_per_day), notes_pct: spoke ? Math.round((100 * (spoke - noTxP)) / spoke) : null, live: x.live || null,
@@ -152,6 +163,40 @@ async function overview({ now = new Date() } = {}) {
     })
   };
 }
+
+// A caller's fresh-number count is the slowest part of the Overview (it walks their whole queue),
+// and it only feeds the "under 100 numbers left" warning. Five minutes old is fresh enough.
+const FRESH_LEFT_TTL_MS = 5 * 60000;
+const freshLeftMemo = new Map();
+async function freshLeftCached(key, now = new Date()) {
+  const hit = freshLeftMemo.get(key);
+  if (hit && Date.now() - hit.at < FRESH_LEFT_TTL_MS) return hit.value;
+  const value = await calling.freshLeft(key, { now }).catch(() => null);
+  if (value) freshLeftMemo.set(key, { at: Date.now(), value });
+  return value;
+}
+
+// The Overview is read by the sidebar every minute and by the page itself: one build serves every
+// request for 20 seconds, and two requests that arrive together share one build instead of two.
+// King's Refresh button asks for a fresh one (?fresh=1). A test that passes `now` always builds.
+const OVERVIEW_TTL_MS = 20000;
+let overviewMemo = null; // { at, value }
+let overviewInFlight = null;
+async function overview({ now, fresh = false } = {}) {
+  if (now) return buildOverview({ now });
+  if (!fresh && overviewMemo && Date.now() - overviewMemo.at < OVERVIEW_TTL_MS) return overviewMemo.value;
+  if (overviewInFlight) return overviewInFlight;
+  const t0 = Date.now();
+  overviewInFlight = buildOverview({ now: new Date() })
+    .then((value) => {
+      overviewMemo = { at: Date.now(), value };
+      logger.info('king_overview_built', { ms: Date.now() - t0 });
+      return value;
+    })
+    .finally(() => { overviewInFlight = null; });
+  return overviewInFlight;
+}
+function resetOverviewCache() { overviewMemo = null; overviewInFlight = null; freshLeftMemo.clear(); }
 
 async function payments({ days = 30, now = new Date() } = {}) {
   const r = ranges(now);
@@ -181,4 +226,4 @@ async function payments({ days = 30, now = new Date() } = {}) {
   };
 }
 
-module.exports = { overview, payments, ranges, weekSeries, pctChange, mask, maskText, kampalaParts };
+module.exports = { overview, buildOverview, resetOverviewCache, freshLeftCached, payments, ranges, weekSeries, pctChange, mask, maskText, kampalaParts };

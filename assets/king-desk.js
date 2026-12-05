@@ -150,8 +150,9 @@
     bar.style.display = '';
     bar.innerHTML = '<div class="kd-vt">' + esc(LABEL[S.view]) + '</div><div class="kd-vchips">' + VIEWS[S.view].map(function (pt, i) {
       return '<button type="button" class="kd-vc' + (i === S.part ? ' on' : '') + '" data-kd-part-go="' + i + '">' + esc(pt[0]) + '</button>';
-    }).join('') + '</div>';
+    }).join('') + (S.view === 'v:settings' ? '<button type="button" class="kd-vc" data-kd-account title="Opens your account page">My password &amp; contact details ↗</button>' : '') + '</div>';
     qa('[data-kd-part-go]', bar).forEach(function (b) { b.onclick = function () { go(S.view, Number(b.getAttribute('data-kd-part-go'))); }; });
+    var ac = q('[data-kd-account]', bar); if (ac) ac.onclick = function () { if (typeof window.showPage === 'function') window.showPage('account'); };
   }
   window.kingDeskGo = go;
   // The sidebar starts below whatever is pinned at the top (the site header), or below
@@ -181,7 +182,7 @@
           return '<button type="button" class="kd-i' + (itemOn(i[0], tab) ? ' on' : '') + '" data-kd-go="' + i[0] + '"><span>' + i[1] + '</span><span>' + esc(i[2]) + '</span>' + (n ? '<span class="kd-b" data-kd-badge="' + i[3] + '">' + n + '</span>' : '') + '</button>';
         }).join('');
       }).join('')
-      + '<div class="kd-foot"><button type="button" class="kd-i" data-kd-staff-desk><span>🧭</span><span>Open staff desk</span></button><button type="button" class="kd-i" data-kd-refresh><span>🔄</span><span>Refresh</span></button><button type="button" class="kd-i" data-kd-account><span>⚙️</span><span>Account settings</span></button></div>';
+      + '<div class="kd-foot"><button type="button" class="kd-i" data-kd-staff-desk><span>🧭</span><span>Open staff desk</span></button><button type="button" class="kd-i" data-kd-refresh><span>🔄</span><span>Refresh</span></button><button type="button" class="kd-i" data-kd-settings><span>⚙️</span><span>Settings</span></button></div>';
   }
   function drawSide() {
     var side = q('#kd-side'); if (!side) return;
@@ -189,7 +190,9 @@
     qa('[data-kd-go]', side).forEach(function (b) { b.onclick = function () { go(b.getAttribute('data-kd-go')); }; });
     var sd = q('[data-kd-staff-desk]', side); if (sd) sd.onclick = function () { closeDrawer(); window.location.href = '/staff-dashboard#sd=owes'; };
     var rf = q('[data-kd-refresh]', side); if (rf) rf.onclick = function () { closeDrawer(); if (typeof window.renderAdminDashboard === 'function') window.renderAdminDashboard(); onTab(currentTab(), true); };
-    var ac = q('[data-kd-account]', side); if (ac) ac.onclick = function () { closeDrawer(); if (typeof window.showPage === 'function') window.showPage('account'); };
+    // Settings opens inside King desk (5 Dec 2026): it used to open the site's account page, which left
+    // the desk. That page is still there, from a clearly marked chip on Settings.
+    var st = q('[data-kd-settings]', side); if (st) st.onclick = function () { closeDrawer(); go('v:settings'); };
     var top = q('#kd-top-title'); if (top) top.textContent = (S.view ? LABEL[S.view] : currentTab() === 'review' ? LABEL['review:' + (S.reviewKind || 'found')] : LABEL[currentTab()]) || 'King';
   }
   function openDrawer() { document.body.classList.add('kd-drawer'); }
@@ -213,21 +216,26 @@
     // King lands on Overview, unless a link asked for a tab.
     if (!/[?&#](tab|section)=/.test(location.search + location.hash) && (t === 'review' || !t)) go('k-overview'); else onTab(t);
   }
-  function refreshCounts() {
-    return api('/king/overview').then(function (o) {
+  // The Overview draws as soon as its numbers arrive; the owes badge follows on its own
+  // (5 Dec 2026: the page used to wait for both, one after the other).
+  function refreshCounts(fresh) {
+    var badges = api('/desk/badges').then(function (b) { return b; }, function () { return null; });
+    return api('/king/overview' + (fresh ? '?fresh=1' : '')).then(function (o) {
+      var owes = S.counts && S.counts.owes;
       S.counts = o.counts || {};
+      if (owes != null) S.counts.owes = owes;
       if (window.kingReview) window.kingReview.counts(S.counts);
       S.overview = o;
-      return api('/desk/badges').then(function (b) { if (b && b.owes != null) S.counts.owes = b.owes; }, function () {}).then(function () {
-        drawSide(); if (currentTab() === 'k-overview') drawOverview(o);
-      });
+      drawSide(); if (currentTab() === 'k-overview') drawOverview(o);
+      return badges.then(function (b) { if (b && b.owes != null) { S.counts.owes = b.owes; drawSide(); } });
     }, function () { drawSide(); });
   }
   function onTab(tab, force) {
     syncView(tab);
     drawSide(); drawViewbar();
     clearInterval(S.timer); S.timer = null;
-    if (tab === 'k-overview') { if (S.overview && !force) drawOverview(S.overview); refreshCounts(); S.timer = setInterval(function () { if (!document.hidden) refreshCounts(); }, 60000); }
+    // The sidebar's own one-minute refresh (mount) already keeps the Overview current: no second timer.
+    if (tab === 'k-overview') { if (S.overview) drawOverview(S.overview); refreshCounts(Boolean(force)); }
     if (tab === 'k-payments') { loadPayments(); S.timer = setInterval(function () { if (!document.hidden) loadPayments(true); }, 30000); }
     if (tab === 'k-owes') { loadOwesMoney(); S.timer = setInterval(function () { if (!document.hidden) loadOwesMoney(true); }, 60000); }
     if (tab === 'k-removals') loadRemovals();
