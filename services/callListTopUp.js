@@ -3,7 +3,8 @@
 /**
  * Daily call-list top-up (Arthur, 1 Dec 2026 05:50 UK).
  *
- * Weekdays from 06:00 Kampala, a caller's screen is topped up to 100 uncalled
+ * Weekdays from 06:00 Kampala, every active caller's screen is topped up to
+ * their own daily call target (call_targets) of uncalled
  * numbers (today's list plus anything left from earlier days), in this order:
  *   1. "today" rows from the private setting (only on the day they are for),
  *   2. their uncalled reserve (accepted rows held at list_day 2099-01-01),
@@ -156,35 +157,68 @@ async function pullReserve(pk, day, limit) {
 }
 
 let running = false;
-let doneDay = '';
+const doneToday = new Set();
 
-/** One run. Safe to call any time; only acts on weekdays from 06:00 Kampala. */
-async function topUp({ now = new Date(), plan = parsePrivate() } = {}) {
+/** Every active caller with a daily call target: [{ pk, target }]. Practice logins are left out. */
+async function activeCallers() {
+  const r = await db.query(
+    `SELECT cs.person_key AS pk, t.calls_per_day AS target
+       FROM commission_staff cs
+       JOIN users u ON u.id = cs.user_id
+       JOIN LATERAL (SELECT calls_per_day FROM call_targets ct WHERE ct.person_key = cs.person_key
+                      AND ct.effective_from <= (NOW() AT TIME ZONE 'Africa/Kampala')::date
+                      ORDER BY ct.effective_from DESC LIMIT 1) t ON TRUE
+      WHERE cs.active IS TRUE AND u.status = 'active'
+        AND u.profile_data->>'staff_scope' = 'caller'
+        AND COALESCE(u.profile_data->>'sandbox', 'false') <> 'true'
+        AND t.calls_per_day > 0
+      ORDER BY cs.person_key`
+  );
+  return (r.rows || []).map((x) => ({ pk: String(x.pk), target: Math.min(500, Number(x.target) || 0) })).filter((x) => x.pk && x.target > 0);
+}
+
+/** One caller's top-up to their own daily target. Private rows (today / ledger) only go to the private list's own person_key. */
+async function topUpOne(pk, target, day, plan) {
+  const out = { day, person_key: pk, target, today_private: 0, reserve: 0, ledger: 0 };
+  const own = plan.person_key === pk;
+  let c = await dayCount(pk, day);
+  if (own && plan.today && plan.today.day === day) {
+    out.today_private = await insertRows(pk, day, plan.today.rows, plan.today.rows.length, c.last);
+    c = await dayCount(pk, day);
+  }
+  if (c.n < target) {
+    out.reserve = await pullReserve(pk, day, target - c.n);
+    c = await dayCount(pk, day);
+  }
+  if (own && c.n < target) {
+    out.ledger = await insertRows(pk, day, plan.ledger, target - c.n, c.last);
+    c = await dayCount(pk, day);
+  }
+  out.count = c.n;
+  return out;
+}
+
+/** One run for every active caller. Safe to call any time; only acts on weekdays from 06:00 Kampala. */
+async function topUp({ now = new Date(), plan = parsePrivate(), callers = null } = {}) {
   const k = kampalaNow(now);
-  const pk = plan.person_key || 'ronald';
   if (k.dow === 0 || k.dow === 6 || k.min < RUN_FROM_MIN) return { skipped: 'not_time', day: k.day };
-  if (doneDay === `${pk}:${k.day}`) return { skipped: 'done_today', day: k.day };
   if (running) return { skipped: 'running', day: k.day };
   running = true;
   try {
-    const out = { day: k.day, person_key: pk, today_private: 0, reserve: 0, ledger: 0 };
-    let c = await dayCount(pk, k.day);
-    if (plan.today && plan.today.day === k.day) {
-      out.today_private = await insertRows(pk, k.day, plan.today.rows, plan.today.rows.length, c.last);
-      c = await dayCount(pk, k.day);
+    const list = (callers || await activeCallers()).filter((x) => !doneToday.has(`${x.pk}:${k.day}`));
+    if (!list.length) return { skipped: 'done_today', day: k.day, runs: [] };
+    const runs = [];
+    for (const x of list) {
+      try {
+        const out = await topUpOne(x.pk, x.target, k.day, plan);
+        doneToday.add(`${x.pk}:${k.day}`);
+        runs.push(out);
+        if (out.today_private || out.reserve || out.ledger) logger.info('Call list topped up', out);
+      } catch (e) {
+        logger.warn('Call list top-up failed for one caller', { person_key: x.pk, message: e.message });
+      }
     }
-    if (c.n < TARGET) {
-      out.reserve = await pullReserve(pk, k.day, TARGET - c.n);
-      c = await dayCount(pk, k.day);
-    }
-    if (c.n < TARGET) {
-      out.ledger = await insertRows(pk, k.day, plan.ledger, TARGET - c.n, c.last);
-      c = await dayCount(pk, k.day);
-    }
-    out.count = c.n;
-    doneDay = `${pk}:${k.day}`;
-    if (out.today_private || out.reserve || out.ledger) logger.info('Call list topped up', out);
-    return out;
+    return { day: k.day, runs };
   } finally {
     running = false;
   }
@@ -199,6 +233,6 @@ function startCallListTopUp() {
   timer.unref?.();
 }
 
-function _resetForTests() { doneDay = ''; running = false; }
+function _resetForTests() { doneToday.clear(); running = false; }
 
-module.exports = { _resetForTests, TARGET, RESERVE_DAY, parsePrivate, ugKey, kampalaNow, topUp, startCallListTopUp, _blockedKeys: blockedKeys };
+module.exports = { _resetForTests, activeCallers, topUpOne, TARGET, RESERVE_DAY, parsePrivate, ugKey, kampalaNow, topUp, startCallListTopUp, _blockedKeys: blockedKeys };

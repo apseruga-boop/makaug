@@ -476,10 +476,59 @@
   function showErr(host, msg) { var el = q('[data-mkc-carderr]', host) || host; el.innerHTML = '<div class="mkc-err">' + esc(msg) + '</div>'; }
 
   // ------------------------------------------------------------ session --
+
+  // ---- mic check: once per caller on this laptop, remembered across reloads (8 Dec 2026)
+  var MIC_KEY = 'makaug_calling_mic_';
+  function micState(p) { try { var m = JSON.parse(localStorage.getItem(MIC_KEY + p) || 'null'); return (m && m.state) || ''; } catch (e) { return ''; } }
+  function micSet(p, state) {
+    if (!p || micState(p) === state) return;
+    try { localStorage.setItem(MIC_KEY + p, JSON.stringify({ state: state, at: new Date().toISOString() })); } catch (e) { /* private mode */ }
+    ev('mic_state', state);
+  }
+  // "laptop mic:ok" on call_sessions.device: where the mic stands for this session.
+  function deviceTag(p) { return (isPhone() ? 'phone' : 'laptop') + ' mic:' + (txSupported() ? (micState(p) || 'unknown') : 'na'); }
+  function micApply(p) {
+    var st = micState(p);
+    if (st === 'denied' || st === 'skipped') { CHK.notes = 'failed'; CHK.why = T(st === 'denied' ? 'mic_denied_why' : 'mic_skipped_why'); }
+  }
+  function micEnsure(person, done) {
+    var md = navigator.mediaDevices;
+    if (!txSupported() || !md || !md.getUserMedia) { done(); return; }
+    var ask = navigator.permissions && navigator.permissions.query ? navigator.permissions.query({ name: 'microphone' }).then(function (r) { return r.state; }, function () { return ''; }) : Promise.resolve('');
+    ask.then(function (ps) {
+      if (ps === 'granted') micSet(person, 'ok');
+      else if (ps === 'denied') micSet(person, 'denied');
+      else if (micState(person)) { /* answered before: never ask again on a call */ }
+      else { micModal(person, done); return; }
+      micApply(person); done();
+    });
+  }
+  function micModal(person, done) {
+    var m = document.createElement('div'); m.className = 'mkc-modal'; m.style.zIndex = '2147483000';
+    m.innerHTML = '<div><h3 style="margin:0 0 6px;font-weight:900">🎙 ' + esc(T('mic_title')) + '</h3><p style="margin:0 0 10px">' + esc(T('mic_body')) + '</p><div data-mic-msg class="mkc-muted" style="margin:0 0 8px"></div>'
+      + '<div class="mkc-row" style="justify-content:flex-end;gap:8px"><button type="button" class="mkc-btn" data-mic-skip>' + esc(T('mic_skip')) + '</button><button type="button" class="mkc-btn go" data-mic-allow>' + esc(T('mic_allow')) + '</button></div></div>';
+    document.body.appendChild(m);
+    var fin = function (state) { micSet(person, state); micApply(person); m.remove(); done(); };
+    q('[data-mic-skip]', m).onclick = function () { fin('skipped'); };
+    q('[data-mic-allow]', m).onclick = function () {
+      var btn = this; btn.disabled = true;
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        q('[data-mic-msg]', m).textContent = '✅ ' + T('mic_ok'); setTimeout(function () { fin('ok'); }, 900);
+      }, function () {
+        q('[data-mic-msg]', m).textContent = '⚠️ ' + T('mic_denied_msg'); btn.style.display = 'none';
+        var s = q('[data-mic-skip]', m); s.textContent = 'OK'; s.onclick = function () { fin('denied'); };
+      });
+    };
+  }
   function startSession(person, task) {
     var root = document.documentElement;
     if (root.requestFullscreen && !document.fullscreenElement) root.requestFullscreen().catch(function () { /* optional */ });
-    api('/sessions', { method: 'POST', body: { person_key: person, task_key: task, device: isPhone() ? 'phone' : 'laptop' } }).then(function (d) {
+    // First time for this caller on this laptop: one clear mic check, then it is remembered (8 Dec 2026).
+    micEnsure(person, function () { openSession(person, task); });
+  }
+  function openSession(person, task) {
+    api('/sessions', { method: 'POST', body: { person_key: person, task_key: task, device: deviceTag(person) } }).then(function (d) {
       S = {
         id: d.session_id, person: d.person_key, task: d.task_key, started: Date.now(), last: Date.now(),
         totals: { open_ms: 0, focus_ms: 0, away_ms: 0, break_ms: 0, oncall_hidden_ms: 0 },
@@ -631,7 +680,7 @@
     var busy = S.phase === 'calling' || S.phase === 'wrapup';
     if (busy || (S.resumedAt && Date.now() - S.resumedAt < 60000)) { toast('This screen was closed after a long gap. Start calling again.', 'bad'); teardown(); return; }
     S.resumedAt = Date.now();
-    api('/sessions', { method: 'POST', body: { person_key: S.person, task_key: S.task, device: isPhone() ? 'phone' : 'laptop' } }).then(function (d) {
+    api('/sessions', { method: 'POST', body: { person_key: S.person, task_key: S.task, device: deviceTag(S.person) } }).then(function (d) {
       if (!S) return;
       S.id = d.session_id; S.task = d.task_key; ev('resume', 'after gap');
       toast(T('resumed')); next(); refreshSide();
@@ -1256,6 +1305,7 @@
         if (TX) TX.stopped = true;
         S.tx = 'error'; S.txErr = code === 'not-allowed' || code === 'service-not-allowed' ? 'Microphone blocked: click the 🎤 in the address bar and allow it.' : code === 'network' ? 'Chrome’s speech service did not answer, so live notes stopped.' : 'Live notes stopped (' + code + ').';
         ev('notes_error', code || '');
+        if (S && (code === 'not-allowed' || code === 'service-not-allowed')) micSet(S.person, 'denied');
         if (code === 'audio-capture') linkDown('audio lost during a call');
         else if (code === 'network' || code === 'not-allowed' || code === 'service-not-allowed') { CHK.notes = 'failed'; CHK.why = S.txErr; } // type the note for this call; the next call doesn't retry
         else CHK.notes = 'none';
@@ -1292,7 +1342,9 @@
     return navigator.mediaDevices.enumerateDevices().then(function (l) { return l.filter(function (d) { return d.kind === 'audioinput' || d.kind === 'audiooutput'; }); }).catch(function () { return []; });
   }
   function checkFail(why, code) {
-    CHK.running = false; CHK.notes = 'failed'; CHK.why = why; ev('notes_check_failed', code || why.slice(0, 60)); beat(); renderNum();
+    CHK.running = false; CHK.notes = 'failed'; CHK.why = why; ev('notes_check_failed', code || why.slice(0, 60));
+    if (S && /not-?allowed|service-not-allowed/i.test(String(code || ''))) micSet(S.person, 'denied');
+    beat(); renderNum();
   }
   function runCheck() {
     if (CHK.running) return;
@@ -1313,6 +1365,7 @@
           if (!ok) { checkFail(why, code); return; }
           var wasDown = CHK.link === 'down';
           CHK.running = false; CHK.notes = 'ok'; CHK.at = new Date().toISOString(); CHK.watch = watch; CHK.bt = bt.length ? (bt[0].label || 'Bluetooth device') : ''; CHK.link = 'up'; CHK.why = '';
+          if (S) micSet(S.person, 'ok');
           ev('notes_check_passed', (micLabel || 'mic') + (CHK.bt ? ' · phone link: ' + CHK.bt : ' · no Bluetooth device seen'));
           if (wasDown) ev('link_back', CHK.bt || micLabel || '');
           beat(); startLinkWatch(); renderNum();
@@ -1646,7 +1699,9 @@
     if (o.key !== 'no_answer') {
       var mustType = noteMustBeTyped(o);
       f += '<div class="f wide' + (mustType ? ' mkc-note-must' : '') + '" data-mkc-notebox><label>' + (mustType ? '📝 What did they say? <small>(a few words: live notes are off)</small>' : 'Note') + '</label>'
-        + '<textarea class="mkc-input" rows="' + (mustType ? 3 : 2) + '" data-mkc-note placeholder="e.g. Has 3 rentals in Ntinda, will say Hi tonight">' + esc(w.note) + '</textarea></div>';
+        + '<textarea class="mkc-input" rows="' + (mustType ? 3 : 2) + '" data-mkc-note placeholder="e.g. Has 3 rentals in Ntinda, will say Hi tonight">' + esc(w.note) + '</textarea>'
+        + (mustType ? '<div class="mkc-chips" data-mkc-presets><span class="mkc-muted" style="font-size:12px">' + esc(T('preset_label')) + '</span>' + presetNotes(o).map(function (t, i) { return '<button type="button" class="mkc-chip" data-mkc-preset="' + i + '">' + esc(t) + '</button>'; }).join('') + '</div>' : '')
+        + '</div>';
     }
     if (defaultNext(task, o) || w.next) {
       var nx = NEXT_CHIPS[task.key] || NEXT_CHIPS.new_agents;
@@ -1698,11 +1753,22 @@
     var hb = q('[data-mkc-hello]', el); if (hb) hb.onclick = function () { saveWrapInputs(el); w.checklist.asked_hello = !w.checklist.asked_hello; w.checklist.wa_hi = w.checklist.asked_hello; renderWrap(task, a); };
     var sb = q('[data-mkc-save]', el); if (sb) sb.onclick = function () { saveWrap(task, a); };
     var nt = q('[data-mkc-note]', el); if (nt) nt.oninput = function () { w.autoNote = false; w.typed = true; };
+    qa('[data-mkc-preset]', el).forEach(function (b) {
+      b.onclick = function () {
+        var ta = q('[data-mkc-note]', el); if (!ta) return;
+        var o2 = task.outcomes.filter(function (x) { return x.key === w.outcome; })[0];
+        var t = presetNotes(o2)[+b.getAttribute('data-mkc-preset')] || '';
+        ta.value = ta.value.trim() && !w.autoNote ? ta.value.trim().replace(/[.\s]+$/, '') + '. ' + t : t;
+        w.note = ta.value; w.autoNote = false; w.typed = true; ta.focus();
+      };
+    });
     var snmIn = q('[data-mkc-shownname]', el); var snmHint = q('[data-mkc-namehint]', el);
     if (snmIn && snmHint) snmIn.oninput = function () { w.shownName = snmIn.value; snmHint.innerHTML = nameHint(snmIn.value); };
   }
   // No transcript means the typed note is the only record of the call (Arthur, 23 Nov 2026).
   function hasTranscript() { return Boolean(TX && TX.text && TX.text.replace(/\s+/g, '').length >= 3); }
+  // The 3 preset notes shown when live notes are off: tap one, add detail if you like.
+  function presetNotes(o) { return (NOTE_CHIPS[o && o.key] || NOTE_CHIPS._).slice(0, 3); }
   function noteMustBeTyped(o) { return Boolean(o && o.spoke && !hasTranscript()); }
   function noteIsShort(note) { var t = String(note || '').trim(); return t.split(/\s+/).filter(function (x) { return /[A-Za-z\u00C0-\u024F]{2,}/.test(x); }).length < 2 || t.replace(/[^A-Za-z\u00C0-\u024F]/g, '').length < 6; }
   function saveWrap(task, a) {
@@ -2311,7 +2377,7 @@
       S.plan = r; renderDash();
       if (auto && r.plan.saved && r.plan.caller_initials) return;
       var sign = !r.plan.caller_initials;
-      modal(planHtml(r, !r.plan.agreed_by) + (sign ? '<h4 style="margin:12px 0 4px">Type your initials to agree the plan</h4><input class="mkc-input" data-pl-ini maxlength="4" style="width:90px;text-transform:uppercase" placeholder="RO">' : '')
+      modal(planHtml(r, !r.plan.agreed_by) + (sign ? '<h4 style="margin:12px 0 4px">Type your initials to agree the plan</h4><input class="mkc-input" data-pl-ini maxlength="4" style="width:90px;text-transform:uppercase" placeholder="AB">' : '')
         + '<div data-pl-err></div><div class="mkc-row" style="margin-top:12px;justify-content:flex-end"><button type="button" class="mkc-btn" data-x>' + (sign ? 'Later' : 'Close') + '</button>' + (sign || !r.plan.agreed_by ? '<button type="button" class="mkc-btn go" data-pl-save>' + (sign ? 'Agree and start' : 'Save plan') + '</button>' : '') + '</div>', function (m, close) {
         q('[data-x]', m).onclick = close;
         var sv = q('[data-pl-save]', m); if (sv) sv.onclick = function () {
@@ -3288,7 +3354,7 @@
         + '<div class="mkc-tpl"><b>Next action</b><div>' + esc(it.next_action) + (it.due ? ' · by ' + esc(it.due) : '') + '</div>' + (it.decision ? '<div class="mkc-muted">Decision: ' + esc(it.decision) + '</div>' : '') + '</div>'
         + ((it.history || []).length ? '<details><summary class="mkc-muted">Earlier decisions (' + it.history.length + ')</summary>' + it.history.map(function (h) { return '<div class="mkc-muted" style="font-size:12px">' + esc(kDayTime(h.at)) + ' · ' + esc(h.by) + ': ' + esc([h.decision, h.next_action && ('next: ' + h.next_action), h.due && ('by ' + h.due), h.archived && ('archived: ' + h.archived)].filter(Boolean).join(' · ')) + '</div>'; }).join('') + '</details>' : '')
         + '<h4 style="margin-top:12px">Decision / action point</h4><textarea class="mkc-ta" data-m-dec placeholder="What did we decide?"></textarea>'
-        + '<div class="mkc-row" style="margin-top:6px"><input class="mkc-input" data-m-act placeholder="Next action, e.g. Ronald calls to collect payment" style="flex:1;min-width:200px"><input class="mkc-input" type="date" data-m-due value="' + esc(it.due && !it.overdue ? it.due : '') + '"><select class="mkc-select" data-m-owner><option value="">Owner</option>' + owners + '</select></div>'
+        + '<div class="mkc-row" style="margin-top:6px"><input class="mkc-input" data-m-act placeholder="Next action, e.g. Call to collect payment" style="flex:1;min-width:200px"><input class="mkc-input" type="date" data-m-due value="' + esc(it.due && !it.overdue ? it.due : '') + '"><select class="mkc-select" data-m-owner><option value="">Owner</option>' + owners + '</select></div>'
         + '<div data-m-err></div>'
         + '<div class="mkc-row" style="margin-top:10px;justify-content:space-between"><div class="mkc-row"><button class="mkc-btn" data-m-prev>‹ Back</button><button class="mkc-btn ghost" data-m-tree>History tree</button><button class="mkc-btn ghost" data-m-arch>Close out (archive)…</button></div>'
         + '<div class="mkc-row"><button class="mkc-btn" data-m-next>Skip ›</button><button class="mkc-btn go" data-m-save>Save and next ›</button></div></div></div>'
