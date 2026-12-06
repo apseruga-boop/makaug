@@ -556,6 +556,11 @@ function registerAgentManagerRoutes(router, deps) {
                   CASE WHEN p.status = 'rejected' THEN NULLIF(btrim(p.extra_fields->>'rejection_reason'), '') END) AS moderation_reason,
                 event.created_at AS moderation_at, COALESCE(event.status_to, p.status) AS moderation_status,
                 p.rejected_at, p.reviewed_at, p.moderation_stage,
+                (SELECT COALESCE(json_agg(json_build_object('id', i.id, 'url', i.url, 'is_primary', i.is_primary, 'sort_order', i.sort_order)
+                          ORDER BY i.is_primary DESC, i.sort_order ASC, i.created_at ASC, i.id ASC), '[]'::json)
+                   FROM property_images i
+                  WHERE i.property_id = p.id
+                    AND COALESCE(i.slot_key, '') NOT IN ('source_evidence_original', 'quarantined_source_evidence')) AS images,
                 (SELECT MAX(e.created_at) FROM property_moderation_events e
                   WHERE e.property_id = p.id AND e.status_to IN ('hidden', 'sold', 'archived', 'deleted')) AS taken_down_at
            FROM properties p
@@ -1050,6 +1055,37 @@ function registerAgentManagerRoutes(router, deps) {
       if (error.status) {
         return res.status(error.status).json({ ok: false, error: error.message, details: error.details || undefined, saved_fields: error.saved_fields || undefined });
       }
+      return next(error);
+    }
+  });
+
+  // King → Agents → Manage → Edit → "Improve with AI": a draft description
+  // from the listing's fields (and any unsaved edits in the form). Nothing is
+  // saved here; staff review the draft in the textarea and press Save.
+  router.post('/agent-manager/listings/:propertyId/improve-description', async (req, res, next) => {
+    try {
+      if (!UUID_RE.test(String(req.params.propertyId))) return badId(res, 'listing');
+      const body = coerceBody(req.body) || {};
+      const row = (await db.query(
+        `SELECT id, agent_id, title, description, price, price_period, listing_type, property_type, transaction_type,
+                area, district, extra_fields->>'city' AS city, bedrooms, bathrooms, land_size_value, land_size_unit
+           FROM properties WHERE id = $1`,
+        [req.params.propertyId]
+      )).rows[0];
+      if (!row) return res.status(404).json({ ok: false, error: 'Listing not found' });
+      const listing = { ...row };
+      LISTING_EDIT_FIELDS.forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(body, key) && body[key] !== undefined) listing[key] = body[key];
+      });
+      const { improveListingDescription } = require('../services/listingDescriptionAi');
+      const draft = await improveListingDescription(listing);
+      const actor = await actorOf(req);
+      await writeAudit('admin_agent_listing_description_ai_draft', {
+        agent_id: row.agent_id, property_id: row.id, by: actor.label, model: draft.model, saved: false
+      }, actor.id);
+      return res.json({ ok: true, data: { id: row.id, description: draft.description, model: draft.model } });
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ ok: false, error: error.message });
       return next(error);
     }
   });

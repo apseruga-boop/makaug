@@ -19099,7 +19099,12 @@ function adminAgentManagerListingEditForm(l = {}) {
   const select = (name, label, v, options) => `<label class="block text-[11px] font-bold text-gray-700">${label}<select name="${name}" data-original="${adminAttr(value(v))}" class="mt-0.5 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm font-normal">${options.some(([key]) => key === value(v)) ? "" : `<option value="${adminAttr(value(v))}" selected>${adminEscape(value(v) || "—")}</option>`}${options.map(([key, text]) => `<option value="${adminAttr(key)}"${key === value(v) ? " selected" : ""}>${adminEscape(text)}</option>`).join("")}</select></label>`;
   return `<form class="hidden mt-2 rounded-xl border border-green-200 bg-green-50/40 p-3 space-y-2" data-listing-edit="${id}" onsubmit="adminAgentManagerSaveListing(event, '${id}')">
     ${field("title", "Title", l.title, "maxlength=\"160\" required")}
-    <label class="block text-[11px] font-bold text-gray-700">Description<textarea name="description" rows="4" data-original="${adminAttr(value(l.description))}" class="mt-0.5 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm font-normal">${adminEscape(value(l.description))}</textarea></label>
+    ${adminAgentManagerListingPhotosHtml(l)}
+    <div class="block text-[11px] font-bold text-gray-700">
+      <div class="flex flex-wrap items-center justify-between gap-2"><label for="admin-am-desc-${id}">Description</label><button type="button" data-listing-ai-improve="${id}" class="rounded-lg border border-purple-300 bg-purple-50 px-2 py-1 text-[11px] font-bold text-purple-800 disabled:opacity-50" onclick="adminAgentManagerImproveDescription('${id}')"><span aria-hidden="true">✨</span> <span data-improve-ai-label>Improve with AI</span></button></div>
+      <textarea id="admin-am-desc-${id}" name="description" rows="6" data-original="${adminAttr(value(l.description))}" class="mt-0.5 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm font-normal">${adminEscape(value(l.description))}</textarea>
+      <p class="hidden mt-0.5 text-[11px] font-normal text-purple-800" data-listing-ai-note>AI draft. Check it, then press Save changes. Nothing is saved until you do.</p>
+    </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
       ${field("price", "Price (UGX)", l.price, "inputmode=\"numeric\"")}
       ${select("price_period", "Price is", l.price_period || "once", ADMIN_AGENT_MANAGER_PRICE_PERIODS)}
@@ -19119,6 +19124,201 @@ function adminAgentManagerListingEditForm(l = {}) {
       <button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-bold" onclick="adminAgentManagerToggleListingEdit('${id}', false)">Cancel</button>
     </div>
   </form>`;
+}
+
+// King → Agents → Manage → Edit → Photos (Arthur, 6 Dec 2026: "when you edit,
+// you can also edit the pictures as well, where you can add or remove any
+// pictures"). Each change is saved straight away through the King photo
+// endpoints (/api/admin/properties/:id/images...), which store uploads on
+// makaug media, check them and write the audit log with who made the change.
+const ADMIN_AGENT_MANAGER_PHOTOS = new Map();
+let adminAgentManagerPhotoBusy = false;
+
+function adminAgentManagerPhotoList(images = []) {
+  return (Array.isArray(images) ? images : [])
+    .filter((img) => img && img.id && img.url && !["source_evidence_original", "quarantined_source_evidence"].includes(String(img.slot_key || "")))
+    .map((img) => ({ id: String(img.id), url: String(img.url), is_primary: img.is_primary === true, sort_order: Number(img.sort_order) || 0 }))
+    .sort((a, b) => (Number(b.is_primary) - Number(a.is_primary)) || (a.sort_order - b.sort_order));
+}
+
+function adminAgentManagerListingPhotosHtml(l = {}) {
+  const propertyId = String(l.id || "");
+  ADMIN_AGENT_MANAGER_PHOTOS.set(propertyId, adminAgentManagerPhotoList(l.images));
+  return `<div class="rounded-lg border border-gray-200 bg-white p-2" data-listing-photos="${adminAttr(propertyId)}">${adminAgentManagerPhotosInnerHtml(propertyId)}</div>`;
+}
+
+function adminAgentManagerPhotosInnerHtml(propertyId) {
+  const photos = ADMIN_AGENT_MANAGER_PHOTOS.get(String(propertyId)) || [];
+  const id = adminAttr(propertyId);
+  const tiles = photos.map((img, index) => {
+    const imgId = adminAttr(img.id);
+    const cover = index === 0;
+    return `<li class="relative rounded-lg border ${cover ? "border-green-600 ring-2 ring-green-200" : "border-gray-200"} bg-gray-50 overflow-hidden" draggable="true" data-photo-id="${imgId}"
+        ondragstart="adminAgentManagerPhotoDragStart(event, '${id}', '${imgId}')" ondragover="event.preventDefault()" ondrop="adminAgentManagerPhotoDrop(event, '${id}', '${imgId}')">
+      <img src="${adminAttr(img.url)}" alt="Photo ${index + 1}" loading="lazy" class="block h-24 w-full object-cover">
+      ${cover ? `<span class="absolute left-1 top-1 rounded bg-green-700 px-1.5 py-0.5 text-[10px] font-bold text-white">Cover</span>` : ""}
+      <div class="flex flex-wrap items-center justify-between gap-1 p-1">
+        <span class="flex gap-1">
+          <button type="button" aria-label="Move photo ${index + 1} earlier" class="h-8 w-8 rounded border border-gray-300 bg-white text-sm font-bold disabled:opacity-30" ${index === 0 ? "disabled" : ""} onclick="adminAgentManagerMovePhoto('${id}', '${imgId}', -1)">←</button>
+          <button type="button" aria-label="Move photo ${index + 1} later" class="h-8 w-8 rounded border border-gray-300 bg-white text-sm font-bold disabled:opacity-30" ${index === photos.length - 1 ? "disabled" : ""} onclick="adminAgentManagerMovePhoto('${id}', '${imgId}', 1)">→</button>
+        </span>
+        <span class="flex gap-1">
+          ${cover ? "" : `<button type="button" class="h-8 rounded border border-green-300 bg-green-50 px-1.5 text-[11px] font-bold text-green-800" onclick="adminAgentManagerSetCover('${id}', '${imgId}')">Set cover</button>`}
+          <button type="button" class="h-8 rounded border border-red-200 bg-red-50 px-1.5 text-[11px] font-bold text-red-700" onclick="adminAgentManagerRemovePhoto('${id}', '${imgId}')">Remove</button>
+        </span>
+      </div>
+    </li>`;
+  }).join("");
+  return `<div class="flex items-center justify-between gap-2"><span class="text-[11px] font-bold text-gray-700"><span>Photos</span> <span>(${photos.length})</span></span><span class="text-[10px] text-gray-500">Drag or use the arrows to reorder. The first photo is the cover.</span></div>
+    ${photos.length ? `<ul class="mt-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">${tiles}</ul>` : `<p class="mt-1 text-xs text-gray-600">This listing has no photos yet.</p>`}
+    <div class="mt-2 rounded-lg border border-dashed border-green-300 bg-green-50/50 p-2">
+      <input type="file" accept="image/jpeg,image/png,image/webp" multiple data-photo-upload-input class="block w-full text-xs">
+      <label class="mt-1 flex items-start gap-2 text-[11px] text-gray-700"><input type="checkbox" data-photo-upload-rights class="mt-0.5"> These are photos of this property and we are allowed to use them.</label>
+      <button type="button" class="mt-1 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white" onclick="adminAgentManagerUploadPhotos('${id}')">Add photos</button>
+    </div>`;
+}
+
+function adminAgentManagerRenderPhotos(propertyId) {
+  const box = document.querySelector(`[data-listing-photos="${CSS.escape(String(propertyId))}"]`);
+  if (box) box.innerHTML = adminAgentManagerPhotosInnerHtml(propertyId);
+}
+
+function adminAgentManagerPhotosFromResponse(propertyId, response) {
+  const images = response?.data?.images;
+  if (Array.isArray(images)) ADMIN_AGENT_MANAGER_PHOTOS.set(String(propertyId), adminAgentManagerPhotoList(images));
+  adminAgentManagerRenderPhotos(propertyId);
+}
+
+async function adminAgentManagerPhotoRequest(propertyId, run, doneMessage) {
+  if (adminAgentManagerPhotoBusy) { toast("Still saving the last photo change…"); return; }
+  adminAgentManagerPhotoBusy = true;
+  const box = document.querySelector(`[data-listing-photos="${CSS.escape(String(propertyId))}"]`);
+  box?.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  try {
+    await run();
+    if (doneMessage) toast(doneMessage);
+  } catch (error) {
+    toast(`Photos not changed: ${error?.message || "error"}`);
+  } finally {
+    adminAgentManagerPhotoBusy = false;
+    adminAgentManagerRenderPhotos(propertyId);
+  }
+}
+
+async function adminAgentManagerUploadPhotos(propertyId) {
+  const box = document.querySelector(`[data-listing-photos="${CSS.escape(String(propertyId))}"]`);
+  const files = Array.from(box?.querySelector("[data-photo-upload-input]")?.files || []);
+  if (!files.length) { toast("Choose one or more photos first."); return; }
+  if (!box?.querySelector("[data-photo-upload-rights]")?.checked) { toast("Tick the box to confirm these are photos of this property and we may use them."); return; }
+  if (files.length > 12) { toast("Add up to 12 photos at a time."); return; }
+  await adminAgentManagerPhotoRequest(propertyId, async () => {
+    toast("Preparing photos…");
+    const existing = (ADMIN_AGENT_MANAGER_PHOTOS.get(String(propertyId)) || []).length;
+    const images = [];
+    for (const [index, file] of files.entries()) {
+      images.push(await adminPrepareAuthorisedListingPhoto(file, `Property photo ${existing + index + 1}`));
+    }
+    images.forEach((img, index) => { img.sort_order = existing + index; });
+    const response = await apiRequest(`/api/admin/properties/${encodeURIComponent(propertyId)}/images`, {
+      method: "POST", headers: adminAuthHeaders(), body: { confirm_rights: true, images }
+    });
+    adminAgentManagerPhotosFromResponse(propertyId, response);
+  }, `${files.length} photo${files.length === 1 ? "" : "s"} added.`);
+}
+
+async function adminAgentManagerRemovePhoto(propertyId, imageId) {
+  const photos = ADMIN_AGENT_MANAGER_PHOTOS.get(String(propertyId)) || [];
+  const index = photos.findIndex((img) => img.id === String(imageId));
+  if (index < 0) return;
+  if (!window.confirm(`Remove photo ${index + 1} from this listing?${index === 0 ? "\n\nIt is the cover; the next photo becomes the cover." : ""}`)) return;
+  await adminAgentManagerPhotoRequest(propertyId, async () => {
+    const response = await apiRequest(`/api/admin/properties/${encodeURIComponent(propertyId)}/images/${encodeURIComponent(imageId)}`, {
+      method: "DELETE", headers: adminAuthHeaders()
+    });
+    if (Array.isArray(response?.data?.images)) adminAgentManagerPhotosFromResponse(propertyId, response);
+    else ADMIN_AGENT_MANAGER_PHOTOS.set(String(propertyId), photos.filter((img) => img.id !== String(imageId)));
+  }, "Photo removed.");
+}
+
+async function adminAgentManagerSaveOrder(propertyId, ordered, coverId = "") {
+  const response = await apiRequest(`/api/admin/properties/${encodeURIComponent(propertyId)}/images/reorder`, {
+    method: "POST", headers: adminAuthHeaders(), body: { image_ids: ordered.map((img) => img.id), cover_id: coverId || ordered[0]?.id || "" }
+  });
+  const ids = response?.data?.image_ids || ordered.map((img) => img.id);
+  const byId = new Map(ordered.map((img) => [img.id, img]));
+  ADMIN_AGENT_MANAGER_PHOTOS.set(String(propertyId), ids.map((imgId, index) => ({ ...byId.get(imgId), sort_order: index, is_primary: index === 0 })));
+}
+
+async function adminAgentManagerMovePhoto(propertyId, imageId, step) {
+  const photos = (ADMIN_AGENT_MANAGER_PHOTOS.get(String(propertyId)) || []).slice();
+  const from = photos.findIndex((img) => img.id === String(imageId));
+  const to = from + Number(step);
+  if (from < 0 || to < 0 || to >= photos.length) return;
+  const [moved] = photos.splice(from, 1);
+  photos.splice(to, 0, moved);
+  await adminAgentManagerPhotoRequest(propertyId, () => adminAgentManagerSaveOrder(propertyId, photos), to === 0 ? "Order saved. New cover set." : "Order saved.");
+}
+
+async function adminAgentManagerSetCover(propertyId, imageId) {
+  const photos = (ADMIN_AGENT_MANAGER_PHOTOS.get(String(propertyId)) || []).slice();
+  const from = photos.findIndex((img) => img.id === String(imageId));
+  if (from <= 0) return;
+  const [moved] = photos.splice(from, 1);
+  photos.unshift(moved);
+  await adminAgentManagerPhotoRequest(propertyId, () => adminAgentManagerSaveOrder(propertyId, photos, moved.id), "Cover photo set.");
+}
+
+let adminAgentManagerDragPhoto = null;
+function adminAgentManagerPhotoDragStart(event, propertyId, imageId) {
+  adminAgentManagerDragPhoto = { propertyId: String(propertyId), imageId: String(imageId) };
+  try { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", imageId); } catch (_) { /* older browsers */ }
+}
+
+async function adminAgentManagerPhotoDrop(event, propertyId, targetId) {
+  event?.preventDefault?.();
+  const drag = adminAgentManagerDragPhoto;
+  adminAgentManagerDragPhoto = null;
+  if (!drag || drag.propertyId !== String(propertyId) || drag.imageId === String(targetId)) return;
+  const photos = (ADMIN_AGENT_MANAGER_PHOTOS.get(String(propertyId)) || []).slice();
+  const from = photos.findIndex((img) => img.id === drag.imageId);
+  const to = photos.findIndex((img) => img.id === String(targetId));
+  if (from < 0 || to < 0) return;
+  const [moved] = photos.splice(from, 1);
+  photos.splice(to, 0, moved);
+  await adminAgentManagerPhotoRequest(propertyId, () => adminAgentManagerSaveOrder(propertyId, photos), to === 0 ? "Order saved. New cover set." : "Order saved.");
+}
+
+// "Improve with AI": a draft description from the listing's fields, written
+// into the textarea for staff to check. It is only saved with Save changes.
+async function adminAgentManagerImproveDescription(propertyId) {
+  const form = document.querySelector(`[data-listing-edit="${CSS.escape(String(propertyId))}"]`);
+  if (!form) return;
+  const button = form.querySelector("[data-listing-ai-improve]");
+  const textarea = form.querySelector("[name=description]");
+  const body = {};
+  form.querySelectorAll("[name][data-original]").forEach((input) => { body[input.name] = String(input.value || "").trim(); });
+  const labelEl = button?.querySelector("[data-improve-ai-label]");
+  if (button) button.disabled = true;
+  if (labelEl) labelEl.textContent = "Writing…";
+  try {
+    const response = await apiRequest(`/api/admin/agent-manager/listings/${encodeURIComponent(propertyId)}/improve-description`, {
+      method: "POST", headers: adminAuthHeaders(), body
+    });
+    const draft = String(response?.data?.description || "").trim();
+    if (!draft) throw new Error("no draft came back");
+    if (textarea) {
+      textarea.value = draft;
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      textarea.focus();
+    }
+    form.querySelector("[data-listing-ai-note]")?.classList.remove("hidden");
+    toast("AI draft ready. Check it, then press Save changes.");
+  } catch (error) {
+    toast(`AI could not write a draft: ${error?.message || "error"}`);
+  } finally {
+    if (button) button.disabled = false;
+    if (labelEl) labelEl.textContent = "Improve with AI";
+  }
 }
 
 function adminAgentManagerToggleListingEdit(propertyId, open) {

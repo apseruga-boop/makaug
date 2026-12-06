@@ -6291,6 +6291,73 @@ router.patch('/properties/:id/images/:imageId', async (req, res, next) => {
 });
 
 
+// King → Agents → Manage → Edit → Photos: put a listing's photos in a new
+// order in one go (drag or the arrows). The cover stays the cover unless
+// cover_id names another photo of this listing. Logged with who did it.
+router.post('/properties/:id/images/reorder', async (req, res, next) => {
+  const actorId = adminActorId(req);
+  const ids = asArray(req.body?.image_ids).map((id) => String(id || '').trim()).filter(Boolean);
+  const coverId = cleanText(req.body?.cover_id) || '';
+  if (!ids.length || ids.length > 60 || new Set(ids).size !== ids.length || ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
+    return res.status(400).json({ ok: false, error: 'Send every photo id of the listing once, in the new order' });
+  }
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const property = await client.query('SELECT id, status FROM properties WHERE id = $1 FOR UPDATE', [req.params.id]);
+    if (!property.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ ok: false, error: 'Property not found' });
+    }
+    const current = (await client.query(
+      `SELECT id::text AS id, is_primary, sort_order FROM property_images
+        WHERE property_id = $1 AND COALESCE(slot_key, '') NOT IN ('source_evidence_original', 'quarantined_source_evidence')
+        ORDER BY is_primary DESC, sort_order ASC, created_at ASC, id ASC`,
+      [req.params.id]
+    )).rows;
+    const known = new Set(current.map((row) => row.id));
+    if (ids.length !== known.size || ids.some((id) => !known.has(id))) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, error: 'The photos changed since you opened this listing. Reload and try again.' });
+    }
+    if (coverId && !known.has(coverId)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: 'The cover must be one of this listing\'s photos' });
+    }
+    for (const [index, id] of ids.entries()) {
+      await client.query('UPDATE property_images SET sort_order = $3 WHERE property_id = $1 AND id = $2', [req.params.id, id, index]);
+    }
+    if (coverId) {
+      await client.query('UPDATE property_images SET is_primary = (id = $2) WHERE property_id = $1', [req.params.id, coverId]);
+    }
+    const before = current.map((row) => row.id);
+    await client.query(
+      `INSERT INTO property_moderation_events (property_id, actor_id, action, status_from, status_to, reason, notes, delivery)
+       VALUES ($1,$2,'admin_listing_images_reordered',$3,$3,$4,$5,$6::jsonb)`,
+      [
+        req.params.id,
+        actorId,
+        property.rows[0].status,
+        'Admin reordered listing photos.',
+        coverId ? 'Listing photos reordered and the cover changed.' : 'Listing photos reordered.',
+        JSON.stringify({ before, after: ids, cover_id: coverId || null })
+      ]
+    );
+    await require('../services/staffPropertyMediaService').syncListingImageSummary(client, req.params.id);
+    await client.query('COMMIT');
+    await writeAudit('admin_listing_images_reordered', {
+      property_id: req.params.id, before, after: ids, cover_id: coverId || null
+    }, actorId);
+    try { require('./properties').clearPublicPropertiesCache('admin_listing_images_reordered'); } catch (_) { /* best effort */ }
+    return res.json({ ok: true, data: { property_id: req.params.id, image_ids: ids, cover_id: coverId || null } });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    return next(error);
+  } finally {
+    client.release();
+  }
+});
+
 // Rewrites the photo summary the review card reads from every row that is
 // still pending (or the ids given), from property_images as they stand now.
 router.post('/properties/resync-image-summaries', async (req, res, next) => {
