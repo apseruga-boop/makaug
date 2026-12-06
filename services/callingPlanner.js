@@ -78,11 +78,22 @@ async function saveSplit(input, actor = 'King') {
 }
 
 /** Today's plan for one caller: each block, its target and progress so far. */
+/** Whole-number shares of `total` in proportion to `weights` (largest remainder), adding up to `total`. */
+function splitTarget(total, weights) {
+  const sum = weights.reduce((n, w) => n + w, 0);
+  const t = Math.max(0, Math.round(Number(total) || 0));
+  if (!sum || !t) return weights.map(() => 0);
+  const raw = weights.map((w) => (t * w) / sum);
+  const out = raw.map((x) => Math.floor(x));
+  let left = t - out.reduce((n, x) => n + x, 0);
+  raw.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, i]) => { if (left > 0 && weights[i] > 0) { out[i] += 1; left -= 1; } });
+  return out;
+}
+
 async function dayPlan(personKey, { now = new Date() } = {}) {
   const pk = cleanKey(personKey);
   const split = await getSplit();
   const target = (await rows(`SELECT calls_per_day FROM call_targets WHERE person_key = $1 AND effective_from <= (NOW() AT TIME ZONE '${TZ}')::date ORDER BY effective_from DESC LIMIT 1`, [pk]).catch(() => []))[0]?.calls_per_day || 40;
-  const callMin = split.blocks.filter((b) => KINDS[b.kind].tasks.length).reduce((n, b) => n + toMin(b.end) - toMin(b.start), 0) || 1;
   const day = kampalaDay(now);
   const calls = await rows(
     `SELECT task_key, ((EXTRACT(HOUR FROM wrapped_at AT TIME ZONE '${TZ}') * 60) + EXTRACT(MINUTE FROM wrapped_at AT TIME ZONE '${TZ}'))::int AS m
@@ -91,11 +102,14 @@ async function dayPlan(personKey, { now = new Date() } = {}) {
     `SELECT ((EXTRACT(HOUR FROM created_at AT TIME ZONE '${TZ}') * 60) + EXTRACT(MINUTE FROM created_at AT TIME ZONE '${TZ}'))::int AS m
        FROM call_housekeeping WHERE person_key = $1 AND (created_at AT TIME ZONE '${TZ}')::date = $2::date`, [pk, day]).catch(() => []);
   const nowMin = kampalaMinutes(now);
+  // Split the daily target over the calling blocks so they add up to it exactly
+  // (rounding each block alone made a 60-call day show 61, 7 Dec 2026).
+  const shares = splitTarget(target, split.blocks.map((b) => (KINDS[b.kind].tasks.length ? toMin(b.end) - toMin(b.start) : 0)));
   const blocks = split.blocks.map((b, i) => {
     const s = toMin(b.start); const e = toMin(b.end); const k = KINDS[b.kind];
     const inBlock = (m) => m >= s && m < e;
     const done = b.kind === 'housekeeping' ? hk.filter((x) => inBlock(x.m)).length : calls.filter((c) => k.tasks.includes(c.task_key) && inBlock(c.m)).length;
-    const goal = b.kind === 'housekeeping' ? Math.round(split.housekeeping_per_hour * (e - s) / 60) : (k.tasks.length ? Math.max(1, Math.round(target * (e - s) / callMin)) : 0);
+    const goal = b.kind === 'housekeeping' ? Math.round(split.housekeeping_per_hour * (e - s) / 60) : shares[i];
     return { id: `${i}-${b.start}`, start: b.start, end: b.end, kind: b.kind, label: k.label, tasks: k.tasks, target: goal, done, now: nowMin >= s && nowMin < e, past: nowMin >= e };
   });
   const totals = {};
@@ -184,6 +198,12 @@ async function markHousekeeping(personKey, { key, note = '', status = 'done' } =
  */
 function pace(plan, nowMin) {
   let expected = 0; let done = 0;
+  // Calls are a weekday job: no "behind" nudge on a Saturday or Sunday.
+  const dow = plan && /^\d{4}-\d{2}-\d{2}$/.test(String(plan.day || '')) ? new Date(`${plan.day}T00:00:00Z`).getUTCDay() : -1;
+  if (dow === 0 || dow === 6) {
+    for (const b of (plan && plan.blocks) || []) if (b.kind !== 'housekeeping' && b.kind !== 'lunch') done += b.done || 0;
+    return { expected: 0, done, short_by: 0, behind: false, pct: null };
+  }
   for (const b of (plan && plan.blocks) || []) {
     if (!b.target || b.kind === 'housekeeping' || b.kind === 'lunch') continue;
     const s = toMin(b.start); const e = toMin(b.end);
@@ -195,4 +215,4 @@ function pace(plan, nowMin) {
   return { expected, done, short_by: shortBy, behind, pct: expected ? Math.round((100 * done) / expected) : null };
 }
 
-module.exports = { pace, KINDS, DEFAULT_SPLIT, getSplit, saveSplit, cleanSplit, dayPlan, housekeeping, markHousekeeping, fixName, practiceItems, toMin, kampalaMinutes };
+module.exports = { pace, splitTarget, KINDS, DEFAULT_SPLIT, getSplit, saveSplit, cleanSplit, dayPlan, housekeeping, markHousekeeping, fixName, practiceItems, toMin, kampalaMinutes };

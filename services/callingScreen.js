@@ -588,7 +588,7 @@ async function openSession(id) {
 // Everything the screen reports: leaving it, breaks (lunch:45 = a 45-minute lunch),
 // idle (idle_end detail = idle ms), open/close and every button pressed.
 const IN_MEETING = 'in meeting';
-const EVENT_KINDS = new Set(['inbound_start', 'fs_exit', 'fs_enter', 'hidden', 'visible', 'break_start', 'break_end', 'kit_send', 'screen_open', 'screen_close', 'idle_start', 'idle_end', 'action', 'work_on', 'work_off', 'meeting_join', 'meeting_end', 'notes_start', 'notes_stop', 'notes_declined', 'notes_error', 'notes_check_passed', 'notes_check_failed', 'link_drop', 'link_back', 'wa_share', 'housekeeping_on', 'housekeeping_off', 'auto_fallback', 'route', 'work_off']);
+const EVENT_KINDS = new Set(['mic_state', 'inbound_start', 'fs_exit', 'fs_enter', 'hidden', 'visible', 'break_start', 'break_end', 'kit_send', 'screen_open', 'screen_close', 'idle_start', 'idle_end', 'action', 'work_on', 'work_off', 'meeting_join', 'meeting_end', 'notes_start', 'notes_stop', 'notes_declined', 'notes_error', 'notes_check_passed', 'notes_check_failed', 'link_drop', 'link_back', 'wa_share', 'housekeeping_on', 'housekeeping_off', 'auto_fallback', 'route', 'work_off']);
 
 /**
  * Heartbeat from the screen: running totals (ms) and the events since the last
@@ -605,6 +605,9 @@ async function heartbeat(id, { totals = {}, events = [], now = new Date() } = {}
     const at = e.at && !Number.isNaN(new Date(e.at).getTime()) ? new Date(Math.min(now.getTime(), Math.max(new Date(s.started_at).getTime(), new Date(e.at).getTime()))) : now;
     await db.query('INSERT INTO call_session_events (session_id, kind, detail, at) VALUES ($1, $2, $3, $4)', [id, e.kind, String(e.detail || '').slice(0, 200), at]);
   }
+  // The mic answer changed during this session: keep it on call_sessions.device ("laptop mic:denied").
+  const mic = list.filter((e) => e.kind === 'mic_state' && /^(ok|denied|skipped)$/.test(String(e.detail || ''))).pop();
+  if (mic) await db.query(`UPDATE call_sessions SET device = regexp_replace(device, 'mic:[a-z]+', 'mic:' || $2) WHERE id = $1 AND device LIKE '%mic:%'`, [id, mic.detail]);
   // Switching to the Meet pop-up during a team meeting is work, not leaving the screen.
   const exits = list.filter((e) => (e.kind === 'fs_exit' || e.kind === 'hidden') && e.detail !== IN_MEETING).length;
   const breaks = list.filter((e) => e.kind === 'break_start').length;

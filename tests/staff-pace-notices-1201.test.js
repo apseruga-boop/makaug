@@ -60,13 +60,13 @@ test('wording: warm greeting, calls so far, still needed; well done when on targ
 
 test('ensurePaceNotice: counts logged calls today, writes once per checkpoint, supersedes older', async () => {
   notices._paceWritten.clear();
-  await withDb((sql) => (/COUNT\(\*\)/.test(sql) ? [{ calls: 32 }] : { rows: [], rowCount: 1 }), async (calls) => {
+  await withDb((sql) => (/COUNT\(\*\)/.test(sql) ? [{ calls: 32, daily: 100 }] : { rows: [], rowCount: 1 }), async (calls) => {
     const out = await notices.ensurePaceNotice(RONALD, 'ronald', { now: at('13:05'), firstName: 'Ronald' });
     assert.equal(out.calls, 32);
     assert.equal(out.target, 40);
     assert.equal(out.key, 'pace:2026-12-01:780');
     assert.match(calls[0].sql, /status = 'done' AND COALESCE\(outcome, ''\) <> 'no_answer'/);
-    assert.deepEqual(calls[0].params, ['ronald', new Date('2026-12-01T00:00:00+03:00')]);
+    assert.deepEqual(calls[0].params, ['ronald', new Date('2026-12-01T00:00:00+03:00'), '2026-12-01']);
     assert.match(calls[1].sql, /ON CONFLICT \(staff_user_id, notice_key\) WHERE notice_key IS NOT NULL DO NOTHING/);
     assert.match(calls[1].sql, /notice_key LIKE 'pace:%'/);
     assert.equal(calls[1].params[2], 'pace:2026-12-01:780');

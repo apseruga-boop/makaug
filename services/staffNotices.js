@@ -28,6 +28,12 @@ function kampalaNow(now = new Date()) {
   return { day, dow: k.getUTCDay(), min: k.getUTCHours() * 60 + k.getUTCMinutes(), dayStart: new Date(`${day}T00:00:00+03:00`) };
 }
 
+/** A checkpoint's mark for this caller's own daily target (the table above is for 100). */
+function scaledTarget(cp, daily = PACE_DAILY_TARGET) {
+  const d = Math.max(1, Number(daily) || PACE_DAILY_TARGET);
+  return cp.target >= PACE_DAILY_TARGET ? d : Math.max(1, Math.round((cp.target * d) / PACE_DAILY_TARGET));
+}
+
 /** The latest checkpoint already passed today (weekdays only), or null. */
 function dueCheckpoint(now = new Date()) {
   const k = kampalaNow(now);
@@ -40,19 +46,20 @@ function dueCheckpoint(now = new Date()) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /** Warm, supportive wording; a happy well-done version when on or above target. */
-function paceText(firstName, calls, cp) {
+function paceText(firstName, calls, cp, daily = PACE_DAILY_TARGET) {
   const name = String(firstName || '').trim() || 'there';
   const n = Math.max(0, Number(calls) || 0);
+  const D = Math.max(1, Number(daily) || PACE_DAILY_TARGET);
   const toMark = Math.max(0, cp.target - n);
-  const toDay = Math.max(0, PACE_DAILY_TARGET - n);
+  const toDay = Math.max(0, D - n);
   const hello = `Hi ${name}, how are you doing? Hope you're well!`;
-  if (cp.target >= PACE_DAILY_TARGET) {
-    if (!toDay) return `${hello} Well done! You've logged ${plural(n, 'call', 'calls')} today, the full ${PACE_DAILY_TARGET}. Thank you so much for all your hard work today, it really makes a difference!`;
-    return `${hello} It's ${cp.label} and you've logged ${plural(n, 'call', 'calls')} so far today. Just ${toDay} more to reach ${PACE_DAILY_TARGET}. You're nearly there, you can do it! Thank you for all your effort today.`;
+  if (cp.target >= D) {
+    if (!toDay) return `${hello} Well done! You've logged ${plural(n, 'call', 'calls')} today, the full ${D}. Thank you so much for all your hard work today, it really makes a difference!`;
+    return `${hello} It's ${cp.label} and you've logged ${plural(n, 'call', 'calls')} so far today. Just ${toDay} more to reach ${D}. You're nearly there, you can do it! Thank you for all your effort today.`;
   }
   if (!n) return `${hello} Quick ${cp.label} check-in: no calls logged yet today, and that's okay! The ${cp.label} mark is ${cp.target}, so let's get going now, one friendly call at a time. You've got this, we're cheering you on!`;
-  if (!toMark) return `${hello} Well done! It's ${cp.label} and you've logged ${plural(n, 'call', 'calls')} so far today, right on track for the ${cp.target} mark. Just ${toDay} more to reach ${PACE_DAILY_TARGET} today. Keep it up, you're doing brilliantly!`;
-  return `${hello} Quick ${cp.label} check-in: you've logged ${plural(n, 'call', 'calls')} so far today. The ${cp.label} mark is ${cp.target}, so just ${toMark} more to get there, and ${toDay} to reach ${PACE_DAILY_TARGET} today. You've got this, we're cheering you on!`;
+  if (!toMark) return `${hello} Well done! It's ${cp.label} and you've logged ${plural(n, 'call', 'calls')} so far today, right on track for the ${cp.target} mark. Just ${toDay} more to reach ${D} today. Keep it up, you're doing brilliantly!`;
+  return `${hello} Quick ${cp.label} check-in: you've logged ${plural(n, 'call', 'calls')} so far today. The ${cp.label} mark is ${cp.target}, so just ${toMark} more to get there, and ${toDay} to reach ${D} today. You've got this, we're cheering you on!`;
 }
 
 // Checkpoints already written by this process (skips the query until the next one).
@@ -69,13 +76,20 @@ async function ensurePaceNotice(userId, personKey, { now = new Date(), firstName
   if (!cp) return null;
   const memo = `${userId}|${cp.key}`;
   if (paceWritten.has(memo)) return null;
+  // Their own target (call_targets) and their calls so far today. No target: no notice.
   const c = await db.query(
-    `SELECT COUNT(*)::int AS calls FROM call_attempts
-      WHERE person_key = $1 AND tapped_at >= $2 AND status = 'done' AND COALESCE(outcome, '') <> 'no_answer'`,
-    [pk, cp.dayStart]
+    `SELECT (SELECT COUNT(*)::int FROM call_attempts
+              WHERE person_key = $1 AND tapped_at >= $2 AND status = 'done' AND COALESCE(outcome, '') <> 'no_answer') AS calls,
+            (SELECT calls_per_day FROM call_targets WHERE person_key = $1 AND effective_from <= $3::date
+              ORDER BY effective_from DESC LIMIT 1) AS daily`,
+    [pk, cp.dayStart, cp.day]
   );
-  const calls = Number((c.rows && c.rows[0] && c.rows[0].calls) || 0);
-  const body = paceText(firstName, calls, cp);
+  const row = (c.rows && c.rows[0]) || {};
+  const daily = Number(row.daily) || 0;
+  if (daily <= 0) { paceWritten.add(memo); return null; }
+  const calls = Number(row.calls || 0);
+  const mark = { ...cp, target: scaledTarget(cp, daily) };
+  const body = paceText(firstName, calls, mark, daily);
   // One statement: mark older unread pace notices read, then add this checkpoint once.
   await db.query(
     `WITH old AS (
@@ -91,7 +105,7 @@ async function ensurePaceNotice(userId, personKey, { now = new Date(), firstName
     [userId, PACE_FROM, cp.key, body]
   );
   paceWritten.add(memo);
-  return { key: cp.key, calls, target: cp.target, body };
+  return { key: cp.key, calls, target: mark.target, daily, body };
 }
 
 function userIdOf(id) {
@@ -174,4 +188,4 @@ async function acknowledge(userId, noticeId) {
   return { notice: asNotice(existing.rows[0]), already: true };
 }
 
-module.exports = { unreadFor, acknowledge, ensurePaceNotice, dueCheckpoint, paceText, PACE_CHECKPOINTS, _paceWritten: paceWritten };
+module.exports = { unreadFor, acknowledge, ensurePaceNotice, dueCheckpoint, paceText, PACE_CHECKPOINTS, scaledTarget, _paceWritten: paceWritten };
