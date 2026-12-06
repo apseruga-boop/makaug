@@ -19080,8 +19080,16 @@ function adminAgentManagerListingActions(l, agentId) {
     const rent = /rent|short/.test(String(l.listing_type || ""));
     parts.push(rent ? btn("mark_let", "Mark let", "border border-blue-200 text-blue-800 bg-blue-50") : btn("mark_sold", "Mark sold", "border border-blue-200 text-blue-800 bg-blue-50"));
   }
-  const others = (ADMIN_AGENT_MANAGER_STATE.rows || []).filter((a) => a.id !== agentId && !a.removed_at);
-  parts.push(`<span class="inline-flex items-center gap-1"><select data-move-target="${id}" class="rounded-lg border border-gray-200 px-1 py-1 text-[11px] max-w-[130px]"><option value="">Move to…</option>${others.map((a) => `<option value="${adminAttr(a.id)}">${adminEscape(a.full_name)}${a.phone ? ` ·${adminEscape(String(a.phone).slice(-3))}` : ""}</option>`).join("")}</select><button type="button" class="rounded-lg border border-gray-300 px-2 py-1 text-[11px] font-bold" onclick="adminAgentManagerMoveListing('${id}')">Move</button></span>`);
+  // Destinations come from the agent detail payload (every current agent),
+  // not the filtered table on the left — that list is often just the agent
+  // you searched for, so "Move to…" had nothing in it and pressing Move
+  // looked like it did nothing (the toast also sat behind this panel).
+  const others = (ADMIN_AGENT_MANAGER_STATE.detail?.move_agents || ADMIN_AGENT_MANAGER_STATE.rows || [])
+    .filter((a) => a.id !== agentId && !a.removed_at);
+  const featuredOpts = l.featured
+    ? `<option value="featured">Featured Properties</option><option value="unfeatured">Take off Featured Properties</option>`
+    : `<option value="featured">Featured Properties</option>`;
+  parts.push(`<span class="inline-flex flex-wrap items-center gap-1 min-w-0 w-full sm:w-auto"><select data-move-target="${id}" class="rounded-lg border border-gray-200 px-2 py-1.5 text-[11px] min-h-8 min-w-[11rem] max-w-full sm:max-w-[16rem]"><option value="">Move to…</option>${featuredOpts}${others.length ? `<option disabled>────────</option>` : ""}${others.map((a) => `<option value="${adminAttr(a.id)}">${adminEscape(a.full_name)}${a.phone ? ` ·${adminEscape(String(a.phone).slice(-3))}` : ""}</option>`).join("")}</select><button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 min-h-8 text-[11px] font-bold" onclick="adminAgentManagerMoveListing('${id}', event)">Move</button><span class="hidden basis-full text-[11px]" data-listing-move-msg></span></span>`);
   return `<div class="flex flex-wrap gap-1">${parts.join("")}</div>${adminAgentManagerListingEditForm(l)}`;
 }
 
@@ -19667,6 +19675,8 @@ function adminAgentManagerDetailHtml(d = {}) {
     admin_agent_listing_put_back: "Listing put back",
     admin_agent_listing_moved: "Listing moved to another agent",
     admin_agent_listing_received: "Listing moved to this agent",
+    admin_agent_listing_featured: "Listing added to Featured Properties",
+    admin_agent_listing_unfeatured: "Listing taken off Featured Properties",
     admin_agent_approved_anyway: "Approved anyway (details still missing)",
     admin_agent_status_updated: "Status changed",
     admin_agent_fee_override: "Fee offer set",
@@ -19684,6 +19694,7 @@ function adminAgentManagerDetailHtml(d = {}) {
     const det = h.details || {};
     if (det.changes) return Object.entries(det.changes).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v.from ?? "—"} → ${v.to ?? "—"}`).join("; ");
     if (/^admin_agent_(id_file|signup_id)_/.test(String(h.action || ""))) return [det.label, det.archived ? "older version" : "", det.reason].filter(Boolean).join(" · ");
+    if (det.to_agent_name) return [det.reason, `to ${det.to_agent_name}`].filter(Boolean).join(" · ");
     return [det.reason, det.status_from && det.status_to ? `${det.status_from} → ${det.status_to}` : "", det.status && !det.status_to ? `now ${det.status}` : "", Array.isArray(det.missing) && det.missing.length ? `missing: ${det.missing.join(", ").replace(/_/g, " ")}` : "", det.payment_status ? `payment ${det.payment_status}` : ""].filter(Boolean).join(" · ");
   };
   return `
@@ -19775,7 +19786,7 @@ function adminAgentManagerDetailHtml(d = {}) {
                 <p class="text-sm">${adminManagerPublicListingTitle(l)}</p>
                 <p class="text-[11px] text-gray-500">${adminEscape([l.inquiry_reference, l.listing_type, l.area || l.district].filter(Boolean).join(" · "))}</p>
               </div>
-              ${adminAgentManagerListingChip(l)}
+              <div class="flex flex-wrap items-center justify-end gap-1">${l.featured ? adminAgentManagerChip("Featured Properties", "bg-amber-100 text-amber-900") : ""}${adminAgentManagerListingChip(l)}</div>
             </div>
             <p class="text-[11px] text-gray-600 mt-1">Posted ${date(l.created_at)}${l.sold_at ? ` · ${l.availability_status === "let_agreed" ? "let" : "sold"} ${date(l.sold_at)}` : ""}${l.status === "hidden" && (l.last_staff_action_at || l.taken_down_at) ? ` · taken down ${date(l.last_staff_action_at || l.taken_down_at)}` : ""}${l.expires_at ? ` · expires ${date(l.expires_at)}` : ""} · ${Number(l.views || 0)} views · ${Number(l.leads || 0)} leads</p>
             ${["rejected", "hidden", "archived", "deleted"].includes(l.status) ? `<p class="mt-1 text-xs text-gray-700" data-agent-moderation-reason>${adminEscape(l.moderation_reason || "No reason was recorded")}${l.moderation_at ? ` · ${date(l.moderation_at, true)}` : ""}</p>` : ""}
@@ -20157,17 +20168,39 @@ async function adminAgentManagerListingState(propertyId, action) {
   }
 }
 
-async function adminAgentManagerMoveListing(propertyId) {
-  const select = document.querySelector(`[data-move-target="${CSS.escape(propertyId)}"]`);
+async function adminAgentManagerMoveListing(propertyId, event) {
+  const card = event?.currentTarget?.closest?.("[data-agent-listing]") || document.querySelector(`[data-agent-listing="${CSS.escape(propertyId)}"]`);
+  const select = card?.querySelector("[data-move-target]") || document.querySelector(`[data-move-target="${CSS.escape(propertyId)}"]`);
+  const msg = card?.querySelector("[data-listing-move-msg]");
+  const showMoveMessage = (text, ok) => {
+    if (msg) {
+      msg.textContent = text;
+      msg.classList.remove("hidden");
+      msg.classList.toggle("text-red-700", !ok);
+      msg.classList.toggle("text-green-800", !!ok);
+    }
+    toast(text);
+  };
   const target = select?.value;
-  if (!target) { toast("Choose the agent to move it to."); return; }
-  const name = select.options[select.selectedIndex]?.textContent || "that agent";
-  if (!window.confirm(`Move this listing to ${name}?`)) return;
+  if (!target) { showMoveMessage("Choose where to move this listing.", false); return; }
+  const name = select.options[select.selectedIndex]?.textContent || "that destination";
+  const question = target === "featured"
+    ? "Add this listing to Featured Properties on the public site? It will stay with this agent."
+    : target === "unfeatured"
+      ? "Take this listing off Featured Properties?"
+      : `Move this listing to ${name}?`;
+  if (!window.confirm(question)) return;
+  const button = event?.currentTarget;
+  if (button) button.disabled = true;
   try {
-    const res = await apiRequest(`/api/admin/agent-manager/listings/${encodeURIComponent(propertyId)}/move`, { method: "POST", headers: adminAuthHeaders(), body: { agent_id: target } });
-    await adminAgentManagerRefreshOpen(`Moved to ${res?.data?.to_agent_name || name}.`);
+    const body = (target === "featured" || target === "unfeatured") ? { destination: target } : { agent_id: target, destination: target };
+    const res = await apiRequest(`/api/admin/agent-manager/listings/${encodeURIComponent(propertyId)}/move`, { method: "POST", headers: adminAuthHeaders(), body });
+    const done = res?.data?.message || (target === "featured" ? "Added to Featured Properties." : target === "unfeatured" ? "Taken off Featured Properties." : `Moved to ${res?.data?.to_agent_name || name}.`);
+    await adminAgentManagerRefreshOpen(done);
   } catch (error) {
-    toast(`Not moved: ${error?.message || "error"}`);
+    showMoveMessage(`Not moved: ${error?.message || "error"}`, false);
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 

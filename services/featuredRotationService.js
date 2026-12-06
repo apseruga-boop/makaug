@@ -344,7 +344,8 @@ async function runFeaturedRotation(db, options = {}) {
              'featured_removed_by', $1::text
            )
          )
-         WHERE COALESCE(extra_fields->>'featured', 'false') IN ('true', '1', 'yes')`,
+         WHERE COALESCE(extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
+         AND COALESCE(extra_fields->>'featured_pinned', 'false') NOT IN ('true', '1', 'yes')`,
         [actorId]
       );
       await client.query(
@@ -399,7 +400,8 @@ async function runFeaturedRotation(db, options = {}) {
            'featured_removed_by', $1::text
          )
        )
-       WHERE COALESCE(extra_fields->>'featured', 'false') IN ('true', '1', 'yes')`,
+       WHERE COALESCE(extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
+         AND COALESCE(extra_fields->>'featured_pinned', 'false') NOT IN ('true', '1', 'yes')`,
       [actorId]
     );
     await client.query(
