@@ -150,6 +150,19 @@ function registerStaffDeskRoutes(router) {
   router.post('/desk/leads/from-chat', wrap(async (req, res) => res.status(201).json({ ok: true, data: await leadsDesk.addFromChat(leadUser(req), req.body?.message_id) })));
   router.post('/desk/leads/:key/outcome', wrap(async (req, res) => res.json({ ok: true, data: await leadsDesk.outcome(leadUser(req), req.params.key, req.body || {}) })));
   // Team hub (ops 3c): King's messages to the team or to me, Rules, T&Cs, Working hours, how-to videos. Read only, plus "Got it".
+  // How-to videos (Arthur, 6 Dec 2026): the recorded files are only sent to a signed-in staff login,
+  // never from the public /assets folder. Range requests work, so the player can seek.
+  router.get('/desk/howto/:file', (req, res, next) => {
+    const howTo = require('../config/staffHowToVideos');
+    const f = howTo.fileFor(req.params.file);
+    if (!f) return res.status(404).json({ ok: false, error: 'Video not found.' });
+    res.set('Cache-Control', 'private, max-age=86400');
+    res.set('X-Robots-Tag', 'noindex');
+    return res.sendFile(f.file, { root: require('path').join(__dirname, '..', 'media', 'staff-howto'), headers: { 'Content-Type': f.type } }, (err) => {
+      if (err && !res.headersSent) res.status(err.status === 404 ? 404 : 500).json({ ok: false, error: 'Video not found.' });
+      else if (err) next(err);
+    });
+  });
   router.get('/desk/hub', wrap(async (req, res) => res.json({ ok: true, data: await teamHub.staffHub(me(req).userId) })));
   // Message from Arthur banner: unacknowledged notices for the signed-in staff user, and Got it.
   router.get('/desk/notices', wrap(async (req, res) => {

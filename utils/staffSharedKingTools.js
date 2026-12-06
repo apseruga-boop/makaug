@@ -41,6 +41,8 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (m === 'POST' && (p === '/desk/leads/from-chat' || /^\/desk\/leads\/(ss:)?[0-9a-f-]{36}\/outcome$/i.test(p))) return true;
   // Team hub (ops 3c): read King's messages and the team pages, and say "Got it". King writes from /king/hub only.
   if (p === '/desk/hub' && m === 'GET') return true;
+  // How-to video files and posters (every staff login, callers included).
+  if (/^\/desk\/howto\/[a-z0-9-]{3,40}\.(mp4|jpg)$/.test(p) && (m === 'GET' || m === 'HEAD')) return true;
   if (p === '/desk/hub/read' && m === 'POST') return true;
   // Message from Arthur banner: read my unacknowledged notices, and say Got it.
   if (p === '/desk/notices' && m === 'GET') return true;
@@ -66,7 +68,7 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (['/calling/search', '/calling/my-money', '/calling/lookup', '/calling/live', '/calling/connect-status'].includes(p) && m === 'GET') return true;
   if (['/calling/day-split', '/calling/housekeeping'].includes(p) && m === 'GET') return true;
   if (p === '/calling/housekeeping/done' && m === 'POST') return true;
-  if (/^\/calling\/attempts\/[^/]+\/(tap|end|wrapup|skip|pay|paid-claim)$/.test(p) && m === 'POST') return true;
+  if (/^\/calling\/attempts\/[^/]+\/(tap|end|no-answer|wrapup|skip|pay|paid-claim)$/.test(p) && m === 'POST') return true;
   if (/^\/calling\/attempts\/[^/]+\/payment$/.test(p) && m === 'GET') return true;
   if (['/calling/plan', '/calling/cash'].includes(p) && (m === 'GET' || m === 'POST')) return true;
   if (p === '/calling/numbers' && m === 'POST') return true;
