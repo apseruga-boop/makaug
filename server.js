@@ -124,6 +124,11 @@ const { clientIpMiddleware } = require('./utils/clientIp');
 const { apiRateLimitKey, apiRateLimitMax, WINDOW_MS: API_RATE_LIMIT_WINDOW_MS } = require('./utils/apiRateLimit');
 const { lagTrackingMiddleware, startEventLoopLagMonitor } = require('./utils/eventLoopLagMonitor');
 const { injectVibeCitySkinTags } = require('./utils/vibeCitySkinWindow');
+const {
+  injectTributeTakeoverTags,
+  stripTributeTakeoverTags,
+  isCrawlerUA: isTributeCrawlerUA
+} = require('./utils/tributeTakeoverWindow');
 const { buildLandingCopy } = require('./services/publicLandingCopy');
 const {
   loadPublicSeoListings,
@@ -1216,6 +1221,11 @@ function sendTextResponse(req, res, html, options = {}) {
     search: req.originalUrl || req.url || '',
     env: process.env
   });
+  html = injectTributeTakeoverTags(html, {
+    pathname: req.path || (req.originalUrl || req.url || ''),
+    search: req.originalUrl || req.url || '',
+    env: process.env
+  });
   let cacheControl = options.cacheControl;
   let edgeCacheable = false;
   if (cacheControl === PUBLIC_HTML_CACHE_CONTROL && isProduction && res.statusCode === 200 && !res.locals?.publicHtmlDegraded) {
@@ -1245,7 +1255,10 @@ function sendTextResponse(req, res, html, options = {}) {
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
   }
-  return sendBufferResponse(req, res, Buffer.from(String(html || ''), 'utf8'), {
+  const tributeHtml = isTributeCrawlerUA(req.headers['user-agent'])
+    ? stripTributeTakeoverTags(html)
+    : html;
+  return sendBufferResponse(req, res, Buffer.from(String(tributeHtml || ''), 'utf8'), {
     contentType: 'text/html; charset=utf-8',
     dynamicCompression: false,
     ...options,
