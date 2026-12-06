@@ -548,6 +548,7 @@ function registerAgentManagerRoutes(router, deps) {
                 p.description, p.property_type, p.transaction_type, p.bedrooms, p.bathrooms,
                 p.land_size_value, p.land_size_unit, p.extra_fields->>'city' AS city,
                 p.price_period, p.created_at, p.approved_at, p.updated_at, p.sold_at, p.expires_at, p.inquiry_reference,
+                (COALESCE(p.extra_fields->>'featured', 'false') IN ('true', '1', 'yes')) AS featured,
                 p.extra_fields->>'agent_manager_previous_status' AS previous_status,
                 p.extra_fields->>'agent_manager_last_action' AS last_staff_action,
                 p.extra_fields->>'agent_manager_last_action_at' AS last_staff_action_at,
@@ -577,7 +578,7 @@ function registerAgentManagerRoutes(router, deps) {
       )).rows;
       const ids = listings.map((row) => row.id);
       const paymentPage = pagination(req.query, 'payments_');
-      const [views, leads, history, duplicates, ledger, idFiles] = await Promise.all([
+      const [views, leads, history, duplicates, ledger, idFiles, moveAgents] = await Promise.all([
         ids.length ? db.query(
           `SELECT payload->>'property_id' AS property_id, COUNT(*)::int AS views
              FROM analytics_events
@@ -600,7 +601,15 @@ function registerAgentManagerRoutes(router, deps) {
             ORDER BY a.created_at`,
           [agent.id, String(agent.phone || agent.whatsapp || '').replace(/\D/g, '').slice(-9)]),
         paymentHistory(db, { kind: 'agent_subscription', id: agent.id, ...paymentPage }),
-        listIdFiles(db, agent.id)
+        listIdFiles(db, agent.id),
+        db.query(
+          `SELECT id, full_name, phone
+             FROM agents
+            WHERE removed_at IS NULL AND id <> $1
+            ORDER BY lower(full_name), created_at
+            LIMIT 500`,
+          [agent.id]
+        ).catch(() => ({ rows: [] }))
       ]);
       const viewMap = new Map(views.rows.map((row) => [row.property_id, row.views]));
       const leadMap = new Map(leads.rows.map((row) => [row.property_id, row.leads]));
@@ -623,7 +632,8 @@ function registerAgentManagerRoutes(router, deps) {
           listings: listings.map((row) => ({ ...row, moderation_at: listingModerationAt(row), public_url: publicListingUrl(row), views: viewMap.get(row.id) || 0, leads: leadMap.get(row.id) || 0 })),
           history: history.rows,
           id_files: idFiles,
-          same_phone_agents: duplicates.rows
+          same_phone_agents: duplicates.rows,
+          move_agents: moveAgents.rows
         }
       });
     } catch (error) {
@@ -1090,16 +1100,65 @@ function registerAgentManagerRoutes(router, deps) {
     }
   });
 
-  // Move a listing to another agent (the old agent is recorded so it can be moved back).
+  // Move a listing to another agent, or on/off Featured Properties (Arthur,
+  // 6 Dec 2026: the old "Move to…" list only had other agents from the
+  // currently filtered table, and Featured was missing). Featured uses the
+  // same extra_fields.featured flag as King → Live & featured, and is pinned
+  // so the daily rotation does not take it off.
   router.post('/agent-manager/listings/:propertyId/move', async (req, res, next) => {
+    if (!UUID_RE.test(String(req.params.propertyId))) return badId(res, 'listing');
+    const destination = cleanText(req.body?.destination || req.body?.agent_id);
+    const featuredMove = destination === 'featured' || destination === 'unfeatured';
+    if (!destination || (!featuredMove && !UUID_RE.test(destination))) {
+      return res.status(400).json({ ok: false, error: 'Choose the agent or Featured Properties' });
+    }
     const client = await db.getClient();
     try {
-      if (!UUID_RE.test(String(req.params.propertyId))) return badId(res, 'listing');
-      const toId = cleanText(req.body?.agent_id);
-      if (!UUID_RE.test(toId)) return res.status(400).json({ ok: false, error: 'Choose the agent to move it to' });
       await client.query('BEGIN');
-      const row = (await client.query('SELECT id, agent_id, status, lister_name FROM properties WHERE id = $1 FOR UPDATE', [req.params.propertyId])).rows[0];
+      const row = (await client.query(
+        `SELECT id, agent_id, status, lister_name, title,
+                (COALESCE(extra_fields->>'featured', 'false') IN ('true', '1', 'yes')) AS featured
+           FROM properties WHERE id = $1 FOR UPDATE`,
+        [req.params.propertyId]
+      )).rows[0];
       if (!row) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: 'Listing not found' }); }
+      const actor = await actorOf(req);
+
+      if (featuredMove) {
+        const want = destination === 'featured';
+        if (want && !['approved', 'live', 'published'].includes(String(row.status || '').toLowerCase())) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ ok: false, error: 'This listing is not live, so it cannot appear in Featured Properties. Approve it first.' });
+        }
+        if (Boolean(row.featured) === want) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ ok: false, error: want ? 'This listing is already in Featured Properties' : 'This listing is not in Featured Properties' });
+        }
+        const extra = want
+          ? { featured: true, featured_at: new Date().toISOString(), featured_by: actor.id || actor.label, featured_pinned: true }
+          : { featured: false, featured_removed_at: new Date().toISOString(), featured_removed_by: actor.id || actor.label, featured_pinned: false };
+        await client.query(
+          `UPDATE properties
+              SET extra_fields = COALESCE(extra_fields, '{}'::jsonb) || $2::jsonb, updated_at = NOW()
+            WHERE id = $1`,
+          [row.id, JSON.stringify(extra)]
+        );
+        await client.query(
+          `INSERT INTO property_moderation_events (property_id, actor_id, action, status_from, status_to, reason, notes)
+           VALUES ($1, $2, $3, $4, $4, $5, $6)`,
+          [row.id, actor.id, want ? 'agent_manager_featured' : 'agent_manager_unfeatured', row.status,
+            want ? 'Added to Featured Properties.' : 'Taken off Featured Properties.',
+            `By ${actor.label}`]
+        );
+        await client.query('COMMIT');
+        const details = { agent_id: row.agent_id, property_id: row.id, destination, featured: want, by: actor.label, reason: want ? 'Added to Featured Properties' : 'Taken off Featured Properties' };
+        await writeAudit(want ? 'admin_agent_listing_featured' : 'admin_agent_listing_unfeatured', details, actor.id);
+        try { require('./properties').clearPublicPropertiesCache('agent_manager_featured'); } catch (_) { /* best effort */ }
+        onListingsChanged('agent_manager_featured');
+        return res.json({ ok: true, data: { id: row.id, destination, featured: want, message: want ? 'Added to Featured Properties.' : 'Taken off Featured Properties.' } });
+      }
+
+      const toId = destination;
       if (String(row.agent_id) === toId) { await client.query('ROLLBACK'); return res.status(409).json({ ok: false, error: 'The listing is already with that agent' }); }
       const target = (await client.query('SELECT id, full_name, removed_at FROM agents WHERE id = $1', [toId])).rows[0];
       if (!target) { await client.query('ROLLBACK'); return res.status(404).json({ ok: false, error: 'Agent not found' }); }
@@ -1108,18 +1167,18 @@ function registerAgentManagerRoutes(router, deps) {
         `UPDATE properties SET agent_id = $2, lister_type = 'agent', lister_name = $3, updated_at = NOW() WHERE id = $1`,
         [row.id, target.id, target.full_name]
       );
-      const actor = await actorOf(req);
       await client.query(
         `INSERT INTO property_moderation_events (property_id, actor_id, action, status_from, status_to, reason, notes)
          VALUES ($1, $2, 'agent_manager_move', $3, $3, $4, $5)`,
         [row.id, actor.id, row.status, `Moved to ${target.full_name}`, `From agent ${row.agent_id || 'none'} (${row.lister_name || ''}) by ${actor.label}`]
       );
       await client.query('COMMIT');
-      const details = { property_id: row.id, from_agent_id: row.agent_id, to_agent_id: target.id, by: actor.label };
+      const details = { property_id: row.id, from_agent_id: row.agent_id, to_agent_id: target.id, to_agent_name: target.full_name, by: actor.label, reason: `Moved to ${target.full_name}` };
       await writeAudit('admin_agent_listing_moved', { ...details, agent_id: row.agent_id }, actor.id);
       await writeAudit('admin_agent_listing_received', { ...details, agent_id: target.id }, actor.id);
+      try { require('./properties').clearPublicPropertiesCache('agent_manager_move'); } catch (_) { /* best effort */ }
       onListingsChanged('agent_manager_move');
-      return res.json({ ok: true, data: { id: row.id, from_agent_id: row.agent_id, to_agent_id: target.id, to_agent_name: target.full_name } });
+      return res.json({ ok: true, data: { id: row.id, from_agent_id: row.agent_id, to_agent_id: target.id, to_agent_name: target.full_name, destination: toId, message: `Moved to ${target.full_name}.` } });
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       return next(error);
