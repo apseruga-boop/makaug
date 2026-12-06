@@ -257,7 +257,7 @@ const T = {
     welcome: "🏠 Welcome to *makaug* - Uganda's property platform!\n\nWhat would you like to do?\n1️⃣ List my property\n2️⃣ Search for a property\n3️⃣ Find an agent\n4️⃣ Off-plan projects\n5️⃣ Join makaug as an agent\n\nReply with a number",
     chooseLanguage: 'Choose your language / ቋንቋዎን ይምረጡ / اختر لغتك:\n1. English\n2. Luganda\n3. Kiswahili\n4. Acholi\n5. Runyankole\n6. Rukiga\n7. Lusoga\n8. Amharic / አማርኛ\n9. Arabic / العربية',
     askListingType: '🏠 What are you listing?\n1️⃣ House/Property for SALE\n2️⃣ House/Property for RENT\n3️⃣ Land/Plot\n4️⃣ Student accommodation\n5️⃣ Commercial property\n6️⃣ Short stays (by the night)\n\nShort stays (by the night): ordinary listers pay UGX 20,000 a month, with no free days. Approved agents include short stays in the UGX 50,000 a month agent plan.',
-    askOwnership: '✅ Are you the owner of this property, or an agent listing on behalf of an owner?\n1️⃣ I am the owner\n2️⃣ I am an agent',
+    askOwnership: 'Are you the owner of this property, or an agent listing on behalf of an owner?\n1️⃣ I am the owner\n2️⃣ I am an agent',
     askTitle: '✏️ Give your property a short title (e.g. "3-bedroom house in Ntinda Kampala"):',
     askDistrict: '📍 Which district is the property in? If there is more than one, list them all. (e.g. Kampala, Wakiso, Mukono, Jinja...)',
     askArea: '🗺️ What area or neighbourhood? If there is more than one, list them all. (e.g. Kololo, Ntinda, Bugolobi...)',
@@ -276,7 +276,8 @@ const T = {
     otpSendFailed: 'We could not send the verification code on WhatsApp. Please try again.',
     otpSentEmail: "✉️ We've sent a 6-digit code to your email. Please type that code here to verify:",
     listingSubmitted: "🎉 *Your listing has been submitted!*\n\nOur team will review it and make it live within 24 hours.\n\n🔗 You'll receive a link to your listing once approved.\n\nReference: #{ref}\n\n✅ Next step: set up your profile to track listing views, saves, and enquiries.\n\nThank you for using makaug! 🏠🇺🇬",
-    invalidInput: "I want to keep this quick. Please reply with one of the options above, or type MENU to start again.",
+    // Kinder than "I want to keep this quick" (6 Dec 2026, to a renter lost in the listing questions).
+    invalidInput: "Sorry, I didn't get that 🙂 Please reply with just one of the options above, or type MENU to start again.",
     verifyOTP: 'Please type the 6-digit code we sent on WhatsApp:',
     otpSuccess: '✅ Phone verified!',
     otpFailed: '❌ Incorrect code. Please try again or type RESEND for a new code.',
@@ -338,7 +339,7 @@ const T = {
     welcome: "🏠 Tukusuubiza ku *makaug* - eyitwa wangu ya property mu Uganda!\n\nOyagala kukola ki?\n1️⃣ Okwetayirira eby'ensi byange\n2️⃣ Okunoonyereza ensi\n3️⃣ Okunoonya musomesa\n\nSuula 1, 2 oba 3",
     chooseLanguage: 'Choose your language / ቋንቋዎን ይምረጡ / اختر لغتك:\n1. English\n2. Luganda\n3. Kiswahili\n4. Acholi\n5. Runyankole\n6. Rukiga\n7. Lusoga\n8. Amharic / አማርኛ\n9. Arabic / العربية',
     askListingType: "🏠 Kyoyetaagadde okutereka kya ki?\n1️⃣ Enju/Ensi okutunda\n2️⃣ Enju okusasula\n3️⃣ Ttaka\n4️⃣ Eby'okulala by'abayizi\n5️⃣ Ensi ez'ebikolwa\n6️⃣ Short stays (okusula okumpi)\n\nShort stays (okusula okumpi): abatali ba agent basasula UGX 20,000 buli mwezi, tewali nnaku za bwereere. Ba agent abakkirizibwa bafuna short stays mu pulani ya UGX 50,000 buli mwezi.",
-    askOwnership: "✅ Ggwe nnyini ensi ono oba agent?\n1️⃣ Nze nnyini\n2️⃣ Nze agent",
+    askOwnership: "Ggwe nnyini ensi ono oba agent?\n1️⃣ Nze nnyini\n2️⃣ Nze agent",
     askTitle: '✏️ Nyumba yoyo ejjiire etya? (e.g. "Enyumba esatu Ntinda Kampala"):',
     askDistrict: '📍 Ensi eno eri mu kitundu ki? (e.g. Kampala, Wakiso, Mukono...)',
     askArea: '🗺️ Ekitundu ekitonotono ki? (e.g. Kololo, Ntinda, Bugolobi...)',
@@ -492,7 +493,7 @@ const T = {
 Object.assign(T.sw, {
   languageUpdated: '✅ Lugha imesasishwa.',
   restarted: '🔄 Mazungumzo yameanza upya.',
-  askOwnership: '✅ Wewe ndiye mmiliki wa mali hii, au ni wakala?\n1️⃣ Mimi ni mmiliki\n2️⃣ Mimi ni wakala',
+  askOwnership: 'Wewe ndiye mmiliki wa mali hii, au ni wakala?\n1️⃣ Mimi ni mmiliki\n2️⃣ Mimi ni wakala',
   askBedrooms: '🛏 Mali ina vyumba vingapi vya kulala? (Andika nambari, au 0 kama haihusiki)',
   askDescription: '📝 Eleza mali yako kwa sentensi chache (eneo, vipengele, hali...)',
   askPublicName: '👤 Jina gani lionekane kwenye tangazo? (mfano Amina, Amina Properties, au Private Owner)',
@@ -514,7 +515,7 @@ Object.assign(T.sw, {
 
 Object.assign(T.ac, {
   askListingType: '🏠 Itye keto ngo?\n1️⃣ Ot/property me acata\n2️⃣ Ot/property me rent\n3️⃣ Ngom/plot\n4️⃣ Kabedo me students\n5️⃣ Property me business\n6️⃣ Short stay (bedo me nino manok)\n\nShort stay (bedo me nino manok): jo ma pe agent culo UGX 20,000 dwe ki dwe, peke nino ma nono. Agent ma oyee keto short stay i plan me UGX 50,000 dwe ki dwe.',
-  askOwnership: '✅ In aye won property man, onyo agent?\n1️⃣ An won-ne\n2️⃣ An agent',
+  askOwnership: 'In aye won property man, onyo agent?\n1️⃣ An won-ne\n2️⃣ An agent',
   askTitle: '✏️ Coo nying property macek:',
   askDistrict: '📍 Property man tye i district mene?',
   askArea: '🗺️ Kabedo/neighbourhood mene?',
@@ -571,7 +572,7 @@ Object.assign(T.ac, {
 
 Object.assign(T.ny, {
   askListingType: '🏠 Niki eki orikuteeka?\n1️⃣ Enju/property kugurisha\n2️⃣ Enju/property kukodisa\n3️⃣ Itaka/plot\n4️⃣ Ebyokutuuramu byaba students\n5️⃣ Commercial property\n6️⃣ Short stays (okuraara ahake)\n\nShort stays (okuraara ahake): abatari agent baherera UGX 20,000 buri kwezi, tihari ebiro bya busha. Agent eyikirizibwe ashyira short stays omu plan ya UGX 50,000 buri kwezi.',
-  askOwnership: '✅ Niwe nyini property egi, nari ori agent?\n1️⃣ Ndi nyini\n2️⃣ Ndi agent',
+  askOwnership: 'Niwe nyini property egi, nari ori agent?\n1️⃣ Ndi nyini\n2️⃣ Ndi agent',
   askTitle: '✏️ Ha property yaawe omutwe mugufi:',
   askDistrict: '📍 Property eri mu district ki?',
   askArea: '🗺️ Area/neighbourhood ki?',
@@ -605,7 +606,7 @@ Object.assign(T.ny, {
 
 Object.assign(T.rn, {
   askListingType: '🏠 Uriko ushira ikiho?\n1️⃣ Inzu/property yo kugurisha\n2️⃣ Inzu/property yo gukodesha\n3️⃣ Ubutaka/plot\n4️⃣ Aho abanyeshuri baba\n5️⃣ Commercial property\n6️⃣ Short stays (kuguma igihe gito)\n\nShort stays (kuguma igihe gito): abatari agent barishura UGX 20,000 buri kwezi, nta minsi y\'ubuntu. Agent yemejwe ashyira short stays mu plan ya UGX 50,000 buri kwezi.',
-  askOwnership: '✅ Ni wewe nyiri property, canke uri agent?\n1️⃣ Ndi nyiri\n2️⃣ Ndi agent',
+  askOwnership: 'Ni wewe nyiri property, canke uri agent?\n1️⃣ Ndi nyiri\n2️⃣ Ndi agent',
   askTitle: '✏️ Andika umutwe mugufi wa property:',
   askDistrict: '📍 Property iri muri district iyihe?',
   askArea: '🗺️ Area/neighbourhood iyihe?',
@@ -639,7 +640,7 @@ Object.assign(T.rn, {
 
 Object.assign(T.sm, {
   askListingType: "🏠 Oteeka ki?\n1️⃣ Ennyumba/property okutunda\n2️⃣ Ennyumba/property okukodisa\n3️⃣ Ettaka/plot\n4️⃣ Obutuuze bw'abayizi\n5️⃣ Commercial property\n6️⃣ Short stays (okusula okumpi)\n\nShort stays (okusula okumpi): abatali agent basasula UGX 20,000 buli mwezi, tewali nnaku za bwereere. Agent eyakkirizibwa afuna short stays mu pulani ya UGX 50,000 buli mwezi.",
-  askOwnership: '✅ Ggwe nyini property eno, oba agent?\n1️⃣ Nze nyini\n2️⃣ Nze agent',
+  askOwnership: 'Ggwe nyini property eno, oba agent?\n1️⃣ Nze nyini\n2️⃣ Nze agent',
   askTitle: '✏️ Wa property yo omutwe omumpi:',
   askDistrict: '📍 Property eri mu district ki?',
   askArea: '🗺️ Area/neighbourhood ki?',
@@ -679,7 +680,7 @@ T.am = Object.assign({}, T.en, {
   welcome: "🏠 ወደ *makaug* እንኳን በደህና መጡ - የኡጋንዳ ነፃ የንብረት መድረክ!\n\nምን ማድረግ ይፈልጋሉ?\n1️⃣ ንብረቴን ዘርዝር\n2️⃣ ንብረት ፈልግ\n3️⃣ ወኪል ፈልግ\n\n1፣ 2 ወይም 3 ብለው ይመልሱ",
   chooseLanguage: WHATSAPP_LANGUAGE_MENU,
   askListingType: '🏠 ምን እየዘረዘሩ ነው?\n1️⃣ ለሽያጭ ቤት/ንብረት\n2️⃣ ለኪራይ ቤት/ንብረት\n3️⃣ መሬት/ፕሎት\n4️⃣ የተማሪ መኖሪያ\n5️⃣ የንግድ ንብረት\n6️⃣ አጭር ጊዜ ማረፊያ (በሌሊት)\n\nአጭር ጊዜ ማረፊያ (በሌሊት)፦ ተራ አስተዋዋቂዎች በወር UGX 20,000 ይከፍላሉ፣ ነፃ ቀናት የሉም። የተፈቀዱ ወኪሎች አጭር ጊዜ ማረፊያዎችን በወር UGX 50,000 የወኪል ፓኬጅ ውስጥ ያካትታሉ።',
-  askOwnership: '✅ የዚህ ንብረት ባለቤት ነዎት ወይስ በባለቤት ስም የሚዘረዝር ወኪል?\n1️⃣ ባለቤት ነኝ\n2️⃣ ወኪል ነኝ',
+  askOwnership: 'የዚህ ንብረት ባለቤት ነዎት ወይስ በባለቤት ስም የሚዘረዝር ወኪል?\n1️⃣ ባለቤት ነኝ\n2️⃣ ወኪል ነኝ',
   askTitle: '✏️ ለንብረቱ አጭር ርዕስ ይስጡ፣ ለምሳሌ "3-bedroom house in Ntinda Kampala":',
   askDistrict: '📍 ንብረቱ በየትኛው ዲስትሪክት ነው? ለምሳሌ Kampala, Wakiso, Mukono',
   askArea: '🗺️ የትኛው አካባቢ/መንደር ነው?',
@@ -759,7 +760,7 @@ T.ar = Object.assign({}, T.en, {
   welcome: "🏠 مرحباً بك في *makaug* - منصة العقارات المجانية في أوغندا!\n\nماذا تريد أن تفعل؟\n1️⃣ أدرج عقاري\n2️⃣ ابحث عن عقار\n3️⃣ ابحث عن وكيل\n\nأرسل 1 أو 2 أو 3",
   chooseLanguage: WHATSAPP_LANGUAGE_MENU,
   askListingType: '🏠 ماذا تريد أن تدرج؟\n1️⃣ بيت/عقار للبيع\n2️⃣ بيت/عقار للإيجار\n3️⃣ أرض/قطعة\n4️⃣ سكن طلاب\n5️⃣ عقار تجاري\n6️⃣ الإقامة القصيرة (بالليلة)\n\nالإقامة القصيرة (بالليلة): المعلنون العاديون يدفعون UGX 20,000 شهرياً بلا أيام مجانية. الوكلاء المعتمدون تشمل إقاماتهم القصيرة في باقة الوكيل البالغة UGX 50,000 شهرياً.',
-  askOwnership: '✅ هل أنت مالك هذا العقار أم وكيل يدرجه نيابة عن المالك؟\n1️⃣ أنا المالك\n2️⃣ أنا وكيل',
+  askOwnership: 'هل أنت مالك هذا العقار أم وكيل يدرجه نيابة عن المالك؟\n1️⃣ أنا المالك\n2️⃣ أنا وكيل',
   askTitle: '✏️ أعط العقار عنواناً قصيراً، مثل "3-bedroom house in Ntinda Kampala":',
   askDistrict: '📍 في أي district يقع العقار؟ مثال: Kampala, Wakiso, Mukono',
   askArea: '🗺️ ما المنطقة أو الحي؟',
@@ -1905,6 +1906,35 @@ function friendlyUnknownReply(lang) {
   return `${messages[code] || messages.en}\n\n${HOME_URL}`;
 }
 
+/**
+ * 6 Dec 2026, 11:50 in Kampala: a renter answered our question about her
+ * budget, the answer was not understood, and she was sent the menu above. Its
+ * first choice is "List a property". She pressed 1 and was walked through
+ * listing a house she did not have. Somebody who is searching is helped with
+ * the search, or handed to a person; never offered the listing questions in
+ * the same breath. Words a menu would number are not numbered here, so a "1"
+ * after it is the first property on their list, as after any list.
+ */
+function searchingUnclearReply(lang, brief = {}) {
+  const example = {
+    rent: 'a double room in Kisaasi under 350k a month',
+    sale: 'a 3-bedroom house in Kira under 300m',
+    land: 'a 50x100 plot in Gayaza under 40m',
+    student: 'a single room near Makerere under 300k',
+    commercial: 'a shop to rent in Nansana under 1m'
+  }[String(brief?.search_type || '')] || 'a double room in Kisaasi under 350k a month';
+  // No number to press: a number after this is a home on their list, never the menu's.
+  if (resolveLangCode(lang) === 'sw') {
+    return `Samahani, sijaelewa vizuri 🙏 Niambie kwa maneno machache unachotafuta, kwa mfano "${example}". Au andika "ongea na mtu" na mtu wa timu yetu atakusaidia.`;
+  }
+  return `Sorry, I didn't quite catch that 🙏 Tell me in a few words what you are looking for, for example "${example}". Or write "talk to a person" and someone from our team will help you.`;
+}
+
+function isSearchingUnclearReply(text = '') {
+  const clean = String(text || '');
+  return ['en', 'sw'].some((code) => clean.startsWith(searchingUnclearReply(code).split(' 🙏')[0]));
+}
+
 function formatVoiceTranscriptEcho(lang, transcript) {
   const transcriptText = normalizeInput(transcript).slice(0, 1000);
   if (!transcriptText) return '';
@@ -2543,10 +2573,63 @@ const WEBSITE_PREFILL_RULES = [
   { re: /looking for commercial property for my business/i, query: 'commercial property', please: 'Please help me with location, size, rent or sale price, and viewing options' }
 ];
 const WEBSITE_PREFILL_NON_AREA_SEGMENTS = new Set([
-  'land', 'sale', 'rent', 'students', 'student', 'commercial', 'for-sale', 'to-rent', 'houses', 'homes',
+  'land', 'sale', 'rent', 'students', 'student', 'commercial', 'for-sale', 'to-rent', 'for-rent', 'houses', 'homes',
   'properties', 'property', 'brokers', 'agents', 'search', 'plots', 'rentals',
   'university', 'universities', 'hostels', 'student-accommodation', 'campus'
 ]);
+
+/**
+ * 6 Dec 2026, 11:48 in Kampala: a renter pressed WhatsApp on
+ * makaug.com/to-rent/kampala/1-bedroom. The page was one-bedroom homes; the
+ * reply was 636 homes of every size, a 5-bedroom house among them, and then
+ * the question "how many bedrooms do you need?". The last part of a page's
+ * address (utils/publicSeoFacets) is part of the search: its bedrooms, its
+ * kind of home, its price.
+ */
+const WEBSITE_PREFILL_PAGE_CATEGORIES = { 'for-sale': 'sale', 'to-rent': 'rent', land: 'land', commercial: 'commercial' };
+const WEBSITE_PREFILL_FACET_WORDS = {
+  apartments: 'apartment',
+  studios: 'studio apartment',
+  houses: 'house',
+  bungalows: 'bungalow',
+  villas: 'villa',
+  townhouses: 'townhouse',
+  'residential-plots': 'residential plot',
+  agricultural: 'agricultural land',
+  'commercial-plots': 'commercial plot',
+  'office-space': 'office',
+  'shops-retail': 'shop',
+  warehouses: 'warehouse',
+  'commercial-land': 'commercial land',
+  hospitality: 'hotel'
+};
+
+function websitePrefillMoney(value = 0) {
+  const n = Number(value) || 0;
+  if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(1))}m`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
+}
+
+/** What the page's last part adds to the search: { before, after, beds }, or null. */
+function websitePrefillFacet(pagePath = '') {
+  const segments = String(pagePath || '').split('/').map((part) => part.trim().toLowerCase()).filter(Boolean);
+  const categoryKey = WEBSITE_PREFILL_PAGE_CATEGORIES[segments[0]];
+  if (!categoryKey || segments.length < 3) return null;
+  // makaug.com/commercial/for-rent/<place>: business premises to rent.
+  if (categoryKey === 'commercial' && ['for-rent', 'for-sale'].includes(segments[1])) {
+    return { before: '', after: segments[1] === 'for-rent' ? 'to rent' : 'for sale', beds: 0 };
+  }
+  const facetSlug = segments[segments.length - 1];
+  const facet = require('../utils/publicSeoFacets').facetDefinition(categoryKey, facetSlug);
+  if (!facet) return null;
+  if (facet.kind === 'bedrooms') return { before: `${facet.value}-bedroom`, after: '', beds: Number(facet.value) || 0 };
+  if (facet.kind === 'max_price') return { before: WEBSITE_PREFILL_FACET_WORDS[facetSlug] || '', after: `under ${websitePrefillMoney(facet.value)}`, beds: 0 };
+  if (facet.kind === 'min_price') return { before: '', after: `from ${websitePrefillMoney(facet.value)}`, beds: 0 };
+  if (facet.kind === 'title_type') return { before: `${facet.value}`, after: '', beds: 0 };
+  const words = WEBSITE_PREFILL_FACET_WORDS[facetSlug] || '';
+  return words ? { before: words, after: '', beds: 0 } : null;
+}
 // The website's pages for one university: /student-accommodation/university/<slug>
 // (and the older /hostels/<slug>). The page names the university, not a place.
 const WEBSITE_PREFILL_UNIVERSITY_PAGE = /^\/(?:student-accommodation\/university|hostels)\/([a-z0-9-]+)/i;
@@ -2575,8 +2658,10 @@ function websitePrefillSearchText(input = '') {
   if (!rule) return '';
   let area = '';
   let university = null;
+  let facet = null;
   const page = text.match(WEBSITE_PREFILL_PAGE);
   if (page && page[1]) {
+    facet = websitePrefillFacet(page[1]);
     // 18 Nov 2026: from makaug.com/student-accommodation/university/kyambogo the
     // place was taken to be "University", and a student was told there was no
     // student listing "in University". The page names the university.
@@ -2592,7 +2677,8 @@ function websitePrefillSearchText(input = '') {
   // A place the visitor names themselves comes before the one in the page address.
   const ownNamesPlace = /\b(?:in|at|near|nearby|around|within|from|close to|next to|opposite|behind)\s+[a-z]/i.test(own);
   const where = university ? `near ${university.name}` : (area ? `in ${area}` : '');
-  const search = where && !ownNamesPlace ? `${rule.query} ${where}` : rule.query;
+  const what = [facet?.before, rule.query].filter(Boolean).join(' ');
+  const search = [what, where && !ownNamesPlace ? where : '', facet?.after].filter(Boolean).join(' ');
   return own ? `${search}. ${own}` : search;
 }
 
@@ -2882,6 +2968,74 @@ function isListingAnswer(step = '', text = '') {
   const clean = normalizeInput(text);
   if (!clean || isResumeControlReply(clean)) return false;
   return !/\?\s*$/.test(clean) && !/^(?:how|what|why|who|where|when|which|is|are|can|could|do|does|should|will|would)\b/i.test(clean);
+}
+
+/**
+ * 6 Dec 2026, 11:54 in Kampala. A student looking for a room was taken into
+ * the listing questions by mistake, answered four of them, and then wrote "I
+ * made a mistake its me a student lookin for a house to rent". She was told
+ * "Please enter a valid price in UGX", and when she typed "250", nothing at
+ * all. A person in the listing questions who says, in their own words, that
+ * they are the one looking for a place is let out of them and helped to look.
+ *
+ * Only said of themselves ("I'm looking for", "its me ... lookin for", "I need
+ * a room") and only for a place to live or a plot: a landlord "looking for
+ * tenants", and a description of who a place suits, are still answers.
+ */
+const LISTING_QUESTION_STEPS = new Set([
+  'listing_type', 'ownership', 'title', 'district', 'area', 'price', 'bedrooms',
+  'ask_deposit', 'ask_contract', 'ask_university', 'ask_distance', 'photos'
+]);
+const SOUGHT_PLACE = String.raw`(?:a|an|some|one|any)?\s*(?:cheap\s+|good\s+|nice\s+|small\s+)?(?:\d+\s*-?\s*(?:bed(?:room)?s?|br)\s+|one\s+bed(?:room)?\s+|two\s+bed(?:room)?s?\s+)?(?:self[\s-]?contained\s+)?(?:house|home|room|rooms|place|apartment|flat|hostel|rental|plot|land|accommodation|double\s+room|single\s+room|bed[\s-]?sitter|studio|\d+\s*-?\s*bed(?:room)?s?)\b`;
+const SEEKER_NOT_LISTER = [
+  // The speaker and only words about the speaker in between: "its me a
+  // student lookin for", "I am the one looking for"; never "anyone looking for".
+  new RegExp(String.raw`\b(?:i\s*'?\s*m|i\s+am|im|its?\s+me|it'?s\s+me)\b(?:\s*,|\s+(?:a|an|just|only|also|actually|really|still|now|the\s+one|one|student|tenant|renter|person|who\s+is|who'?s|that'?s|that\s+is))*\s+(?:look(?:ing|in'?)?|search(?:ing|in'?)?|hunt(?:ing|in'?)?)\s+for\s+${SOUGHT_PLACE}`, 'i'),
+  new RegExp(String.raw`\bi\s+(?:just\s+|only\s+)?(?:want|need|wanted|would\s+like|am\s+trying|was\s+trying)\s+(?:to\s+(?:rent|buy|find|get)\s+)?${SOUGHT_PLACE}`, 'i'),
+  // "I want to rent" is a tenant; "I want to rent out my house", "rent it", a landlord.
+  /\bi\s+(?:just\s+|only\s+)?(?:want|need|wanted|would\s+like)\s+to\s+rent\b(?!\s+(?:out|it|them|my|our|this|that|the\s+(?:house|place|property|rooms?)))/i
+];
+function seekerNotLister(text = '') {
+  const clean = normalizeInput(text);
+  if (!clean || clean.length < 8) return false;
+  // A landlord's "looking for tenants" or "buyers" is an answer about their place.
+  if (/\blook(?:ing|in'?)?\s+for\s+(?:a\s+|good\s+|serious\s+)?(?:tenants?|buyers?|clients?|customers?|occupants?|students\s+to)\b/i.test(clean)) return false;
+  return SEEKER_NOT_LISTER.some((pattern) => pattern.test(clean));
+}
+
+/**
+ * What they are looking for, without who they are: "its me a student lookin
+ * for a house to rent" is searched as "a house to rent", so it goes on from
+ * the search they made before (a place, a budget), and "student" is not taken
+ * for student hostels.
+ */
+function seekerSearchText(text = '') {
+  const clean = normalizeInput(text);
+  const sought = clean.match(/\b(?:look(?:ing|in'?)?|search(?:ing|in'?)?|hunt(?:ing|in'?)?)\s+for\s+(.{3,})$/i)
+    || clean.match(/\bi\s+(?:just\s+|only\s+)?(?:want|need|wanted|would\s+like|am\s+trying|was\s+trying)\s+((?:to\s+(?:rent|buy|find|get)\s+)?.{3,})$/i);
+  let wanted = sought ? sought[1].trim() : clean;
+  // "a house" or "a place", with no size, is any home: what they told us
+  // before (a double room, under 350k) goes on, as it would after "to rent".
+  if (!/\d|\b(?:one|two|three|four|five)\s+bed|\b(?:single|double|self[\s-]?contained|studio|bed[\s-]?sitter|apartment|flat|hostel|plot|land)\b/i.test(wanted)) {
+    const bare = wanted.replace(/\b(?:a|an|some|any)?\s*(?:house|home|place|somewhere|accommodation)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (bare.length >= 3) wanted = bare;
+  }
+  return wanted;
+}
+
+async function dropListingDraft(phone) {
+  await db.query(
+    `UPDATE whatsapp_sessions SET listing_draft = '{}'::jsonb, last_message_at = NOW() WHERE phone = $1`,
+    [phone]
+  );
+}
+
+function leftListingQuestionsLine(lang) {
+  const lines = {
+    en: 'Sorry about that, my mistake 🙏 I have stopped the listing questions, and nothing was posted. Let me help you find a place instead.',
+    sw: 'Samahani kwa hilo, ni kosa langu 🙏 Nimesimamisha maswali ya kuorodhesha, na hakuna kilichowekwa. Wacha nikusaidie kupata mahali badala yake.'
+  };
+  return lines[resolveLangCode(lang)] || lines.en;
 }
 
 // A choice sent as the number's emoji, "1️⃣", is the number (a lister from the
@@ -3303,6 +3457,9 @@ function nextListingDraftStep(draft = {}) {
 
 function savedListingFieldSummary(patch = {}) {
   const saved = [];
+  // "✅ Saved" after "I am an agent" said nothing of what was saved (5 Dec 2026).
+  if (patch.lister_type === 'agent') saved.push('listing as an agent');
+  else if (patch.lister_type === 'owner') saved.push('listing as the owner');
   if (patch.title) saved.push('title');
   if (patch.district || patch.area) saved.push([patch.area, patch.district].filter(Boolean).join(', '));
   if (patch.price) saved.push(`USh ${Number(patch.price).toLocaleString('en-UG')}`);
@@ -3347,8 +3504,40 @@ function fastListingProgressReply(lang, patch = {}, updatedDraft = {}, intro = '
   }
   return {
     nextStep,
-    message: `✅ ${savedLine}\n\nNext: ${nextStep === 'price' ? listingPricePrompt(lang, updatedDraft) : stepPromptFor(lang, nextStep)}`
+    message: `✅ ${savedLine}\n\nNext: ${nextStep === 'price' ? listingPricePrompt(lang, updatedDraft) : (nextStep === 'title' ? listingTitlePrompt(lang, updatedDraft) : stepPromptFor(lang, nextStep))}`
   };
+}
+
+/**
+ * The title question, with an example of the kind of place being listed. A
+ * visitor listing land on 4 Dec 2026 was asked for a title like "3-bedroom
+ * house in Ntinda Kampala", and went no further.
+ */
+const LISTING_TITLE_EXAMPLES = {
+  sale: '3-bedroom house for sale in Ntinda',
+  rent: '2-bedroom house for rent in Kira',
+  land: '50x100 plot for sale in Gayaza',
+  student: 'Single rooms near Makerere University',
+  commercial: 'Shop for rent on Kampala Road'
+};
+function listingTitlePrompt(lang, draft = {}) {
+  const example = LISTING_TITLE_EXAMPLES[String(draft.listing_type || '').toLowerCase()];
+  if (resolveLangCode(lang) === 'en' && !IS_SOUTH_AFRICA && example) return `✏️ Give it a short title (e.g. "${example}"):`;
+  return stepPromptFor(lang, 'title');
+}
+
+/**
+ * The choice somebody made from "What are you listing?", in their language,
+ * as the menu showed it: "Land/Plot". A bare tick over the next question left
+ * a visitor who had answered "3" to guess what it was taken as (5 Dec 2026).
+ */
+const LISTING_TYPE_NUMBERS = { sale: 1, rent: 2, land: 3, student: 4, commercial: 5 };
+function listingTypeChoiceLabel(lang, type) {
+  const number = LISTING_TYPE_NUMBERS[String(type || '').toLowerCase()];
+  if (!number) return '';
+  const keycap = `${number}️⃣`;
+  const line = String(t(lang, 'askListingType') || '').split('\n').map((l) => l.trim()).find((l) => l.startsWith(keycap));
+  return line ? line.slice(keycap.length).trim() : '';
 }
 
 /**
@@ -3359,7 +3548,20 @@ function listingPricePrompt(lang, draft = {}) {
   if (resolveLangCode(lang) === 'en' && !IS_SOUTH_AFRICA && String(draft.listing_type || '').toLowerCase() === 'rent') {
     return '💰 What is the rent per month in Uganda Shillings? You can type 800000, 800k or 1.2m.';
   }
+  // A room for students (6 Dec 2026) was asked for an "asking price" like 250000000.
+  if (resolveLangCode(lang) === 'en' && !IS_SOUTH_AFRICA && String(draft.listing_type || '').toLowerCase() === 'student') {
+    return '💰 What is the rent for a room in Uganda Shillings? You can type 300000, 300k or 1.2m.';
+  }
   return stepPromptFor(lang, 'price');
+}
+
+/** A price that could not be read, said for what is being listed: rent is not 250000000. */
+function listingInvalidPriceReply(lang, draft = {}) {
+  const type = String(draft.listing_type || '').toLowerCase();
+  if (resolveLangCode(lang) === 'en' && !IS_SOUTH_AFRICA && ['rent', 'student'].includes(type)) {
+    return '❌ I could not read the rent there. Please type the amount in Uganda Shillings, for example 350000 or 350k.';
+  }
+  return t(lang, 'invalidPrice');
 }
 
 /**
@@ -10317,6 +10519,8 @@ function isOpeningReply(message = '', lang = 'en') {
   if (whatsappReplyKind(text) === 'menu') return true;
   for (const code of new Set([resolveLangCode(lang), 'en'])) {
     if (text.startsWith(friendlyUnknownReply(code).split('\n')[0])) return true;
+    // The same "say it again" to somebody who is searching (searchingUnclearReply).
+    if (text.startsWith(searchingUnclearReply(code).split(' 🙏')[0])) return true;
   }
   // A question about what a place has goes to the person talking to them.
   if (text.startsWith(FEATURE_REPLY_OPENING)) return true;
@@ -17033,8 +17237,13 @@ function parseBudgetRange(lower = '') {
   const m = /(?:between\s+)?(?:(usd|\$|ugx|ush|shs?)\s*)?(\d[\d,]*(?:\.\d+)?)\s*(k|m|thousand|million)?\s*(?:-|–|—|to|and|up to)\s*(?:(usd|\$|ugx|ush|shs?)\s*)?(\d[\d,]*(?:\.\d+)?)(?:\s*(k|m|thousand|million))?\b/i.exec(lower);
   if (!m) return null;
   const lowSuffix = (m[3] || '').toLowerCase();
-  const highSuffix = (m[6] || '').toLowerCase();
+  let highSuffix = (m[6] || '').toLowerCase();
   const low = parseNumberToken(m[2], (lowSuffix || highSuffix).toLowerCase());
+  // "300k and 350": the second figure is in thousands too (6 Dec 2026). Only
+  // when the first has its k or m and the second, read the same way, is the
+  // larger: "300k and 2 bedrooms" is not a range.
+  if (lowSuffix && !highSuffix && low && Number(parseNumberToken(m[5], '')) < low
+    && Number(parseNumberToken(m[5], lowSuffix)) >= low) highSuffix = lowSuffix;
   const high = parseNumberToken(m[5], highSuffix);
   if (!low || !high || high < low || low < 1_000) return null;
   // "150000-250000" (16 Nov 2026) is a range too, read until now as a budget of
@@ -17123,8 +17332,14 @@ function parseBudget(text) {
     // money: the penalty applies to the number the room word is attached to.
     const afterNumber = lower.slice((m.index || 0) + m[0].length, (m.index || 0) + m[0].length + 14);
     const beforeNumber = lower.slice(Math.max(0, (m.index || 0) - 10), m.index || 0);
+    // A count after the room word ("bedrooms 3") is small and plain. A figure
+    // with k or m on it is money, wherever it stands: 6 Dec 2026, "Double room
+    // 300k and 350 is my budget" lost the 300k to the word "room" before it,
+    // and the renter was sent the main menu.
+    const countAfterRoomWord = !suffix && amount < 100
+      && /\b(bed|beds|bedroom|bedrooms|bath|bathroom|toilet|room|rooms)\s*$/i.test(beforeNumber);
     if (/^\s*(?:-|to)?\s*\d*\s*(bed|beds|bedroom|bedrooms|br|bath|baths|bathroom|bathrooms|toilets?|rooms?)\b/i.test(afterNumber)
-      || /\b(bed|beds|bedroom|bedrooms|bath|bathroom|toilet|room|rooms)\s*$/i.test(beforeNumber)) score -= 6;
+      || countAfterRoomWord) score -= 6;
     if (/\b(acre|acres|sq\s?m|sqm|sqft|hectare|plot|plots)\b/i.test(context)) score -= 3;
     if (/\b(year built|built in|built)\b/i.test(context)) score -= 4;
     // "from 500k", "500k and above": the figure is where their price starts.
@@ -17406,6 +17621,10 @@ function extractNaturalSearchFilters(text, entities = {}, fallbackType = 'any', 
   const area = sanitizeSearchAreaCandidate(e.area || e.location || e.district || parseAreaFromText(clean, sessionData), clean);
   const bedsMin = Number(e.bedrooms || e.beds || parseBedCount(clean) || 0) || 0;
   let propertyType = normalizeInput(e.property_type || e.propertyType || parsePropertyType(wanted)) || null;
+  // A double room is how a bedroom with its own sitting room is let in
+  // Kampala (6 Dec 2026: "Double room 300k and 350 is my budget"). Read so in
+  // a search only: a caption selling "five double rooms" keeps its type.
+  if (!propertyType && /\bdouble\s+rooms?\b/i.test(wanted)) propertyType = 'double room';
   // "land back home in Wakiso" is a land search, not a house search.
   if (searchType === 'land' && propertyType && /^(house|home|houses|homes)$/i.test(propertyType)) propertyType = null;
   // Distances ("10 miles from"), plot sizes (50x100) and acres are not prices.
@@ -18250,6 +18469,18 @@ function whatsappPropertyTypeFilterSql(values, propertyType, searchType, alias =
       OR (COALESCE(${prefix}bedrooms, 0) = 1 AND LOWER(COALESCE(${prefix}listing_type, '')) IN ('rent', 'rental', 'to_rent'))
     )`;
   }
+  // A double room (6 Dec 2026) is a bedroom and a sitting room: let as a
+  // "double room", or as a one-bedroom unit.
+  if (clean === 'double room') {
+    values.push('\\m(double[\\s_-]+rooms?)');
+    const roomIdx = values.length;
+    return ` AND (
+      COALESCE(${prefix}property_type, '') ~* $${roomIdx}
+      OR COALESCE(${prefix}title, '') ~* $${roomIdx}
+      OR COALESCE(${prefix}description, '') ~* $${roomIdx}
+      OR (COALESCE(${prefix}bedrooms, 0) = 1 AND LOWER(COALESCE(${prefix}listing_type, '')) IN ('rent', 'rental', 'to_rent'))
+    )`;
+  }
   // "Shop for rent in Nansana" (1 Dec 2026) was told there were no retail shops
   // there, above a "Shop to let on the main road": a shop is filed as
   // shop_retail and called a shop, and neither reads "retail shop".
@@ -18530,7 +18761,9 @@ function websiteHelpPrefill(text = '') {
         : /commercial|business/.test(page + ' ' + said) ? 'commercial'
           : /for-sale|sale/.test(page) || /\bfor sale page\b/.test(said) ? 'sale'
             : '';
-  return { page, kind };
+  const fullPage = (clean.match(WEBSITE_PREFILL_PAGE) || [])[1] || '';
+  const beds = (websitePrefillFacet(fullPage) || {}).beds || 0;
+  return beds ? { page, kind, beds } : { page, kind };
 }
 
 /**
@@ -18540,7 +18773,10 @@ function websiteHelpPrefill(text = '') {
  * possible based on the limitations of the website"): no listing says when it
  * is free, so a moving-in date was a promise nothing here could keep.
  */
-function websiteHelpQuestions(kind = '') {
+function websiteHelpQuestions(kind = '', { beds = 0 } = {}) {
+  // The page said how many bedrooms (6 Dec 2026): only what it did not say is asked.
+  if (Number(beds) > 0 && kind === 'rent') return 'To find you the right place: what is your budget a month, and which areas suit you?';
+  if (Number(beds) > 0 && kind === 'sale') return 'To find you the right home: what is your budget, and which areas suit you?';
   return ({
     rent: 'To find you the right place: what is your budget a month, and how many bedrooms do you need?',
     student: 'To find you the right room: which university or campus, a single or shared room, and your budget a semester?',
@@ -21153,10 +21389,12 @@ async function lastReplyKindFor(phone = '') {
       LIMIT 1`,
     [[...new Set([String(phone), digits, `+${digits}`])]]
   ).catch(() => ({ rows: [] }));
-  const text = String(result.rows[0]?.text || '');
+  const text = String(result.rows[0]?.text || '').replace(/^🔁[^\n]{0,60}:\n\n/u, '');
   // Two more that a number can follow: our own "which one?", and who holds the one they picked.
+  // And our "tell me what you are looking for" mid-search (6 Dec 2026): a
+  // number after it is a home on their list, never "1 List a property".
   return whatsappReplyKind(text)
-    || (text.startsWith(WHICH_ONE_PROMPT) ? 'which' : (isListingEnquiryReply(text) ? 'enquiry' : ''));
+    || (text.startsWith(WHICH_ONE_PROMPT) || isSearchingUnclearReply(text) ? 'which' : (isListingEnquiryReply(text) ? 'enquiry' : ''));
 }
 
 // Asked when somebody wants to be put in touch straight after a list of several.
@@ -27781,6 +28019,17 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     });
     if (next) return respond(next.message, next.nextStep);
   }
+  // Somebody in the listing questions who says they are the one looking
+  // (seekerNotLister, 6 Dec 2026) is let out of them and helped to look.
+  if (LISTING_QUESTION_STEPS.has(String(step || '')) && seekerNotLister(cleanBody) && !runtime.leftListingQuestions) {
+    await dropListingDraft(phone);
+    const searched = await processMessage(phone, seekerSearchText(cleanBody), mediaUrl, sharedLocation, {
+      ...runtime,
+      leftListingQuestions: true,
+      session: { ...session, current_step: 'main_menu', listing_draft: {} }
+    });
+    return respond([leftListingQuestionsLine(lang), searched?.message].filter(Boolean).join('\n\n'), searched?.nextStep || 'main_menu');
+  }
   if (step === 'off_plan_where' && cleanBody && !['MENU', 'HOME', 'CANCEL', 'STOP', 'BACK'].includes(compactUpper)) {
     const where = offPlanWhereAnswer(cleanBody);
     if (where === 'uganda') return respond(offPlanUgandaReply(), 'main_menu');
@@ -28531,7 +28780,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
       // find them the right place.
       // The button's own words: cleanBody is already the search made from them.
       const prefill = websiteHelpPrefill(body);
-      const helpLine = prefill ? `\n\n${websiteHelpQuestions(prefill.kind || naturalFilters.searchType)}` : '';
+      const helpLine = prefill ? `\n\n${websiteHelpQuestions(prefill.kind || naturalFilters.searchType, { beds: prefill.beds })}` : '';
       if (!rows.length) {
         const reply = await formatNoMatchOrFallbackReply({
           lang,
@@ -28869,6 +29118,10 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
         return respond(await notUnderstoodTwiceReply({ phone, lang, contactName: runtime.contactName || sessionData.contact_name || '', text: cleanBody }), 'main_menu');
       }
       await patchSessionData(phone, { last_unknown_fallback_at: new Date().toISOString() });
+      // English and Swahili for now; the other languages keep their menu until
+      // the words are checked by somebody who speaks them.
+      const searching = ['en', 'sw'].includes(resolveLangCode(lang)) ? recentSearchBrief(sessionData) : null;
+      if (searching) return respond(searchingUnclearReply(lang, searching), 'main_menu');
     }
     return respond(fallback, 'main_menu');
   }
@@ -29465,7 +29718,8 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     const chosen = mapListingTypeInput(cleanBody);
     if (!chosen) return respond(t(lang, 'invalidInput') + '\n\n' + t(lang, 'askListingType'), 'listing_type');
     await patchDraft(phone, { listing_type: chosen });
-    return respond(t(lang, 'askOwnership'), 'ownership');
+    const picked = listingTypeChoiceLabel(lang, chosen);
+    return respond(picked ? `✅ *${picked}*\n\n${t(lang, 'askOwnership')}` : t(lang, 'askOwnership'), 'ownership');
   }
 
   // OWNERSHIP
@@ -29589,7 +29843,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
       const fastReply = fastListingProgressReply(lang, bedroomDraft, mergedDraft, 'Saved bedrooms');
       return respond(fastReply.message, fastReply.nextStep);
     }
-    if (!price || price < 10000) return respond(t(lang, 'invalidPrice'), 'price');
+    if (!price || price < 10000) return respond(listingInvalidPriceReply(lang, draft), 'price');
     const patch = { price, ...bedroomDraft };
     await patchDraft(phone, patch);
     const mergedDraft = { ...draft, ...patch };
@@ -32720,6 +32974,17 @@ module.exports.__test = {
   missingMediaKind,
   missingMediaNotice,
   missingMediaReply,
+  listingTitlePrompt,
+  listingTypeChoiceLabel,
+  savedListingFieldSummary,
+  stepPromptFor,
+  websitePrefillFacet,
+  seekerNotLister,
+  seekerSearchText,
+  searchingUnclearReply,
+  isSearchingUnclearReply,
+  listingInvalidPriceReply,
+  lastReplyKindFor,
   countAgentSavedMedia,
   releaseAgentSavedReply,
   websiteHelpPrefill,

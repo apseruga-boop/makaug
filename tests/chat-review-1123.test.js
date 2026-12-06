@@ -93,7 +93,8 @@ test("the website's help button gets the questions that find the right place", (
   for (const kind of ['rent', 'student', 'land', 'commercial', 'sale', '']) assert.doesNotMatch(route.websiteHelpQuestions(kind), /move in|moving in|when do you/i, kind);
   assert.match(route.websiteHelpQuestions('land'), /what size/);
   assert.strictEqual(route.websiteHelpPrefill('3 bedroom house in Kira'), null);
-  assert.match(source, /const helpLine = prefill \? `\\n\\n\$\{websiteHelpQuestions\(prefill\.kind \|\| naturalFilters\.searchType\)\}` : '';/);
+  // Since 6 Dec 2026 the page's own bedrooms go with it, so they are not asked again.
+  assert.match(source, /const helpLine = prefill \? `\\n\\n\$\{websiteHelpQuestions\(prefill\.kind \|\| naturalFilters\.searchType, \{ beds: prefill\.beds \}\)\}` : '';/);
 });
 
 test('a budget nothing fits goes on the lead desk with every place they named, and they are told', async () => {
