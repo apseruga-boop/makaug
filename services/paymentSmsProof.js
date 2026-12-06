@@ -16,6 +16,7 @@
 const db = require('../config/database');
 const revenue = require('./revenueService');
 const { publishedPricing } = require('../config/publishedPricing');
+const { parseMomoSms, titleCaseName } = require('./momoSmsParser');
 
 const RECENT_HOURS = Number(process.env.SMS_PROOF_RECENT_HOURS || 72);
 const MAX_IMAGE_BYTES = 6_000_000; // same limit as other payment receipts
@@ -70,23 +71,31 @@ function parseSmsDate(text = '') {
   return Number.isNaN(at.getTime()) ? null : at.toISOString();
 }
 
-/** Text from the screenshot → the fields Ronald checks. */
+/** Text from the screenshot (or pasted) → the fields Ronald checks. The reading itself is services/momoSmsParser.js. */
 function parseSmsText(raw = '') {
   const text = cleanOcr(raw);
   const flat = text.replace(/\s+/g, ' ').trim();
+  const read = parseMomoSms(flat);
   const base = revenue.parseMoneySms(flat, '');
-  const phone = (flat.match(/\b(?:\+?256|0)\s?7\d{2}\s?\d{3}\s?\d{3}\b/) || [])[0] || '';
-  let name = base.counterparty ? base.counterparty.replace(/\b(?:\+?256|0)7\d{8}\b/, '').trim() : '';
-  name = name.replace(/\s+(?:on|at|ref|reason)$/i, '').replace(/[^A-Za-z .'-]/g, '').trim().slice(0, 80);
-  const network = base.account_key === 'airtel_money' ? 'airtel' : (base.account_key === 'mtn_momo' || /momopay|mobile money|y'ello/i.test(flat) ? 'mtn' : (/\bTID\b/.test(flat) ? 'airtel' : (/financial transaction id/i.test(flat) ? 'mtn' : '')));
+  const phone = read.payer_phone || (flat.match(/\b(?:\+?256|0)\s?7\d{2}\s?\d{3}\s?\d{3}\b/) || [])[0] || '';
+  // The older reading is the fallback for formats the shared reader does not know.
+  let rawName = read.payer_name_raw || (base.counterparty ? base.counterparty.replace(/\b(?:\+?256|0)7\d{8}\b/, '').trim() : '');
+  rawName = String(rawName || '').replace(/\s+(?:on|at|ref|reason)$/i, '').replace(/[^A-Za-z .'-]/g, '').trim().slice(0, 80);
+  let name = rawName ? titleCaseName(rawName) : '';
+  const direction = read.direction !== 'unknown' ? read.direction : base.direction;
+  const network = read.network || (base.account_key === 'airtel_money' ? 'airtel' : (base.account_key ? 'mtn' : ''));
   const toMakaug = new RegExp(`makaug|${MERCHANT_CODE}`, 'i').test(flat);
   // A "you have sent" SMS is the payer's own phone: the name in it is us, not them.
   let recipient = null;
-  if (base.direction === 'out') { recipient = name || null; name = ''; }
+  if (direction === 'out') { recipient = name || null; name = ''; rawName = ''; }
+  const amount = read.amount_ugx || base.amount_ugx || null;
   return {
-    network, direction: base.direction, amount_ugx: base.amount_ugx || null,
-    sender_name: name || null, sender_phone: base.direction === 'out' ? null : (phone ? phone.replace(/\s+/g, '') : null), recipient,
-    txn_id: base.reference || null, paid_at: parseSmsDate(flat), to_makaug: toMakaug
+    network, direction, amount_ugx: amount,
+    fee_ugx: read.fee_ugx, net_ugx: amount == null ? null : Math.max(0, amount - (read.fee_ugx || 0)), till: read.till,
+    sender_name: name || null, sender_name_raw: rawName || null,
+    sender_phone: direction === 'out' ? null : (phone ? phone.replace(/\s+/g, '') : null), recipient,
+    txn_id: read.txn_id || base.reference || null, paid_at: read.paid_at || parseSmsDate(flat), paid_at_kampala: read.paid_at ? read.paid_at_kampala : '',
+    to_makaug: toMakaug
   };
 }
 
@@ -103,10 +112,16 @@ async function txnUsed(txn) {
   const [proof, claim, entry] = await Promise.all([
     safeRows("SELECT id, status FROM payment_sms_proofs WHERE LOWER(txn_id) = LOWER($1) AND status <> 'rejected' LIMIT 1", [t]),
     safeRows("SELECT id, status FROM payment_claims WHERE LOWER(reference) = LOWER($1) AND status <> 'rejected' LIMIT 1", [t]),
-    safeRows('SELECT id FROM revenue_entries WHERE LOWER(reference) = LOWER($1) AND voided_at IS NULL LIMIT 1', [t])
+    safeRows(`SELECT e.id, e.amount_ugx, e.paid_at, a.full_name AS agent_name FROM revenue_entries e LEFT JOIN agents a ON a.id = e.agent_id
+               WHERE LOWER(e.reference) = LOWER($1) AND e.voided_at IS NULL LIMIT 1`, [t])
   ]);
   if (proof[0]) return 'already uploaded as proof';
-  if (entry[0]) return 'already in the payments ledger';
+  if (entry[0]) {
+    // Say who it was recorded for, so Ronald can see it is the same payment and not start again.
+    const e = entry[0];
+    const day = e.paid_at ? new Date(e.paid_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Kampala' }) : '';
+    return `already in the payments ledger (UGX ${Number(e.amount_ugx).toLocaleString('en-GB')}${e.agent_name ? ` for ${e.agent_name}` : ''}${day ? `, ${day}` : ''})`;
+  }
   if (claim[0]) return `already on a ${claim[0].status} payment claim`;
   return null;
 }
@@ -128,11 +143,13 @@ async function checkFields(fields = {}, { phone = '', now = new Date() } = {}) {
   else if (now.getTime() - at.getTime() > RECENT_HOURS * 3600000) hard.push(`The SMS is older than ${Math.round(RECENT_HOURS / 24)} days. King must record old payments by hand.`);
   const sk = key9(fields.sender_phone);
   const callKey = key9(phone);
-  if (!sk) flags.push(fields.direction === 'out' ? "Screenshot from the payer's phone: no sender number on it" : 'No sender number on the SMS');
+  if (!sk) flags.push(fields.direction === 'out' ? "Screenshot from the payer's phone: no sender number on it" : (String(fields.sender_name || '').trim() ? 'Payer picked from the name on the SMS (no number on it)' : 'No sender number on the SMS'));
   else if (callKey && sk !== callKey) flags.push(`Paid from a different number (${mask(sk)}, the call was ${mask(callKey)})`);
   if (!String(fields.sender_name || '').trim() && fields.direction !== 'out') flags.push('No sender name');
   if (fields.direction === 'out' && fields.to_makaug === false) flags.push('Sent-money SMS that does not name makaug or merchant 27248497');
   if (fields.network && !['mtn', 'airtel'].includes(fields.network)) flags.push('Unknown network');
+  const till = String(fields.till || '').replace(/\D/g, '');
+  if (till && till !== MERCHANT_CODE) flags.push(`Paid to till ${till}, not makaug's ${MERCHANT_CODE}`);
   return { plan, hard, flags, amount, txn, sender_phone_key: sk || null };
 }
 
@@ -157,7 +174,7 @@ async function storeImage(dataUrl, { prefix = 'payment-sms-proofs', label = 'pay
 }
 
 /** Ronald (or King) submits the checked fields + the screenshot. */
-async function submitProof({ attemptId = null, phone = '', personKey = '', imageDataUrl = '', ocrText = '', ocrConfidence = null, fields = {}, now = new Date() } = {}) {
+async function submitProof({ attemptId = null, phone = '', personKey = '', imageDataUrl = '', ocrText = '', ocrConfidence = null, fields = {}, now = new Date(), pasted = false } = {}) {
   let callPhone = phone;
   if (attemptId) callPhone = (await rows('SELECT phone FROM call_attempts WHERE id::text = $1', [String(attemptId)]))[0]?.phone || phone;
   const pk = key9(callPhone);
@@ -165,18 +182,28 @@ async function submitProof({ attemptId = null, phone = '', personKey = '', image
   const sbx = require('./callingSandbox');
   if (sbx.isTestKey(pk) || await sbx.isSandbox(personKey)) throw err(409, `${sbx.PRACTICE_MSG} stores the screenshot and makes a payment claim for King. The fields above show what it read.`, 'practice');
   const parsed = parseSmsText(ocrText);
+  if (pasted && !String(imageDataUrl || '').trim() && !String(ocrText || '').trim()) throw err(400, 'Paste the SMS text or add the screenshot.');
   const c = await checkFields({ ...parsed, ...fields }, { phone: callPhone, now });
   if (c.hard.length) throw err(422, c.hard.join(' '), 'guard');
-  const edited = ['amount_ugx', 'sender_name', 'sender_phone', 'txn_id', 'paid_at'].filter((k) => fields[k] != null && String(fields[k] || '').replace(/\s+/g, '') !== String(parsed[k] || '').replace(/\s+/g, '') && !(k === 'amount_ugx' && Number(fields[k]) === Number(parsed[k])) && !(k === 'paid_at' && parsed[k] && new Date(fields[k]).getTime() === new Date(parsed[k]).getTime()));
+  const edited = ['amount_ugx', 'sender_name', 'sender_phone', 'txn_id', 'paid_at'].filter((k) => fields[k] != null && String(fields[k] || '').replace(/\s+/g, '') !== String(parsed[k] || '').replace(/\s+/g, '') && !(k === 'amount_ugx' && Number(fields[k]) === Number(parsed[k])) && !(k === 'sender_name' && String(fields[k]).trim().toLowerCase() === String(parsed[k] || '').trim().toLowerCase()) && !(k === 'paid_at' && parsed[k] && new Date(fields[k]).getTime() === new Date(parsed[k]).getTime()));
   const flags = [...c.flags];
   if (ocrConfidence != null && Number(ocrConfidence) < 60) flags.push(`Low OCR confidence (${Math.round(Number(ocrConfidence))}%)`);
   if (edited.length) flags.push(`Corrected by hand: ${edited.join(', ').replace(/_/g, ' ')}`);
-  const img = await storeImage(imageDataUrl);
+  // No screenshot, only the pasted text: the text itself is kept as the proof (and shown to King as text).
+  const img = String(imageDataUrl || '').trim()
+    ? await storeImage(imageDataUrl)
+    : (pasted && String(ocrText || '').trim()
+      ? { ref: `text:${require('crypto').createHash('sha256').update(String(ocrText)).digest('hex').slice(0, 16)}`, bytes: Buffer.byteLength(String(ocrText)) }
+      : await storeImage(imageDataUrl));
+  if (!String(imageDataUrl || '').trim()) flags.push('Pasted text, no screenshot');
+  // What Ronald confirmed (name, fee, till) is kept next to what was read.
+  const keep = { ...parsed, fee_ugx: fields.fee_ugx != null && fields.fee_ugx !== '' ? Number(String(fields.fee_ugx).replace(/[^\d]/g, '')) : parsed.fee_ugx, till: fields.till || parsed.till, sender_name: String(fields.sender_name || parsed.sender_name || '').slice(0, 80) || null };
+  keep.net_ugx = keep.amount_ugx == null ? null : Math.max(0, Number(c.amount) - (keep.fee_ugx || 0));
   const proof = (await rows(
     `INSERT INTO payment_sms_proofs (attempt_id, phone_key, agent_id, purpose, uploaded_by, image_ref, image_bytes, ocr_text, ocr_confidence, parsed, network, amount_ugx, sender_name, sender_phone_key, txn_id, paid_at, flags, edited_fields)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *`,
     [attemptId || null, pk, c.plan.agent_id, c.plan.purpose, String(personKey || 'staff').slice(0, 60), img.ref, img.bytes, String(ocrText || '').slice(0, 4000),
-      ocrConfidence == null ? null : Number(ocrConfidence), JSON.stringify(parsed), fields.network || parsed.network || null, c.amount,
+      ocrConfidence == null ? null : Number(ocrConfidence), JSON.stringify(keep), fields.network || parsed.network || null, c.amount,
       String(fields.sender_name || parsed.sender_name || '').slice(0, 80) || null, c.sender_phone_key, c.txn, new Date(fields.paid_at || parsed.paid_at).toISOString(), flags, edited]
   ).catch((e) => { if (e.code === '23505') throw err(409, 'This transaction ID was already uploaded as proof.', 'guard'); throw e; }))[0];
   const claim = await require('./billingOpsService').createClaim(db, {
@@ -186,7 +213,7 @@ async function submitProof({ attemptId = null, phone = '', personKey = '', image
   });
   const claimId = claim?.claim?.id || claim?.id || null;
   await db.query('UPDATE payment_sms_proofs SET claim_id = $2 WHERE id = $1', [proof.id, claimId]);
-  return { id: proof.id, claim_id: claimId, flags, amount_ugx: proof.amount_ugx, txn_id: proof.txn_id, plan: c.plan.label };
+  return { id: proof.id, claim_id: claimId, flags, amount_ugx: proof.amount_ugx, fee_ugx: keep.fee_ugx || 0, net_ugx: keep.net_ugx, txn_id: proof.txn_id, plan: c.plan.label, who: c.plan.who || '', account: /momopay|27248497/i.test(`${ocrText} ${keep.till || ''}`) ? 'mtn_momopay' : (proof.network === 'airtel' ? 'airtel_money' : 'mtn_momo') };
 }
 
 async function listProofs({ status = '' } = {}) {
@@ -221,6 +248,10 @@ async function syncFromClaim(claimId) {
 async function imageFor(id) {
   const p = (await rows('SELECT image_ref FROM payment_sms_proofs WHERE id::text = $1', [String(id)]))[0];
   if (!p) throw err(404, 'Not found.');
+  if (p.image_ref.startsWith('text:')) {
+    const t = (await rows('SELECT ocr_text FROM payment_sms_proofs WHERE id::text = $1', [String(id)]))[0];
+    return { type: 'text/plain; charset=utf-8', buffer: Buffer.from(String(t?.ocr_text || ''), 'utf8') };
+  }
   if (p.image_ref.startsWith('data:')) {
     const m = p.image_ref.match(/^data:([^;]+);base64,(.+)$/);
     return { type: m[1], buffer: Buffer.from(m[2], 'base64') };
