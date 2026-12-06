@@ -348,7 +348,7 @@
     var run = function () { if (S.page === 'payments') window.makaugRecordPayments.mount(host, { person: (me() || {}).person_key || '' }); };
     if (window.makaugRecordPayments) return run();
     host.innerHTML = pageWrap('🧾 Record payments', '', '<div class="sd-card sd-muted">Loading…</div>');
-    var sc = document.createElement('script'); sc.src = '/assets/record-payments.js?v=20261205-rp1'; sc.async = true;
+    var sc = document.createElement('script'); sc.src = '/assets/record-payments.js?v=20261206-rp2'; sc.async = true;
     sc.onload = run; sc.onerror = function () { failed(host, '🧾 Record payments', new Error('Could not load this page. Check your internet and try again.')); };
     document.head.appendChild(sc);
   }

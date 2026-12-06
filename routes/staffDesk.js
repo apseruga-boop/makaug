@@ -39,6 +39,42 @@ function registerStaffDeskRoutes(router) {
   router.post('/desk/payments/transfer', wrap(async (req, res) => res.json({ ok: true, data: await dayClose.saveTransfer({
     day: req.body?.day, account: req.body?.account, by: byOf(req), king: isKing(req), amountUgx: req.body?.amount_ugx, reference: req.body?.reference, imageDataUrl: req.body?.image
   }) })));
+  // Paste the MoMo SMS (or the text read from its screenshot): every field is read, a repeat is refused, and
+  // the likely payers are suggested by name. Nothing is saved or assigned here.
+  router.post('/desk/payments/read', wrap(async (req, res) => {
+    const smsProof = require('../services/paymentSmsProof');
+    const match = require('../services/momoPayerMatch');
+    const text = String(req.body?.text || '').slice(0, 4000);
+    const parsed = smsProof.parseSmsText(text);
+    if (!text.trim() || !parsed.amount_ugx) return res.json({ ok: true, data: { read: false, parsed, duplicate: null, suggestions: [], hint: 'I could not find an amount in that text. Paste the whole SMS, or type the details.' } });
+    const duplicate = parsed.txn_id ? await smsProof.txnUsed(parsed.txn_id) : null;
+    const suggestions = parsed.direction === 'out' ? [] : await match.suggest({ name: parsed.sender_name || '', amount: parsed.amount_ugx, phone: parsed.sender_phone || '' });
+    const masked = { ...parsed, sender_phone: parsed.sender_phone ? `•••${String(parsed.sender_phone).replace(/\D/g, '').slice(-3)}` : null };
+    return res.json({ ok: true, data: { read: true, parsed: masked, duplicate, suggestions, outgoing: parsed.direction === 'out' } });
+  }));
+  router.get('/desk/payments/find', wrap(async (req, res) => res.json({ ok: true, data: { results: await require('../services/momoPayerMatch').search(req.query?.q) } })));
+  // Ronald confirmed: save the payment for the person he chose. It becomes a payment claim for King, exactly as
+  // an SMS screenshot did before; paid-until and the Owes list move when King confirms it. `confirmed` and a
+  // chosen person (or a typed number) are required: there is never an automatic assignment.
+  router.post('/desk/payments/record', wrap(async (req, res) => {
+    const smsProof = require('../services/paymentSmsProof');
+    const match = require('../services/momoPayerMatch');
+    const b = req.body || {};
+    if (b.confirmed !== true) return res.status(400).json({ ok: false, error: 'Check the details and tap Save payment.' });
+    const who = b.who && typeof b.who === 'object' ? b.who : {};
+    let phone = '';
+    if (who.token) phone = await match.phoneFor(who.token);
+    else if (who.phone) phone = String(who.phone);
+    if (String(phone).replace(/\D/g, '').length < 9) return res.status(400).json({ ok: false, error: who.token ? 'That person has no phone number on record. Type their number.' : 'Pick who this payment is for, or type their phone number.' });
+    const m = me(req);
+    try {
+      const r = await smsProof.submitProof({ phone, personKey: m.personKey || m.name, imageDataUrl: b.image || '', ocrText: String(b.text || '').slice(0, 4000), ocrConfidence: b.ocr_confidence, fields: b.fields || {}, pasted: true });
+      return res.json({ ok: true, data: r });
+    } catch (e) {
+      if (e instanceof smsProof.ProofError) return res.status(e.status).json({ ok: false, error: e.message, code: e.code });
+      throw e;
+    }
+  }));
   router.get('/desk/payments/photo/:day/:account/:kind', wrap(async (req, res) => {
     const img = await dayClose.photoFor(req.params.day, req.params.account, req.params.kind === 'transfer' ? 'transfer' : 'balance');
     res.set('Cache-Control', 'private, no-store');

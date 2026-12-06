@@ -44,11 +44,20 @@ async function accounts() {
   const list = await callingDay.cashAccounts().catch(() => []);
   return list.filter((a) => a.kind === 'mobile_money').map((a) => ({ key: a.key, name: a.name }));
 }
-async function pickAccount(key) {
+async function pickAccount(key, day = '') {
   const list = await accounts();
   if (!list.length) throw err(409, 'No MoMo account is set up.');
   const want = String(key || '').trim();
-  return list.find((a) => a.key === want) || list.find((a) => a.key === 'mtn_momo') || list[0];
+  const named = list.find((a) => a.key === want);
+  if (named) return named;
+  // No account asked for: open the one the day's payments went to (merchant-till payments land on the
+  // merchant-code line, not the personal MoMo line), else the main MoMo line.
+  if (day && list.length > 1) {
+    const counts = await Promise.all(list.map(async (a) => ({ a, n: (await recorded(day, a.key).catch(() => [])).length })));
+    const busiest = counts.sort((x, y) => y.n - x.n)[0];
+    if (busiest && busiest.n > 0) return busiest.a;
+  }
+  return list.find((a) => a.key === 'mtn_momo') || list[0];
 }
 /** Where the money goes: Absa UGX (this flow only; the cash check still leaves Absa out). */
 async function bankAccount() {
@@ -60,7 +69,7 @@ async function bankAccount() {
 /** Which MoMo account a proof belongs to, from the network on the screenshot. */
 function proofAccount(p) {
   if (p.network === 'airtel') return 'airtel_money';
-  if (/momopay|27248497/i.test(p.ocr_text || '')) return 'mtn_momopay';
+  if (/momopay|27248497/i.test(p.ocr_text || '') || String(p.parsed && p.parsed.till || '') === '27248497') return 'mtn_momopay';
   return 'mtn_momo';
 }
 
@@ -95,7 +104,7 @@ async function openingFor(day, acct) {
 async function recorded(day, acct) {
   const from = dayStart(day); const to = dayStart(addDays(day, 1));
   const [proofs, entries] = await Promise.all([
-    safeRows(`SELECT p.id, p.amount_ugx, p.txn_id, p.network, p.ocr_text, p.sender_phone_key, p.phone_key, p.purpose, p.uploaded_by, p.flags, p.paid_at, p.created_at,
+    safeRows(`SELECT p.id, p.amount_ugx, p.txn_id, p.network, p.ocr_text, p.sender_phone_key, p.phone_key, p.purpose, p.uploaded_by, p.flags, p.paid_at, p.created_at, p.parsed,
                      COALESCE(c.status, p.status) AS status, a.full_name AS agent_name
                 FROM payment_sms_proofs p LEFT JOIN payment_claims c ON c.id = p.claim_id LEFT JOIN agents a ON a.id = p.agent_id
                WHERE p.status <> 'rejected' AND COALESCE(c.status, '') <> 'rejected' AND COALESCE(p.paid_at, p.created_at) >= $1 AND COALESCE(p.paid_at, p.created_at) < $2
@@ -106,13 +115,15 @@ async function recorded(day, acct) {
   ]);
   const list = proofs.filter((p) => proofAccount(p) === acct).map((p) => ({
     id: `proof:${p.id}`, at: p.paid_at || p.created_at, amount_ugx: Number(p.amount_ugx), ref: p.txn_id, payer: mask(p.sender_phone_key), for_phone: mask(p.phone_key),
+    fee_ugx: feeOf(p.parsed), net_ugx: Number(p.amount_ugx) - feeOf(p.parsed),
+    payer_name: p.parsed && p.parsed.sender_name ? String(p.parsed.sender_name).slice(0, 80) : '',
     for_name: p.agent_name || '', purpose: p.purpose || '', by: p.uploaded_by || '', proof: true, status: p.status === 'confirmed' ? 'confirmed' : 'waiting for King',
     flags: p.flags || [], image: `/api/admin/calling/sms-proofs/${p.id}/image`
   }));
   const refs = new Set(list.map((x) => String(x.ref || '').toLowerCase()).filter(Boolean));
   for (const e of entries) {
     if (e.reference && refs.has(String(e.reference).toLowerCase())) continue;
-    list.push({ id: `entry:${e.id}`, at: e.paid_at, amount_ugx: Number(e.amount_ugx), ref: e.reference || '', payer: mask(e.payer_phone), for_phone: '', for_name: e.agent_name || '',
+    list.push({ id: `entry:${e.id}`, at: e.paid_at, amount_ugx: Number(e.amount_ugx), fee_ugx: 0, net_ugx: Number(e.amount_ugx), payer_name: '', ref: e.reference || '', payer: mask(e.payer_phone), for_phone: '', for_name: e.agent_name || '',
       purpose: e.kind || '', by: e.recorded_by || '', proof: false, status: e.verified_status === 'verified' ? 'confirmed' : 'in the ledger', flags: [], image: null });
   }
   list.sort((a, b) => new Date(a.at) - new Date(b.at));
@@ -126,16 +137,21 @@ async function smsFor(day, acct) {
   return list.map((s) => ({ id: s.id, at: s.received_at, direction: s.direction || 'unknown', amount_ugx: num(s.amount_ugx), ref: s.reference || '', from: maskText(s.counterparty), balance_ugx: num(s.balance_ugx), matched_entry: Boolean(s.matched_entry_id) }));
 }
 
+/** The fee MoMo took, from the SMS Ronald confirmed (merchant-till payments show "Fee: 250"). */
+function feeOf(parsed) { const f = parsed && Number(parsed.fee_ugx); return Number.isFinite(f) && f > 0 ? Math.round(f) : 0; }
+
 function mismatchOf(diff) { return diff != null && Math.abs(diff) >= MISMATCH_UGX; }
 
 /** Everything for one day on one account: the staff page and King's three-way match. */
 async function dayView({ day, account } = {}) {
   const d = cleanDay(day);
-  const acct = await pickAccount(account);
+  const acct = await pickAccount(account, d);
   const [list, sms, close, opening, bank, accts] = await Promise.all([recorded(d, acct.key), smsFor(d, acct.key), closeRow(d, acct.key), openingFor(d, acct.key), bankAccount(), accounts()]);
   const recordedUgx = list.reduce((t, p) => t + p.amount_ugx, 0);
+  // The wallet balance rises by what is left after MoMo's fee, so "should be" works from that.
+  const feesUgx = list.reduce((t, p) => t + (p.fee_ugx || 0), 0);
   const transferBefore = close && close.transfer_ugx != null && close.transfer_at && close.balance_at && new Date(close.transfer_at) <= new Date(close.balance_at) ? Number(close.transfer_ugx) : 0;
-  const expected = opening.ugx == null ? null : opening.ugx + recordedUgx - transferBefore;
+  const expected = opening.ugx == null ? null : opening.ugx + recordedUgx - feesUgx - transferBefore;
   const balance = close ? num(close.balance_ugx) : null;
   const difference = balance == null || expected == null ? null : balance - expected;
   // Three-way match: each text against what staff recorded (by transaction ID, or an exact amount once).
@@ -154,7 +170,7 @@ async function dayView({ day, account } = {}) {
   return {
     day: d, today: kampalaDay(), account: acct, accounts: accts, bank,
     opening_ugx: opening.ugx, opening_from: opening.from,
-    payments, recorded_ugx: recordedUgx, proofs_missing: payments.filter((p) => !p.proof).length,
+    payments, recorded_ugx: recordedUgx, fees_ugx: feesUgx, proofs_missing: payments.filter((p) => !p.proof).length,
     sms: lines, sms_in_ugx: smsIn, sms_out_ugx: smsOut, sms_count: sms.length,
     balance: close && close.balance_ugx != null ? { ugx: Number(close.balance_ugx), read_ugx: num(close.balance_read_ugx), confidence: num(close.balance_ocr_confidence), at: close.balance_at, by: close.balance_by, photo: close.balance_image_ref ? `/api/admin/desk/payments/photo/${d}/${acct.key}/balance` : null } : null,
     expected_ugx: expected, difference_ugx: difference, mismatch: mismatchOf(difference),
@@ -246,7 +262,7 @@ async function explain({ day, account, note = '', by = 'King' } = {}) {
 /** King: the week strip (7 days ending on `end`) plus the chosen day in full. */
 async function week({ end, account, day } = {}) {
   const last = cleanDay(end);
-  const acct = await pickAccount(account);
+  const acct = await pickAccount(account, day ? cleanDay(day) : last);
   const days = [];
   for (let i = 6; i >= 0; i -= 1) days.push(addDays(last, -i));
   const views = await Promise.all(days.map((d) => dayView({ day: d, account: acct.key })));

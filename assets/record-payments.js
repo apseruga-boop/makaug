@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   if (window.makaugRecordPayments) return;
-  var VER = '20261205-rp1';
+  var VER = '20261206-rp2';
   var S = { day: '', account: '', data: null, pay: {}, bal: {}, xfer: {}, busy: false, host: null, person: '' };
   function q(sel, root) { return (root || document).querySelector(sel); }
   function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
@@ -46,7 +46,12 @@
     '.rp-chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.rp-chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:6px 12px;font-weight:800;font-size:13px;cursor:pointer;color:#0f172a}.rp-chip.on{background:#14532d;border-color:#14532d;color:#fff}',
     '.rp-msg{font-size:13px;font-weight:700;min-height:18px;margin-top:6px}.rp-msg.err{color:#be123c}.rp-msg.ok{color:#166534}',
     '.rp-step{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#15603f;color:#fff;font-size:12px;font-weight:900;margin-right:6px}',
-    '.rp-help{font-size:12px;color:#64748b;margin:4px 0 0}.rp-scroll{overflow-x:auto}'
+    '.rp-help{font-size:12px;color:#64748b;margin:4px 0 0}.rp-scroll{overflow-x:auto}',
+    'textarea.rp-in{resize:vertical;font-family:inherit;font-weight:500}',
+    '.rp-read{background:#fff;border:2px solid #15603f;border-radius:12px;padding:10px;margin:10px 0}.rp-facts{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-top:6px}@media(max-width:640px){.rp-facts{grid-template-columns:1fr}}',
+    '.rp-fact{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #e2e8f0;padding:4px 0;font-size:14px}.rp-fact span{color:#475569}.rp-fact b{text-align:right;word-break:break-all}',
+    '.rp-who{margin-top:12px;border-top:1px solid #bbf7d0;padding-top:10px}.rp-person{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #cbd5e1;background:#fff;border-radius:12px;padding:8px 10px;margin-top:8px}.rp-person.strong{border:2px solid #16a34a}',
+    '.rp-why{display:inline-block;background:#f1f5f9;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700;color:#334155;margin:3px 4px 0 0}.rp-why.amber{background:#fef3c7;color:#92400e}'
   ].join('\n');
   function injectCss() { if (q('#rp-css')) return; var st = document.createElement('style'); st.id = 'rp-css'; st.textContent = CSS; document.head.appendChild(st); }
 
@@ -95,7 +100,7 @@
     var today = d.today; var isToday = d.day === today;
     var accts = (d.accounts || []).length > 1 ? '<label class="rp-lab" style="max-width:260px">MoMo account<select class="rp-in" data-rp-account>' + d.accounts.map(function (a) { return '<option value="' + esc(a.key) + '"' + (a.key === d.account.key ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select></label>' : '';
     var pays = (d.payments || []).map(function (p) {
-      return '<tr data-rp-pay><td>' + esc(time(p.at)) + '</td><td><b>' + esc(ugx(p.amount_ugx)) + '</b></td><td>' + esc(p.payer || '—') + '</td><td>' + esc(p.for_name || p.for_phone || '—') + '</td><td>'
+      return '<tr data-rp-pay><td>' + esc(time(p.at)) + '</td><td><b>' + esc(ugx(p.amount_ugx)) + '</b></td><td>' + esc(p.payer_name || p.payer || '—') + (p.payer_name && p.payer ? ' <span class="sd-muted">' + esc(p.payer) + '</span>' : '') + (p.fee_ugx ? ' <span class="sd-muted">(-' + esc(fmt(p.fee_ugx)) + ')</span>' : '') + '</td><td>' + esc(p.for_name || p.for_phone || '—') + '</td><td>'
         + (p.proof ? tag('ok', '✓ SMS proof') : tag('amber', 'No SMS proof')) + ' ' + (p.status === 'confirmed' ? tag('ok', 'Confirmed by King') : p.status === 'in the ledger' ? tag('grey', 'In the ledger') : tag('grey', 'Waiting for King')) + '</td></tr>';
     }).join('') || '<tr><td colspan="5" class="sd-muted">No payments recorded yet.</td></tr>';
     var b = d.balance; var t = d.transfer; var chk = d.bank_check || {};
@@ -108,19 +113,14 @@
       + '<div class="rp-two"><div>'
       // Left: payments
       + '<div class="sd-card"><div class="sd-row"><h3 style="margin:0"><span class="rp-step">1</span><span>Payments today</span></h3><b data-rp-total>' + esc(ugx(d.recorded_ugx)) + '</b></div>'
-      + '<div class="rp-add" data-rp-add><div class="rp-drop" data-rp-pick="pay">' + (S.pay.img ? '<img alt="" src="' + esc(S.pay.img) + '">' : '<span class="ph">📩</span>') + '<div><b>SMS proof screenshot</b><p class="rp-help">Tap here and choose the screenshot of the MoMo message.</p><div class="rp-msg" data-rp-paymsg-read></div></div></div>'
-      + '<div class="rp-grid"><label>Amount received (UGX)<input class="rp-in" inputmode="numeric" data-rp-f="amount_ugx" value="' + esc(S.pay.amount_ugx || '') + '"></label>'
-      + '<label>Transaction ID<input class="rp-in" data-rp-f="txn_id" value="' + esc(S.pay.txn_id || '') + '"></label>'
-      + '<label>Payer number<input class="rp-in" inputmode="tel" data-rp-f="sender_phone" placeholder="' + esc(S.pay.sender_phone ? masked(S.pay.sender_phone) : '') + '" value=""></label>'
-      + '<label>Date and time on the SMS<input class="rp-in" type="datetime-local" data-rp-f="paid_at" value="' + esc(S.pay.paid_local || '') + '"></label>'
-      + '<label style="grid-column:1/-1">Agent or owner phone number<input class="rp-in" inputmode="tel" data-rp-f="for_phone" placeholder="' + esc(S.pay.for_phone ? masked(S.pay.for_phone) : '') + '" value=""><span class="rp-help">Who is this payment for? Leave it empty if the payer is the agent.</span><span class="rp-msg ok" data-rp-who>' + (S.pay.who ? esc(S.pay.who) : '') + '</span></label></div>'
-      + '<div style="margin-top:10px"><button type="button" class="sd-btn" data-rp-save-pay>Save payment</button></div><div class="rp-msg" data-rp-paymsg></div></div>'
+      + addBox()
       + '<div class="rp-scroll"><table class="sd-table" data-rp-pays><tr><th>Time</th><th>Amount</th><th>Payer</th><th>Paid for</th><th>Proof</th></tr>' + pays + '</table></div></div>'
       + '</div><div class="rp-side">'
       // Right: balance
       + '<div class="sd-card rp-main" data-rp-balance><h3><span class="rp-step">2</span><span>End of day balance</span></h3><div class="rp-eq">'
       + row('Opening balance', d.opening_ugx == null ? '—' : esc(fmt(d.opening_ugx)))
       + row('Payments recorded', esc(fmt(d.recorded_ugx)) + ' <span class="sd-muted">(' + (d.payments || []).length + ')</span>')
+      + (d.fees_ugx ? row('Fees taken by MoMo', '−' + esc(fmt(d.fees_ugx))) : '')
       + '<div class="tot"><span>Should be</span><b>' + (d.expected_ugx == null ? '—' : esc(fmt(d.expected_ugx))) + '</b></div>'
       + row('Photo reads', b ? esc(fmt(b.ugx)) : '—')
       + row('Difference', esc(diffTxt), diffCls) + '</div>'
@@ -142,6 +142,88 @@
     bind();
   }
   function msg(sel, text, ok) { var el = q(sel, S.host); if (!el) return; el.textContent = text || ''; el.className = 'rp-msg ' + (ok ? 'ok' : (text ? 'err' : '')); }
+
+  // ---- the add box: paste the SMS, see what was read, pick who paid, save ----
+  function pill(label, value, cls) { return '<div class="rp-fact' + (cls ? ' ' + cls : '') + '"><span>' + esc(label) + '</span><b>' + value + '</b></div>'; }
+  function personLine(c, on) {
+    var tagKind = c.kind === 'owner' ? 'Listing owner' : 'Agent';
+    var facts = (c.reasons || []).map(function (r) { return '<span class="rp-why">' + esc(r) + '</span>'; }).join('')
+      + (c.owed_ugx ? '<span class="rp-why amber"><span>Owes</span> <b>' + esc(ugx(c.owed_ugx)) + '</b></span>' : '')
+      + (c.paid_until ? '<span class="rp-why"><span>Paid until</span> <b>' + esc(c.paid_until) + '</b></span>' : '');
+    return '<div class="rp-person' + (c.strength === 'strong' ? ' strong' : '') + '" data-rp-person="' + esc(c.token) + '"><div><b>' + esc(c.name || '—') + '</b> ' + tag('grey', tagKind) + (c.phone ? ' <span class="sd-muted">' + esc(c.phone) + '</span>' : '')
+      + (c.listing ? '<div class="sd-muted" style="font-size:12px">' + esc(c.listing) + '</div>' : '') + '<div>' + facts + '</div></div>'
+      + '<button type="button" class="sd-btn" data-rp-choose="' + esc(c.token) + '">' + (on ? '✓ ' : '') + 'This is them</button></div>';
+  }
+  function whoBlock() {
+    var P = S.pay; var out = '<div class="rp-who" data-rp-who-block><b>Who is this payment for?</b>';
+    if (P.who) {
+      out += '<div class="rp-person strong" data-rp-chosen><div><span class="rp-tag ok">✓ Chosen</span> <b>' + esc(P.who.name || '') + '</b>' + (P.who.phone ? ' <span class="sd-muted">' + esc(P.who.phone) + '</span>' : '') + '</div><button type="button" class="sd-btn ghost" data-rp-unchoose>Change</button></div></div>';
+      return out;
+    }
+    var sug = P.sugg || [];
+    if (P.read && sug.length) out += '<p class="rp-help">Suggested from the name on the SMS. Check it, then tap the right one.</p>' + sug.map(function (c) { return personLine(c, false); }).join('');
+    else if (P.read) out += '<p class="rp-help">No name matched. Search below or type their phone number.</p>';
+    out += '<label class="rp-lab" style="margin-top:8px">Search an agent or owner by name or number<span style="display:flex;gap:6px"><input class="rp-in" data-rp-q value="' + esc(P.q || '') + '"><button type="button" class="sd-btn ghost" data-rp-search>Search</button></span></label>';
+    if (P.results) out += P.results.length ? P.results.map(function (c) { return personLine(c, false); }).join('') : '<p class="rp-help">No one found. Try another spelling or type a phone number.</p>';
+    out += '<label class="rp-lab" style="margin-top:8px">Agent or owner phone number<input class="rp-in" inputmode="tel" data-rp-f="for_phone" value=""></label><span class="rp-help">Only if you know their number. Leave it empty if you picked someone above.</span></div>';
+    return out;
+  }
+  function addBox() {
+    var P = S.pay; var r = P.parsed || {};
+    var read = '';
+    if (P.read) {
+      read = '<div class="rp-read" data-rp-read><b>What I read</b><div class="rp-facts">'
+        + pill('Name on the SMS', esc(P.sender_name || '—'))
+        + pill('Amount', esc(ugx(P.amount_ugx)))
+        + pill('Fee', esc(P.fee_ugx ? ugx(P.fee_ugx) : '—'))
+        + pill('Net after fee', esc(P.amount_ugx ? ugx(Math.max(0, Number(P.amount_ugx) - Number(P.fee_ugx || 0))) : '—'))
+        + pill('Time (Kampala)', esc(P.paid_at_kampala || '—'))
+        + pill('Till', esc(P.till || '—'))
+        + pill('Transaction ID', esc(P.txn_id || '—'))
+        + '</div></div>';
+    }
+    var dup = P.dup ? '<div class="sd-banner behind rp-dup" data-rp-dup style="margin:8px 0;padding:8px 10px;border-radius:10px;font-size:13px;font-weight:700"><span>This payment is already recorded</span> <span class="sd-muted">' + esc(P.dup.replace(/^already /, '')) + '</span></div>' : '';
+    return '<div class="rp-add" data-rp-add>'
+      + '<label class="rp-lab">Paste the SMS text<textarea class="rp-in" rows="3" data-rp-text placeholder="">' + esc(P.text || '') + '</textarea></label>'
+      + '<p class="rp-help">Paste the MoMo message here. Everything fills in by itself.</p>'
+      + '<div style="margin:6px 0 10px"><button type="button" class="sd-btn ghost" data-rp-read-btn>Read the text</button><span class="rp-msg" data-rp-paymsg-read style="display:inline-block;margin-left:8px"></span></div>'
+      + '<div class="rp-drop" data-rp-pick="pay">' + (P.img ? '<img alt="" src="' + esc(P.img) + '">' : '<span class="ph">📩</span>') + '<div><b>SMS proof screenshot</b><p class="rp-help">Or tap here and choose the screenshot of the MoMo message.</p></div></div>'
+      + dup + read
+      + '<div class="rp-grid"><label>Amount received (UGX)<input class="rp-in" inputmode="numeric" data-rp-f="amount_ugx" value="' + esc(P.amount_ugx || '') + '"></label>'
+      + '<label>Fee (UGX)<input class="rp-in" inputmode="numeric" data-rp-f="fee_ugx" value="' + esc(P.fee_ugx || '') + '"></label>'
+      + '<label>Transaction ID<input class="rp-in" data-rp-f="txn_id" value="' + esc(P.txn_id || '') + '"></label>'
+      + '<label>Name on the SMS<input class="rp-in" data-rp-f="sender_name" value="' + esc(P.sender_name || '') + '"></label>'
+      + '<label style="grid-column:1/-1">Date and time on the SMS<input class="rp-in" type="datetime-local" data-rp-f="paid_at" value="' + esc(P.paid_local || '') + '"></label></div>'
+      + whoBlock()
+      + '<div style="margin-top:10px"><button type="button" class="sd-btn" data-rp-save-pay>Save payment</button></div><div class="rp-msg" data-rp-paymsg></div></div>';
+  }
+  function applyRead(d) {
+    var x = d.parsed || {};
+    var P = S.pay;
+    P.read = Boolean(d.read); P.dup = d.duplicate || ''; P.sugg = d.suggestions || []; P.results = null;
+    if (d.read) {
+      P.amount_ugx = x.amount_ugx || ''; P.fee_ugx = x.fee_ugx || ''; P.txn_id = x.txn_id || ''; P.sender_name = x.sender_name || '';
+      P.till = x.till || ''; P.network = x.network || ''; P.paid_at = x.paid_at || ''; P.paid_local = x.paid_at ? toLocal(x.paid_at) : ''; P.paid_at_kampala = x.paid_at_kampala || '';
+    }
+  }
+  function readNow() {
+    keepInputs(); var P = S.pay; var text = (P.text || '').trim();
+    if (!text) return msg('[data-rp-paymsg-read]', 'Paste the SMS text first.');
+    msg('[data-rp-paymsg-read]', 'Reading…', true);
+    return api('/desk/payments/read', { method: 'POST', body: { text: text } }).then(function (d) {
+      if (P.text.trim() !== text) return;
+      P.lastRead = text; applyRead(d); draw(); msg('[data-rp-paymsg-read]', d.read ? 'Read. Check the numbers.' : 'Could not read that text. Type the details.', d.read);
+    }, function (e) { msg('[data-rp-paymsg-read]', e.message); });
+  }
+  function choose(token) {
+    var c = (S.pay.sugg || []).concat(S.pay.results || []).filter(function (x) { return x.token === token; })[0];
+    if (!c) return; S.pay.who = { token: c.token, name: c.name, phone: c.phone }; keepInputs(); draw();
+  }
+  function search() {
+    var inp = q('[data-rp-q]', S.host); S.pay.q = inp ? inp.value : ''; if (S.pay.q.trim().length < 2) return;
+    api('/desk/payments/find?q=' + encodeURIComponent(S.pay.q)).then(function (d) { keepInputs(); S.pay.results = d.results || []; draw(); var i2 = q('[data-rp-q]', S.host); if (i2) i2.focus(); }, function (e) { msg('[data-rp-paymsg]', e.message); });
+  }
+
   function pickFile(kind) {
     var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
     inp.onchange = function () {
@@ -156,16 +238,7 @@
             if (v != null) { S.bal.ugx = v; keepInputs(['bal']); draw(); msg('[data-rp-balmsg-read]', 'Read. Check the number.', true); } else msg('[data-rp-balmsg-read]', 'Could not read the balance. Type it.');
             return;
           }
-          S.pay.text = r.text; S.pay.conf = r.confidence;
-          return api('/calling/sms-proof/parse', { method: 'POST', body: { text: r.text, phone: S.pay.for_phone || '' } }).then(function (p) {
-            var x = p.parsed || {};
-            if (x.amount_ugx) S.pay.amount_ugx = x.amount_ugx;
-            if (x.txn_id) S.pay.txn_id = x.txn_id;
-            if (x.sender_phone) S.pay.sender_phone = x.sender_phone;
-            if (x.paid_at) { S.pay.paid_at = x.paid_at; S.pay.paid_local = toLocal(x.paid_at); }
-            S.pay.network = x.network || ''; S.pay.sender_name = x.sender_name || '';
-            keepInputs(['amount_ugx', 'txn_id', 'paid_at']); draw(); msg('[data-rp-paymsg-read]', 'Read. Check the numbers.', true);
-          });
+          S.pay.text = r.text; S.pay.conf = r.confidence; draw(); return readNow();
         });
       }).catch(function (e) { msg(kind === 'bal' ? '[data-rp-balmsg-read]' : '[data-rp-paymsg-read]', e.message); });
     };
@@ -180,25 +253,20 @@
       var k = i.getAttribute('data-rp-f'); if (skip.indexOf(k) >= 0 || !i.value) return;
       if (k === 'paid_at') { S.pay.paid_local = i.value; S.pay.paid_at = fromLocal(i.value); } else S.pay[k] = i.value;
     });
+    var tx = q('[data-rp-text]', S.host); if (tx) S.pay.text = tx.value;
     var bi = q('[data-rp-bal]', S.host); if (bi && bi.value && skip.indexOf('bal') < 0) S.bal.ugx = bi.value;
     var xa = q('[data-rp-xamt]', S.host); if (xa && xa.value) S.xfer.amount = xa.value;
     var xr = q('[data-rp-xref]', S.host); if (xr && xr.value) S.xfer.ref = xr.value;
   }
-  function whoFor() {
-    var phone = S.pay.for_phone || S.pay.sender_phone; if (digits(phone).length < 9) return;
-    api('/calling/sms-proof/parse', { method: 'POST', body: { text: '', phone: phone, fields: { amount_ugx: S.pay.amount_ugx } } }).then(function (p) {
-      S.pay.who = p.who ? p.who + ' · ' + (p.plan || '') : (p.plan || ''); var el = q('[data-rp-who]', S.host); if (el) el.textContent = S.pay.who;
-    }, function () { /* hint only */ });
-  }
   function savePay() {
-    keepInputs();
-    var forPhone = S.pay.for_phone || S.pay.sender_phone;
-    if (!S.pay.img) return msg('[data-rp-paymsg]', 'Add the SMS proof screenshot first.');
-    if (digits(forPhone).length < 9) return msg('[data-rp-paymsg]', 'Type the agent or owner phone number.');
+    keepInputs(); var P = S.pay;
+    if (!(P.text || '').trim() && !P.img) return msg('[data-rp-paymsg]', 'Paste the SMS text first.');
+    var who = P.who ? { token: P.who.token } : (digits(P.for_phone).length >= 9 ? { phone: P.for_phone } : null);
+    if (!who) return msg('[data-rp-paymsg]', 'Pick who this payment is for, or type their phone number.');
     var btn = q('[data-rp-save-pay]', S.host); if (btn) btn.disabled = true;
-    api('/calling/sms-proof', { method: 'POST', body: { phone: forPhone, person_key: S.person, image: S.pay.img, ocr_text: S.pay.text || '', ocr_confidence: S.pay.conf,
-      fields: { amount_ugx: S.pay.amount_ugx, txn_id: S.pay.txn_id, paid_at: S.pay.paid_at, sender_phone: S.pay.sender_phone || '', sender_name: S.pay.sender_name || '', network: S.pay.network || '' } } })
-      .then(function () { S.pay = {}; return load(true).then(function () { msg('[data-rp-paymsg]', 'Saved. King will confirm it.', true); }); },
+    api('/desk/payments/record', { method: 'POST', body: { confirmed: true, who: who, text: P.text || '', image: P.img || '', ocr_confidence: P.conf,
+      fields: { amount_ugx: P.amount_ugx, fee_ugx: P.fee_ugx, txn_id: P.txn_id, paid_at: P.paid_at, sender_name: P.sender_name, till: P.till, network: P.network } } })
+      .then(function (r) { S.pay = {}; if (r && r.account) S.account = r.account; return load(true).then(function () { msg('[data-rp-paymsg]', 'Saved. King will confirm it.', true); }); },
         function (e) { if (btn) btn.disabled = false; msg('[data-rp-paymsg]', e.message); });
   }
   function saveBal() {
@@ -221,8 +289,17 @@
     qa('[data-rp-pick]', h).forEach(function (el) { el.onclick = function () { pickFile(el.getAttribute('data-rp-pick')); }; });
     qa('[data-rp-day]', h).forEach(function (el) { el.onclick = function () { S.day = el.getAttribute('data-rp-day'); load(); }; });
     var ac = q('[data-rp-account]', h); if (ac) ac.onchange = function () { S.account = ac.value; load(); };
-    var fp = q('[data-rp-f="for_phone"]', h); if (fp) fp.onchange = function () { S.pay.for_phone = fp.value; whoFor(); };
-    var sp = q('[data-rp-f="sender_phone"]', h); if (sp) sp.onchange = function () { S.pay.sender_phone = sp.value; if (!S.pay.for_phone) whoFor(); };
+    var tx = q('[data-rp-text]', h);
+    if (tx) {
+      var t = null; var kick = function () { clearTimeout(t); t = setTimeout(function () { keepInputs(); if ((S.pay.text || '').trim().length > 20 && S.pay.text.trim() !== S.pay.lastRead) readNow(); }, 700); };
+      tx.addEventListener('paste', kick); tx.addEventListener('input', kick);
+    }
+    var rb = q('[data-rp-read-btn]', h); if (rb) rb.onclick = readNow;
+    qa('[data-rp-choose]', h).forEach(function (el) { el.onclick = function () { choose(el.getAttribute('data-rp-choose')); }; });
+    var uc = q('[data-rp-unchoose]', h); if (uc) uc.onclick = function () { keepInputs(); S.pay.who = null; draw(); };
+    var sb = q('[data-rp-search]', h); if (sb) sb.onclick = search;
+    var sq = q('[data-rp-q]', h); if (sq) sq.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); search(); } };
+    var fp = q('[data-rp-f="for_phone"]', h); if (fp) fp.onchange = function () { S.pay.for_phone = fp.value; };
     var a = q('[data-rp-save-pay]', h); if (a) a.onclick = savePay;
     var b = q('[data-rp-save-bal]', h); if (b) b.onclick = saveBal;
     var c = q('[data-rp-save-xfer]', h); if (c) c.onclick = saveXfer;

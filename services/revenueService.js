@@ -20,6 +20,7 @@
  */
 
 const crypto = require('crypto');
+const { parseMomoSms, MERCHANT_TILL } = require('./momoSmsParser');
 const { publishedPricing } = require('../config/publishedPricing');
 
 const METHODS = {
@@ -309,13 +310,24 @@ function parseMoneySms(body = '', sender = '') {
     if (afterPhone) partyMatch = afterPhone;
   }
   const phoneMatch = text.match(/\b(?:256|0)7\d{8}\b/);
+  // The shared reader (services/momoSmsParser.js) also knows the merchant-till format, which has a name and
+  // no number: it gives the clean payer name (no trailing "at"), the fee, the till and the SMS's own time.
+  const read = parseMomoSms(text);
+  const name = read.payer_name_raw || (partyMatch ? partyMatch[1].trim() : '');
+  // Money paid to makaug's merchant till lands on the MoMo merchant-code line, not the personal MoMo line.
+  const lineKey = accountKey === 'mtn_momo' && read.till && read.till === MERCHANT_TILL ? 'mtn_momopay' : accountKey;
   return {
-    account_key: accountKey,
+    account_key: lineKey,
     direction,
     amount_ugx: amount,
     reference: refMatch ? refMatch[1].replace(/[.\-]+$/, '') : null,
     balance_ugx: balMatch ? Math.round(Number(balMatch[1].replace(/,/g, ''))) : null,
-    counterparty: [partyMatch ? partyMatch[1].trim() : '', phoneMatch ? phoneMatch[0] : ''].filter(Boolean).join(' ') || null
+    counterparty: [name, phoneMatch ? phoneMatch[0] : ''].filter(Boolean).join(' ') || null,
+    payer_name: read.payer_name,
+    fee_ugx: read.fee_ugx,
+    net_ugx: read.net_ugx,
+    till: read.till,
+    paid_at: read.paid_at
   };
 }
 
@@ -350,13 +362,22 @@ async function ingestMoneySms(db, { body, sender = '', receivedAt = null, accoun
   const parsed = parseMoneySms(text, sender);
   const account = accountKey || parsed.account_key;
   const sha = crypto.createHash('sha256').update(`${sender}|${text}`).digest('hex');
+  // A transaction ID is one payment: a repeat forward (even from another number, or with other spacing)
+  // is the same payment, never a second row.
+  if (parsed.reference && parsed.direction === 'in') {
+    const seen = (await db.query(
+      "SELECT id FROM money_sms_inbox WHERE direction = 'in' AND LOWER(reference) = LOWER($1) LIMIT 1", [parsed.reference]
+    )).rows[0];
+    if (seen) return { duplicate: true };
+  }
   const inserted = (await db.query(
     `INSERT INTO money_sms_inbox (received_at, sender, body, body_sha256, account_key, direction, amount_ugx, reference, counterparty, balance_ugx, raw)
      VALUES (COALESCE($1::timestamptz, NOW()),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
      ON CONFLICT (body_sha256) DO NOTHING
      RETURNING *`,
-    [receivedAt, sender || null, text, sha, account, parsed.direction, parsed.amount_ugx, parsed.reference, parsed.counterparty, parsed.balance_ugx, JSON.stringify(raw || {})]
-  )).rows[0];
+    [receivedAt || parsed.paid_at || null, sender || null, text, sha, account, parsed.direction, parsed.amount_ugx, parsed.reference, parsed.counterparty, parsed.balance_ugx,
+      JSON.stringify({ ...(raw || {}), payer_name: parsed.payer_name || null, fee_ugx: parsed.fee_ugx, net_ugx: parsed.net_ugx, till: parsed.till })]
+  ).catch((e) => { if (e && e.code === '23505') return { rows: [] }; throw e; })).rows[0]; // two forwards of one ID at the same moment
   if (!inserted) return { duplicate: true };
 
   let matched = null;
