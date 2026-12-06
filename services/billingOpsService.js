@@ -15,7 +15,7 @@
  */
 
 const logger = require('../config/logger');
-const { BOOT_DELAY_MS } = require('../utils/schedulerStagger');
+const { startStaggeredInterval } = require('../utils/schedulerStagger');
 const { observeJob } = require('../utils/memoryLog');
 const revenue = require('./revenueService');
 const { publishedPricing, ownerFreeDaysForListing } = require('../config/publishedPricing');
@@ -1602,9 +1602,9 @@ function startBillingScheduler(db) {
       billingRunning = false;
     }
   };
-  billingTimer = setInterval(() => { observeJob('billing', tick).catch(() => {}); }, 20 * 60_000);
-  billingTimer.unref?.();
-  setTimeout(() => { observeJob('billing', tick).catch(() => {}); }, BOOT_DELAY_MS.billing).unref?.();
+  // Each run is 20 minutes after the last, counted from its own boot delay, so it
+  // never lands in the same second as pay_link and lead_desk (7 Dec 2026).
+  billingTimer = startStaggeredInterval('billing', () => observeJob('billing', tick), 20 * 60_000);
 }
 
 module.exports = {

@@ -46,4 +46,24 @@ function staggeredBootDelay(name) {
   return base + deployJitterMs();
 }
 
-module.exports = { BOOT_DELAY_MS, deployJitterMs, staggeredBootDelay };
+/**
+ * Run fn after its boot delay, then every intervalMs from THAT moment (7 Dec
+ * 2026). The 5- and 20-minute jobs used to start their setInterval at boot, so
+ * pay_link, lead_desk and billing all fired in the same second once every 20
+ * minutes (seen at 12:05:12 UTC on 6 Dec), whatever their boot delays said.
+ * Starting each interval after its own delay keeps them apart for good.
+ * Returns a handle with stop(); `started` is true once armed.
+ */
+function startStaggeredInterval(name, fn, intervalMs) {
+  const handle = { started: true, interval: null, boot: null };
+  handle.boot = setTimeout(() => {
+    Promise.resolve().then(fn).catch(() => {});
+    handle.interval = setInterval(() => { Promise.resolve().then(fn).catch(() => {}); }, intervalMs);
+    handle.interval.unref?.();
+  }, staggeredBootDelay(name));
+  handle.boot.unref?.();
+  handle.stop = () => { clearTimeout(handle.boot); if (handle.interval) clearInterval(handle.interval); };
+  return handle;
+}
+
+module.exports = { BOOT_DELAY_MS, deployJitterMs, staggeredBootDelay, startStaggeredInterval };

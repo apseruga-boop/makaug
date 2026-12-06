@@ -360,6 +360,29 @@ const COACH = Object.freeze({
   }
 });
 
+// Calling-screen words added 7 Dec 2026 (one-tap No answer, dials and
+// conversations, the callbacks-due bar, resuming after a reload), in all nine
+// site languages. Merged over COACH for the screen; English is the fallback.
+// Non-English: to be checked by a speaker.
+const CALLING_TEXT = Object.freeze({
+  en: { no_answer_btn: 'No answer', dials: 'Dials', convos: 'Conversations', cb_due: '{n} callbacks due now', cb_due_one: '1 callback due now', cb_overdue: '{n} from an earlier day', cb_next: 'Next callback {t}', cb_none: 'No callbacks due', resumed: 'Picked up where you left off' },
+  lg: { no_answer_btn: 'Tebakwatidde', dials: 'Essimu ezikubiddwa', convos: 'Emboozi', cb_due: "Abantu {n} b'olina okuddamu okukubira kati", cb_due_one: "Omuntu 1 gw'olina okuddamu okukubira kati", cb_overdue: '{n} ku lunaku olwayita', cb_next: 'Okuddamu okukuba okuddako {t}', cb_none: "Tewali w'okuddamu kukubira kati", resumed: "Weeyongeddeyo w'obadde okomye" },
+  sw: { no_answer_btn: 'Hakupokelewa', dials: 'Simu zilizopigwa', convos: 'Mazungumzo', cb_due: 'Simu {n} za kurudia zinadaiwa sasa', cb_due_one: 'Simu 1 ya kurudia inadaiwa sasa', cb_overdue: '{n} kutoka siku iliyopita', cb_next: 'Simu ijayo ya kurudia {t}', cb_none: 'Hakuna simu za kurudia sasa', resumed: 'Umeendelea ulipoishia' },
+  ach: { no_answer_btn: 'Pe gugamo', dials: 'Cim ma ki goyo', convos: 'Lok ma kiloko', cb_due: 'Cim {n} me dwogo goyo tye kombedi', cb_due_one: 'Cim 1 me dwogo goyo tye kombedi', cb_overdue: '{n} ki nino ma okato', cb_next: 'Cim me dwogo goyo ma lubo {t}', cb_none: 'Pe tye cim me dwogo goyo', resumed: 'Imede ka ma iweko iye' },
+  rnynk: { no_answer_btn: 'Tibakwatsire', dials: 'Esimu ezatereirwe', convos: 'Ebiganiiro', cb_due: "Abantu {n} b'okugaruka kuterera hati", cb_due_one: "Omuntu 1 w'okugaruka kuterera hati", cb_overdue: "{n} ab'eizooba eriharaho", cb_next: 'Okugaruka kuterera okukurataho {t}', cb_none: "Tihariho w'okugaruka kuterera hati", resumed: 'Wayongyeireho aha wabaire wahikire' },
+  rkg: { no_answer_btn: 'Tibakwasire', dials: 'Esimu ezatereirwe', convos: 'Ebiganiiro', cb_due: "Abantu {n} b'okugaruka kuterera hati", cb_due_one: "Omuntu 1 w'okugaruka kuterera hati", cb_overdue: "{n} ab'eizooba eriharaho", cb_next: 'Okugaruka kuterera okukurataho {t}', cb_none: "Tihariho w'okugaruka kuterera hati", resumed: 'Wayongyeireho aha wabaire wahikire' },
+  lus: { no_answer_btn: 'Tebakwaatiddewo', dials: 'Amasimu agakubiddwa', convos: 'Emboozi', cb_due: "Abantu {n} b'olina okwongera okukubira atyanu", cb_due_one: "Omuntu 1 gw'olina okwongera okukubira atyanu", cb_overdue: "{n} ab'olunaku oluyiseewo", cb_next: 'Okwongera okukuba okuddako {t}', cb_none: "Watali w'okwongera kukubira atyanu", resumed: "Weeyongeireyo w'obaddeyo" },
+  am: { no_answer_btn: 'አልተመለሰም', dials: 'የተደወሉ', convos: 'ውይይቶች', cb_due: 'አሁን {n} የመልሶ ጥሪዎች ደርሰዋል', cb_due_one: 'አሁን 1 የመልሶ ጥሪ ደርሷል', cb_overdue: '{n} ካለፈው ቀን', cb_next: 'ቀጣይ የመልሶ ጥሪ {t}', cb_none: 'አሁን የመልሶ ጥሪ የለም', resumed: 'ካቆሙበት ቀጥለዋል' },
+  ar: { no_answer_btn: 'لا رد', dials: 'مرات الاتصال', convos: 'المحادثات', cb_due: '{n} مكالمات معاودة مستحقة الآن', cb_due_one: 'مكالمة معاودة واحدة مستحقة الآن', cb_overdue: '{n} من يوم سابق', cb_next: 'المعاودة التالية {t}', cb_none: 'لا توجد معاودات مستحقة', resumed: 'تابعت من حيث توقفت' }
+});
+
+/** COACH with CALLING_TEXT laid over it, for every language either has. */
+function coachForScreen() {
+  const out = {};
+  for (const lang of new Set([...Object.keys(COACH), ...Object.keys(CALLING_TEXT)])) out[lang] = { ...(COACH[lang] || {}), ...(CALLING_TEXT[lang] || {}) };
+  return out;
+}
+
 // Suggested replies for the read-only WhatsApp feed: simple keyword rules, no
 // paid AI. The caller copies one and sends it himself from the company phone.
 const REPLY_RULES = Object.freeze([
@@ -398,6 +421,8 @@ module.exports = {
   CLOSE_CHECKS,
   HELLO_CHECK,
   COACH,
+  CALLING_TEXT,
+  coachForScreen,
   suggestReplies,
   GREETINGS,
   VARIANTS,

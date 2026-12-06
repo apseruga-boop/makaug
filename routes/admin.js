@@ -2132,6 +2132,7 @@ async function adminTimedQuery(sql, values = [], timeoutMs = ADMIN_SAFE_QUERY_TI
   const timeoutPromise = new Promise((_, reject) => {
     setTimeout(() => {
       acquireTimedOut = true;
+      if (typeof db.notePoolTimeout === 'function') db.notePoolTimeout(typeof db.isStaffWork === 'function' && db.isStaffWork() ? 'staff' : 'public', 'admin_query');
       const error = new Error('Database client acquisition timed out');
       error.code = 'POOL_TIMEOUT';
       reject(error);

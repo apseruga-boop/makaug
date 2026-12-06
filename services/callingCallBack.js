@@ -192,7 +192,7 @@ async function callBack(sessionId, { ref = '', waRef = '', now = new Date() } = 
   const tasks = await calling.loadTasks({ all: true });
   const task = tasks.find((t) => t.key === s.task_key) || tasks[0];
   const prev = (await safeRows('SELECT full_name FROM call_attempts WHERE phone_key = $1 AND full_name IS NOT NULL ORDER BY shown_at DESC LIMIT 1', [key]))[0];
-  await db.query("UPDATE call_attempts SET status = 'released' WHERE session_id = $1 AND status = 'shown'", [sessionId]);
+  await db.query("UPDATE call_attempts SET status = 'released', release_reason = 'callback_search' WHERE session_id = $1 AND status = 'shown'", [sessionId]);
   const name = String(d.name || (prev && prev.full_name) || '').replace(/ \(agent\)$/, '').slice(0, 120) || null;
   const row = (await rows(
     `INSERT INTO call_attempts (session_id, person_key, task_key, phone, phone_key, full_name, source_kind, source_label, reason, script_variant, shown_at, actor_account, actor_user_id)

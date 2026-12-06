@@ -59,7 +59,7 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
   router.post('/calling/sessions', wrap(async (req, res) => {
     const out = await calling.startSession({ personKey: req.body?.person_key, taskKey: req.body?.task_key, device: req.body?.device, actorAccount: actorOf(req), actorUserId: actorId(req), isKing: isKing(req) });
     await audit(req, 'calling_session_started', { session_id: out.session.id, person: out.person.key, task: out.task.key });
-    return res.status(201).json({ ok: true, data: { session_id: out.session.id, person_key: out.person.key, task_key: out.task.key, started_at: out.session.started_at } });
+    return res.status(201).json({ ok: true, data: { session_id: out.session.id, person_key: out.person.key, task_key: out.task.key, started_at: out.session.started_at, resumed: Boolean(out.resumed) } });
   }));
 
   router.post('/calling/sessions/:id/heartbeat', wrap(async (req, res) => {
@@ -94,6 +94,7 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
   }));
 
   router.post('/calling/attempts/:id/tap', wrap(async (req, res) => res.json({ ok: true, data: await calling.tap(req.params.id, { ...opts(req), check: req.body?.check || null }) })));
+  router.post('/calling/attempts/:id/no-answer', wrap(async (req, res) => res.json({ ok: true, data: await calling.noAnswer(req.params.id, opts(req)) })));
   router.post('/calling/attempts/:id/end', wrap(async (req, res) => res.json({ ok: true, data: await calling.endCall(req.params.id, opts(req)) })));
 
   router.post('/calling/attempts/:id/wrapup', wrap(async (req, res) => {

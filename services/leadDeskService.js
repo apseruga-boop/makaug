@@ -19,7 +19,7 @@ const { agentGreetingName } = require('./agentNameService');
  */
 
 const logger = require('../config/logger');
-const { BOOT_DELAY_MS } = require('../utils/schedulerStagger');
+const { startStaggeredInterval } = require('../utils/schedulerStagger');
 const { observeJob } = require('../utils/memoryLog');
 const { runBackgroundWork } = require('../config/database');
 const { deliverWhatsapp } = require('./leadHandoffService');
@@ -1743,13 +1743,9 @@ function startLeadDeskScheduler(db) {
   if (schedulerTimer || !process.env.DATABASE_URL || process.env.LEAD_DESK_SCHEDULER_ENABLED === 'false') return;
   const pollMs = Math.max(2 * 60_000, Number(process.env.LEAD_DESK_POLL_MS || 5 * 60_000));
   // observeJob names the desk in the stall and memory logs.
-  schedulerTimer = setInterval(() => {
-    observeJob('lead_desk', () => tickLeadDesk(db)).catch((error) => logger.error('Lead desk tick failed', { error: error.message }));
-  }, pollMs);
-  schedulerTimer.unref?.();
-  setTimeout(() => {
-    observeJob('lead_desk', () => tickLeadDesk(db)).catch((error) => logger.error('Lead desk boot tick failed', { error: error.message }));
-  }, BOOT_DELAY_MS.lead_desk).unref?.();
+  // Every pollMs from its own boot delay, apart from pay_link and billing (7 Dec 2026).
+  schedulerTimer = startStaggeredInterval('lead_desk', () => observeJob('lead_desk', () => tickLeadDesk(db))
+    .catch((error) => logger.error('Lead desk tick failed', { error: error.message })), pollMs);
   logger.info('Lead desk scheduler armed', { pollMs, slaHours: slaHours(), alertRecipients: alertRecipients().length, reportHourKampala: Number(process.env.LEAD_DESK_REPORT_HOUR || 7) });
 }
 
