@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   if (window.makaugRecordPayments) return;
-  var VER = '20261206-rp2';
+  var VER = '20261206-rp3';
   var S = { day: '', account: '', data: null, pay: {}, bal: {}, xfer: {}, busy: false, host: null, person: '' };
   function q(sel, root) { return (root || document).querySelector(sel); }
   function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
@@ -49,7 +49,7 @@
     '.rp-help{font-size:12px;color:#64748b;margin:4px 0 0}.rp-scroll{overflow-x:auto}',
     'textarea.rp-in{resize:vertical;font-family:inherit;font-weight:500}',
     '.rp-read{background:#fff;border:2px solid #15603f;border-radius:12px;padding:10px;margin:10px 0}.rp-facts{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin-top:6px}@media(max-width:640px){.rp-facts{grid-template-columns:1fr}}',
-    '.rp-fact{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #e2e8f0;padding:4px 0;font-size:14px}.rp-fact span{color:#475569}.rp-fact b{text-align:right;word-break:break-all}',
+    '.rp-fact{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #e2e8f0;padding:4px 0;font-size:14px}.rp-fact span{color:#475569}.rp-fact b{text-align:right;white-space:nowrap}.rp-fact.wide{grid-column:1/-1}',
     '.rp-who{margin-top:12px;border-top:1px solid #bbf7d0;padding-top:10px}.rp-person{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #cbd5e1;background:#fff;border-radius:12px;padding:8px 10px;margin-top:8px}.rp-person.strong{border:2px solid #16a34a}',
     '.rp-why{display:inline-block;background:#f1f5f9;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700;color:#334155;margin:3px 4px 0 0}.rp-why.amber{background:#fef3c7;color:#92400e}'
   ].join('\n');
@@ -177,7 +177,7 @@
         + pill('Amount', esc(ugx(P.amount_ugx)))
         + pill('Fee', esc(P.fee_ugx ? ugx(P.fee_ugx) : '—'))
         + pill('Net after fee', esc(P.amount_ugx ? ugx(Math.max(0, Number(P.amount_ugx) - Number(P.fee_ugx || 0))) : '—'))
-        + pill('Time (Kampala)', esc(P.paid_at_kampala || '—'))
+        + pill('Time (Kampala)', esc(P.paid_at_kampala || '—'), 'wide')
         + pill('Till', esc(P.till || '—'))
         + pill('Transaction ID', esc(P.txn_id || '—'))
         + '</div></div>';
@@ -193,7 +193,7 @@
       + '<label>Fee (UGX)<input class="rp-in" inputmode="numeric" data-rp-f="fee_ugx" value="' + esc(P.fee_ugx || '') + '"></label>'
       + '<label>Transaction ID<input class="rp-in" data-rp-f="txn_id" value="' + esc(P.txn_id || '') + '"></label>'
       + '<label>Name on the SMS<input class="rp-in" data-rp-f="sender_name" value="' + esc(P.sender_name || '') + '"></label>'
-      + '<label style="grid-column:1/-1">Date and time on the SMS<input class="rp-in" type="datetime-local" data-rp-f="paid_at" value="' + esc(P.paid_local || '') + '"></label></div>'
+      + '<label style="grid-column:1/-1">Date and time on the SMS<input class="rp-in" type="datetime-local" step="1" data-rp-f="paid_at" value="' + esc(P.paid_local || '') + '"></label></div>'
       + whoBlock()
       + '<div style="margin-top:10px"><button type="button" class="sd-btn" data-rp-save-pay>Save payment</button></div><div class="rp-msg" data-rp-paymsg></div></div>';
   }
@@ -244,8 +244,8 @@
     };
     inp.click();
   }
-  function toLocal(iso) { var d = new Date(new Date(iso).getTime() + 3 * 3600000); return d.toISOString().slice(0, 16); }
-  function fromLocal(v) { return v ? new Date(v + ':00+03:00').toISOString() : ''; }
+  function toLocal(iso) { var d = new Date(new Date(iso).getTime() + 3 * 3600000); return d.toISOString().slice(0, 19); }
+  function fromLocal(v) { if (!v) return ''; var s = v.length <= 16 ? v + ':00' : v; return new Date(s + '+03:00').toISOString(); }
   // Keep what was typed when the page redraws (skip the fields just filled from a reading).
   function keepInputs(skip) {
     skip = skip || [];

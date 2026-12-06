@@ -255,6 +255,8 @@ test('routes and the page: staff can read, search and record; the page has the p
   assert.match(page, /\/desk\/payments\/read/);
   assert.match(page, /confirmed: true/);
   assert.match(page, /This is them/);
+  assert.match(page, /step="1"/, 'the date and time keep the seconds from the SMS');
+  assert.match(page, /slice\(0, 19\)/, 'Kampala time written into the form includes seconds');
   assert.doesNotMatch(page, /who = P\.sugg\[0\]|S\.pay\.who = \(S\.pay\.sugg/, 'no automatic pick of the first suggestion');
   assert.match(read('services/kingDesk.js') + read('assets/king-desk.js'), /paid by/);
 });
