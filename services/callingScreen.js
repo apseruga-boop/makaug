@@ -297,6 +297,11 @@ function summarize(attempts = [], tasks = []) {
     calls: done.length,
     not_answered: all.length - done.length,
     connected: done.filter((a) => a.spoke).length,
+    // Dials and conversations, reported apart (7 Dec 2026): a dial is every
+    // number rung (Call tapped, outbound), answered or not; a conversation is a
+    // wrapped-up call where they spoke. "No answer" is a dial, never a conversation.
+    dials: attempts.filter((a) => a.tapped_at && String(a.direction || 'outbound') !== 'inbound').length,
+    conversations: all.filter((a) => a.spoke && !isNoAnswer(a)).length,
     closes: done.filter(closedPaid).length,
     skipped: attempts.filter((a) => a.status === 'skipped').length,
     skip_reasons: attempts.filter((a) => a.status === 'skipped').reduce((m, a) => { const k = skipCodeOf(a.skip_reason); m[k] = (m[k] || 0) + 1; return m; }, {}),
@@ -452,7 +457,7 @@ async function saveTargets({ targets = [], actor = '', day = kampalaDay() } = {}
 
 async function tidy(now = new Date()) {
   // Numbers left on screen too long go back to the pool; calls never wrapped up are marked.
-  await db.query(`UPDATE call_attempts SET status = 'released' WHERE status = 'shown' AND tapped_at IS NULL AND shown_at < $1::timestamptz - INTERVAL '${SHOWN_EXPIRE_MIN} minutes'`, [now]);
+  await db.query(`UPDATE call_attempts SET status = 'released', release_reason = 'expired' WHERE status = 'shown' AND tapped_at IS NULL AND shown_at < $1::timestamptz - INTERVAL '${SHOWN_EXPIRE_MIN} minutes'`, [now]);
   await db.query(`UPDATE call_attempts SET status = 'abandoned', flags = array_append(flags, 'no_outcome') WHERE status IN ('shown', 'calling') AND COALESCE(tapped_at, shown_at) < $1::timestamptz - INTERVAL '${CALLING_EXPIRE_MIN} minutes'`, [now]);
   const stale = await rows(`SELECT id, person_key FROM call_sessions WHERE ended_at IS NULL AND last_heartbeat_at < $1::timestamptz - ($2 || ' milliseconds')::interval`, [now, String(DROPPED_AFTER_MS)]);
   for (const s of stale) await closeSession(s.id, 'dropped', { at: null });
@@ -466,9 +471,69 @@ async function closeSession(id, reason, { at = new Date() } = {}) {
   ))[0];
   if (!s) return null;
   await db.query(`INSERT INTO call_session_events (session_id, kind, detail, at) VALUES ($1, 'end', $2, $3)`, [id, reason, s.ended_at]);
-  await db.query(`UPDATE call_attempts SET status = 'released' WHERE session_id = $1 AND status = 'shown' AND tapped_at IS NULL`, [id]);
+  // A dropped or replaced screen keeps its number for the caller's next session
+  // (reload, lost Wi-Fi, laptop asleep): startSession picks it up again, and
+  // tidy() lets it go after SHOWN_EXPIRE_MIN if they do not come back (7 Dec 2026).
+  if (!KEEP_ON_CLOSE.has(reason)) {
+    await db.query(`UPDATE call_attempts SET status = 'released', release_reason = $2 WHERE session_id = $1 AND status = 'shown' AND tapped_at IS NULL`, [id, releaseReasonFor(reason)]);
+  }
   await saveReport(s.person_key, kampalaDay(s.ended_at)).catch(() => null);
   return s;
+}
+
+// Why a shown number went back to the pool (call_attempts.release_reason, 7 Dec 2026).
+const RELEASE_REASONS = Object.freeze({
+  expired: 'On screen 30 minutes without a tap',
+  exited: 'Caller pressed Exit',
+  task_switch: 'Caller switched task',
+  other_task: 'New session for a different task',
+  blocked: 'Number blocked (do not contact)',
+  inbound_call: 'Caller took an incoming call',
+  callback_search: 'Caller chose a call-back from search',
+  lead_pick: 'Caller picked a lead or WhatsApp contact',
+  session_end: 'Session ended'
+});
+const KEEP_ON_CLOSE = new Set(['dropped', 'replaced']);
+function releaseReasonFor(endReason) {
+  return endReason === 'exited' ? 'exited' : (RELEASE_REASONS[endReason] ? endReason : 'session_end');
+}
+
+/**
+ * The caller's open session, or the number from their last screen, carried
+ * into this one (7 Dec 2026). Before: every reload or lost connection started
+ * a new session and released the number on screen (Thu 3 Dec 12:17-12:36: five
+ * sessions, six numbers released). Now an open session for the same person is
+ * reused, and an untapped number from a session that ended in the last
+ * SHOWN_EXPIRE_MIN minutes moves to the new session instead of being released.
+ */
+async function resumeFor(person, task, { now = new Date() } = {}) {
+  const open = (await rows('SELECT * FROM call_sessions WHERE person_key = $1 AND ended_at IS NULL ORDER BY started_at DESC', [person.key]));
+  let session = open[0] || null;
+  for (const extra of open.slice(1)) await closeSession(extra.id, 'replaced', { at: now });
+  if (session && session.task_key !== task.key) {
+    await switchTask(session.id, task.key);
+    session = { ...session, task_key: task.key };
+  }
+  return session;
+}
+
+async function adoptShown(sessionId, personKey, taskKey, now = new Date()) {
+  const left = await rows(
+    `SELECT a.id, a.task_key FROM call_attempts a JOIN call_sessions s ON s.id = a.session_id
+      WHERE a.person_key = $1 AND a.status = 'shown' AND a.tapped_at IS NULL AND a.session_id <> $2
+        AND a.shown_at >= $3::timestamptz - INTERVAL '${SHOWN_EXPIRE_MIN} minutes'
+      ORDER BY a.shown_at DESC`, [personKey, sessionId, now]);
+  const mine = (await rows("SELECT 1 FROM call_attempts WHERE session_id = $1 AND status IN ('shown', 'calling') LIMIT 1", [sessionId]))[0];
+  let adopted = null;
+  for (const a of left) {
+    if (!mine && !adopted && a.task_key === taskKey) {
+      await db.query('UPDATE call_attempts SET session_id = $2 WHERE id = $1', [a.id, sessionId]);
+      adopted = a.id;
+    } else {
+      await db.query("UPDATE call_attempts SET status = 'released', release_reason = 'other_task' WHERE id = $1 AND status = 'shown'", [a.id]);
+    }
+  }
+  return adopted;
 }
 
 async function startSession({ personKey, taskKey, device = '', actorAccount = '', actorUserId = '', isKing = false, now = new Date() } = {}) {
@@ -489,20 +554,28 @@ async function startSession({ personKey, taskKey, device = '', actorAccount = ''
   // King starting a session for someone is not blocked: the outcome is theirs to give.
   const owedCalls = isKing ? [] : await rows(
     `SELECT id FROM call_attempts WHERE person_key = $1 AND tapped_at IS NOT NULL AND outcome IS NULL AND status IN ('calling', 'abandoned')
-        AND tapped_at > $2::timestamptz - INTERVAL '14 days' AND COALESCE(direction, 'outbound') = 'outbound'`, [person.key, now]);
+        AND tapped_at > $2::timestamptz - INTERVAL '14 days' AND COALESCE(direction, 'outbound') = 'outbound'
+        AND NOT EXISTS (SELECT 1 FROM call_sessions cs WHERE cs.id = call_attempts.session_id AND cs.ended_at IS NULL)`, [person.key, now]);
   if (owedCalls.length) {
     const e = httpError(409, `${owedCalls.length === 1 ? 'One call needs' : `${owedCalls.length} calls need`} an outcome first.`);
     e.code = 'outcome_owed'; e.data = { owed: owedCalls.length };
     throw e;
   }
-  for (const s of await rows('SELECT id FROM call_sessions WHERE person_key = $1 AND ended_at IS NULL', [person.key])) await closeSession(s.id, 'replaced', { at: now });
+  const reused = await resumeFor(person, task, { now });
+  if (reused) {
+    await db.query(`INSERT INTO call_session_events (session_id, kind, detail, at) VALUES ($1, 'resume', $2, $3)`, [reused.id, task.key, now]);
+    await db.query('UPDATE call_sessions SET last_heartbeat_at = GREATEST(last_heartbeat_at, $2) WHERE id = $1', [reused.id, now]);
+    await adoptShown(reused.id, person.key, task.key, now);
+    return { session: reused, person, task, resumed: true };
+  }
   const s = (await rows(
     `INSERT INTO call_sessions (person_key, task_key, actor_account, actor_user_id, device, started_at, last_heartbeat_at)
      VALUES ($1, $2, $3, $4, $5, $6, $6) RETURNING *`,
     [person.key, task.key, String(actorAccount).slice(0, 120), String(actorUserId).slice(0, 80), String(device).slice(0, 20), now]
   ))[0];
   await db.query(`INSERT INTO call_session_events (session_id, kind, detail, at) VALUES ($1, 'start', $2, $3)`, [s.id, task.key, now]);
-  return { session: s, person, task };
+  const adopted = await adoptShown(s.id, person.key, task.key, now);
+  return { session: s, person, task, resumed: Boolean(adopted) };
 }
 
 async function openSession(id) {
@@ -551,7 +624,7 @@ async function switchTask(id, taskKey) {
   const task = await loadTask(taskKey);
   const open = (await rows("SELECT id FROM call_attempts WHERE session_id = $1 AND status = 'calling'", [id]))[0];
   if (open) throw httpError(409, 'Finish the wrap-up for this call first.');
-  await db.query("UPDATE call_attempts SET status = 'released' WHERE session_id = $1 AND status = 'shown'", [id]);
+  await db.query("UPDATE call_attempts SET status = 'released', release_reason = 'task_switch' WHERE session_id = $1 AND status = 'shown'", [id]);
   await db.query('UPDATE call_sessions SET task_key = $2 WHERE id = $1', [id, task.key]);
   await db.query("INSERT INTO call_session_events (session_id, kind, detail) VALUES ($1, 'task_switch', $2)", [id, task.key]);
   return { ...s, task_key: task.key };
@@ -760,7 +833,11 @@ async function eligibleQueue(task, personKey, { now = new Date(), tasks = null, 
     queue.push({ ...c, kind: e.kind, history: h });
   }
   const rank = { callback: 0, retry: 2, fresh: 1 };
-  queue.sort((a, b) => rank[a.kind] - rank[b.kind] || moneyScore(b) - moneyScore(a));
+  // Callbacks by due time, oldest first (7 Dec 2026): one that missed its slot
+  // (yesterday, or Friday before a weekend) is at the top of the next working day.
+  queue.sort((a, b) => rank[a.kind] - rank[b.kind]
+    || (a.kind === 'callback' ? callbackDueMs(a) - callbackDueMs(b) : 0)
+    || moneyScore(b) - moneyScore(a));
   return queue;
 }
 
@@ -869,6 +946,27 @@ function present(attempt, task, history = [], { callerName = '', withPhone = tru
  * number is claimed; the unique index on open numbers means two callers can
  * never take the same one, so on a clash we simply try the next.
  */
+function callbackDueMs(c = {}) {
+  const last = (c.history || []).find((a) => a.status === 'done');
+  const t = last && last.callback_at ? new Date(last.callback_at).getTime() : NaN;
+  return Number.isFinite(t) ? t : Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * "No answer" in one tap (7 Dec 2026): ends the call if it is still ringing and
+ * saves outcome no_answer (spoke = false) in one request, so the next number
+ * can come straight away. Only after Call was tapped: a no-answer is a dial.
+ */
+async function noAnswer(attemptId, { sessionId, now = new Date(), at = null, op = '' } = {}) {
+  const opId = cleanOp(op);
+  const applied = await alreadyApplied(attemptId, opId);
+  if (applied) return maskedAttempt(applied);
+  const a = await attemptInSession(attemptId, sessionId);
+  if (!a.tapped_at) throw httpError(409, 'Tap Call first. "No answer" is for a number you rang.');
+  if (a.status === 'calling' && !a.ended_at) await endCall(attemptId, { sessionId, now, at, op: opId ? `${opId}-end` : '' });
+  return wrapUp(attemptId, { sessionId, outcome: NO_ANSWER, note: '', now, at, op: opId });
+}
+
 async function nextNumber(sessionId, { now = new Date(), preferSubmission = '', fallback = true } = {}) {
   let s = await openSession(sessionId);
   const tasks = await loadTasks({ all: true });
@@ -1170,7 +1268,7 @@ async function blockNumber(phoneKey, { by = '', reason = '', attemptId = null } 
      ON CONFLICT (phone_key) DO UPDATE SET reason = EXCLUDED.reason, blocked_by = EXCLUDED.blocked_by, attempt_id = EXCLUDED.attempt_id, blocked_at = NOW(), removed_at = NULL, removed_by = NULL, removed_note = NULL
        WHERE call_blocks.removed_at IS NOT NULL`, [phoneKey, String(reason).slice(0, 200), cleanKey(by) || 'staff', attemptId]);
   // Anything still waiting for this number goes too.
-  await db.query("UPDATE call_attempts SET status = 'released' WHERE phone_key = $1 AND status = 'shown'", [phoneKey]);
+  await db.query("UPDATE call_attempts SET status = 'released', release_reason = 'blocked' WHERE phone_key = $1 AND status = 'shown'", [phoneKey]);
 }
 async function blockOf(phoneKey) {
   return (await safeRows('SELECT reason, blocked_by, blocked_at FROM call_blocks WHERE phone_key = $1 AND removed_at IS NULL', [phoneKey]))[0] || null;
@@ -1205,7 +1303,7 @@ async function startInbound(sessionId, { phone = '', fromAttempt = '', name = ''
   if (!(await sandbox.isSandbox(s.person_key)) && sandbox.isTestKey(key)) throw httpError(400, 'That is a TEST practice number, not a real caller.');
   const busy = (await rows("SELECT id FROM call_attempts WHERE session_id = $1 AND status = 'calling'", [sessionId]))[0];
   if (busy) throw httpError(409, 'Finish the wrap-up for this call first.');
-  await db.query("UPDATE call_attempts SET status = 'released' WHERE (session_id = $1 OR phone_key = $2) AND status = 'shown'", [sessionId, key]);
+  await db.query("UPDATE call_attempts SET status = 'released', release_reason = 'inbound_call' WHERE (session_id = $1 OR phone_key = $2) AND status = 'shown'", [sessionId, key]);
   const task = await loadTask(s.task_key);
   const prev = (await safeRows('SELECT full_name FROM call_attempts WHERE phone_key = $1 AND full_name IS NOT NULL ORDER BY shown_at DESC LIMIT 1', [key]))[0];
   const block = await blockOf(key);
@@ -1538,6 +1636,23 @@ async function callbacksDue(personKey, now = new Date()) {
     .sort((a, b) => new Date(a.at) - new Date(b.at));
 }
 
+/**
+ * The callbacks-due banner for one caller (7 Dec 2026). due: callbacks whose
+ * time has come (callback_at <= now) and that have no later outcome and are not
+ * on anyone's screen; overdue: those from an earlier day; next_at: the next one
+ * still to come today or later.
+ */
+function callbackBanner(cbs = [], now = new Date()) {
+  const due = cbs.filter((c) => new Date(c.at).getTime() <= now.getTime());
+  const upcoming = cbs.filter((c) => new Date(c.at).getTime() > now.getTime());
+  return {
+    due: due.length,
+    overdue: due.filter((c) => c.overdue_days > 0).length,
+    next_at: upcoming.length ? new Date(upcoming[0].at).toISOString() : null,
+    first_due_at: due.length ? new Date(due[0].at).toISOString() : null
+  };
+}
+
 async function stats(personKey, { now = new Date(), sessionId = null } = {}) {
   const key = cleanKey(personKey);
   const day = kampalaDay(now);
@@ -1573,6 +1688,9 @@ async function stats(personKey, { now = new Date(), sessionId = null } = {}) {
     next_milestone: nextMilestone(sum.calls, sum.closes, targets),
     this_hour: sum.by_hour[Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: TZ }).format(now)) % 24] || 0,
     callbacks_due_now: cbs.filter((c) => c.due_now).length,
+    callbacks: callbackBanner(cbs, now),
+    dials: sum.dials,
+    conversations: sum.conversations,
     skipped: sum.skipped,
     by_hour: sum.by_hour,
     money: await moneyToday(key, attempts),
@@ -1984,7 +2102,7 @@ async function bootstrap({ userId = '', scope = '', isKing = false } = {}) {
     name_words: callingNames.WORDS,
     name_needed_outcomes: [...rules.FOLLOW_UP_OUTCOMES],
     name_ask: callingNames.ASK,
-    coach: scripts.COACH,
+    coach: scripts.coachForScreen(),
     say_hi: scripts.SAY_HI,
     callback_text: scripts.CALLBACK_TEXT,
     scope: isKing ? 'king' : (scope || 'staff'),
@@ -1994,6 +2112,11 @@ async function bootstrap({ userId = '', scope = '', isKing = false } = {}) {
 
 module.exports = {
   countsAsCall,
+  noAnswer,
+  callbackBanner,
+  callbackDueMs,
+  RELEASE_REASONS,
+  releaseReasonFor,
   noteTooThin,
   currentWording,
   isNoAnswer,

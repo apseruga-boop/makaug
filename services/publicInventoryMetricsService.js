@@ -231,6 +231,7 @@ async function timedQuery(sql, values = [], timeoutMs = PUBLIC_INVENTORY_METRICS
   const timeoutPromise = new Promise((_, reject) => {
     setTimeout(() => {
       acquireTimedOut = true;
+      if (typeof db.notePoolTimeout === 'function') db.notePoolTimeout('public', 'public_inventory_metrics');
       const error = new Error('Database client acquisition timed out');
       error.code = 'POOL_TIMEOUT';
       reject(error);

@@ -216,7 +216,12 @@ function isBackgroundWork() {
 }
 
 function isStaffWork() {
-  return workClass.getStore() === 'staff';
+  const store = workClass.getStore();
+  return store === 'staff' || store === 'calling';
+}
+
+function isCallingWork() {
+  return workClass.getStore() === 'calling';
 }
 
 /** Run fn — and everything it awaits — on the reserved staff pool. */
@@ -224,6 +229,103 @@ function runStaffWork(fn) {
   if (isStaffWork()) return fn();
   return workClass.run('staff', fn);
 }
+
+/**
+ * Calling-screen share of the staff pool (7 Dec 2026).
+ *
+ * On 3 Dec 2026 at 12:17 UTC a staff dashboard load (about 20 panel queries)
+ * and a King user list that ran into its 60 s statement limit held all three
+ * staff connections; the calling screen and the dashboard then timed out
+ * ("Staff database client acquisition timed out"). The pool does not grow
+ * (DB_POOL_MAX stays as it is): one of the staff connections is kept for the
+ * calling screen instead. Other staff work may use at most
+ * staffPoolMax - DB_CALLING_RESERVE connections at once and waits its turn
+ * for the rest; calling requests (/api/admin/calling/*) never wait behind it.
+ */
+const callingReserve = staffPoolMax > 1
+  ? Math.max(0, Math.min(staffPoolMax - 1, parseInt(process.env.DB_CALLING_RESERVE || '1', 10) || 0))
+  : 0;
+const staffShareMax = Math.max(1, staffPoolMax - callingReserve);
+const staffShareWaitMs = poolSettings.connectionTimeoutMillis;
+const staffShare = { active: 0, waiting: [] };
+
+/** Run fn on the staff pool's calling share. */
+function runCallingWork(fn) {
+  if (isCallingWork()) return fn();
+  return workClass.run('calling', fn);
+}
+
+function acquireStaffShare() {
+  if (staffShare.active < staffShareMax) {
+    staffShare.active += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const waiter = { resolve, timer: null };
+    waiter.timer = setTimeout(() => {
+      const i = staffShare.waiting.indexOf(waiter);
+      if (i >= 0) staffShare.waiting.splice(i, 1);
+      const error = new Error('timeout exceeded when trying to connect (staff share)');
+      error.code = 'POOL_TIMEOUT';
+      reject(error);
+    }, staffShareWaitMs);
+    if (typeof waiter.timer.unref === 'function') waiter.timer.unref();
+    staffShare.waiting.push(waiter);
+  });
+}
+
+function releaseStaffShare() {
+  const next = staffShare.waiting.shift();
+  if (next) {
+    clearTimeout(next.timer);
+    next.resolve();
+    return;
+  }
+  staffShare.active = Math.max(0, staffShare.active - 1);
+}
+
+/**
+ * Pool-timeout alert (7 Dec 2026). Every place that gives up waiting for a
+ * connection calls notePoolTimeout(pool). More than POOL_ALERT_THRESHOLD in
+ * POOL_ALERT_WINDOW_MS writes one row to ops_pool_alerts (one per pool per
+ * window) and one "pool_alert" log line. Arthur's Companion reads the table.
+ * Written on the background pool, so a full live or staff pool cannot block it.
+ */
+const POOL_ALERT_WINDOW_MS = 10 * 60 * 1000;
+const POOL_ALERT_THRESHOLD = Math.max(1, parseInt(process.env.POOL_ALERT_THRESHOLD || '3', 10) || 3);
+const poolTimeoutLog = new Map();
+let poolAlertWriter = null;
+
+function notePoolTimeout(poolName = 'public', detail = '', now = Date.now()) {
+  const name = ['public', 'staff', 'calling', 'background'].includes(poolName) ? poolName : 'public';
+  const entry = poolTimeoutLog.get(name) || { times: [], alertedAt: 0 };
+  entry.times = entry.times.filter((t) => now - t < POOL_ALERT_WINDOW_MS);
+  entry.times.push(now);
+  poolTimeoutLog.set(name, entry);
+  if (entry.times.length <= POOL_ALERT_THRESHOLD || now - entry.alertedAt < POOL_ALERT_WINDOW_MS) return null;
+  entry.alertedAt = now;
+  const alert = {
+    pool: name,
+    timeouts: entry.times.length,
+    window_start: new Date(entry.times[0]).toISOString(),
+    window_end: new Date(now).toISOString(),
+    detail: String(detail || '').slice(0, 200),
+    pressure: poolPressure()
+  };
+  logger.warn('pool_alert', alert);
+  const write = poolAlertWriter || ((a) => backgroundPool.query(
+    `INSERT INTO ops_pool_alerts (pool, timeouts, window_start, window_end, detail, pressure)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+    [a.pool, a.timeouts, a.window_start, a.window_end, a.detail, JSON.stringify(a.pressure)]
+  ));
+  Promise.resolve().then(() => write(alert)).catch((error) => {
+    logger.warn('pool_alert row not written', { message: error.message });
+  });
+  return alert;
+}
+
+function setPoolAlertWriter(fn) { poolAlertWriter = typeof fn === 'function' ? fn : null; }
+function resetPoolAlerts() { poolTimeoutLog.clear(); }
 
 function acquireSlot() {
   inFlight += 1;
@@ -296,7 +398,11 @@ function poolPressure() {
     queued: pool.waitingCount,
     staff_total: staffPool.totalCount,
     staff_idle: staffPool.idleCount,
-    staff_queued: staffPool.waitingCount
+    staff_queued: staffPool.waitingCount,
+    calling_reserve: callingReserve,
+    staff_share_max: staffShareMax,
+    staff_share_active: staffShare.active,
+    staff_share_waiting: staffShare.waiting.length
   };
 }
 
@@ -321,7 +427,13 @@ async function query(text, params) {
     return backgroundPool.query(text, repairParams(params));
   }
   if (isStaffWork()) {
-    return staffPool.query(text, repairParams(params));
+    if (isCallingWork()) return staffPool.query(text, repairParams(params));
+    await acquireStaffShare();
+    try {
+      return await staffPool.query(text, repairParams(params));
+    } finally {
+      releaseStaffShare();
+    }
   }
   await acquireSlot();
   try {
@@ -378,8 +490,17 @@ async function getClient() {
     return wrapClientQuery(client, { background: true });
   }
   if (isStaffWork()) {
-    const client = await staffPool.connect();
-    return wrapClientQuery(client);
+    if (isCallingWork()) return wrapClientQuery(await staffPool.connect());
+    await acquireStaffShare();
+    let staffClient;
+    try {
+      staffClient = await staffPool.connect();
+    } catch (error) {
+      releaseStaffShare();
+      throw error;
+    }
+    attachSlotRelease(staffClient, releaseStaffShare);
+    return wrapClientQuery(staffClient);
   }
   await acquireSlot();
   let client;
@@ -428,7 +549,12 @@ module.exports = {
   warmPool,
   runBackgroundWork,
   runStaffWork,
+  runCallingWork,
   isStaffWork,
+  isCallingWork,
+  notePoolTimeout,
+  setPoolAlertWriter,
+  resetPoolAlerts,
   poolPressure,
   attachSlotRelease
 };

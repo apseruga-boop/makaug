@@ -474,10 +474,37 @@ app.use('/legal', require('./routes/legalDocs'));
 function withStaffDb(req, res, next) {
   const db = require('./config/database');
   if (typeof db.isStaffWork === 'function' && db.isStaffWork()) return next();
+  // The calling screen has its own share of the staff pool (7 Dec 2026), so a
+  // dashboard load or a slow King list can never take every staff connection.
+  if (/^\/calling\//.test(req.path || '') && typeof db.runCallingWork === 'function') return db.runCallingWork(() => next());
   if (typeof db.runStaffWork === 'function') return db.runStaffWork(() => next());
   return next();
 }
 
+// One line per staff request (7 Dec 2026): method, path (no query string, no
+// body), status, duration and the signed-in user id, so a failing call can be
+// found by caller in Render's app logs. Render keeps no request logs for this
+// service. Staff APIs and the calling screen only.
+function logStaffRequest(req, res, next) {
+  const started = process.hrtime.bigint();
+  res.on('finish', () => {
+    const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    const pathOnly = String(req.originalUrl || '').split('?')[0];
+    // A good, quick heartbeat (every 30 s per screen) is not worth a line.
+    if (res.statusCode < 400 && ms < 2000 && /\/heartbeat$/.test(pathOnly)) return;
+    const user = String(req.staffAuth?.userId || req.adminAuth?.userId || req.userAuth?.id || '').slice(0, 64) || null;
+    logger.info('staff_req', {
+      method: req.method,
+      path: pathOnly.slice(0, 160),
+      status: res.statusCode,
+      ms: Math.round(ms),
+      user_id: user
+    });
+  });
+  return next();
+}
+app.use('/api/staff', logStaffRequest);
+app.use('/api/admin/calling', logStaffRequest);
 app.use('/api/admin', withStaffDb, adminRoutes);
 app.use('/api/admin/off-plan', withStaffDb, offPlanAdminRoutes);
 app.use('/api/whatsapp', whatsappRoutes);

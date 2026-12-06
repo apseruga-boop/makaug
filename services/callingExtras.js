@@ -272,7 +272,7 @@ async function claimContact(sessionId, { kind = '', ref = '', now = new Date() }
       throw httpError(409, why);
     }
   }
-  await db.query("UPDATE call_attempts SET status = 'released' WHERE session_id = $1 AND status = 'shown'", [sessionId]);
+  await db.query("UPDATE call_attempts SET status = 'released', release_reason = 'lead_pick' WHERE session_id = $1 AND status = 'shown'", [sessionId]);
   const row = (await rows(
     `INSERT INTO call_attempts (session_id, person_key, task_key, phone, phone_key, full_name, source_kind, source_label, reason, script_variant, shown_at, actor_account, actor_user_id)
      SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, actor_account, actor_user_id FROM call_sessions WHERE id = $1

@@ -1440,6 +1440,8 @@ async function staffNotifyReporterOutcome(row = {}, status = '', note = '') {
 const STAFF_DASHBOARD_DB_CONCURRENCY = Math.max(1, parseInt(process.env.STAFF_DASHBOARD_DB_CONCURRENCY || '2', 10) || 2);
 const STAFF_DASHBOARD_SLOT_WAIT_MS = Math.max(1000, parseInt(process.env.STAFF_DASHBOARD_SLOT_WAIT_MS || '8000', 10) || 8000);
 const staffDashboardDbLane = { active: 0, waiting: [] };
+const STAFF_ACQUIRE_ATTEMPTS = 3;
+const STAFF_ACQUIRE_BACKOFF_MS = [250, 750];
 
 function isStaffDashboardQueryLabel(label) {
   return /^staff_(panel|dashboard)_/.test(String(label || ''));
@@ -1455,6 +1457,7 @@ function acquireStaffDashboardSlot() {
     waiter.timer = setTimeout(() => {
       const index = staffDashboardDbLane.waiting.indexOf(waiter);
       if (index >= 0) staffDashboardDbLane.waiting.splice(index, 1);
+      if (typeof db.notePoolTimeout === 'function') db.notePoolTimeout('staff', 'staff_dashboard_lane');
       const error = new Error('Staff database client acquisition timed out');
       error.code = 'POOL_TIMEOUT';
       reject(error);
@@ -1484,34 +1487,42 @@ async function staffQuery(sql, params = [], options = {}) {
   }
   const timeoutMs = Math.max(0, Number(options.timeoutMs || 0) || 0);
   if (!timeoutMs) return db.query(sql, params);
-  let acquireTimedOut = false;
   let acquireTimer = null;
   // How long to wait for a free database connection. 900 ms by default; the
   // review queue asks for more (STAFF_REVIEW_QUEUE_ACQUIRE_TIMEOUT_MS) so
   // moderators are not the first to be turned away when the pool is busy.
   const acquireTimeoutMs = Math.max(250, Math.min(timeoutMs, Number(options.acquireTimeoutMs) || 900));
-  const clientPromise = db.getClient().then((client) => {
-    if (acquireTimedOut) {
-      client.release();
-      return null;
+  // A busy moment is usually over in a second: try again twice, 250 ms then
+  // 750 ms later, before giving up (7 Dec 2026). Waiting for a connection does
+  // no database work, so a retry adds no load; nothing ran on the first try.
+  let client = null;
+  for (let attempt = 0; attempt < STAFF_ACQUIRE_ATTEMPTS && !client; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, STAFF_ACQUIRE_BACKOFF_MS[attempt - 1] || 750));
+    let timedOutThisTry = false;
+    const clientPromise = db.getClient().then((c) => {
+      if (timedOutThisTry) {
+        c.release();
+        return null;
+      }
+      return c;
+    }, (error) => {
+      if (timedOutThisTry) return null;
+      throw error;
+    });
+    const acquireTimeout = new Promise((resolve) => {
+      acquireTimer = setTimeout(() => {
+        timedOutThisTry = true;
+        resolve(null);
+      }, acquireTimeoutMs);
+    });
+    try {
+      client = await Promise.race([clientPromise, acquireTimeout]);
+    } finally {
+      if (acquireTimer) clearTimeout(acquireTimer);
     }
-    return client;
-  });
-  const acquireTimeout = new Promise((_, reject) => {
-    acquireTimer = setTimeout(() => {
-      acquireTimedOut = true;
-      const error = new Error('Staff database client acquisition timed out');
-      error.code = 'POOL_TIMEOUT';
-      reject(error);
-    }, acquireTimeoutMs);
-  });
-  let client;
-  try {
-    client = await Promise.race([clientPromise, acquireTimeout]);
-  } finally {
-    if (acquireTimer) clearTimeout(acquireTimer);
   }
   if (!client) {
+    if (typeof db.notePoolTimeout === 'function') db.notePoolTimeout('staff', options.label || 'staff_query');
     const error = new Error('Staff database client acquisition timed out');
     error.code = 'POOL_TIMEOUT';
     throw error;

@@ -19,7 +19,7 @@
 const crypto = require('crypto');
 
 const logger = require('../config/logger');
-const { BOOT_DELAY_MS } = require('../utils/schedulerStagger');
+const { startStaggeredInterval } = require('../utils/schedulerStagger');
 const { observeJob } = require('../utils/memoryLog');
 const revenue = require('./revenueService');
 const { LISTING_FEE_UGX, LISTING_TERM_MONTHS } = require('./shortTermService');
@@ -926,9 +926,8 @@ function startPayLinkScheduler(db) {
       payLinkRunning = false;
     }
   };
-  sweepTimer = setInterval(() => { observeJob('pay_link', tick).catch(() => {}); }, 5 * 60_000);
-  sweepTimer.unref?.();
-  setTimeout(() => { observeJob('pay_link', tick).catch(() => {}); }, BOOT_DELAY_MS.pay_link).unref?.();
+  // Every 5 minutes from its own boot delay, apart from lead_desk and billing (7 Dec 2026).
+  sweepTimer = startStaggeredInterval('pay_link', () => observeJob('pay_link', tick), 5 * 60_000);
   setTimeout(() => {
     ensureRevolutWebhook(db).then((r) => logger.info('Revolut webhook', r)).catch((error) => logger.warn('Revolut webhook setup failed', { error: error.message }));
   }, 30_000).unref?.();

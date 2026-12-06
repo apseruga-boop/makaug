@@ -398,6 +398,9 @@
     '.mkc-dcard{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:8px 12px;display:flex;gap:10px;align-items:center;min-width:max-content}',
     '.mkc-dcard b{font-size:20px;font-weight:900;display:block;line-height:1.1}.mkc-dcard span{font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}',
     '.mkc-ring{position:relative;width:62px;height:62px}.mkc-ring svg{transform:rotate(-90deg)}.mkc-ring em{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:900;font-size:14px}',
+    '.mkc-callbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.mkc-callbtns .mkc-call{margin:0}.mkc-noans{background:#475569;color:#fff;border-color:#475569}',
+    '.mkc-cbbar{position:sticky;top:0;z-index:5;margin:8px 14px 0;max-width:1472px;border-radius:12px;padding:8px 12px;font-size:14px;background:#f1f5f9;color:#334155}.mkc-cbbar.due{background:#dbeafe;color:#1e3a8a}',
+    '@media (min-width:1500px){.mkc-cbbar{margin:8px auto 0}}',
     '.mkc-money b{color:#047857}.mkc-badges{display:flex;gap:4px;flex-wrap:wrap;max-width:260px}.mkc-badge{font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px;background:#fef3c7;color:#92400e}.mkc-badge.off{background:#f1f5f9;color:#94a3b8}',
     '.mkc-hours{display:flex;gap:3px;align-items:flex-end;height:40px}.mkc-hours i{width:9px;background:#10b981;border-radius:3px 3px 0 0;display:block;position:relative}.mkc-hours i.now{background:#f59e0b}',
     '.mkc-ctx{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;margin:8px 0}.mkc-ctx .tag{display:inline-block;font-weight:900;font-size:12px;border-radius:999px;padding:3px 10px;background:#1e293b;color:#fff;margin:0 4px 4px 0}',
@@ -485,6 +488,7 @@
       };
       document.body.style.overflow = 'hidden';
       buildOverlay();
+      if (d.resumed) toast(T('resumed'));
       S.tickT = setInterval(tick, 1000);
       S.beatT = setInterval(beat, HEARTBEAT_MS);
       S.refreshT = setInterval(refreshSide, 60000);
@@ -615,9 +619,23 @@
     var events = S.events.splice(0, S.events.length);
     return api('/sessions/' + S.id + '/heartbeat', { method: 'POST', body: { totals: S.totals, events: events }, keepalive: keepalive === true })
       .catch(function (e) {
-        if (e.status === 409) { toast('This screen was closed after a long gap. Start calling again.', 'bad'); teardown(); }
+        if (e.status === 409) { resumeAfterGap(); }
         else if (S) S.events = events.concat(S.events);
       });
+  }
+  // The server closed this screen after a long gap (Wi-Fi, laptop asleep). Pick
+  // the session up again quietly, with the same number, instead of sending the
+  // caller back to Start (7 Dec 2026). At most once a minute, never mid-call.
+  function resumeAfterGap() {
+    if (!S) return;
+    var busy = S.phase === 'calling' || S.phase === 'wrapup';
+    if (busy || (S.resumedAt && Date.now() - S.resumedAt < 60000)) { toast('This screen was closed after a long gap. Start calling again.', 'bad'); teardown(); return; }
+    S.resumedAt = Date.now();
+    api('/sessions', { method: 'POST', body: { person_key: S.person, task_key: S.task, device: isPhone() ? 'phone' : 'laptop' } }).then(function (d) {
+      if (!S) return;
+      S.id = d.session_id; S.task = d.task_key; ev('resume', 'after gap');
+      toast(T('resumed')); next(); refreshSide();
+    }, function () { toast('This screen was closed after a long gap. Start calling again.', 'bad'); teardown(); });
   }
   function teardown() {
     if (!S) return;
@@ -667,7 +685,7 @@
     var o = document.createElement('div');
     o.id = 'mkc-overlay';
     o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Calling screen');
-    o.innerHTML = '<div class="mkc-top" data-mkc-top></div><div class="mkc-splitbar" data-mkc-split></div><div class="mkc-dash" data-mkc-dash></div>'
+    o.innerHTML = '<div class="mkc-top" data-mkc-top></div><div class="mkc-splitbar" data-mkc-split></div><div class="mkc-dash" data-mkc-dash></div><div class="mkc-cbbar" data-mkc-cbbar style="display:none"></div>'
       + '<div class="mkc-grid"><div class="mkc-panel mkc-num" data-mkc-num></div>'
       + '<div class="mkc-panel" data-mkc-script></div>'
       + '<div class="mkc-side" data-mkc-side></div></div><div data-mkc-wrapbox></div><div data-mkc-break></div>';
@@ -955,7 +973,28 @@
       ['First paid', closes >= 1], [tg.closes_per_day + ' paid', closes >= tg.closes_per_day], ['Hot hour 8+', (st.this_hour || 0) >= 8], ['3-day streak', (st.streak_days || 0) >= 3]
     ];
   }
+  // Callbacks due now, for this caller only (7 Dec 2026): stays at the top of the
+  // screen; due ones come first in the queue, oldest first.
+  function kTime(iso) {
+    var d = new Date(iso); var opts = { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Africa/Kampala' };
+    var day = function (x) { return new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Africa/Kampala' }).format(x); };
+    if (day(d) !== day(new Date())) opts.weekday = 'short';
+    return new Intl.DateTimeFormat('en-GB', opts).format(d);
+  }
+  function renderCbBar() {
+    var el = q('[data-mkc-cbbar]'); if (!el || !S) return;
+    var cb = (S.stats && S.stats.callbacks) || null;
+    if (!cb) { el.style.display = 'none'; return; }
+    var parts = [];
+    parts.push(cb.due ? (cb.due === 1 ? T('cb_due_one') : T('cb_due', { n: cb.due })) : T('cb_none'));
+    if (cb.overdue) parts.push(T('cb_overdue', { n: cb.overdue }));
+    if (cb.next_at) parts.push(T('cb_next', { t: kTime(cb.next_at) }));
+    el.className = 'mkc-cbbar' + (cb.due ? ' due' : '');
+    el.innerHTML = '📞 <b data-mkc-cbcount>' + esc(parts[0]) + '</b>' + (parts.length > 1 ? ' · ' + esc(parts.slice(1).join(' · ')) : '');
+    el.style.display = '';
+  }
   function renderDash() {
+    renderCbBar();
     var el = q('[data-mkc-dash]'); if (!el || !S) return;
     if (!S.work && !S.onBreak) { el.innerHTML = '<div class="mkc-downbar"><b>⏸ Work mode is off</b> – this is downtime (<span data-mkc-down>' + clock(S.totals.down_ms || 0) + '</span> today). <button type="button" class="mkc-btn go" data-mkc-workon>Turn work mode on</button></div>'; q('[data-mkc-workon]', el).onclick = function () { setWork(true); }; return; }
     var st = S.stats || {}; var tg = st.targets || { calls_per_day: 40, closes_per_day: 2 };
@@ -970,6 +1009,7 @@
     el.innerHTML = '<div class="mkc-dcard">' + ring(st.calls || 0, tg.calls_per_day, (st.calls_hit ? '#10b981' : '#0ea5e9'), 'Calls vs target') + '<div><b>' + (toGo ? toGo + ' to go' : 'Target hit – keep going') + '</b><span>calls today' + (toGo ? '' : ' · numbers keep coming') + (st.not_answered ? '<br>Not answered: ' + st.not_answered + ' (not counted, back in 24h)' : '') + '</span></div></div>'
       + '<div class="mkc-dcard">' + ring(st.closes || 0, tg.closes_per_day, '#f59e0b', 'Paid vs target') + '<div><b>' + (st.closes || 0) + ' paid (closed)</b><span>target ' + tg.closes_per_day + '</span></div></div>'
       + '<div class="mkc-dcard mkc-money"><div><b>' + (money.on_commission ? ugx(money.earned_ugx) : ugx((money.payments_closed || 0) * 50000)) + '</b><span>' + (money.on_commission ? 'earned today (est. ' + money.rate_pct + '%)' : 'payments in today') + '</span></div><div><b style="color:#b45309">' + (money.on_commission ? ugx(money.at_stake_ugx) : (money.payments_pending || 0) + ' to pay') + '</b><span>at stake: sign-ups / promises</span></div></div>'
+      + '<div class="mkc-dcard" data-mkc-dialcard><div><b data-mkc-dials>' + (st.dials || 0) + '</b><span>' + esc(T('dials')) + '</span></div><div><b data-mkc-convos>' + (st.conversations || 0) + '</b><span>' + esc(T('convos')) + '</span></div></div>'
       + '<div class="mkc-dcard"><div><b>' + hm((st.talk_s || 0) * 1000) + '</b><span>time on calls</span></div><div><b>' + (st.streak_days || 0) + '🔥</b><span>day streak</span></div><div><b>' + (st.queue_left == null ? '–' : st.queue_left) + '</b><span>' + esc(T('left')) + '</span></div></div>'
       + '<div class="mkc-dcard"><div class="mkc-hours" title="Calls per hour today (Kampala)">' + hours.map(function (x) { return '<i class="' + (x === nowH ? 'now' : '') + '" style="height:' + Math.max(3, Math.round(40 * (byH[x] || 0) / maxH)) + 'px" title="' + x + ':00 · ' + (byH[x] || 0) + ' calls"></i>'; }).join('') + '</div><div><b>' + (st.this_hour || 0) + '</b><span>this hour</span></div></div>'
       + (S.plan ? '<div class="mkc-dcard" style="min-width:190px;cursor:pointer" data-mkc-planline><div style="flex:1"><b>📋 ' + (S.plan.plan.goal ? esc(String(S.plan.plan.goal).slice(0, 60)) : 'Plan: ' + S.plan.plan.calls_target + ' calls') + '</b><span>' + (S.plan.plan.agreed_by ? 'agreed with ' + esc(S.plan.plan.agreed_by) : 'not agreed with King yet') + '</span></div></div>' : '')
@@ -1085,7 +1125,8 @@
         + (boot.sandbox ? practiceCallHelp(a) : '');
     } else if (S.phase === 'calling') {
       body = '<div class="mkc-calling"><span class="dot"></span>' + (S.coach.answered ? 'On the call' : 'Ringing…') + ' <span data-mkc-calltimer>' + clock(Date.now() - (S.callStart || Date.now())) + '</span></div>'
-        + '<button type="button" class="mkc-btn red mkc-call" style="margin-top:8px" data-mkc-end>' + esc(T('end')) + '</button>'
+        + '<div class="mkc-callbtns"><button type="button" class="mkc-btn mkc-call mkc-noans" data-mkc-noanswer>' + esc(T('no_answer_btn')) + '</button>'
+        + '<button type="button" class="mkc-btn red mkc-call" data-mkc-end>' + esc(T('end')) + '</button></div>'
         + txHtml();
     } else if (S.phase === 'wrapup') {
       body = '<div class="mkc-calling" style="background:#f1f5f9;color:#334155"><span class="dot" style="background:#64748b;animation:none"></span>Call ended · ' + clock((S.callEnd || Date.now()) - (S.callStart || Date.now())) + '</div>';
@@ -1108,6 +1149,7 @@
     };
     var endIt = endCallNow;
     var endEl = q('[data-mkc-end]', el); if (endEl) endEl.onclick = endIt;
+    var naEl = q('[data-mkc-noanswer]', el); if (naEl) naEl.onclick = function () { naEl.disabled = true; noAnswerNow(); };
     qa('[data-mkc-ans]', el).forEach(function (b2) {
       b2.onclick = function () {
         var yes = b2.getAttribute('data-mkc-ans') === 'yes';
@@ -1124,6 +1166,20 @@
     var treeEl = q('[data-mkc-tree]', el);
     if (treeEl) treeEl.onclick = function () { openTimeline({ attempt_id: a.id }); };
     if (S.phase === 'wrapup') renderWrap(task, a);
+  }
+  // "No answer" in one tap (7 Dec 2026): ends the call, saves no_answer
+  // (spoke = false) in one request and brings the next number straight away.
+  function noAnswerNow() {
+    var a = S && S.cur && S.cur.attempt; if (!a || S.phase !== 'calling') return Promise.resolve();
+    stopTx();
+    S.callEnd = Date.now(); S.loadT0 = Date.now(); S.phase = 'loading'; renderNum();
+    return op('/attempts/' + a.id + '/no-answer', { session_id: S.id }).then(function (done) {
+      if (!S) return;
+      S.lastDone = { id: a.id, name: a.name, phone: a.phone, outcome: 'no_answer', task: S.task, label: T('no_answer_btn'), note: '', next: '', talk_s: S.callStart ? Math.max(0, Math.round((S.callEnd - S.callStart) / 1000)) : null, hi: false, lang: S.lang };
+      S.saved = (S.saved || 0) + 1;
+      if (done && done.queued) toast(T('offline'));
+      next(); refreshSide();
+    }, function (e) { if (!S) return; S.phase = 'calling'; renderNum(); toast(e.message, 'bad'); });
   }
   function endCallNow() {
     var a = S && S.cur && S.cur.attempt; if (!a || S.phase !== 'calling') return Promise.resolve();
