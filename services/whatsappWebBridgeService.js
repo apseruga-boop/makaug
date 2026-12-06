@@ -177,6 +177,28 @@ function bridgeBodyFingerprint(text, mediaUrl = '') {
   return `${String(text || '').replace(/\s+/g, ' ').trim()}|${String(mediaUrl || '').trim()}`;
 }
 
+/**
+ * A burst is messages sent before our answer reached them; one answer does for
+ * all of them. A message they typed after it reached them is them answering
+ * it, and it is answered. 6 Dec 2026, 11:54 to 11:55 in Kampala: a student
+ * was told "❌ Please enter a valid price in UGX", typed "250" ten seconds
+ * after it arrived, and was sent nothing: the same words were taken for a
+ * burst, folded into the first copy, and she heard nothing more.
+ */
+async function typedAfterItWent({ inboundMessageId = null, sentAt = null } = {}) {
+  const sent = sentAt ? new Date(sentAt).getTime() : NaN;
+  if (!inboundMessageId || !Number.isFinite(sent)) return false;
+  const row = (await db.query(
+    `SELECT created_at, message_type
+       FROM whatsapp_messages
+      WHERE wa_message_id = $1 AND direction = 'inbound'
+      LIMIT 1`,
+    [String(inboundMessageId)]
+  ).catch(() => ({ rows: [] }))).rows[0];
+  if (!row || String(row.message_type || '').toLowerCase() !== 'text') return false;
+  return new Date(row.created_at).getTime() > sent;
+}
+
 /** Every repeat line is one line that starts 🔁 and ends with a colon, then a blank line. */
 function withoutRepeatLead(text) {
   return String(text || '').replace(/^🔁[^\n]{0,60}:\n\n/u, '');
@@ -195,7 +217,8 @@ async function repeatSafeReplyText({ recipient, text, mediaUrl = '', inboundMess
     `SELECT payload->>'text' AS text,
             COALESCE(payload->>'media_url', '') AS media_url,
             COALESCE(metadata->>'inbound_message_id', '') AS inbound_message_id,
-            created_at
+            created_at,
+            sent_at
        FROM outbound_message_queue
       WHERE user_phone = $1
         AND channel = 'whatsapp'
@@ -213,8 +236,10 @@ async function repeatSafeReplyText({ recipient, text, mediaUrl = '', inboundMess
   const same = rows.filter((row) => bridgeBodyFingerprint(withoutRepeatLead(row.text), row.media_url) === wanted);
   if (!same.length) return body;
   if (inboundMessageId && same.some((row) => row.inbound_message_id === String(inboundMessageId))) return body;
-  const newest = Math.max(...same.map((row) => new Date(row.created_at).getTime()));
-  if (now.getTime() - newest < getRepeatBurstSeconds() * 1000) return body;
+  const newestRow = same.reduce((a, b) => (new Date(b.created_at).getTime() > new Date(a.created_at).getTime() ? b : a));
+  const newest = new Date(newestRow.created_at).getTime();
+  if (now.getTime() - newest < getRepeatBurstSeconds() * 1000
+    && !(await typedAfterItWent({ inboundMessageId, sentAt: newestRow.sent_at }))) return body;
   const taken = new Set(rows.map((row) => bridgeBodyFingerprint(row.text, row.media_url)));
   // The plain words are best when they are not in the window any more.
   if (!taken.has(wanted)) return body;
