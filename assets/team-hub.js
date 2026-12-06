@@ -35,6 +35,13 @@
     '.th-form textarea{min-height:90px;resize:vertical}.th-g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:640px){.th-g2{grid-template-columns:1fr}}',
     '.th-cols{display:grid;grid-template-columns:1fr 1.2fr;gap:12px;align-items:start}@media(max-width:1023px){.th-cols{grid-template-columns:1fr}}',
     '.th-note{font-size:12px;color:#64748b}.th-ok{color:#166534;font-weight:800;font-size:13px}.th-err{color:#be123c;font-weight:800;font-size:13px}',
+    '.th-vid .th-poster{position:relative;display:block;width:100%;aspect-ratio:16/10;border:0;padding:0;border-radius:10px;overflow:hidden;background:#10291f;cursor:pointer}.th-vid .th-poster img{width:100%;height:100%;object-fit:cover;display:block}',
+    '.th-vid .th-play{position:absolute;inset:0;display:grid;place-items:center}.th-vid .th-play span{width:54px;height:54px;border-radius:50%;background:rgba(21,96,63,.92);color:#fff;display:grid;place-items:center;font-size:22px;box-shadow:0 4px 14px rgba(0,0,0,.35)}',
+    '.th-vid .th-len{position:absolute;right:8px;bottom:8px;background:rgba(15,23,42,.85);color:#fff;font-size:12px;font-weight:800;border-radius:6px;padding:2px 7px}',
+    '.th-vmodal{position:fixed;inset:0;z-index:2147483000;background:rgba(2,6,23,.78);display:flex;align-items:center;justify-content:center;padding:16px}',
+    '.th-vbox{position:relative;width:min(1100px,100%);background:#0f172a;border-radius:16px;padding:12px;box-shadow:0 20px 60px rgba(0,0,0,.5)}.th-vbox video{display:block;width:100%;max-height:calc(100vh - 120px);border-radius:10px;background:#000}',
+    '.th-vbox .th-vtitle{color:#fff;font-weight:900;font-size:16px;margin:10px 44px 2px 4px}.th-vx{position:absolute;top:-14px;right:-10px;width:40px;height:40px;border-radius:50%;border:0;background:#fff;color:#0f172a;font-size:18px;font-weight:900;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.35)}',
+    '@media(max-width:640px){.th-vmodal{padding:8px}.th-vbox{padding:8px}.th-vx{top:6px;right:6px}}',
     '.th-vedit{display:grid;grid-template-columns:1.2fr 1.6fr auto;gap:8px;align-items:end;border-top:1px solid #f1f5f9;padding:10px 0}@media(max-width:900px){.th-vedit{grid-template-columns:1fr}}'
   ].join('\n');
   function css() { if (q('#th-css')) return; var st = document.createElement('style'); st.id = 'th-css'; st.textContent = CSS; document.head.appendChild(st); }
@@ -92,12 +99,44 @@
       return;
     }
     if (page === 'videos') {
-      host.innerHTML = '<div class="th-page" data-th-videos><h1 class="th-h1">How-to videos</h1><p class="th-sub">Short videos on how to do each job on this desk. A video opens in a new tab.</p><div class="th-vids">'
-        + (d.videos.length ? d.videos.map(function (v) {
-          return '<div class="th-vid' + (v.ready ? '' : ' wait') + '" data-th-video="' + v.id + '"><span class="ic">' + (v.ready ? '🎬' : '⏳') + '</span><b>' + esc(v.title) + '</b>' + (v.note ? '<span class="th-note">' + esc(v.note) + '</span>' : '')
-            + (v.ready ? '<a class="th-btn" target="_blank" rel="noopener noreferrer" href="' + esc(v.url) + '">▶ Watch</a>' : '<span class="th-note">Video coming soon.</span>') + '</div>';
-        }).join('') : '<p class="th-empty">No videos yet.</p>') + '</div></div>';
+      host.innerHTML = '<div class="th-page" data-th-videos><h1 class="th-h1">How-to videos</h1><p class="th-sub">Short videos recorded on the real desk with practice data. Press a video to watch it here. The voice and captions are in English.</p><div class="th-vids">'
+        + (d.videos.length ? d.videos.map(vidCard).join('') : '<p class="th-empty">No videos yet.</p>') + '</div></div>';
+      qa('[data-th-play]', host).forEach(function (b) {
+        b.onclick = function () { var v = d.videos.filter(function (x) { return String(x.id) === b.getAttribute('data-th-play'); })[0]; if (v) playVideo(v); };
+      });
     }
+  }
+  function mmss(s) { s = Math.round(Number(s) || 0); return s ? Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2) : ''; }
+  function vidCard(v) {
+    if (v.inline) {
+      return '<div class="th-vid" data-th-video="' + esc(v.id) + '"><button type="button" class="th-poster" data-th-play="' + esc(v.id) + '" aria-label="' + esc(v.title) + '">'
+        + (v.poster ? '<img src="' + esc(v.poster) + '" alt="" loading="lazy">' : '') + '<span class="th-play"><span>▶</span></span>' + (v.seconds ? '<span class="th-len">' + esc(mmss(v.seconds)) + '</span>' : '') + '</button>'
+        + '<b>' + esc(v.title) + '</b>' + (v.note ? '<span class="th-note">' + esc(v.note) + '</span>' : '')
+        + '<button type="button" class="th-btn" data-th-play="' + esc(v.id) + '">▶ <span>Watch</span></button></div>';
+    }
+    return '<div class="th-vid' + (v.ready ? '' : ' wait') + '" data-th-video="' + esc(v.id) + '"><span class="ic">' + (v.ready ? '🎬' : '⏳') + '</span><b>' + esc(v.title) + '</b>' + (v.note ? '<span class="th-note">' + esc(v.note) + '</span>' : '')
+      + (v.ready ? '<a class="th-btn" target="_blank" rel="noopener noreferrer" href="' + esc(v.url) + '">▶ <span>Watch</span></a>' : '<span class="th-note">Video coming soon.</span>') + '</div>';
+  }
+  // Plays on the page: X, Esc or a tap outside closes it, and the video stops.
+  function playVideo(v) {
+    var old = q('[data-th-vmodal]'); if (old) old.remove();
+    var m = document.createElement('div');
+    m.className = 'th-vmodal'; m.setAttribute('data-th-vmodal', ''); m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
+    m.innerHTML = '<div class="th-vbox"><button type="button" class="th-vx" data-th-vclose aria-label="Close">✕</button>'
+      + '<video controls autoplay playsinline preload="metadata"' + (v.poster ? ' poster="' + esc(v.poster) + '"' : '') + ' src="' + esc(v.url) + '"></video>'
+      + '<div class="th-vtitle">' + esc(v.title) + '</div></div>';
+    var prevFocus = document.activeElement;
+    function close() {
+      var vid = q('video', m); if (vid) { try { vid.pause(); } catch (x) { /* already stopped */ } vid.removeAttribute('src'); try { vid.load(); } catch (x) { /* nothing loaded */ } }
+      document.removeEventListener('keydown', onKey); m.remove(); if (prevFocus && prevFocus.focus) prevFocus.focus();
+    }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    m.onclick = function (e) { if (e.target === m) close(); };
+    q('[data-th-vclose]', m).onclick = close;
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(m);
+    var vid = q('video', m); if (vid) { var p = vid.play(); if (p && p.catch) p.catch(function () { /* the play button still works */ }); }
+    q('[data-th-vclose]', m).focus();
   }
   function unread() { return api('/desk/hub').then(function (d) { ST.data = d; return d.unread; }); }
 

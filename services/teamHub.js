@@ -199,10 +199,19 @@ async function myMessages(userId) {
                 WHERE m.withdrawn_at IS NULL AND (m.audience = 'team' OR m.to_user_id = $1)
                 ORDER BY m.created_at DESC LIMIT 50`, [String(userId)]);
 }
+// Staff see the recorded how-to videos first (they play on the page), then any
+// slot King added a link to. A starter slot without a link is covered by its
+// recorded video and is not shown twice; any other empty slot still says "coming soon".
+function staffVideos(slots = []) {
+  const howTo = require('../config/staffHowToVideos');
+  const norm = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const covered = new Set([...howTo.VIDEOS.map((v) => norm(v.title)), ...howTo.STARTER_SLOT_TITLES.map(norm)]);
+  return [...howTo.catalogue(), ...slots.filter((s) => s.ready || !covered.has(norm(s.title)))];
+}
 async function staffHub(userId) {
   const [msgs, extra] = await Promise.all([myMessages(userId), pagesAndVideos()]);
   const messages = msgs.map((m) => ({ id: Number(m.id), to_me: m.audience === 'person', kind: m.kind, title: m.title, body: m.body, from: 'King', created_at: m.created_at, read: Boolean(m.read_at) }));
-  return { unread: messages.filter((m) => !m.read).length, messages, ...extra };
+  return { unread: messages.filter((m) => !m.read).length, messages, ...extra, videos: staffVideos(extra.videos) };
 }
 async function unreadCount(userId) {
   if (!userId) return 0;
@@ -223,4 +232,4 @@ async function markRead(userId, ids) {
   return { marked: r.rowCount || 0, unread: await unreadCount(userId) };
 }
 
-module.exports = { PAGES, safeVideoUrl, staffPeople, liveNumbers, templatesFor, kingHub, send, withdraw, savePage, saveVideo, removeVideo, staffHub, unreadCount, markRead };
+module.exports = { PAGES, safeVideoUrl, staffVideos, staffPeople, liveNumbers, templatesFor, kingHub, send, withdraw, savePage, saveVideo, removeVideo, staffHub, unreadCount, markRead };
