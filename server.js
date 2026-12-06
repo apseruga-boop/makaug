@@ -191,6 +191,14 @@ app.use(
   })
 );
 
+// Email clients load the logo from another origin, so this path only may be
+// embedded across origins. Every other path keeps helmet's default
+// Cross-Origin-Resource-Policy: same-origin.
+app.use('/assets/email', (req, res, next) => {
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+});
+
 app.use(
   cors({
     origin(origin, callback) {
@@ -1046,6 +1054,11 @@ const PUBLIC_HTML_CACHE_CONTROL = isProduction
 // Everything else may change in place and gets one hour.
 const VERSIONED_STATIC_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const UNVERSIONED_STATIC_CACHE_CONTROL = 'public, max-age=3600';
+const EMAIL_ASSET_CACHE_CONTROL = 'public, max-age=31536000';
+function isEmailAssetUrl(url = '') {
+  const pathname = String(url || '').split('?')[0];
+  return pathname === '/assets/email' || pathname.startsWith('/assets/email/');
+}
 const CONTENT_HASH_FILENAME_PATTERN = /[.-][a-f0-9]{8,}\.[a-z0-9]+$/i;
 function isVersionedStaticUrl(url = '') {
   const raw = String(url || '');
@@ -2847,6 +2860,11 @@ const staticFileOptions = {
     }
     const req = res.req || {};
     res.setHeader('Cache-Control', staticCacheControlForUrl(req.originalUrl || req.url));
+    const url = req.originalUrl || req.url || '';
+    if (isEmailAssetUrl(url) || /(?:^|\/)assets\/email(?:\/|$)/.test(String(filePath || ''))) {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Cache-Control', EMAIL_ASSET_CACHE_CONTROL);
+    }
   }
 };
 const STATIC_ROOT_FILE_ALLOWLIST = new Set([
