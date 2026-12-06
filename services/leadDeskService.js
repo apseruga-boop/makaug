@@ -878,7 +878,7 @@ const WAITING_KIND_WORDS = [
   [/^(agent_welcome|agent_how_to_post|agent_fee_link_on_approval|explainer_video_|lister_terms_cover)/, 'welcome'],
   // An agent taken off for not paying: the kind note with their payment link.
   [/agent_billing_rejoin$/, 'rejoin note'],
-  [/agent_billing_(?:welcome_back|paid|reinstated)$|pay_link_paid$/, 'payment receipt'],
+  [/(?:agent|lister)_billing_(?:welcome_back|paid|reinstated)$|pay_link_paid$/, 'payment receipt'],
   [/off_plan_walkthrough_ready$/, 'walkthrough link'],
   [/pay_link|fee_link/, 'payment link']
 ];

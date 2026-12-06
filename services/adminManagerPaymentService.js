@@ -126,6 +126,16 @@ async function recordManagerPayment(db, { kind, id, body = {}, actor = 'staff' }
     await client.query(`INSERT INTO dashboard_payment_requests (request_id, fingerprint, entry_id, result, recorded_by)
       VALUES ($1, $2, $3, $4::jsonb, $5)`, [requestId, fingerprint, result.entry.id, JSON.stringify(result), actor]);
     await client.query('COMMIT');
+    // The payer's receipt, once the payment is saved (6 Dec 2026: this form
+    // told them nothing). An agent who came back by paying gets the welcome
+    // back instead, which says the payment is in.
+    if (!result.reinstatement?.rejoined) {
+      result.receipt = await require('./paymentReceiptService').sendPaymentReceipt(db, {
+        entryId: result.entry.id,
+        backLive: kind === 'agent_subscription' ? Boolean(result.reinstatement?.reinstated) : Boolean(result.back_live),
+        actor
+      });
+    }
     return result;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});

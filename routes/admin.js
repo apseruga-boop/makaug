@@ -10978,7 +10978,13 @@ router.post('/revenue/agents/:id/payment', async (req, res, next) => {
     if (!agent) return res.status(404).json({ ok: false, error: 'Agent not found' });
     const result = await revenue.recordAgentPayment(db, { agent, payment: req.body || {}, actor: adminActorId(req) });
     // Paying brings a taken-down agent straight back, exactly as they were.
-    result.reinstatement = await billingOps.reinstateAgentAfterPayment(db, { agentId: agent.id, actor: adminActorId(req) }).catch((error) => ({ error: error.message }));
+    // The receipt says so (6 Dec 2026); one who rejoined gets the welcome back.
+    result.reinstatement = await billingOps.reinstateAgentAfterPayment(db, { agentId: agent.id, actor: adminActorId(req), notify: false }).catch((error) => ({ error: error.message }));
+    if (!result.reinstatement?.rejoined) {
+      result.receipt = await require('../services/paymentReceiptService').sendPaymentReceipt(db, {
+        entryId: result.entry.id, backLive: Boolean(result.reinstatement?.reinstated), actor: adminActorId(req)
+      });
+    }
     notifyTeamOfPayment({ entry: result.entry, agentName: agent.full_name, actor: adminActorId(req), periodEnd: result.period_end });
     await writeAudit('revenue_agent_payment_recorded', { agent_id: agent.id, entry_id: result.entry.id, amount_ugx: result.entry.amount_ugx }, adminActorId(req));
     return res.json({ ok: true, data: result });
@@ -11209,9 +11215,27 @@ router.post('/revenue/listings/:id/take-down', async (req, res, next) => {
 router.post('/revenue/listings/:id/payment', async (req, res, next) => {
   try {
     const result = await billingOps.recordListingPayment(db, { propertyId: req.params.id, payment: req.body || {}, actor: adminActorId(req) });
-    await billingOps.sendListerBillingMessage(db, { propertyId: req.params.id, kind: 'reinstated', actor: adminActorId(req) }).catch(() => {});
+    // The receipt, with the days it covers and the listing's link (6 Dec 2026).
+    result.receipt = await require('../services/paymentReceiptService').sendPaymentReceipt(db, {
+      entryId: result.entry.id, backLive: Boolean(result.back_live), actor: adminActorId(req)
+    });
     notifyTeamOfPayment({ entry: result.entry, agentName: 'listing fee', actor: adminActorId(req), periodEnd: result.period_end });
     return res.json({ ok: true, data: result });
+  } catch (error) {
+    return sendRevenueError(res, error, next);
+  }
+});
+
+// The payer's receipt for one recorded payment, for a payment recorded before
+// receipts went out by themselves (6 Dec 2026). Once per payment: a second
+// press says it was already sent.
+router.post('/revenue/entries/:id/receipt', async (req, res, next) => {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(String(req.params.id || ''))) return res.status(400).json({ ok: false, error: 'Invalid payment id' });
+    const receipt = await require('../services/paymentReceiptService').sendPaymentReceipt(db, { entryId: req.params.id, actor: adminActorId(req) });
+    if (receipt.status === 'skipped' && receipt.reason === 'no_entry') return res.status(404).json({ ok: false, error: 'Payment not found' });
+    await writeAudit('payment_receipt_sent', { entry_id: req.params.id, status: receipt.status, reason: receipt.reason || null }, adminActorId(req));
+    return res.json({ ok: true, data: receipt });
   } catch (error) {
     return sendRevenueError(res, error, next);
   }

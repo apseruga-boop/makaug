@@ -148,7 +148,9 @@ function countSend(typePrefix, recipient) {
   sendLog.set(bucket, list);
 }
 
-async function deliverWhatsapp({ to, body, kind, leadId, nonce = 0 }) {
+// sendAt: a time for it to go (a receipt recorded in the quiet hours goes at
+// 7am). Only the WhatsApp bridge can hold one; anywhere else it goes now.
+async function deliverWhatsapp({ to, body, kind, leadId, nonce = 0, sendAt = null }) {
   const recipient = normalizeUgPhoneForWhatsApp(to);
   if (!recipient || recipient.length < 9) return { status: 'skipped', reason: 'invalid_phone' };
   if (makaugOwnNumbers().includes(phoneKey(recipient))) return { status: 'skipped', reason: 'makaug_own_number' };
@@ -164,7 +166,8 @@ async function deliverWhatsapp({ to, body, kind, leadId, nonce = 0 }) {
           message_kind: `lead_handoff_${kind}`,
           lead_id: leadId || null,
           reply_dedupe_key: `lead_handoff:${leadId || 'none'}:${kind}:${nonce}`
-        }
+        },
+        ...(sendAt ? { sendAt } : {})
       });
       return { status: 'queued', provider: 'whatsapp_web_bridge', id: queued?.id || null };
     }
