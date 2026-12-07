@@ -192,12 +192,12 @@ test('prompt and notes: plain English letters only, no listing data in the promp
   assert.match(buildListingNotes([])[0], /no live properties/);
 });
 
-test('notes: a lister title with a phone number never reaches Emma, and land has no bedrooms', () => {
+test('notes: a lister title (which can carry a phone number) never reaches Emma, and land has no bedrooms', () => {
   const [note] = buildListingNotes([
-    listing({ title: 'Just listed, call +256 700 000000 now', property_type: null, bedrooms: null }),
+    listing({ title: 'Just listed, call the lister on ZZTITLEZZ now', property_type: null, bedrooms: null }),
     listing({ id: 'land1', listing_type: 'land', property_type: 'Land', bedrooms: 7, price_period: 'acre', inquiry_reference: 'MK-LAND' })
   ]);
-  assert.ok(!note.includes('256') && !/call/i.test(note));
+  assert.ok(!note.includes('ZZTITLEZZ') && !/call/i.test(note));
   assert.match(note, /MK-LAND: land, Land in Ntinda, Kampala, UGX 1,200,000 per acre/);
   assert.ok(!/7 bedroom/.test(note));
 });
