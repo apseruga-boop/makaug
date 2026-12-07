@@ -9173,7 +9173,11 @@ function publicCategorySortValue(category) {
   const key = publicPaginationKey(category);
   const visibleValue = publicListingFilterValue(publicCategoryResultsSortSelectId(key));
   const originalValue = publicListingFilterValue(publicCategorySortSelectId(key));
-  return normalizePublicSortValue(visibleValue || originalValue || "newest");
+  const picked = normalizePublicSortValue(visibleValue || originalValue || "newest");
+  // A link's ?sort=agent_first (Emma's phone view) keeps our agents' listings
+  // first until the visitor picks another sort.
+  if (picked === "newest" && publicLinkSort()) return publicLinkSort();
+  return picked;
 }
 
 function syncPublicCategorySortValue(category, value = "") {
@@ -9258,7 +9262,7 @@ function ensurePublicResultsHeader(category) {
   const visibleSortId = publicCategoryResultsSortSelectId(key);
   let visibleSortSelect = visibleSortId ? document.getElementById(visibleSortId) : null;
   if (originalSortSelect || visibleSortSelect) {
-    const current = publicCategorySortValue(key);
+    const current = normalizePublicSortValue(publicCategorySortValue(key));
     right.innerHTML = `<span>${adminEscape(translateListingLabel("Sort"))}:</span>`;
     visibleSortSelect = document.createElement("select");
     visibleSortSelect.id = visibleSortId;
@@ -9268,6 +9272,7 @@ function ensurePublicResultsHeader(category) {
     visibleSortSelect.innerHTML = publicCategorySortOptionsHtml(current);
     visibleSortSelect.value = current;
     visibleSortSelect.onchange = () => {
+      window.__makaugLinkSort = "";
       syncPublicCategorySortValue(key, visibleSortSelect.value);
       const handler = publicCategoryFilterHandler(key);
       if (handler === "filterStudents()") filterStudents();
@@ -55829,8 +55834,22 @@ function listingTimeValue(p) {
 // The three money pages (/for-sale, /land, /to-rent/kampala-kampala) list
 // agent-listed rows first, the same order the server renders for Google
 // (utils/agentFirstRank.js), so hydration does not reshuffle the cards.
+// ?sort=agent_first / agent_first_homes on the link the page was opened with.
+// Read once, before the page rewrites its own URL; cleared when the visitor
+// picks a sort.
+function publicLinkSort() {
+  if (window.__makaugLinkSort === undefined) {
+    let value = "";
+    try { value = String(new URLSearchParams(window.location?.search || "").get("sort") || "").toLowerCase(); } catch (_error) { value = ""; }
+    window.__makaugLinkSort = value === "agent_first" || value === "agent_first_homes" ? value : "";
+  }
+  return window.__makaugLinkSort;
+}
+
 function publicMoneyPageSort(category) {
   const path = String(window.location?.pathname || "/").replace(/\/+$/, "") || "/";
+  // A link can ask for the same order on any search page (Emma's phone view uses ?sort=agent_first).
+  if (publicLinkSort()) return publicLinkSort();
   if (category === "sale" && path === "/for-sale") return "agent_first_homes";
   if (category === "land" && path === "/land") return "agent_first";
   if (category === "rent" && path === "/to-rent/kampala-kampala") return "agent_first";
@@ -65029,7 +65048,7 @@ function filterListings(page, options = {}) {
     });
     if (sort === "price_asc") list.sort(comparePublicPriceAsc);
     if (sort === "price_desc") list.sort(comparePublicPriceDesc);
-    if (sort === "newest") list.sort(publicDefaultListingComparator("sale"));
+    if (sort === "newest" || sort.startsWith("agent_first")) list.sort(publicDefaultListingComparator("sale"));
     list = decorateAndSortNearMeResults(list, nearState);
     const filtered = hasActivePublicCategoryFilter("sale");
     const routeSearch = publicCategoryHasRouteSearch("sale");
@@ -65075,7 +65094,7 @@ function filterListings(page, options = {}) {
     });
     if (sort === "price_asc") list.sort(comparePublicPriceAsc);
     if (sort === "price_desc") list.sort(comparePublicPriceDesc);
-    if (sort === "newest") list.sort(publicDefaultListingComparator("rent"));
+    if (sort === "newest" || sort.startsWith("agent_first")) list.sort(publicDefaultListingComparator("rent"));
     if (nearState) list = decorateAndSortNearMeResults(list, nearState);
     const filtered = hasActivePublicCategoryFilter("rent");
     const routeSearch = publicCategoryHasRouteSearch("rent");
@@ -69567,7 +69586,7 @@ function filterLand(options = {}) {
   if (sort === "price_asc") list.sort(comparePublicPriceAsc);
   if (sort === "price_desc") list.sort(comparePublicPriceDesc);
   if (sort === "size_desc") list.sort((a, b) => numericValue(b.size) - numericValue(a.size));
-  if (sort === "newest") list.sort(publicDefaultListingComparator("land"));
+  if (sort === "newest" || sort.startsWith("agent_first")) list.sort(publicDefaultListingComparator("land"));
   if (nearState) list = decorateAndSortNearMeResults(list, nearState);
   const filtered = hasActivePublicCategoryFilter("land");
   const routeSearch = publicCategoryHasRouteSearch("land");
