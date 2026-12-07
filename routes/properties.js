@@ -6732,6 +6732,9 @@ module.exports = router;
 module.exports.clearPublicPropertiesCache = clearPublicPropertiesCache;
 module.exports.mainPublicOpportunityCountQueries = mainPublicOpportunityCountQueries;
 module.exports.publicCategoryOpportunityQuery = publicCategoryOpportunityQuery;
+// The public search exactly as GET /api/properties/search answers an anonymous
+// visitor (approved, public media, the 180-day found-online rule). Used by Emma.
+module.exports.searchPublicListings = (query = {}) => captureListPage({ ...query, public_only: 'true', status: 'approved', card_fields: 'true' });
 module.exports._test = {
   isDefaultStatusNoteReason,
   addCanonicalLocationSearchFilter,

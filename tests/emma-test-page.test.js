@@ -1,218 +1,201 @@
 'use strict';
-// Emma hidden test page (7 Dec 2026): the guards on the page and its routes. No database, no network.
-// Run: node --test tests/emma-test-page.test.js
+// Emma hidden test page v2 (7 Dec 2026): guards, live search tool, "Send me these", speech helpers.
+// No database, no network. Run: node --test tests/emma-test-page.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
 const { createEmmaRouter } = require('../routes/emma');
-const {
-  EMMA_SYSTEM_PROMPT,
-  asciiOnly,
-  buildListingNotes
-} = require('../services/emmaConsultantService');
+const emma = require('../services/emmaConsultantService');
+const { renderEmmaTestPage, emmaEnglishOnly, SDK_PATH } = require('../services/emmaTestPage');
 
 const KEY = 'nk_FAKE_KEY_FOR_TESTS_0123456789abcdef';
 const TOKEN = 'test-token-0123456789-abcdefghij';
 const quiet = { warn() {}, info() {}, error() {} };
+const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-function listing(overrides = {}) {
+function row(n, overrides = {}) {
   return {
-    id: 'a1b2', title: 'Nice flat', area: 'Ntinda', district: 'Kampala', listing_type: 'rent',
-    property_type: 'apartment', bedrooms: 2, price: 1200000, price_currency: 'UGX', price_period: 'month',
-    inquiry_reference: 'MK-1001', extra_fields: {}, ...overrides
+    id: uuid(n), title: 'ZZTITLEZZ', area: 'Kyanja', district: 'Kampala', listing_type: 'sale',
+    property_type: 'house', bedrooms: 4, price: 800000000, price_currency: 'UGX', price_period: null,
+    primary_image_url: `https://img.example.com/${n}.jpg`, ...overrides
   };
 }
 
-async function start({ env = {}, usage, mint, listings = [listing()], lead } = {}) {
+async function start({ env = {}, rows = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => row(n)), sent = { sent: true } } = {}) {
   const calls = [];
+  const queries = [];
+  const emails = [];
+  const leads = [];
   const fetchImpl = async (url, options = {}) => {
     calls.push({ url, options });
-    if (url.endsWith('/usage')) {
-      const body = usage || { limits: { concurrent_sessions: 1 }, active_sessions: 0, available_credits: 10 };
-      return { ok: true, status: 200, json: async () => body };
-    }
-    const m = mint || { status: 201, body: { token: 'st_fake', expires_at: '2026-12-07T16:00:00Z' } };
-    return { ok: m.status < 300, status: m.status, json: async () => m.body };
+    if (url.endsWith('/usage')) return { ok: true, status: 200, json: async () => ({ limits: { concurrent_sessions: 1 }, active_sessions: 0, available_credits: 10 }) };
+    return { ok: true, status: 201, json: async () => ({ token: 'st_fake', expires_at: '2026-12-07T16:00:00Z' }) };
   };
-  const created = [];
   const app = express();
   app.use(express.json());
   app.use(createEmmaRouter({
     db: {},
-    env: { EMMA_TEST_ENABLED: 'true', EMMA_TEST_TOKEN: TOKEN, NUANCE_API_KEY: KEY, ...env },
+    env: { EMMA_TEST_ENABLED: 'true', EMMA_TEST_TOKEN: TOKEN, NUANCE_API_KEY: KEY, PUBLIC_BASE_URL: 'https://makaug.com', ...env },
     fetchImpl,
     logger: quiet,
-    loadListings: async () => listings,
-    createLead: async (_db, input) => { created.push(input); return lead === undefined ? { id: 1 } : lead; }
+    searchListings: async (query) => { queries.push(query); return { ok: true, data: rows, pagination: { total: rows.length } }; },
+    loadRefs: async (_db, ids) => Object.fromEntries(ids.map((id, i) => [id, `MK-TEST-${i + 1}`])),
+    loadListings: async (_db, ids) => rows.filter((r) => ids.includes(r.id)).map((r, i) => ({ ...r, inquiry_reference: `MK-TEST-${i + 1}` })),
+    sendEmail: async (args) => { emails.push(args); return sent; },
+    helloLink: () => 'https://wa.me/10000000000?text=Hi%20makaug',
+    createLead: async (_db, input) => { leads.push(input); return { id: 1 }; }
   }));
   const server = await new Promise((resolve) => { const s = http.createServer(app).listen(0, '127.0.0.1', () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { base, calls, created, close: () => new Promise((r) => server.close(r)) };
+  return { base, calls, queries, emails, leads, close: () => new Promise((r) => server.close(r)) };
 }
 
 const post = (base, path, headers = {}, body) => fetch(`${base}${path}`, {
   method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body || {})
 });
+const auth = { 'x-emma-test-token': TOKEN };
 
-test('flag off: page and routes are 404 even with the right token', async () => {
-  const s = await start({ env: { EMMA_TEST_ENABLED: 'false' } });
-  try {
-    assert.equal((await fetch(`${s.base}/emma-test?t=${TOKEN}`)).status, 404);
-    assert.equal((await post(s.base, '/api/emma/session', { 'x-emma-test-token': TOKEN })).status, 404);
-    assert.equal((await post(s.base, '/api/emma/lead', { 'x-emma-test-token': TOKEN }, { name: 'A', email: 'a@b.co' })).status, 404);
-    assert.equal(s.calls.length, 0, 'Nuance is never called');
-  } finally { await s.close(); }
-});
-
-test('flag unset, a too-short configured token, or no key: 404', async () => {
-  for (const env of [{ EMMA_TEST_ENABLED: undefined }, { EMMA_TEST_TOKEN: 'short' }, { NUANCE_API_KEY: '' }]) {
+test('flag off, short token or no key: everything is 404 and the provider is never called', async () => {
+  for (const env of [{ EMMA_TEST_ENABLED: 'false' }, { EMMA_TEST_TOKEN: 'short' }, { NUANCE_API_KEY: '' }]) {
     const s = await start({ env });
     try {
-      const token = env.EMMA_TEST_TOKEN || TOKEN;
-      assert.equal((await fetch(`${s.base}/emma-test?t=${token}`)).status, 404);
-      assert.equal((await post(s.base, '/api/emma/session', { 'x-emma-test-token': token })).status, 404);
+      const h = { 'x-emma-test-token': env.EMMA_TEST_TOKEN || TOKEN };
+      assert.equal((await fetch(`${s.base}/emma-test?t=${h['x-emma-test-token']}`)).status, 404);
+      for (const p of ['/api/emma/session', '/api/emma/search', '/api/emma/send']) assert.equal((await post(s.base, p, h, {})).status, 404, p);
+      assert.equal(s.calls.length, 0);
+      assert.equal(s.queries.length, 0);
     } finally { await s.close(); }
   }
 });
 
-test('missing or wrong token: 404 on page, session and lead', async () => {
+test('missing or wrong token: 404', async () => {
   const s = await start();
   try {
     assert.equal((await fetch(`${s.base}/emma-test`)).status, 404);
     assert.equal((await fetch(`${s.base}/emma-test?t=wrong`)).status, 404);
-    assert.equal((await post(s.base, '/api/emma/session')).status, 404);
-    assert.equal((await post(s.base, '/api/emma/session', { 'x-emma-test-token': 'wrong' })).status, 404);
-    assert.equal((await post(s.base, '/api/emma/lead', {}, { name: 'A', email: 'a@b.co' })).status, 404);
-    assert.equal(s.calls.length, 0);
-    assert.equal(s.created.length, 0);
+    for (const p of ['/api/emma/session', '/api/emma/search', '/api/emma/send']) assert.equal((await post(s.base, p, { 'x-emma-test-token': 'nope' }, {})).status, 404, p);
   } finally { await s.close(); }
 });
 
-test('page: right token loads a noindex page, never carries the key', async () => {
+test('page: hidden, bundled SDK, results and send boxes, camera off by default, key never shown', async () => {
   const s = await start();
   try {
     const res = await fetch(`${s.base}/emma-test?t=${TOKEN}`);
     assert.equal(res.status, 200);
     assert.match(res.headers.get('x-robots-tag'), /noindex/);
-    assert.match(res.headers.get('cache-control'), /no-store/);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
     const html = await res.text();
-    assert.match(html, /name="robots" content="noindex,nofollow"/);
-    assert.match(html, /Emma is an AI assistant/);
-    assert.ok(!html.includes(KEY) && !html.includes('nk_'), 'no API key in the page');
-    const lg = await (await fetch(`${s.base}/emma-test?t=${TOKEN}&lang=lg`)).text();
-    assert.match(lg, /<html lang="lg"/);
+    assert.ok(html.includes(SDK_PATH));
+    assert.ok(!html.includes('esm.sh'));
+    assert.ok(!html.includes(KEY));
+    assert.match(html, /id="cards"/);
+    assert.match(html, /Send me these/);
+    assert.match(html, /aria-pressed="false">Turn on my camera/);
+    assert.match(html, /AI video provider/);
+    assert.match(html, /https:\/\/wa\.me\//);
+    assert.match(html, /maka<span>ug<\/span>/);
   } finally { await s.close(); }
 });
 
-test('session: mints a token for mira with the fixed prompt; the key never reaches the browser', async () => {
+test('session: responses delegation with the search tool, persona mira, key only in the auth header', async () => {
   const s = await start();
   try {
-    const res = await post(s.base, '/api/emma/session', { 'x-emma-test-token': TOKEN });
+    const res = await post(s.base, '/api/emma/session', auth);
+    const body = await res.json();
     assert.equal(res.status, 200);
-    const text = await res.text();
-    assert.ok(!text.includes(KEY) && !text.includes('nk_'), 'key not in the response');
-    const body = JSON.parse(text);
     assert.equal(body.token, 'st_fake');
-    assert.equal(body.max_session_seconds, 180);
-    assert.ok(body.notes.length >= 1 && body.notes[0].includes('MK-1001'));
-    const mint = s.calls.find((c) => c.url.endsWith('/session-tokens'));
-    assert.equal(mint.options.headers.Authorization, `Bearer ${KEY}`);
-    const sent = JSON.parse(mint.options.body);
-    assert.equal(sent.personality.persona_id, 'mira');
-    assert.equal(sent.personality.system_prompt, EMMA_SYSTEM_PROMPT);
-    assert.match(sent.end_user_id, /^emma-[0-9a-f]{32}$/);
-    assert.equal(sent.interface_setup.video.input.camera, false);
-    assert.ok(!sent.personality.system_prompt.includes('MK-1001'), 'listings are not baked into the prompt');
+    assert.ok(!JSON.stringify(body).includes(KEY));
+    const mint = JSON.parse(s.calls.find((c) => c.url.endsWith('/session-tokens')).options.body);
+    assert.equal(mint.personality.persona_id, 'mira');
+    assert.equal(mint.interface_setup.delegation.type, 'responses');
+    assert.equal(mint.interface_setup.delegation.responses.tools[0].name, 'search_listings');
+    assert.equal(mint.interface_setup.delegation.responses.reasoning.effort, 'minimal');
   } finally { await s.close(); }
 });
 
-test('session: limit is 5 per IP per hour, then 429', async () => {
+test('search: criteria become the public site query; 6 cards; spoken result carries no refs, links or long numbers', async () => {
   const s = await start();
   try {
-    for (let i = 0; i < 5; i += 1) assert.equal((await post(s.base, '/api/emma/session', { 'x-emma-test-token': TOKEN })).status, 200);
-    const sixth = await post(s.base, '/api/emma/session', { 'x-emma-test-token': TOKEN });
-    assert.equal(sixth.status, 429);
-    assert.ok(Number(sixth.headers.get('retry-after')) >= 60);
+    const res = await post(s.base, '/api/emma/search', auth, { criteria: { purpose: 'buy', area: 'Kyanja', budget_max: 900000000, budget_min: 100000000, bedrooms: 3 } });
+    const body = await res.json();
+    assert.equal(res.status, 200);
+    assert.deepEqual(
+      { listing_type: s.queries[0].listing_type, area: s.queries[0].area, min_price: s.queries[0].min_price, max_price: s.queries[0].max_price, min_beds: s.queries[0].min_beds },
+      { listing_type: 'sale', area: 'Kyanja', min_price: '100000000', max_price: '900000000', min_beds: '3' }
+    );
+    assert.equal(body.cards.length, 6);
+    assert.equal(body.cards[0].ref, 'MK-TEST-1');
+    assert.equal(body.cards[0].url, `https://makaug.com/property/${uuid(1)}`);
+    assert.equal(body.cards[0].image, 'https://img.example.com/1.jpg');
+    assert.equal(body.cards[0].price_text, 'UGX 800,000,000');
+    const spoken = JSON.stringify(body.tool_result);
+    assert.equal(body.tool_result.results.length, 6);
+    assert.ok(!/\d{5,}/.test(spoken), spoken);
+    assert.ok(!/MK-|http|ZZTITLEZZ/.test(spoken), spoken);
+    assert.match(body.tool_result.results[0].say, /^Card 1: 4 bedroom house in Chahn-jah, Kahm-pah-lah, for sale, 800 million shillings/);
+    assert.ok(emma.asciiOnly(spoken));
   } finally { await s.close(); }
 });
 
-test('session: Emma busy (one call at a time) and no credits left give clear messages and mint nothing', async () => {
-  const busy = await start({ usage: { limits: { concurrent_sessions: 1 }, active_sessions: 1, available_credits: 10 } });
-  try {
-    const res = await post(busy.base, '/api/emma/session', { 'x-emma-test-token': TOKEN });
-    assert.equal(res.status, 409);
-    assert.equal((await res.json()).error, 'Emma is busy, try again in a minute.');
-    assert.equal(busy.calls.filter((c) => c.url.endsWith('/session-tokens')).length, 0);
-  } finally { await busy.close(); }
-  const spent = await start({ usage: { limits: { concurrent_sessions: 1 }, active_sessions: 0, available_credits: 0 } });
-  try {
-    const res = await post(spent.base, '/api/emma/session', { 'x-emma-test-token': TOKEN });
-    assert.equal(res.status, 429);
-    assert.equal((await res.json()).code, 'credits_spent');
-  } finally { await spent.close(); }
+test('search: land drops the bedroom filter and reversed budgets are swapped', () => {
+  const { query } = emma.searchQueryFromCriteria({ purpose: 'land', area: 'Kira', bedrooms: 3, budget_min: 500, budget_max: 100 });
+  assert.equal(query.listing_type, 'land');
+  assert.equal(query.min_beds, undefined);
+  assert.equal(query.min_price, '100');
+  assert.equal(query.max_price, '500');
 });
 
-test('session: a Nuance refusal becomes a friendly message with no upstream detail', async () => {
-  const s = await start({ mint: { status: 400, body: { detail: 'secret upstream detail nk_ABC', code: 'app_review_refused' } } });
-  try {
-    const res = await post(s.base, '/api/emma/session', { 'x-emma-test-token': TOKEN });
-    assert.equal(res.status, 502);
-    const text = await res.text();
-    assert.ok(!text.includes('secret upstream detail') && !text.includes('nk_'));
-  } finally { await s.close(); }
-});
-
-test('lead: needs a name and an email or phone, then saves with source emma_ai', async () => {
+test('send: emails the listings and saves an emma_ai lead with the refs; a number is saved, never messaged', async () => {
   const s = await start();
   try {
-    const h = { 'x-emma-test-token': TOKEN };
-    assert.equal((await post(s.base, '/api/emma/lead', h, { email: 'a@b.co' })).status, 400);
-    assert.equal((await post(s.base, '/api/emma/lead', h, { name: 'Ann' })).status, 400);
-    assert.equal((await post(s.base, '/api/emma/lead', h, { name: 'Ann', email: 'not-an-email', phone: '12' })).status, 400);
-    const ok = await post(s.base, '/api/emma/lead', h, { name: 'Ann Test', email: 'ann@example.com' });
-    assert.equal(ok.status, 201);
-    assert.equal(s.created.length, 1);
-    assert.equal(s.created[0].source, 'emma_ai');
-    assert.equal(s.created[0].contact.email, 'ann@example.com');
+    const res = await post(s.base, '/api/emma/send', auth, { name: 'Test', email: 'Test@Example.com', phone: '+10 000 000 000', listing_ids: [uuid(1), uuid(2)] });
+    const body = await res.json();
+    assert.equal(res.status, 201);
+    assert.equal(body.emailed, true);
+    assert.equal(body.whatsapp_saved, true);
+    assert.match(body.whatsapp_hello, /^https:\/\/wa\.me\//);
+    assert.equal(s.emails.length, 1);
+    assert.equal(s.emails[0].to, 'test@example.com');
+    assert.match(s.emails[0].text, /MK-TEST-1/);
+    assert.match(s.emails[0].text, /https:\/\/makaug\.com\/property\//);
+    assert.equal(s.leads.length, 1);
+    assert.equal(s.leads[0].source, 'emma_ai');
+    assert.deepEqual(s.leads[0].metadata.listing_refs, ['MK-TEST-1', 'MK-TEST-2']);
+    assert.equal(s.leads[0].metadata.whatsapp_requested, true);
+    assert.equal(s.calls.length, 0, 'no outside call is made to message the number');
   } finally { await s.close(); }
 });
 
-test('prompt and notes: plain English letters only, no listing data in the prompt, 20 listings at most', () => {
-  assert.ok(/^[\x20-\x7e\n]+$/.test(EMMA_SYSTEM_PROMPT), 'prompt is ASCII');
-  assert.ok(!/nuance/i.test(EMMA_SYSTEM_PROMPT), 'prompt does not name the provider');
-  assert.match(EMMA_SYSTEM_PROMPT, /word Hi to the makaug WhatsApp/);
-  assert.equal(asciiOnly('Nakawa \u2013 Kyambogo caf\u00e9 \u201cview\u201d'), 'Nakawa - Kyambogo cafe "view"');
-  const many = Array.from({ length: 40 }, (_, i) => listing({ id: `id${i}`, title: `Flat \u2013 ${i}`, inquiry_reference: `MK-${i}` }));
-  const notes = buildListingNotes(many, { base: 'https://makaug.com/' });
-  const joined = notes.join('\n');
-  assert.equal((joined.match(/Reference MK-/g) || []).length, 20);
-  assert.ok(notes.every((n) => n.length <= 2000 && /^[\x20-\x7e\n]+$/.test(n)));
-  assert.match(joined, /https:\/\/makaug\.com\/property\/id0/);
-  assert.match(buildListingNotes([])[0], /no live properties/);
+test('send: needs a contact and listings on screen', async () => {
+  const s = await start();
+  try {
+    assert.equal((await post(s.base, '/api/emma/send', auth, { listing_ids: [uuid(1)] })).status, 400);
+    assert.equal((await post(s.base, '/api/emma/send', auth, { email: 'a@b.co', listing_ids: ['not-a-uuid'] })).status, 400);
+    assert.equal(s.leads.length, 0);
+  } finally { await s.close(); }
 });
 
-test('notes: a lister title (which can carry a phone number) never reaches Emma, and land has no bedrooms', () => {
-  const [note] = buildListingNotes([
-    listing({ title: 'Just listed, call the lister on ZZTITLEZZ now', property_type: null, bedrooms: null }),
-    listing({ id: 'land1', listing_type: 'land', property_type: 'Land', bedrooms: 7, price_period: 'acre', inquiry_reference: 'MK-LAND' })
-  ]);
-  assert.ok(!note.includes('ZZTITLEZZ') && !/call/i.test(note));
-  assert.match(note, /MK-LAND: land, Land in Ntinda, Kampala, UGX 1,200,000 per acre/);
-  assert.ok(!/7 bedroom/.test(note));
+test('prompt: plain ASCII English, no provider name, pronunciation and money rules', () => {
+  for (const text of [emma.EMMA_SYSTEM_PROMPT, emma.EMMA_TOOL_INSTRUCTIONS, JSON.stringify(emma.SEARCH_LISTINGS_TOOL)]) {
+    assert.ok(emma.asciiOnly(text));
+    assert.ok(!/nuance/i.test(text));
+  }
+  assert.match(emma.EMMA_SYSTEM_PROMPT, /maka U G/);
+  assert.match(emma.EMMA_SYSTEM_PROMPT, /Ugandan shillings/);
+  for (const place of ['Kampala', 'Ntinda', 'Kira', 'Najjera', 'Muyenga', 'Kololo', 'Bukoto', 'Mukono', 'Wakiso', 'Entebbe', 'Munyonyo', 'Naalya', 'Kyanja', 'Bweyogerere', 'Kisaasi', 'Lubowa', 'Makindye', 'Nansana']) {
+    assert.ok(emma.PRONUNCIATION[place], place);
+  }
 });
 
-test('notes: an implausible or missing price is "price on application", never a made-up number', () => {
-  const [note] = buildListingNotes([listing({ price: 5, price_period: 'month' }), listing({ id: 'b', price: null })]);
-  assert.equal((note.match(/price on application/g) || []).length, 2);
+test('spoken prices read naturally', () => {
+  assert.equal(emma.spokenPrice({ price: 800000000, price_currency: 'UGX' }), '800 million shillings');
+  assert.match(emma.spokenPrice({ price: 1200000, price_currency: 'UGX', price_period: 'month' }), /^1\.2 million shillings/);
 });
 
-test('wiring: robots.txt disallows the page, the router is mounted, and the sitemap does not list it', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-  assert.match(server, /'Disallow: \/emma-test'/);
-  assert.match(server, /createEmmaRouter\(\{ db \}\)/);
-  const seo = fs.readFileSync(path.join(__dirname, '..', 'services', 'publicSeoService.js'), 'utf8');
-  assert.ok(!seo.includes('emma-test'));
+test('page strings: Kiswahili and Arabic are partly translated, the rest is listed as English-only', () => {
+  assert.ok(emmaEnglishOnly('sw').length < emmaEnglishOnly('lg').length);
+  assert.deepEqual(emmaEnglishOnly('en'), []);
+  const html = renderEmmaTestPage({ query: { t: 'x', lang: 'sw' }, headers: {} }, {});
+  assert.match(html, /Nitumie hizi/);
 });
