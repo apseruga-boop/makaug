@@ -50,6 +50,8 @@ const DEFAULT_TARGETS = Object.freeze({ calls_per_day: 40, closes_per_day: 2 });
 // Evidence, but never counts toward calls, targets, streaks, leaderboards or King's totals.
 // The number goes back into its queue and comes back 24 hours later.
 const NO_ANSWER = 'no_answer';
+const WONT_PAY_PARK_DAYS = 30;
+const NOT_INTERESTED_PREFIX = 'Not interested';
 const NO_ANSWER_RETRY_MS = 24 * 3600 * 1000;
 const isNoAnswer = (a) => a && a.status === 'done' && a.outcome === NO_ANSWER;
 const countsAsCall = (a) => a && a.status === 'done' && a.outcome !== NO_ANSWER;
@@ -166,6 +168,15 @@ function eligibility(history = [], task = {}, { now = new Date(), tasks = [], re
   }
   const mine = done.filter((a) => a.task_key === task.key);
   const last = done[0];
+  // Payments "Won't pay" (Arthur, 7 Dec 2026): park that agent for 30 days, then they can come back.
+  // This is not the permanent block (that is only for rejected / do-not-contact). A scheduled promise wins: it is a newer word.
+  if (task.queue_kind === 'payments') {
+    const lastReal = done.find((a) => !isNoAnswer(a));
+    if (lastReal && lastReal.task_key === task.key && lastReal.outcome === 'rejected' && !lastReal.callback_at) {
+      const parkDays = Number((task.config || {}).wont_pay_park_days || WONT_PAY_PARK_DAYS);
+      if (addDays(kampalaDay(lastReal.wrapped_at || lastReal.shown_at), parkDays) > today) return { ok: false, why: 'parked_wont_pay' };
+    }
+  }
   if (task.queue_kind === SAY_HI_KIND) return sayHiEligibility(done, task, { now, today, recall });
   if (!last) return { ok: true, kind: 'fresh' };
   // Re-call loop: a yes from 24+ hours ago with no Hi since comes back, even if its follow-up date is later.
@@ -633,6 +644,18 @@ async function switchTask(id, taskKey) {
   return { ...s, task_key: task.key };
 }
 
+/**
+ * Is this session a caller's? Callers (closers, and practice logins) never meet the end-of-day cash
+ * check on Exit (Arthur, 7 Dec 2026). Anyone else who ends a session keeps it.
+ */
+async function isCallerSession(sessionId) {
+  const s = (await rows('SELECT person_key FROM call_sessions WHERE id = $1', [sessionId]))[0];
+  if (!s) return false;
+  if (await sandbox.isSandbox(s.person_key)) return true;
+  const r = (await safeRows("SELECT 1 FROM commission_staff WHERE person_key = $1 AND role = 'closer' LIMIT 1", [s.person_key]))[0];
+  return Boolean(r);
+}
+
 async function endSession(id, { now = new Date() } = {}) {
   const open = (await rows("SELECT id FROM call_attempts WHERE session_id = $1 AND status = 'calling'", [id]))[0];
   if (open) throw httpError(409, 'Finish the wrap-up for this call first, then exit.');
@@ -655,11 +678,27 @@ async function attemptsFor(keys = []) {
   return map;
 }
 
+/**
+ * Numbers no queue may show: asked not to be called, wrong number, or said "not interested" in a
+ * queue that closes the number (new agents, Say Hi). One permanent per-phone block (call_blocks),
+ * written at wrap-up; only King lifts it. A scheduled promise that is still open is newer than an
+ * automatic "not interested" block, so it is let through (Arthur, 7 Dec 2026).
+ */
 async function blockedKeys(keys = []) {
   if (!keys.length) return new Set();
   const dnc = await safeRows('SELECT phone_key FROM agent_prospects WHERE phone_key = ANY($1::text[]) AND do_not_contact IS TRUE', [keys]);
-  const blocks = await safeRows('SELECT phone_key FROM call_blocks WHERE phone_key = ANY($1::text[]) AND removed_at IS NULL', [keys]);
-  return new Set([...dnc, ...blocks].map((r) => r.phone_key));
+  const blocks = await safeRows('SELECT phone_key, reason FROM call_blocks WHERE phone_key = ANY($1::text[]) AND removed_at IS NULL', [keys]);
+  const soft = blocks.filter((b) => String(b.reason || '').startsWith(NOT_INTERESTED_PREFIX)).map((b) => b.phone_key);
+  const promised = new Set();
+  if (soft.length) {
+    const rowsP = await safeRows(
+      `SELECT DISTINCT ON (phone_key) phone_key, outcome, callback_at FROM call_attempts
+        WHERE phone_key = ANY($1::text[]) AND status = 'done' AND outcome IS DISTINCT FROM 'no_answer'
+        ORDER BY phone_key, COALESCE(wrapped_at, shown_at) DESC`, [soft]);
+    for (const r of rowsP) if (r.outcome === 'promised' && r.callback_at) promised.add(r.phone_key);
+  }
+  const hard = blocks.filter((b) => !promised.has(b.phone_key));
+  return new Set([...dnc, ...hard].map((r) => r.phone_key));
 }
 
 async function agentKeys(keys = []) {
@@ -690,6 +729,8 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
   const callbacks = await rows(
     `SELECT DISTINCT ON (a.phone_key) a.phone_key, a.phone, a.full_name, a.person_key, a.callback_at, a.prospect_id, a.list_number_id, a.agent_id, a.outcome, a.task_key, a.source_label, a.next_step, a.note, a.transcript->>'summary' AS tx_summary
        FROM call_attempts a WHERE a.status = 'done' AND a.callback_at IS NOT NULL AND a.callback_at <= NOW() + INTERVAL '${CALLBACK_EARLY_MIN} minutes'
+        AND NOT EXISTS (SELECT 1 FROM call_attempts r WHERE r.phone_key = a.phone_key AND r.status = 'done'
+              AND r.outcome IN ('rejected', 'do_not_contact', 'wrong_number') AND COALESCE(r.wrapped_at, r.shown_at) > COALESCE(a.wrapped_at, a.shown_at))
       ORDER BY a.phone_key, COALESCE(a.wrapped_at, a.shown_at) DESC`
   );
   // A callback goes back to the person who booked it, at the time they booked.
@@ -1230,9 +1271,18 @@ async function wrapUp(attemptId, { sessionId, outcome = '', note = '', callbackA
     profile = await followThrough.provisionInterested(out, { name: shownName, outcomeLabel: def.key === 'signed_up' ? 'Signed up' : 'Interested' }).catch((e) => { console.warn('Interested profile not opened:', e.message); return null; });
   }
   // A practice login never writes the real do-not-contact list (its own test phones are real numbers).
-  if (def.key === 'do_not_contact' && (sandbox.isTestKey(out.phone_key) || !(await sandbox.isSandbox(out.person_key)))) await blockNumber(out.phone_key, { by: out.person_key, reason: out.note || 'Asked not to be called', attemptId: out.id });
+  const realPhone = sandbox.isTestKey(out.phone_key) || !(await sandbox.isSandbox(out.person_key));
+  if (def.key === 'do_not_contact' && realPhone) await blockNumber(out.phone_key, { by: out.person_key, reason: out.note || 'Asked not to be called', attemptId: out.id });
+  // One permanent block for every queue (Arthur, 7 Dec 2026): not interested (new agents, Say Hi) and wrong number
+  // never come back from any queue. Payments "Won't pay" is not here: it parks for 30 days (eligibility).
+  else if (realPhone && closesNumberForever(def)) await blockNumber(out.phone_key, { by: out.person_key, reason: `${NOT_INTERESTED_PREFIX}${def.key === 'wrong_number' ? ' (wrong number)' : ''}${out.note ? `: ${out.note}` : ''}`, attemptId: out.id });
   if (profile) return { ...maskedAttempt(out), profile };
   return maskedAttempt(out);
+}
+
+/** Final no in a queue that closes the number, or a wrong number. Payments "rejected" (won't pay) is not final. */
+function closesNumberForever(def = {}) {
+  return def.key === 'wrong_number' || (def.key === 'rejected' && def.terminal === true);
 }
 
 /** Keep the Outreach tab in step: called, follow-up, do-not-contact on the prospect row. */
@@ -2137,6 +2187,10 @@ module.exports = {
   SKIP_REASONS,
   HOW_KNOWN,
   blockNumber,
+  blockedKeys,
+  isCallerSession,
+  closesNumberForever,
+  WONT_PAY_PARK_DAYS,
   blockOf,
   unblockNumber,
   listBlocks,
