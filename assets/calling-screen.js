@@ -705,7 +705,7 @@
     var person = S.person; var id = S.id;
     ev('screen_close', 'exit');
     beat().then(function () { return api('/sessions/' + id + '/end', { method: 'POST', body: {} }); })
-      .then(function () { teardown(); openReport(person); }, function (e) {
+      .then(function () { teardown(); openReport(person, { exit: true }); }, function (e) {
         if (e.code === 'cash_check') { openCash(function () { exitSession(); }); return; }
         toast(e.message, 'bad');
       });
@@ -1821,7 +1821,7 @@
   }
   var SKIP = [['wrong_number', 'Wrong number'], ['no_answer', 'No answer'], ['busy', 'Busy'], ['already_agent', 'Already an agent'], ['not_interested', 'Not interested'], ['do_not_contact', '⛔ Do not contact'], ['other', 'Other…']];
   function openSkip(a) {
-    modal('<h3 style="margin:0 0 4px;font-weight:900">Why skip ' + esc(a.name || a.phone_masked || 'this number') + '?</h3><p class="mkc-muted" style="margin:0">One tap. It goes in the number\'s history tree and King sees every skip.</p>'
+    modal('<h3 style="margin:0 0 4px;font-weight:900">Why skip ' + esc(a.name || a.phone_masked || 'this number') + '?</h3><p class="mkc-muted" style="margin:0">One tap. It goes in the number\'s history tree.</p>'
       + '<div class="mkc-skipgrid">' + SKIP.map(function (r) { return '<button type="button" class="mkc-btn' + (r[0] === 'wrong_number' || r[0] === 'do_not_contact' ? ' red' : '') + '" data-r="' + r[0] + '">' + esc(r[1]) + '</button>'; }).join('') + '</div>'
       + '<div data-other style="display:none"><input class="mkc-input" style="width:100%;box-sizing:border-box" data-reason placeholder="Why? (a few words)"><button class="mkc-btn dark" style="margin-top:8px" data-ok>Skip</button></div>'
       + '<div data-e></div><div class="mkc-row" style="margin-top:10px;justify-content:flex-end"><button class="mkc-btn ghost" data-x>Cancel – call them</button></div>', function (m, close) {
@@ -2495,9 +2495,22 @@
       + '<table class="mkc-table" style="margin-top:8px"><tr><th>Task</th><th>Calls</th><th>Spoke</th><th>Closed</th></tr>' + tasks + '</table>'
       + (calls ? '<h4 style="margin:10px 0 4px">Every call</h4><div class="mkc-scroll"><table class="mkc-table"><tr><th>Time</th><th>Who</th><th>Outcome</th><th>Talk</th><th>Summary</th><th>Next step</th></tr>' + calls + '</table></div>' : '');
   }
-  function openReport(person) {
+  // After Exit (7 Dec 2026): one friendly line first, calls made against the caller's own daily target. Callers never wait on the cash check to see it.
+  var EXIT_TXT = {
+    en: { head: 'You made {n} of {t} calls today.', nt: 'You made {n} calls today.', left: '{m} to go. A fresh start tomorrow.', hit: 'You reached your target. Well done!', short: 'Thank you for today.' },
+    lg: { head: 'Leero okoze essimu {n} ku {t}.', nt: 'Leero okoze essimu {n}.', left: 'Osigaddeyo {m}. Enkya tutandika buggya.', hit: 'Otuuse ku kigendererwa kyo. Weebale nnyo!', short: 'Weebale olwa leero.' }
+  };
+  function exitSummaryHtml(r) {
+    var lang = uiLang(); var tx = EXIT_TXT[lang] || EXIT_TXT.en;
+    var t = Number((r.targets || {}).calls_per_day || 0); var n = Number(r.calls || 0);
+    if (!t) return '<p data-mkc-exit-summary style="font-size:16px;font-weight:900;margin:0 0 8px">' + esc(tx.nt.replace('{n}', n)) + '</p>';
+    var m = Math.max(0, t - n);
+    return '<div data-mkc-exit-summary style="margin:0 0 10px"><p style="font-size:16px;font-weight:900;margin:0">' + esc(tx.head.replace('{n}', n).replace('{t}', t)) + '</p>'
+      + '<p class="mkc-muted" style="margin:2px 0 0">' + esc(m > 0 ? tx.left.replace('{m}', m) : tx.hit) + '</p></div>';
+  }
+  function openReport(person, opts) {
     api('/summary?person_key=' + encodeURIComponent(person)).then(function (r) {
-      modal(reportHtml(r) + '<div class="mkc-row" style="margin-top:12px;justify-content:flex-end"><button class="mkc-btn dark" data-x>Close</button></div>', function (m, close) { q('[data-x]', m).onclick = close; });
+      modal((opts && opts.exit ? exitSummaryHtml(r) : '') + reportHtml(r) + '<div class="mkc-row" style="margin-top:12px;justify-content:flex-end"><button class="mkc-btn dark" data-x>Close</button></div>', function (m, close) { q('[data-x]', m).onclick = close; });
     }, function (e) { toast(e.message, 'bad'); });
   }
 
@@ -2521,7 +2534,7 @@
     modal('<div class="mkc-row" style="justify-content:space-between"><h3 style="margin:0;font-weight:900">💰 My money</h3><button class="mkc-btn sm" data-x>Close</button></div>'
       + '<div class="mkc-grid" style="padding:0;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">'
       + [['Earned (confirmed)', m.earned_ugx], ['On hold (' + (m.hold_days || 7) + ' days)', m.on_hold_ugx], ['Due on the ' + String(m.next_payday || '').slice(8, 10) + 'th', m.due_next_payday_ugx], ['Paid to you so far', m.paid_to_date_ugx]].map(function (x) { return '<div class="mkc-dcard"><div><b>' + ugx(x[1]) + '</b><span>' + esc(x[0]) + '</span></div></div>'; }).join('') + '</div>'
-      + '<p class="mkc-muted">Next payday ' + esc(m.next_payday || '') + ' (in ' + esc(fmtCountdown(m.countdown)) + '). Agents count once their first payment is confirmed and has cleared the ' + (m.hold_days || 7) + '-day hold. Same numbers King sees.</p>'
+      + '<p class="mkc-muted">Next payday ' + esc(m.next_payday || '') + ' (in ' + esc(fmtCountdown(m.countdown)) + '). Agents count once their first payment is confirmed and has cleared the ' + (m.hold_days || 7) + '-day hold.</p>'
       + '<h4>Agents counted (' + (m.agents || []).length + ')</h4>' + (rows ? '<div class="mkc-scroll"><table class="mkc-table"><tr><th>Agent</th><th>Status</th><th>Commission</th><th></th></tr>' + rows + '</table></div>' : '<p class="mkc-muted">None yet. Every confirmed paying agent you bring shows up here.</p>'), function (m, close) { q('[data-x]', m).onclick = close; });
   }
   function searchBoxHtml(scope) {
@@ -3052,7 +3065,7 @@
         api('/sms-proof/parse', { method: 'POST', body: { text: st.text, attempt_id: a ? a.id : null, phone: phoneOf(), fields: fields() } }).then(function (r) {
           q('[data-sp-checks]', m).innerHTML = '<div class="mkc-muted">Plan: ' + esc(r.plan) + (r.who ? ' · ' + esc(r.who) : '') + '</div>'
             + r.problems.map(function (x) { return '<div class="mkc-bad">✖ ' + esc(x) + '</div>'; }).join('')
-            + r.flags.map(function (x) { return '<div style="color:#b45309">⚠ ' + esc(x) + ' <span class="mkc-muted">(King will see this)</span></div>'; }).join('')
+            + r.flags.map(function (x) { return '<div style="color:#b45309">⚠ ' + esc(x) + '</div>'; }).join('')
             + (!r.problems.length && !r.flags.length ? '<div class="mkc-good" style="font-weight:800">✓ All checks pass</div>' : '');
           q('[data-sp-go]', m).disabled = !st.img || r.problems.length > 0;
         }, function (e) { q('[data-sp-err]', m).innerHTML = '<div class="mkc-err">' + esc(e.message) + '</div>'; });

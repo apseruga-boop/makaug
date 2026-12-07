@@ -1,7 +1,7 @@
 /* Staff desk (Arthur, 21 Nov 2026).
  * A sidebar for every staff login and a "Good morning <name>" home: today's
  * numbers against targets, this week vs last week, this month vs last month,
- * today's checklist and day planner, and a "behind" nudge (King sees it too).
+ * today's checklist and day planner, and a "behind" nudge.
  * Plus My performance, My pay, Connect your phone, Profile (photo, private ID)
  * and Settings. Everything is the signed-in person's own data.
  * The old staff sections stay where they are in the page; the sidebar only
@@ -293,7 +293,7 @@
     var sum = function (a, k) { return (a || []).slice(0, k).reduce(function (x, y) { return x + y; }, 0); };
     var thisW = sum(wk.this_week, wk.elapsed_days), lastW = sum(wk.last_week, wk.elapsed_days);
     var banner = p.behind
-      ? '<div class="sd-banner behind" data-sd-behind>⚠️ You are behind: ' + p.done + ' calls so far, ' + p.expected + ' expected by now (' + p.short_by + ' short). King can see this too. <button type="button" class="sd-btn" data-sd-go-calls>Start calling</button></div>'
+      ? '<div class="sd-banner behind" data-sd-behind>⚠️ You are behind: ' + p.done + ' calls so far, ' + p.expected + ' expected by now (' + p.short_by + ' short). You can do it: start with the next call. <button type="button" class="sd-btn" data-sd-go-calls>Start calling</button></div>'
       : (p.expected ? '<div class="sd-banner ok" data-sd-ontrack>✅ On track: ' + p.done + ' calls, ' + p.expected + ' expected by now.</div>' : '');
     var missing = (h.profile_missing || []);
     var nudge = missing.length ? '<div class="sd-banner info" data-sd-profile-nudge>🪪 Finish your profile: add your ' + esc(missing.join(', ')) + '. <button type="button" class="sd-btn ghost" data-sd-go-profile>Open profile</button></div>' : '';
@@ -309,7 +309,7 @@
     host.innerHTML = '<div class="sd-page" data-sd-home>'
       + '<div class="sd-row"><div style="display:flex;gap:12px;align-items:center"><div class="sd-av" style="width:52px;height:52px;font-size:20px">' + avatar(m.photo, m.first_name) + '</div><div><h1 class="sd-h1" data-sd-greeting>' + greeting(n(h.now_min)) + ', ' + esc(m.first_name || 'there') + '</h1><p class="sd-sub">' + esc(niceDay(h.day)) + ' · targets today: ' + n(t.calls) + ' calls, ' + n(t.interested) + ' interested, ' + n(t.paid) + ' paid</p></div></div><button type="button" class="sd-btn" data-sd-go-calls>📞 Start calling</button></div>'
       + banner + nudge
-      + (h.low_list && h.low_list.low ? '<div class="sd-banner behind" data-sd-low-list>📉 Only ' + n(h.low_list.fresh) + ' fresh numbers left in your list (under ' + n(h.low_list.threshold) + '). King has been told to upload more.</div>' : '')
+      + (h.low_list && h.low_list.low ? '<div class="sd-banner behind" data-sd-low-list>📉 Only ' + n(h.low_list.fresh) + ' fresh numbers left in your list (under ' + n(h.low_list.threshold) + '). More are on the way.</div>' : '')
       + (S.hubUnread ? '<div class="sd-banner info" data-sd-hub-nudge>📣 ' + (S.hubUnread === 1 ? 'One new message' : S.hubUnread + ' new messages') + ' from King. <button type="button" class="sd-btn" data-sd-go-msgs>Read</button></div>' : '')
       + (S.owed ? '<div class="sd-card sd-owed" data-sd-owed style="border-color:#fecaca;background:#fef2f2;margin-top:12px"><div class="sd-row"><b>📵 ' + (S.owed === 1 ? 'One call needs' : S.owed + ' calls need') + ' an outcome before you call again.</b><button type="button" class="sd-btn" data-sd-owed-go>Answer now</button></div></div>' : '')
       + '<div class="sd-kpis">' + kpi('Calls today', n(d.calls), n(t.calls), '#15603f') + kpi('Interested · text sent', n(d.interested), n(t.interested), '#2563eb') + kpi('Paid', n(d.paid), n(t.paid), '#d97706') + kpi('Talk time', dur(d.talk_s), 0, '', 'on calls today') + '</div>'

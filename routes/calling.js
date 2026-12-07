@@ -75,8 +75,9 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
   router.post('/calling/sessions/:id/next', wrap(async (req, res) => res.json({ ok: true, data: await calling.nextNumber(req.params.id, { preferSubmission: req.body?.prefer_submission || '' }) })));
 
   router.post('/calling/sessions/:id/end', wrap(async (req, res) => {
-    // From 17:00 Kampala the day can't be closed until the cash check is signed.
-    if (!isKing(req) && day.kampalaHour() >= 17 && !(await day.cashStatus()).done) {
+    // From 17:00 Kampala the day can't be closed until the cash check is signed, except for callers:
+    // a caller's Exit never waits for it (Arthur, 7 Dec 2026). They go straight to the summary.
+    if (!isKing(req) && day.kampalaHour() >= 17 && !(await calling.isCallerSession(req.params.id)) && !(await day.cashStatus()).done) {
       return res.status(409).json({ ok: false, code: 'cash_check', error: 'Do the 17:00 cash check first: every account, signed with your initials.' });
     }
     const s = await calling.endSession(req.params.id);
