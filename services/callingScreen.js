@@ -35,6 +35,7 @@ const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
 
 const TZ = 'Africa/Kampala';
 const recallLib = require('./callingRecall');
+const callingCloses = require('./callingCloses');
 const SAY_HI_KIND = 'say_hi';
 // Re-call list per caller, cached for a minute so building the queue stays lean on the staff pool.
 const recallCache = new Map();
@@ -1960,7 +1961,7 @@ async function performance({ day = kampalaDay(), now = new Date() } = {}) {
   };
 }
 
-async function evidence(personKey, day = kampalaDay()) {
+async function evidence(personKey, day = kampalaDay(), { showNames = false } = {}) {
   const key = cleanKey(personKey);
   const [attempts, sessions] = await Promise.all([dayAttempts(key, day), daySessions(key, day)]);
   const events = sessions.length ? await rows('SELECT session_id, kind, detail, at FROM call_session_events WHERE session_id = ANY($1::uuid[]) ORDER BY at', [sessions.map((s) => s.id)]) : [];
@@ -1976,7 +1977,8 @@ async function evidence(personKey, day = kampalaDay()) {
     dropoffs: dropOffs(sessions, events, attempts),
     on_call: onCallSegments(attempts, events),
     audit: trackingAudit(sessions, events, attempts),
-    trends: await evidenceTrends(key),
+    trends: await evidenceTrends(key, { showNames }),
+    show_names: Boolean(showNames),
     tracking_since: await trackingSince(),
     flag_labels: FLAG_LABELS
   };
@@ -2106,8 +2108,55 @@ async function trackingSince() {
   return (r[0] && r[0].d) || null;
 }
 
-async function evidenceTrends(personKey) {
+async function attributedPaymentCloses(personKey) {
+  const key = cleanKey(personKey);
+  if (!key) return [];
+  return safeRows(
+    `SELECT to_char(e.paid_at AT TIME ZONE '${TZ}', 'YYYY-MM-DD') AS day,
+            e.id AS entry_id, e.amount_ugx, a.full_name AS name,
+            RIGHT(regexp_replace(COALESCE(a.phone, a.whatsapp, ''), '[^0-9]', '', 'g'), 3) AS phone_tail
+       FROM revenue_entries e
+       JOIN agents a ON a.id = e.agent_id
+       JOIN LATERAL (
+         SELECT ca.person_key
+           FROM call_attempts ca
+          WHERE ca.status = 'done'
+            AND ca.phone_key = ANY (ARRAY_REMOVE(ARRAY[
+                  NULLIF(RIGHT(regexp_replace(COALESCE(a.phone, ''), '[^0-9]', '', 'g'), 9), ''),
+                  NULLIF(RIGHT(regexp_replace(COALESCE(a.whatsapp, ''), '[^0-9]', '', 'g'), 9), '')
+                ], NULL))
+            AND ca.phone_key ~ '^[0-9]{9}$'
+            AND ca.phone_key !~ '^7000001'
+            AND ${sandbox.REAL_PEOPLE('ca.person_key')}
+            AND COALESCE(ca.wrapped_at, ca.tapped_at, ca.shown_at) <= e.paid_at
+          ORDER BY COALESCE(ca.wrapped_at, ca.tapped_at, ca.shown_at) DESC
+          LIMIT 1
+       ) h ON h.person_key = $1
+      WHERE e.voided_at IS NULL AND e.direction = 'in' AND e.kind = 'agent_subscription'
+        AND e.agent_id IS NOT NULL AND e.paid_at IS NOT NULL`,
+    [key]
+  ).then((rows) => rows.map((r) => ({ ...r, source: 'payment', amount_ugx: r.amount_ugx == null ? null : Number(r.amount_ugx) })));
+}
+
+async function wrapUpCloseItems(personKey) {
+  const key = cleanKey(personKey);
+  if (!key) return [];
+  return safeRows(
+    `SELECT to_char(COALESCE(tapped_at, shown_at) AT TIME ZONE '${TZ}', 'YYYY-MM-DD') AS day,
+            id AS attempt_id, full_name AS name, RIGHT(phone_key, 3) AS phone_tail
+       FROM call_attempts
+      WHERE person_key = $1 AND status = 'done' AND is_close IS TRUE AND outcome IN ('paid', 'renewed')
+        AND ${sandbox.REAL_PEOPLE()}`,
+    [key]
+  ).then((rows) => rows.map((r) => ({ ...r, source: 'wrap', amount_ugx: null })));
+}
+
+async function evidenceTrends(personKey, { showNames = false } = {}) {
+  const key = cleanKey(personKey);
   const spans = { day: 14, week: 8, month: 6 };
+  const items = (await Promise.all([attributedPaymentCloses(key), wrapUpCloseItems(key)]))
+    .flat()
+    .map((it) => callingCloses.maskCloseItem(it, showNames));
   const out = {};
   for (const [unit, n] of Object.entries(spans)) {
     const base = await rows(
@@ -2116,16 +2165,16 @@ async function evidenceTrends(personKey) {
               COUNT(a.id) FILTER (WHERE ${COUNTED_SQL('a.')})::int AS calls,
               COUNT(a.id) FILTER (WHERE a.status = 'done' AND a.outcome = '${NO_ANSWER}')::int AS not_answered,
               COALESCE(SUM(a.talk_s) FILTER (WHERE a.status = 'done'), 0)::int AS talk_s,
-              COUNT(a.id) FILTER (WHERE a.status = 'done' AND a.spoke)::int AS connected,
-              COUNT(a.id) FILTER (WHERE a.status = 'done' AND a.is_close AND a.outcome IN ('paid', 'renewed'))::int AS closes
+              COUNT(a.id) FILTER (WHERE a.status = 'done' AND a.spoke)::int AS connected
          FROM b LEFT JOIN call_attempts a ON a.person_key = $1 AND date_trunc('${unit}', COALESCE(a.tapped_at, a.shown_at) AT TIME ZONE '${TZ}') = b.k
-        GROUP BY b.k ORDER BY b.k`, [personKey, n]);
+        GROUP BY b.k ORDER BY b.k`, [key, n]);
     const outs = await rows(
       `SELECT to_char(date_trunc('${unit}', COALESCE(tapped_at, shown_at) AT TIME ZONE '${TZ}'), 'YYYY-MM-DD') AS k, outcome, COUNT(*)::int AS n
          FROM call_attempts WHERE person_key = $1 AND status = 'done'
           AND COALESCE(tapped_at, shown_at) >= (date_trunc('${unit}', now() AT TIME ZONE '${TZ}') - ($2::int - 1) * interval '1 ${unit}') AT TIME ZONE '${TZ}'
-        GROUP BY 1, 2`, [personKey, n]);
-    out[unit] = base.map((r) => ({ ...r, outcomes: Object.fromEntries(outs.filter((o) => o.k === r.k).map((o) => [o.outcome, o.n])) }));
+        GROUP BY 1, 2`, [key, n]);
+    const withOutcomes = base.map((r) => ({ ...r, outcomes: Object.fromEntries(outs.filter((o) => o.k === r.k).map((o) => [o.outcome, o.n])) }));
+    out[unit] = callingCloses.applyClosesToTrends(withOutcomes, items, unit);
   }
   return out;
 }
@@ -2179,6 +2228,9 @@ module.exports = {
   trackingAudit,
   loginsUsed,
   evidenceTrends,
+  applyClosesToTrends: callingCloses.applyClosesToTrends,
+  periodBucket: callingCloses.periodBucket,
+  maskCloseItem: callingCloses.maskCloseItem,
   trackingSince,
   taskTime,
   internationalNumbers,

@@ -294,7 +294,7 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
     await audit(req, 'calling_setup_link_made', { user_id: req.params.user_id, expires_at: out.expires_at });
     return res.json({ ok: true, data: out });
   }));
-  router.get('/calling/evidence', wrap(async (req, res) => res.json({ ok: true, data: await calling.evidence(req.query?.person_key, req.query?.day || undefined) })));
+  router.get('/calling/evidence', wrap(async (req, res) => res.json({ ok: true, data: await calling.evidence(req.query?.person_key, req.query?.day || undefined, { showNames: isKing(req) }) })));
   router.put('/calling/targets', wrap(async (req, res) => {
     const out = await calling.saveTargets({ targets: req.body?.targets, actor: actorOf(req) });
     await audit(req, 'calling_targets_saved', { targets: out });
