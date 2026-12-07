@@ -20,7 +20,9 @@ const { agentFirstOrderSql } = require('../utils/agentFirstRank');
 const {
   approvedSignedUpAgentListingSql,
   featuredAgentDailyOrderSql,
-  featuredAgentDateKey
+  featuredAgentDateKey,
+  publicFeaturedListingSql,
+  publicFeaturedOrderSql
 } = require('../utils/featuredAgentSelection');
 const { compactUgx } = require('../utils/compactUgx');
 const { computedListingTotal, priceUnitCaption, publicLandSizeLabel, publicPriceWithUnit } = require('../utils/listingLandPrice');
@@ -455,7 +457,7 @@ async function loadPublicSeoListings(db, options = {}) {
     values.push(limit);
     const limitRef = `$${values.length}`;
     const orderBy = homepage
-      ? featuredAgentDailyOrderSql('p', featuredDateRef)
+      ? publicFeaturedOrderSql('p', featuredDateRef)
       : landingRank
         ? agentFirstOrderSql('p', { homesBeforeLand: key === 'sale' })
         : 'p.updated_at DESC NULLS LAST, p.created_at DESC, p.id DESC';
@@ -479,7 +481,7 @@ async function loadPublicSeoListings(db, options = {}) {
       ? `WITH homepage_candidates AS MATERIALIZED (
        SELECT p.id FROM properties p
        WHERE ${publicVisibleInventoryWhere('p')}
-         AND ${approvedSignedUpAgentListingSql('p')}
+         AND ${publicFeaturedListingSql('p')}
        ORDER BY ${orderBy}
        LIMIT ${limitRef}
      )\nSELECT

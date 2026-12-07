@@ -19086,9 +19086,10 @@ function adminAgentManagerListingActions(l, agentId) {
   // looked like it did nothing (the toast also sat behind this panel).
   const others = (ADMIN_AGENT_MANAGER_STATE.detail?.move_agents || ADMIN_AGENT_MANAGER_STATE.rows || [])
     .filter((a) => a.id !== agentId && !a.removed_at);
+  const label = (text) => adminEscape(typeof translateListingLabel === "function" ? translateListingLabel(text) : text);
   const featuredOpts = l.featured
-    ? `<option value="featured">Featured Properties</option><option value="unfeatured">Take off Featured Properties</option>`
-    : `<option value="featured">Featured Properties</option>`;
+    ? `<option value="featured">${label("Featured Properties")}</option><option value="unfeatured">${label("Unpin from Featured")}</option>`
+    : `<option value="featured">${label("Featured Properties")}</option>`;
   parts.push(`<span class="inline-flex flex-wrap items-center gap-1 min-w-0 w-full sm:w-auto"><select data-move-target="${id}" class="rounded-lg border border-gray-200 px-2 py-1.5 text-[11px] min-h-8 min-w-[11rem] max-w-full sm:max-w-[16rem]"><option value="">Move to…</option>${featuredOpts}${others.length ? `<option disabled>────────</option>` : ""}${others.map((a) => `<option value="${adminAttr(a.id)}">${adminEscape(a.full_name)}${a.phone ? ` ·${adminEscape(String(a.phone).slice(-3))}` : ""}</option>`).join("")}</select><button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 min-h-8 text-[11px] font-bold" onclick="adminAgentManagerMoveListing('${id}', event)">Move</button><span class="hidden basis-full text-[11px]" data-listing-move-msg></span></span>`);
   return `<div class="flex flex-wrap gap-1">${parts.join("")}</div>${adminAgentManagerListingEditForm(l)}`;
 }
@@ -19786,7 +19787,7 @@ function adminAgentManagerDetailHtml(d = {}) {
                 <p class="text-sm">${adminManagerPublicListingTitle(l)}</p>
                 <p class="text-[11px] text-gray-500">${adminEscape([l.inquiry_reference, l.listing_type, l.area || l.district].filter(Boolean).join(" · "))}</p>
               </div>
-              <div class="flex flex-wrap items-center justify-end gap-1">${l.featured ? adminAgentManagerChip("Featured Properties", "bg-amber-100 text-amber-900") : ""}${adminAgentManagerListingChip(l)}</div>
+              <div class="flex flex-wrap items-center justify-end gap-1">${l.featured_pinned ? adminAgentManagerChip(typeof translateListingLabel === "function" ? translateListingLabel("Pinned to Featured") : "Pinned to Featured", "bg-amber-100 text-amber-900") : l.featured ? adminAgentManagerChip(typeof translateListingLabel === "function" ? translateListingLabel("Featured Properties") : "Featured Properties", "bg-amber-100 text-amber-900") : ""}${adminAgentManagerListingChip(l)}</div>
             </div>
             <p class="text-[11px] text-gray-600 mt-1">Posted ${date(l.created_at)}${l.sold_at ? ` · ${l.availability_status === "let_agreed" ? "let" : "sold"} ${date(l.sold_at)}` : ""}${l.status === "hidden" && (l.last_staff_action_at || l.taken_down_at) ? ` · taken down ${date(l.last_staff_action_at || l.taken_down_at)}` : ""}${l.expires_at ? ` · expires ${date(l.expires_at)}` : ""} · ${Number(l.views || 0)} views · ${Number(l.leads || 0)} leads</p>
             ${["rejected", "hidden", "archived", "deleted"].includes(l.status) ? `<p class="mt-1 text-xs text-gray-700" data-agent-moderation-reason>${adminEscape(l.moderation_reason || "No reason was recorded")}${l.moderation_at ? ` · ${date(l.moderation_at, true)}` : ""}</p>` : ""}
@@ -20182,12 +20183,13 @@ async function adminAgentManagerMoveListing(propertyId, event) {
     toast(text);
   };
   const target = select?.value;
-  if (!target) { showMoveMessage("Choose where to move this listing.", false); return; }
+  const tl = (text) => (typeof translateListingLabel === "function" ? translateListingLabel(text) : text);
+  if (!target) { showMoveMessage(tl("Choose where to move this listing."), false); return; }
   const name = select.options[select.selectedIndex]?.textContent || "that destination";
   const question = target === "featured"
-    ? "Add this listing to Featured Properties on the public site? It will stay with this agent."
+    ? tl("Add this listing to Featured Properties on the public site? It will stay with this agent.")
     : target === "unfeatured"
-      ? "Take this listing off Featured Properties?"
+      ? tl("Unpin this listing from Featured Properties?")
       : `Move this listing to ${name}?`;
   if (!window.confirm(question)) return;
   const button = event?.currentTarget;
@@ -20195,7 +20197,7 @@ async function adminAgentManagerMoveListing(propertyId, event) {
   try {
     const body = (target === "featured" || target === "unfeatured") ? { destination: target } : { agent_id: target, destination: target };
     const res = await apiRequest(`/api/admin/agent-manager/listings/${encodeURIComponent(propertyId)}/move`, { method: "POST", headers: adminAuthHeaders(), body });
-    const done = res?.data?.message || (target === "featured" ? "Added to Featured Properties." : target === "unfeatured" ? "Taken off Featured Properties." : `Moved to ${res?.data?.to_agent_name || name}.`);
+    const done = tl(res?.data?.message || (target === "featured" ? "Added to Featured Properties." : target === "unfeatured" ? "Taken off Featured Properties." : `Moved to ${res?.data?.to_agent_name || name}.`));
     await adminAgentManagerRefreshOpen(done);
   } catch (error) {
     showMoveMessage(`Not moved: ${error?.message || "error"}`, false);

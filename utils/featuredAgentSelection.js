@@ -36,6 +36,62 @@ function approvedSignedUpAgentListingSql(alias = 'p') {
   )`;
 }
 
+// Staff pin from King → Move to Featured. The 07:00 rotation must never
+// clear a row that still has this flag, even if featured is already false.
+function featuredPinProtectedSql(alias = 'p') {
+  const a = alias ? `${alias}.` : '';
+  return `COALESCE(${a}extra_fields->>'featured_pinned', 'false') IN ('true', '1', 'yes')`;
+}
+
+// A live staff pin: both flags, so a rotation-only featured flag does not qualify.
+function featuredPinnedListingSql(alias = 'p') {
+  const a = alias ? `${alias}.` : '';
+  return `(
+    ${featuredPinProtectedSql(alias)}
+    AND COALESCE(${a}extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
+  )`;
+}
+
+// Homepage and /featured: signed-up agent shuffle, plus staff-pinned live
+// listings that are not found-online imports.
+function publicFeaturedListingSql(alias = 'p') {
+  return `(
+    ${approvedSignedUpAgentListingSql(alias)}
+    OR (
+      ${featuredPinnedListingSql(alias)}
+      AND NOT ${foundOnlinePropertySql(alias)}
+    )
+  )`;
+}
+
+// Pinned rows first, newest pin first, then the daily signed-up-agent shuffle.
+function publicFeaturedOrderSql(alias = 'p', dateKey = '') {
+  const a = alias ? `${alias}.` : '';
+  return `(CASE WHEN ${featuredPinnedListingSql(alias)} THEN 0 ELSE 1 END) ASC, ${a}extra_fields->>'featured_at' DESC NULLS LAST, ${featuredAgentDailyOrderSql(alias, dateKey)}`;
+}
+
+function featuredPinnedFirst(row = {}) {
+  const extra = row && typeof row.extra_fields === 'object' && row.extra_fields ? row.extra_fields : {};
+  const flag = (value) => ['true', '1', 'yes'].includes(String(value ?? '').trim().toLowerCase());
+  return flag(extra.featured_pinned ?? row.featured_pinned) && flag(extra.featured ?? row.featured);
+}
+
+function sortPublicFeaturedListings(rows = [], dateKey = '') {
+  const key = /^\d{4}-\d{2}-\d{2}$/.test(String(dateKey)) ? String(dateKey) : featuredAgentDateKey();
+  return [...rows].sort((left, right) => {
+    const leftPinned = featuredPinnedFirst(left) ? 0 : 1;
+    const rightPinned = featuredPinnedFirst(right) ? 0 : 1;
+    if (leftPinned !== rightPinned) return leftPinned - rightPinned;
+    if (leftPinned === 0) {
+      const leftAt = String(left.featured_at || left.extra_fields?.featured_at || '');
+      const rightAt = String(right.featured_at || right.extra_fields?.featured_at || '');
+      return rightAt.localeCompare(leftAt) || String(left.id || '').localeCompare(String(right.id || ''));
+    }
+    return featuredAgentDailyRank(left.id, key).localeCompare(featuredAgentDailyRank(right.id, key))
+      || String(left.id || '').localeCompare(String(right.id || ''));
+  });
+}
+
 function featuredAgentDailyRank(id, dateKey) {
   return crypto.createHash('md5').update(`${dateKey}${id}`).digest('hex');
 }
@@ -61,5 +117,11 @@ module.exports = {
   featuredAgentDailyOrderSql,
   featuredAgentDailyRank,
   featuredAgentDateKey,
-  sortFeaturedAgentListings
+  featuredPinProtectedSql,
+  featuredPinnedFirst,
+  featuredPinnedListingSql,
+  publicFeaturedListingSql,
+  publicFeaturedOrderSql,
+  sortFeaturedAgentListings,
+  sortPublicFeaturedListings
 };

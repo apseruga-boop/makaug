@@ -12,7 +12,8 @@ const {
 const { publicVisibleInventoryWhere } = require('./publicInventoryMetricsService');
 const {
   approvedSignedUpAgentListingSql,
-  featuredAgentDailyRank
+  featuredAgentDailyRank,
+  featuredPinProtectedSql
 } = require('../utils/featuredAgentSelection');
 
 const FEATURED_ROTATION_MARKER = 'featured-daily-rotation-20260725';
@@ -345,7 +346,7 @@ async function runFeaturedRotation(db, options = {}) {
            )
          )
          WHERE COALESCE(extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
-         AND COALESCE(extra_fields->>'featured_pinned', 'false') NOT IN ('true', '1', 'yes')`,
+         AND NOT ${featuredPinProtectedSql()}`,
         [actorId]
       );
       await client.query(
@@ -401,7 +402,7 @@ async function runFeaturedRotation(db, options = {}) {
          )
        )
        WHERE COALESCE(extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
-         AND COALESCE(extra_fields->>'featured_pinned', 'false') NOT IN ('true', '1', 'yes')`,
+         AND NOT ${featuredPinProtectedSql()}`,
       [actorId]
     );
     await client.query(

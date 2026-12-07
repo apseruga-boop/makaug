@@ -118,7 +118,23 @@ SELECT
 -- BEGIN NEW HOMEPAGE
 WITH homepage_candidates AS MATERIALIZED (
        SELECT p.id FROM properties p
-       WHERE ((LOWER(COALESCE(p.status, '')) IN ('approved', 'live', 'published') OR (LOWER(COALESCE(p.status, '')) = 'sold' AND p.sold_at >= NOW() - INTERVAL '7 days')) AND NOT (
+       WHERE (((LOWER(COALESCE(p.status, '')) IN ('approved', 'live', 'published') OR (LOWER(COALESCE(p.status, '')) = 'sold' AND p.sold_at >= NOW() - INTERVAL '7 days')) AND (NOT (
+    LOWER(COALESCE(p.source, '')) = 'found_online_property_source_v1'
+    OR LOWER(COALESCE(p.listed_via, '')) = 'found_online'
+    OR LOWER(COALESCE(p.extra_fields->>'source_badge', '')) IN ('found_online', 'found online', 'sourced_online', 'sourced online')
+    OR LOWER(COALESCE(p.extra_fields->>'found_online', 'false')) IN ('true', '1', 'yes')
+    OR LOWER(COALESCE(p.extra_fields->>'found_online_candidate', 'false')) IN ('true', '1', 'yes')
+    OR LOWER(COALESCE(p.extra_fields->>'social_search_candidate', 'false')) IN ('true', '1', 'yes')
+    OR LOWER(COALESCE(p.extra_fields->>'sourced_inventory_candidate', 'false')) IN ('true', '1', 'yes')
+  ) OR COALESCE(CASE WHEN (
+    LOWER(COALESCE(p.source, '')) = 'found_online_property_source_v1'
+    OR LOWER(COALESCE(p.listed_via, '')) = 'found_online'
+    OR LOWER(COALESCE(p.extra_fields->>'source_badge', '')) IN ('found_online', 'found online', 'sourced_online', 'sourced online')
+    OR LOWER(COALESCE(p.extra_fields->>'found_online', 'false')) IN ('true', '1', 'yes')
+    OR LOWER(COALESCE(p.extra_fields->>'found_online_candidate', 'false')) IN ('true', '1', 'yes')
+    OR LOWER(COALESCE(p.extra_fields->>'social_search_candidate', 'false')) IN ('true', '1', 'yes')
+    OR LOWER(COALESCE(p.extra_fields->>'sourced_inventory_candidate', 'false')) IN ('true', '1', 'yes')
+  ) THEN COALESCE(CASE WHEN btrim(coalesce(p.extra_fields->>'source_published_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'source_published_at')::timestamptz END, CASE WHEN btrim(coalesce(p.extra_fields->>'first_posted_online_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'first_posted_online_at')::timestamptz END, CASE WHEN btrim(coalesce(p.extra_fields->>'video_published_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'video_published_at')::timestamptz END, CASE WHEN btrim(coalesce(p.extra_fields->>'youtube_source_published_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'youtube_source_published_at')::timestamptz END, CASE WHEN btrim(coalesce(p.extra_fields->>'source_posted_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'source_posted_at')::timestamptz END, CASE WHEN btrim(coalesce(p.extra_fields->>'original_posted_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'original_posted_at')::timestamptz END) END, p.created_at) >= NOW() - INTERVAL '180 days')) AND NOT (
     COALESCE(p.title, '') ILIKE '%SOFT LAUNCH TEST - DELETE%' OR COALESCE(p.title, '') ILIKE '%QA TEST - DELETE%' OR COALESCE(p.title, '') ILIKE '%MAKAUG TRAINING%' OR COALESCE(p.title, '') ILIKE '%REMOVE AFTER QA%'
     OR COALESCE(p.description, '') ~* '(SOFT LAUNCH TEST - DELETE|QA TEST - DELETE|MAKAUG TRAINING|REMOVE AFTER QA)'
     OR LOWER(TRIM(COALESCE(p.title, ''))) IN ('sdgsdgd', 'sgsgsgsgs')
@@ -139,6 +155,7 @@ WITH homepage_candidates AS MATERIALIZED (
     )
   ) AND p.has_public_media)
          AND (
+    (
     NOT (
     LOWER(COALESCE(p.source, '')) = 'found_online_property_source_v1'
     OR LOWER(COALESCE(p.listed_via, '')) = 'found_online'
@@ -158,7 +175,26 @@ WITH homepage_candidates AS MATERIALIZED (
         AND featured_agent.removed_at IS NULL
     )
   )
-       ORDER BY md5($1 || p.id::text) ASC
+    OR (
+      (
+    COALESCE(p.extra_fields->>'featured_pinned', 'false') IN ('true', '1', 'yes')
+    AND COALESCE(p.extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
+  )
+      AND NOT (
+    LOWER(COALESCE(p.source, '')) = 'found_online_property_source_v1'
+    OR LOWER(COALESCE(p.listed_via, '')) = 'found_online'
+    OR LOWER(COALESCE(p.extra_fields->>'source_badge', '')) IN ('found_online', 'found online', 'sourced_online', 'sourced online')
+    OR LOWER(COALESCE(p.extra_fields->>'found_online', 'false')) IN ('true', '1', 'yes')
+    OR LOWER(COALESCE(p.extra_fields->>'found_online_candidate', 'false')) IN ('true', '1', 'yes')
+    OR LOWER(COALESCE(p.extra_fields->>'social_search_candidate', 'false')) IN ('true', '1', 'yes')
+    OR LOWER(COALESCE(p.extra_fields->>'sourced_inventory_candidate', 'false')) IN ('true', '1', 'yes')
+  )
+    )
+  )
+       ORDER BY (CASE WHEN (
+    COALESCE(p.extra_fields->>'featured_pinned', 'false') IN ('true', '1', 'yes')
+    AND COALESCE(p.extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
+  ) THEN 0 ELSE 1 END) ASC, p.extra_fields->>'featured_at' DESC NULLS LAST, md5($1 || p.id::text) ASC
        LIMIT $2
      )
 SELECT
@@ -202,14 +238,22 @@ SELECT
                 AND si.url ~* '^https?://media\.makaug\.com/.+'
               )
               OR (
-                COALESCE(si.slot_key, '') ~* '^(video_key_frame_|video_still_|video_recovery_still_)'
+                COALESCE(si.slot_key, '') ~* '^(video_key_frame_|video_still_|video_recovery_still_|harvest_cover)'
+                AND si.url ~* '^https?://media\.makaug\.com/.+'
+              )
+              OR (
+                si.slot_key = 'source_primary_image'
+                AND si.url ~* '/source-previews/'
                 AND si.url ~* '^https?://media\.makaug\.com/.+'
               )
             )
           ORDER BY si.is_primary DESC, si.sort_order ASC, si.created_at ASC
           LIMIT 1
         ) staff_img ON true
-     ORDER BY md5($1 || p.id::text) ASC
+     ORDER BY (CASE WHEN (
+    COALESCE(p.extra_fields->>'featured_pinned', 'false') IN ('true', '1', 'yes')
+    AND COALESCE(p.extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
+  ) THEN 0 ELSE 1 END) ASC, p.extra_fields->>'featured_at' DESC NULLS LAST, md5($1 || p.id::text) ASC
 -- END NEW HOMEPAGE
 ), old_projection AS (
  SELECT to_jsonb(p)-'seo_total' AS row FROM old_homepage p

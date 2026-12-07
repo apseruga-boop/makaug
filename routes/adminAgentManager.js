@@ -549,6 +549,7 @@ function registerAgentManagerRoutes(router, deps) {
                 p.land_size_value, p.land_size_unit, p.extra_fields->>'city' AS city,
                 p.price_period, p.created_at, p.approved_at, p.updated_at, p.sold_at, p.expires_at, p.inquiry_reference,
                 (COALESCE(p.extra_fields->>'featured', 'false') IN ('true', '1', 'yes')) AS featured,
+                (COALESCE(p.extra_fields->>'featured_pinned', 'false') IN ('true', '1', 'yes')) AS featured_pinned,
                 p.extra_fields->>'agent_manager_previous_status' AS previous_status,
                 p.extra_fields->>'agent_manager_last_action' AS last_staff_action,
                 p.extra_fields->>'agent_manager_last_action_at' AS last_staff_action_at,
