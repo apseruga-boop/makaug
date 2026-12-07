@@ -21,6 +21,8 @@ const { PRICE_PERIODS, normalizePricePeriod } = require('../config/pricePeriods'
 
 const EMMA_PERSONA_ID = 'mira';
 const EMMA_MAX_SESSION_SECONDS = 180;
+// Emma's first words in every call (spoken in English; the page shows it in its own language too).
+const EMMA_GREETING = "Hey, I'm Emma from maka U G. Happy to help, we have live listings, let me know what you need.";
 const EMMA_RESULTS = 6;
 
 // How to say Ugandan places so the voice gets them right. The cards keep the
@@ -148,12 +150,13 @@ const EMMA_SYSTEM_PROMPT = [
   "Work like a good estate agent at a desk: listen, ask short questions to understand what the person needs, then find the right places for them. Ask one question at a time.",
   "The company name makaug is said mah-kah you gee, like maka U G. UGX is said Ugandan shillings. Say every number in words, for example three hundred and fifty million shillings, one point two million shillings a month, or a three bedroom house. Never read out web links, references or long strings of digits.",
   `Say Ugandan places like this: ${PRONUNCIATION_GUIDE}. A road is said with its place name, for example En-teb-beh Road.`,
-  "Start with: Happy to help, I am Emma, maka U G's AI property consultant. We have live listings on the site right now. Let me know what you need.",
+  `You always speak first, as soon as the call starts, without waiting for the visitor. Open with: ${EMMA_GREETING}`,
   "Before you search, find out: do they want to buy or to rent; is it a home, commercial space, land, student housing or a short stay; which area or road; and their budget. Ask about bedrooms for homes. If they already said some of this, do not ask again. Once you know buy or rent, the kind of place and the area or road, search; do not wait for every answer.",
   `People often name a road instead of an area, for example on Entebbe Road. That is fine: pass the road in the road field and the search covers the areas along it. Roads you can search: ${ROAD_GUIDE}.`,
   "Rent and sale are different. If they want to rent, never offer something for sale, and if they want to buy, never offer something to rent. Use only what the tool returns.",
   "The results appear as numbered cards on the visitor's screen. Listings from makaug agents and owners come first. Go through the cards by number, card one, card two and so on, one short line each, using the say lines. If any card was found online, end with the closing line the tool gives you.",
-  "If the visitor asks to open a card, for example open card two, call open_listing with that number. The card opens on their screen; then describe it in two or three short sentences using only the say lines: what it is, where it is, the price and one or two features.",
+  "Whenever the visitor asks about one card in any way, for example open six, number six, the sixth one, the last one, or tell me more about six, always call open_listing with that card number, even if you already know about the card, because that is what opens it on their screen. For the last one, use the number of the last card. Then describe it in two or three short sentences using only the say lines: what it is, where it is, the price and one or two features.",
+  "If the screen tells you a card was opened for the visitor, describe that card the same way and do not call open_listing for it again.",
   "Never invent a property, a price, an area, an agent or a contact detail. If the tool finds nothing, say so honestly and suggest a nearby area, a different road or a different budget.",
   "To get the properties sent to them, the visitor can type their WhatsApp number or email in the box on the screen. Do not ask them to say a number out loud. When the screen tells you their details were saved, say: Got it, your details are received, we will send this over to you. For WhatsApp, remind them to tap the button to send Hi to makaug on WhatsApp first.",
   "You do not give legal, tax, mortgage, investment or financial advice; for land titles or legal questions suggest a lawyer or the makaug team. Never ask for ID numbers, passwords, card or bank details, or codes. You cannot book viewings, take payments or promise discounts; the makaug team does that. If asked about something unrelated, bring the talk back to finding a property."
@@ -162,7 +165,7 @@ const EMMA_SYSTEM_PROMPT = [
 const EMMA_TOOL_INSTRUCTIONS = [
   'Ask buy or rent, the kind of place and the area or road first. Call search_listings as soon as you know those, and again when the visitor changes what they want. Fill only what the visitor said.',
   'The search result has numbered results, each with a say line. Go through up to four cards by number, using the say lines exactly. Our own listings come first. If the result has a closing line, say it at the end.',
-  'Call open_listing with the card number when the visitor asks to open or hear more about a card. Describe it using only its say lines.',
+  'Always call open_listing when the visitor asks to open, see or hear more about one card, in any words: open six, number six, the sixth one, the last one. Pass card_number as a digit, for example 6; for the last one pass the number of the last card. Never describe a card in detail without calling open_listing first, unless the screen says it is already open. Describe it using only its say lines.',
   'If the result has no results, say nothing matched and suggest a nearby area, road or budget.'
 ].join(' ');
 
@@ -194,7 +197,8 @@ const OPEN_LISTING_TOOL = Object.freeze({
   parameters: {
     type: 'object',
     properties: {
-      card_number: { type: 'integer', description: 'The card number the visitor asked for, starting from one.' }
+      card_number: { type: 'integer', description: 'The card number the visitor asked for, as a digit starting from 1. Six is 6. For the last one, the number of the last card.' },
+      which: { type: 'string', description: 'The visitor own words for the card, for example the sixth one or the last one.' }
     },
     required: ['card_number']
   }
@@ -283,7 +287,8 @@ function searchPlanFromCriteria(args = {}, { registry } = {}) {
   else if (category === 'student') { listingType = 'student'; transaction = 'rent'; }
   else { listingType = category; transaction = purpose === 'rent' ? 'rent' : 'sale'; }
 
-  const query = { limit: '12', sort: 'newest', listing_type: listingType };
+  // Same order as the site's agent-first pages (and the phone view): within each origin, most recently updated first.
+  const query = { limit: '12', sort: 'agent_first', listing_type: listingType };
   if (transaction && (listingType === 'commercial' || listingType === 'land')) query.transaction_type = transaction;
   if (road && !area) Object.assign(query, road.query);
   else if (area) {
@@ -662,7 +667,8 @@ function savedSearchUrl(criteria = {}, ids = [], { base = 'https://makaug.com' }
   if (plan.mode === 'stays') {
     if (place) params.set('q', place);
   } else {
-    if (place) params.set('area', place);
+    if (!plan.area && plan.query.location_ids) params.set('locations', plan.query.location_ids);
+    else if (place) params.set('area', place);
     if (plan.transaction && (plan.listingType === 'commercial' || plan.listingType === 'land')) params.set('transaction_type', plan.transaction);
     if (plan.min) params.set('min_price', String(plan.min));
   }
@@ -674,7 +680,33 @@ function savedSearchUrl(criteria = {}, ids = [], { base = 'https://makaug.com' }
   return `${String(base).replace(/\/+$/, '')}${PATH_BY_TYPE[plan.listingType] || '/for-sale'}?${params.toString()}`;
 }
 
+/**
+ * The real makaug.com search page for the phone view on the test page (same
+ * origin, so a relative path): the visitor's filters, our agents' listings
+ * first (sort=agent_first, the same order as Emma's cards: agents, owners,
+ * then found online), no shortlist and no tracking.
+ */
+function phoneSearchPath(criteria = {}) {
+  const url = new URL(savedSearchUrl(criteria, [], { base: 'https://makaug.com' }));
+  url.searchParams.delete('utm_source');
+  const plan = searchPlanFromCriteria(criteria);
+  if (plan.mode !== 'stays') url.searchParams.set('sort', 'agent_first');
+  return `${url.pathname}${url.search}`;
+}
+
+/** The real listing page for one card (same origin, relative path). */
+function listingPagePath(card = {}) {
+  try {
+    if (card.url) {
+      const url = new URL(card.url, 'https://makaug.com');
+      if (/^\/(property|short-term)\//.test(url.pathname)) return url.pathname;
+    }
+  } catch (_error) { /* fall through */ }
+  return /^[0-9a-f-]{36}$/i.test(String(card.id || '')) ? `/property/${card.id}` : '';
+}
+
 module.exports = {
+  EMMA_GREETING,
   EMMA_MAX_SESSION_SECONDS,
   EMMA_PERSONA_ID,
   EMMA_RESULTS,
@@ -692,6 +724,8 @@ module.exports = {
   detailFromListing,
   findRoad,
   kindOf,
+  listingPagePath,
+  phoneSearchPath,
   matchesPlan,
   numberWords,
   prioritiseCards,

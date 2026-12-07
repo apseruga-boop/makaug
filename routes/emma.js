@@ -10,6 +10,9 @@
  *   POST /api/emma/listing           Emma's open_listing tool: one card in detail, re-read from the live listing
  *   POST /api/emma/send              "Send me these": emails the cards and a saved-search link and/or saves a
  *                                    WhatsApp number on a lead
+ *   POST /api/emma/log               the page's record of the call (transcript, tool calls, cards, opens),
+ *                                    cleaned and saved in emma_conversations (services/emmaConversationLog.js)
+ *   GET  /api/admin/emma/conversations  read-only export of that log, behind the admin login
  *
  * Off unless EMMA_TEST_ENABLED=true. Every route answers the ordinary 404 when
  * the flag is off or the test token is missing or wrong. The provider API key
@@ -21,6 +24,7 @@ const crypto = require('crypto');
 const express = require('express');
 
 const emma = require('../services/emmaConsultantService');
+const conversationLog = require('../services/emmaConversationLog');
 const { renderEmmaTestPage } = require('../services/emmaTestPage');
 const { renderPublicNotFoundPage } = require('../services/publicNotFoundPage');
 const { rateLimitClientKey } = require('../utils/clientIp');
@@ -32,6 +36,7 @@ const BAD_TOKEN_TRIES_PER_IP_PER_HOUR = 30;
 const SEARCHES_PER_IP_PER_HOUR = 120;
 const SENDS_PER_IP_PER_HOUR = 6;
 const DETAILS_PER_IP_PER_HOUR = 120;
+const LOGS_PER_IP_PER_HOUR = 600;
 const ORIGINS = ['agent', 'private', 'found_online'];
 const HOUR_MS = 60 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -112,6 +117,8 @@ function createEmmaRouter({
   sendEmail = (args) => require('../services/emailService').sendSupportEmail(args),
   helloLink = () => require('../services/filmLinkService').helloLink({ env }),
   createLead = (...args) => require('../services/leadService').createLead(...args),
+  convoLog = conversationLog,
+  requireAdmin = (req, res, next) => require('../middleware/auth').requireAdminApiKey(req, res, next),
   logger = require('../config/logger')
 } = {}) {
   const router = express.Router();
@@ -120,6 +127,7 @@ function createEmmaRouter({
   const searches = createHourlyCounter(now);
   const sends = createHourlyCounter(now);
   const details = createHourlyCounter(now);
+  const logs = createHourlyCounter(now);
 
   const flagOn = () => String(env.EMMA_TEST_ENABLED || '').trim().toLowerCase() === 'true';
   const testToken = () => String(env.EMMA_TEST_TOKEN || '').trim();
@@ -195,10 +203,12 @@ function createEmmaRouter({
       res.set('Retry-After', String(wait));
       return res.status(429).json({ ok: false, code: 'rate_limited', retry_after_seconds: wait, error: 'You have used all of your test calls for this hour. Please try again later.' });
     }
+    let creditsUsedBefore = null;
     try {
       const usageResponse = await nuanceFetch('/usage');
       if (usageResponse.ok) {
         const usage = await readJson(usageResponse);
+        creditsUsedBefore = Number.isFinite(Number(usage?.credits?.used)) ? Number(usage.credits.used) : null;
         const limit = Number(usage?.limits?.concurrent_sessions);
         if (Number.isFinite(limit) && Number(usage.active_sessions) >= limit) {
           res.set('Retry-After', '60');
@@ -238,7 +248,15 @@ function createEmmaRouter({
       }
       if (Array.isArray(body.warnings) && body.warnings.length) logger.warn('Emma session token warnings', { warnings: body.warnings.slice(0, 5) });
       sessions.add(key);
-      return res.status(200).json({ ok: true, token: body.token, expires_at: body.expires_at || null, max_session_seconds: emma.EMMA_MAX_SESSION_SECONDS });
+      // Our own random key for the conversation log (no IP, no name is stored with it).
+      const logKey = convoLog.newSessionKey();
+      const lang = String((req.body && req.body.lang) || '').slice(0, 4);
+      try {
+        await convoLog.startConversation(db, { sessionKey: logKey, language: lang, creditsUsedBefore });
+      } catch (error) {
+        logger.warn('Emma conversation log start failed', { message: error && error.message });
+      }
+      return res.status(200).json({ ok: true, token: body.token, expires_at: body.expires_at || null, max_session_seconds: emma.EMMA_MAX_SESSION_SECONDS, log_key: logKey });
     } catch (error) {
       logger.warn('Emma session failed', { message: error && error.name === 'AbortError' ? 'timeout' : (error && error.message) });
       return res.status(502).json(UNAVAILABLE);
@@ -306,6 +324,7 @@ function createEmmaRouter({
         total,
         cards,
         saved_search_url: emma.savedSearchUrl(req.body && req.body.criteria, cards.map((c) => c.id), { base: baseUrl() }),
+        phone_url: emma.phoneSearchPath(req.body && req.body.criteria),
         tool_result: emma.toolResultFromCards(cards, total, { road: plan.road }),
         checked_out: dropped > 0 ? dropped : 0,
         took_ms: now() - started
@@ -336,7 +355,7 @@ function createEmmaRouter({
         ? emma.cardFromStay(listing, { base: baseUrl() })
         : emma.cardFromRow({ ...listing, primary_image_url: listing.primary_image_url || listing.image }, { base: baseUrl() });
       const out = emma.detailFromListing(listing, fresh, { cardNumber, base: baseUrl() });
-      return res.json({ ok: true, ...out });
+      return res.json({ ok: true, ...out, page_url: emma.listingPagePath(fresh) });
     } catch (error) {
       logger.warn('Emma listing failed', { message: error && error.message });
       return res.status(502).json({ ok: false, tool_result: { error: { message: 'The listing did not open. Say so and offer to try again.' } } });
@@ -358,6 +377,7 @@ function createEmmaRouter({
     const phoneOk = phoneDigits.length >= 9 && phoneDigits.length <= 15;
     const ids = (Array.isArray(body.listing_ids) ? body.listing_ids : []).map((id) => clean(id, 64)).filter((id) => UUID.test(id)).slice(0, emma.EMMA_RESULTS);
     const criteria = body.criteria && typeof body.criteria === 'object' ? body.criteria : null;
+    const logKey = conversationLog.SESSION_KEY.test(String(body.log_key || '')) ? String(body.log_key) : '';
     const stayIds = (Array.isArray(body.stay_ids) ? body.stay_ids : []).map((id) => clean(id, 64)).filter((id) => UUID.test(id)).slice(0, emma.EMMA_RESULTS);
     if (!emailOk && !phoneOk) return res.status(400).json({ ok: false, error: 'Please add an email address or a WhatsApp number.' });
     if (!ids.length && !stayIds.length && !criteria) return res.status(400).json({ ok: false, error: 'There are no properties on screen to send yet.' });
@@ -404,8 +424,9 @@ function createEmmaRouter({
       }
     }
 
+    let lead = null;
     try {
-      await createLead(db, {
+      lead = await createLead(db, {
         source: 'emma_ai',
         leadType: 'property_need',
         channel: 'web',
@@ -435,10 +456,63 @@ function createEmmaRouter({
     } catch (error) {
       logger.warn('Emma lead failed', { message: error.message });
     }
+    if (logKey) {
+      try {
+        await convoLog.linkLead(db, logKey, { leadId: lead && lead.id, channel: phoneOk && emailOk ? 'both' : phoneOk ? 'whatsapp' : 'email' });
+      } catch (error) {
+        logger.warn('Emma conversation log lead link failed', { message: error.message });
+      }
+    }
 
     let whatsappHello = '';
     try { whatsappHello = phoneOk ? helloLink() : ''; } catch (_error) { whatsappHello = ''; }
     return res.status(201).json({ ok: true, emailed, email_requested: emailOk, whatsapp_saved: phoneOk, whatsapp_hello: whatsappHello || null, refs, saved_search_url: savedSearch });
+  });
+
+  router.post('/api/emma/log', async (req, res) => {
+    noStore(res);
+    const verdict = guard(req, headerToken(req));
+    if (!verdict.ok) return notFound(req, res);
+    if (logs.count(verdict.key) >= LOGS_PER_IP_PER_HOUR) return res.status(429).json({ ok: false });
+    logs.add(verdict.key);
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const logKey = String(body.log_key || '');
+    if (!conversationLog.SESSION_KEY.test(logKey)) return res.status(400).json({ ok: false, error: 'Unknown conversation.' });
+    const record = conversationLog.cleanRecord(body);
+    let creditsUsedAfter = null;
+    if (record.ended) {
+      try {
+        const usageResponse = await nuanceFetch('/usage');
+        if (usageResponse.ok) {
+          const usage = await readJson(usageResponse);
+          if (Number.isFinite(Number(usage?.credits?.used))) creditsUsedAfter = Number(usage.credits.used);
+        }
+      } catch (_error) { creditsUsedAfter = null; }
+    }
+    try {
+      const saved = await convoLog.saveConversation(db, logKey, record, { creditsUsedAfter });
+      return res.status(saved ? 200 : 404).json({ ok: saved });
+    } catch (error) {
+      logger.warn('Emma conversation log save failed', { message: error && error.message });
+      return res.status(500).json({ ok: false });
+    }
+  });
+
+  // Read-only export for the weekly prompt review (admin login, same as the King admin).
+  //   ?days=7 (1-90)  &format=json|jsonl
+  router.get('/api/admin/emma/conversations', requireAdmin, async (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+    try {
+      const rows = await convoLog.listConversations(db, { days: req.query.days, limit: req.query.limit });
+      if (String(req.query.format || '') === 'jsonl') {
+        res.set('Content-Disposition', `attachment; filename="emma-conversations-${new Date(now()).toISOString().slice(0, 10)}.jsonl"`);
+        return res.type('application/x-ndjson').send(rows.map((row) => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : ''));
+      }
+      return res.json({ ok: true, count: rows.length, conversations: rows });
+    } catch (error) {
+      logger.warn('Emma conversation export failed', { message: error && error.message });
+      return res.status(500).json({ ok: false, error: 'Could not read the conversation log.' });
+    }
   });
 
   return router;
