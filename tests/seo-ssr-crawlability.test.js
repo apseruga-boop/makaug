@@ -166,6 +166,9 @@ async function run() {
   assert(detail.html.includes(listing.description), 'the raw detail HTML must include the listing description');
   assert(detail.html.includes('Property description'), 'the raw detail HTML must label the property copy');
   assert(detail.html.includes('/to-rent/ntinda-kampala'), 'the detail page must link back to its crawlable area page');
+  assert(detail.html.includes('data-ssr-hub-links="1"'), 'the detail page must include the in-content hub links');
+  assert(detail.html.includes('data-ssr-hub-link="sale"'), 'the detail page must include a /for-sale hub link');
+  assert(detail.html.includes('Houses for Sale in Uganda'), 'the detail page links /for-sale with the money-term anchor');
   assert(detail.html.includes('data-ssr-footer-area-links="1"'), 'detail pages must retain crawlable popular-area footer links');
   assert.deepEqual(structuredTypes(detail.structuredData), ['BreadcrumbList', 'Product', 'RealEstateListing']);
   const product = detail.structuredData['@graph'][1];
@@ -184,7 +187,7 @@ async function run() {
   assert(homepage.html.includes('data-ssr-area-links'), 'the homepage must expose crawlable popular-area links');
   assert(!homepage.html.includes('/for-sale/kampala-kampala'), 'the homepage and its footer must not emit a bare district route');
   assert.deepEqual(structuredTypes(homepage.structuredData), ['Organization', 'RealEstateAgent', 'WebSite']);
-  assert.equal(homepage.structuredData['@graph'][1].potentialAction['@type'], 'SearchAction');
+  assert.equal(homepage.structuredData['@graph'][1].potentialAction, undefined);
   assert(homepage.html.includes('style="min-height:24rem"'), 'the homepage grid must reserve first-paint space to reduce layout shift');
 
   assert.equal(SEO_FACET_MIN_LISTINGS, 3, 'facet pages must default to a minimum of three live listings');

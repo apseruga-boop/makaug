@@ -34,6 +34,7 @@ const TENANTS = Object.freeze({
         "https://www.tiktok.com/@makaug.com",
         "https://www.linkedin.com/company/makaug-com",
         "https://www.youtube.com/@makaugproperty",
+        "https://www.facebook.com/61592577775941/",
         "https://maps.app.goo.gl/UU4x3shUvyU4jnaV8"
       ]),
       contactPoint: Object.freeze({
