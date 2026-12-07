@@ -2573,17 +2573,35 @@ function harvestCaptureExtraFields(item = {}) {
   return capture ? { ...capture } : {};
 }
 
-// The stored harvest frame joins the listing images; it becomes the cover only
-// when the listing has no image of its own.
+// The stored harvest frame joins the listing images. It is the cover unless
+// the listing already has a real picture of its own. The generated grey
+// "source evidence" card is not a picture of the property, so a real frame
+// always goes in front of it and the card moves to the back (found on 7 Dec
+// 2026: 103 TikTok listings had the real frame saved but the grey card first).
+function isEvidenceCardImage(image) {
+  return Boolean(image) && String(image.slot_key || '') === 'source_evidence_card';
+}
+
 function harvestCoverImageRow(url, images = []) {
-  const hasPrimary = images.some((image) => image.is_primary);
+  const hasRealPrimary = images.some((image) => image.is_primary && !isEvidenceCardImage(image));
   return {
     url,
-    is_primary: !hasPrimary,
-    sort_order: hasPrimary ? images.length : 0,
+    is_primary: !hasRealPrimary,
+    sort_order: hasRealPrimary ? images.length : 0,
     slot_key: 'harvest_cover_frame',
     room_label: 'Video cover frame',
   };
+}
+
+function imagesWithHarvestCover(images = [], coverUrl = '') {
+  const list = Array.isArray(images) ? images : [];
+  const url = String(coverUrl || '').trim();
+  if (!url || list.some((image) => image.url === url)) return list;
+  const row = harvestCoverImageRow(url, list);
+  if (!row.is_primary) return [...list, row];
+  const rest = list.filter((image) => !isEvidenceCardImage(image)).map((image) => ({ ...image, is_primary: false }));
+  const evidence = list.filter(isEvidenceCardImage).map((image) => ({ ...image, is_primary: false }));
+  return [row, ...rest, ...evidence].map((image, index) => ({ ...image, sort_order: index }));
 }
 
 async function insertListing(client, listing, agentId) {
@@ -2655,9 +2673,7 @@ async function insertListing(client, listing, agentId) {
   }
 
   const harvestCapture = harvestCaptureExtraFields(sourceItem);
-  if (harvestCapture.harvest_cover_frame_url && !imagesToStore.some((image) => image.url === harvestCapture.harvest_cover_frame_url)) {
-    imagesToStore = [...imagesToStore, harvestCoverImageRow(harvestCapture.harvest_cover_frame_url, imagesToStore)];
-  }
+  imagesToStore = imagesWithHarvestCover(imagesToStore, harvestCapture.harvest_cover_frame_url);
 
   for (const image of imagesToStore) {
     await client.query(
@@ -4953,6 +4969,8 @@ function summarizeSocialSearchListings() {
 }
 
 module.exports = {
+  imagesWithHarvestCover,
+  listingImageRowsFor,
   inferSourcePropertyType,
   inferSourceTitleType,
   applyHarvestPhoneToItem,

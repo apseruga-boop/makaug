@@ -2403,7 +2403,7 @@ async function dashboardPayload(req) {
               img.url AS primary_image_url
        FROM properties p
        LEFT JOIN LATERAL (
-         SELECT url FROM property_images i WHERE i.property_id = p.id ORDER BY i.is_primary DESC, i.sort_order ASC, i.created_at ASC LIMIT 1
+         SELECT url FROM property_images i WHERE i.property_id = p.id AND COALESCE(i.slot_key, '') <> 'source_evidence_card' ORDER BY i.is_primary DESC, i.sort_order ASC, i.created_at ASC LIMIT 1
        ) img ON true
        WHERE ${actionablePendingReviewWhere('p')}
          AND NOT ${brokerReviewWhere('p')}
@@ -2423,7 +2423,7 @@ async function dashboardPayload(req) {
               img.url AS primary_image_url
        FROM properties p
        LEFT JOIN LATERAL (
-         SELECT url FROM property_images i WHERE i.property_id = p.id ORDER BY i.is_primary DESC, i.sort_order ASC, i.created_at ASC LIMIT 1
+         SELECT url FROM property_images i WHERE i.property_id = p.id AND COALESCE(i.slot_key, '') <> 'source_evidence_card' ORDER BY i.is_primary DESC, i.sort_order ASC, i.created_at ASC LIMIT 1
        ) img ON true
        WHERE ${actionablePendingReviewWhere('p')}
          AND ${brokerReviewWhere('p')}
@@ -4832,6 +4832,7 @@ router.get('/properties/review-queue', async (req, res, next) => {
            SELECT i.url
            FROM property_images i
            WHERE i.property_id = p.id
+             AND COALESCE(i.slot_key, '') <> 'source_evidence_card'
            ORDER BY i.is_primary DESC, i.sort_order ASC, i.created_at ASC
            LIMIT 1
          ) img ON true`

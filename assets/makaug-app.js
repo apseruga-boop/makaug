@@ -15897,7 +15897,13 @@ function staffReviewQueueCardHtml(item = {}, options = {}) {
     ? item.extra_fields.media_quality_blockers
     : [];
   const imageCount = Number(item.image_count || item.extra_fields?.public_image_count || 0) || 0;
-  const primaryImageUrl = String(item.primary_image_url || item.extra_fields?.primary_image_url || "").trim();
+  // A generated data: card (the grey "source evidence" card) is not a photo of
+  // the property. The queue shows a neutral tile instead (7 Dec 2026).
+  const rawPrimaryImageUrl = String(item.primary_image_url || item.extra_fields?.primary_image_url || "").trim();
+  const primaryImageUrl = /^data:/i.test(rawPrimaryImageUrl) ? "" : rawPrimaryImageUrl;
+  const neutralCoverTile = !primaryImageUrl && sourceUrl
+    ? `<div class="mt-2 flex h-16 w-20 items-center justify-center rounded-xl border border-gray-200 bg-gray-100 text-gray-400" data-staff-neutral-cover="1" aria-hidden="true"><i class="fas fa-image text-xl"></i></div>`
+    : "";
   const videoRecoveryRequired = item.extra_fields?.video_recovery_required === true;
   const mediaQualityWarningText = videoRecoveryRequired
     ? "the playable original WhatsApp video is still being recovered. Screenshots and poster captures are evidence only; do not approve this listing until the MP4 and clean key images are attached."
@@ -15925,6 +15931,7 @@ function staffReviewQueueCardHtml(item = {}, options = {}) {
           <div class="text-xs text-gray-500 mt-1">Submitted by ${adminEscape(submitter)}${maskedPhone ? ` • ${adminEscape(maskedPhone)}` : ""}${submittedAt ? ` • ${adminEscape(submittedAt)}` : ""}</div>
           <div class="text-xs text-gray-500 mt-1">Source: ${adminEscape(plainCodeWords("source", item.source_platform || item.source || item.listed_via, "Website"))}${sourceUrl ? ` • <a href="${adminAttr(sourceUrl)}" target="_blank" rel="noopener noreferrer" class="font-black text-blue-700 underline underline-offset-2">open evidence</a>` : ""}</div>
           ${primaryImageUrl ? `<div class="mt-2 flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-2"><img src="${adminAttr(primaryImageUrl)}" alt="Primary property photo" class="h-16 w-20 rounded-lg border border-emerald-100 object-cover"><div class="text-xs font-black text-emerald-900">${staffNumber(imageCount)} clear property photo${imageCount === 1 ? "" : "s"} attached</div></div>` : ""}
+          ${neutralCoverTile}
           ${queueNote}
           ${mediaQualityWarning}
           ${staffPossibleDuplicateOfHtml(item.extra_fields?.possible_duplicate_of) || (duplicateCount ? `<div class="mt-2 rounded-xl bg-red-50 border border-red-100 p-2 text-xs text-red-800" data-staff-duplicate-warning><strong>${staffNumber(duplicateCount)} possible duplicate${duplicateCount === 1 ? "" : "s"}.</strong> Compare before publishing.</div>` : "")}
