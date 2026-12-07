@@ -1129,6 +1129,7 @@ function renderPropertySeoHtml(html, listing, options = {}) {
   const content = `<article class="grid lg:grid-cols-3 gap-6" data-ssr-property-detail="${escapeHtml(listing.id)}" data-detail-layout>
     <div class="lg:col-span-2" data-detail-main>
       ${renderBreadcrumbs(items)}
+      ${renderHubSearchLinks()}
       <div class="overflow-hidden rounded-2xl border border-gray-200 bg-white" data-detail-card>
         ${photoUrl ? `<button type="button" class="block w-full property-gallery-hero relative overflow-hidden group" data-detail-hero onclick="if(typeof openDetailGalleryLightbox==='function')openDetailGalleryLightbox(detailGalleryPhotoIndex)">
           <img id="detail-gallery-hero-img" data-ssr-detail-hero="${escapeHtml(listing.id)}" src="${escapeHtml(image)}" alt="${escapeHtml(heading)}" class="w-full h-full object-cover group-hover:scale-[1.01] transition-transform" width="1200" height="675" loading="eager" decoding="async" fetchpriority="high">
@@ -1248,15 +1249,13 @@ function homepageBrandGraph(baseUrl) {
     url: home,
     areaServed: { '@type': 'Country', name: ACTIVE_COUNTRY_NAME }
   };
+  // SearchAction is omitted: no public query URL currently filters results
+  // in the server-rendered HTML (hero search is client-side; /for-sale?area=
+  // and /for-sale?q= still render the national sale page).
   const website = {
     '@type': 'WebSite',
     name: ACTIVE_BRAND,
-    url: home,
-    potentialAction: {
-      '@type': 'SearchAction',
-      target: `${absoluteUrl('/for-sale', baseUrl)}?area={search_term_string}`,
-      'query-input': 'required name=search_term_string'
-    }
+    url: home
   };
   if (!config) return [organization, website];
   const organizationId = `${home}#organization`;

@@ -164,7 +164,8 @@ function applySouthAfricaHtml(html) {
     .replace(/\bdistricts\b/g, 'provinces')
     .replace(/\bdistrict\b/g, 'province')
     .replace(/📧 Email: info@seshaikhaya\.com/g, `📧 Email: ${tenant.email}`)
-    .replace(/makaug\.com/g, 'seshaikhaya.com');
+    .replace(/makaug\.com/g, 'seshaikhaya.com')
+    .replace(/\bmakaug\b/g, 'seshaikhaya');
 
   for (const id of ['nav-valuation', 'mnav-valuation', 'nav-marketplace', 'mnav-marketplace']) {
     output = removeAnchorById(output, id);

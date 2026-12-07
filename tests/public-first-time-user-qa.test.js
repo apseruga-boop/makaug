@@ -217,7 +217,7 @@ assert(
 assert(
   !appJs.includes("Rukiga translation is not fully available yet")
     && appJs.includes('rn: {')
-    && appJs.includes('heroTitleHtml: "Shaka <span class=\\"text-green-300\\">maka</span> yawe enungi"')
+    && appJs.includes('heroTitleHtml: "makaug: Shaka <span class=\\"text-green-300\\">maka</span> yawe enungi"')
     && appJs.includes('heroSearch: "Shaka"'),
   "Rukiga should use its translated homepage/search copy instead of a forced English fallback"
 );

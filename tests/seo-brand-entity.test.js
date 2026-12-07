@@ -21,6 +21,7 @@ const SAME_AS = [
   'https://www.tiktok.com/@makaug.com',
   'https://www.linkedin.com/company/makaug-com',
   'https://www.youtube.com/@makaugproperty',
+  'https://www.facebook.com/61592577775941/',
   'https://maps.app.goo.gl/UU4x3shUvyU4jnaV8'
 ];
 
@@ -53,13 +54,13 @@ test('Organization has the brand entity: name, alternate names, logo, sameAs, co
   });
 });
 
-test('WebSite points at the Organization and keeps the search action', () => {
+test('WebSite points at the Organization', () => {
   const site = homepageGraph().find((node) => node['@type'] === 'WebSite');
   assert.strictEqual(site['@id'], 'https://makaug.com/#website');
   assert.strictEqual(site.name, 'makaug.com');
   assert.deepStrictEqual(site.alternateName, ['MakaUG', 'makaug']);
   assert.deepStrictEqual(site.publisher, { '@id': 'https://makaug.com/#organization' });
-  assert.match(site.potentialAction.target, /\/for-sale\?area=\{search_term_string\}/);
+  assert.strictEqual(site.potentialAction, undefined);
 });
 
 test('public route schemas retain their nodes and one canonical MakaUG organization', () => {

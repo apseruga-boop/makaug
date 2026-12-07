@@ -73,7 +73,7 @@ const PUBLIC_ROUTES = [
 ];
 
 const PUBLIC_ROUTE_MARKERS = {
-  '/': ['Find your next home, land, rental, or student room'],
+  '/': ['makaug: find your next home, land, rental, or student room'],
   '/for-sale': ['For Sale', 'No homes for sale', 'Save Search'],
   '/to-rent': ['To Rent', 'No rentals', 'Save Search'],
   '/student-accommodation': ['Student accommodation', 'Campus', 'No student rooms'],
@@ -256,7 +256,7 @@ function run() {
   assert(homeText.includes('Sign In'), 'anonymous homepage should show Sign In');
   assert(!homeText.includes('Dashboard'), 'anonymous homepage should not show Dashboard before auth');
   assert(!homeText.includes('Sign Out'), 'anonymous homepage should not show Sign Out before auth');
-  assert(homeText.includes('Find your next home, land, rental, or student room'), 'homepage hero copy should be the go-live wording');
+  assert(homeText.includes('makaug: find your next home, land, rental, or student room'), 'homepage hero copy should be the go-live wording');
   assert(!homeText.includes('Discover your perfect maka'), 'old incomplete homepage hero copy should be gone');
   assert(/id="top-signout-link"[^>]*><\/a>/.test(sourceHtml), 'public header sign-out link should start empty until auth is present');
   assert(/id="top-dashboard-link"[^>]*><\/a>/.test(sourceHtml), 'public header dashboard link should start empty until auth is present');

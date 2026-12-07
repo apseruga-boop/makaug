@@ -1550,7 +1550,7 @@ const I18N_UI = {
     navAI: "Discover AI Chatbot",
     navFraud: "Fraud",
     heroBadge: "Every property in Uganda, in one place",
-    heroTitleHtml: "Find your next home, land, rental, or student room",
+    heroTitleHtml: "makaug: find your next home, land, rental, or student room",
     heroSubtitle: "makaug uses AI-powered search algorithms to scan public online property sources across Uganda, organising property opportunities in one place.",
     heroSubtitlePrefix: "makaug uses AI-powered search algorithms to scan public online property sources across Uganda, organising",
     heroSubtitleCountLabelSingular: "property opportunity",
@@ -1724,7 +1724,7 @@ const I18N_UI = {
     navAI: "Noonya AI Chatbot",
     navFraud: "Fraud",
     heroBadge: "Buli kintu mu Uganda, mu kifo kimu", // REVIEW: Luganda, confirm with a native speaker
-    heroTitleHtml: "Noonya <span class=\"text-green-300\">maka</span> yo ennungi",
+    heroTitleHtml: "makaug: Noonya <span class=\"text-green-300\">maka</span> yo ennungi",
     heroSubtitle: "Enkola y'okunoonya ebintu mu Uganda: amaka, ez'okupangisa, ettaka, ebisenge by'abayizi, n'ebizuuliddwa ku social media.",
     heroRent: "Pangisa",
     heroBuy: "Gula",
@@ -1859,7 +1859,7 @@ const I18N_UI = {
     navAI: "Gundua AI Chatbot",
     navFraud: "Fraud",
     heroBadge: "Kila mali nchini Uganda, mahali pamoja", // REVIEW: Swahili, confirm with a native speaker
-    heroTitleHtml: "Pata <span class=\"text-green-300\">maka</span> yako bora",
+    heroTitleHtml: "makaug: Pata <span class=\"text-green-300\">maka</span> yako bora",
     heroSubtitle: "Search engine ya mali Uganda: nyumba, za kupanga, ardhi, vyumba vya wanafunzi, na listings kutoka mitandao ya kijamii.",
     heroRent: "Kupanga",
     heroBuy: "Nunua",
@@ -1988,7 +1988,7 @@ const I18N_UI = {
     pageAI: "Yenyo gang i WhatsApp",
     signIn: "Dony",
     heroBadge: "Property ducu i Uganda, i kabedo acel", // REVIEW: Acholi, confirm with a native speaker
-    heroTitleHtml: "Nong <span class=\"text-green-300\">maka</span> ma ber",
+    heroTitleHtml: "makaug: Nong <span class=\"text-green-300\">maka</span> ma ber",
     heroSubtitle: "Property search engine for Uganda: homes, rent, land, student rooms, and social-source listings.",
     heroSearch: "Yeny",
     langBanner: "Tii ki makaug i lok 9 me Uganda",
@@ -2022,7 +2022,7 @@ const I18N_UI = {
     pageAI: "Noonya property omu WhatsApp",
     signIn: "Ingira",
     heroBadge: "Buri property omuri Uganda, omu mwanya gumwe", // REVIEW: Runyankole, confirm with a native speaker
-    heroTitleHtml: "Noonya <span class=\"text-green-300\">maka</span> yo enungi",
+    heroTitleHtml: "makaug: Noonya <span class=\"text-green-300\">maka</span> yo enungi",
     heroSubtitle: "Property search engine for Uganda: homes, rent, land, student rooms, and social-source listings.",
     heroSearch: "Shanga",
     langBanner: "Kozesa makaug omu ndimi 9",
@@ -2056,7 +2056,7 @@ const I18N_UI = {
     pageAI: "Shaka property kuri WhatsApp",
     signIn: "Injira",
     heroBadge: "Buri property omuri Uganda, omu mwanya gumwe", // REVIEW: Rukiga, confirm with a native speaker
-    heroTitleHtml: "Shaka <span class=\"text-green-300\">maka</span> yawe enungi",
+    heroTitleHtml: "makaug: Shaka <span class=\"text-green-300\">maka</span> yawe enungi",
     heroSubtitle: "Property search engine for Uganda: homes, rent, land, student rooms, and social-source listings.",
     heroSearch: "Shaka",
     langBanner: "Koresa makaug omu ndimi 9",
@@ -2090,7 +2090,7 @@ const I18N_UI = {
     pageAI: "Noonia property ku WhatsApp",
     signIn: "Yingira",
     heroBadge: "Buli property mu Uganda, mu kifo kimu", // REVIEW: Lusoga, confirm with a native speaker
-    heroTitleHtml: "Noonia <span class=\"text-green-300\">amaka</span> go amalungi",
+    heroTitleHtml: "makaug: Noonia <span class=\"text-green-300\">amaka</span> go amalungi",
     heroSubtitle: "Property search engine for Uganda: homes, rent, land, student rooms, and social-source listings.",
     heroSearch: "Noonia",
     langBanner: "Kozesa makaug mu nnimi 9",
@@ -2615,7 +2615,7 @@ I18N_UI.am = Object.assign({}, I18N_UI.en, {
   navAI: "AI Chatbot ያግኙ",
   navFraud: "ማጭበርበር",
   heroBadge: "በኡጋንዳ ያለ እያንዳንዱ ንብረት፣ በአንድ ቦታ", // REVIEW: Amharic, confirm with a native speaker
-  heroTitleHtml: "ቀጣዩን ቤት፣ መሬት፣ ኪራይ ወይም የተማሪ ክፍል ያግኙ",
+  heroTitleHtml: "makaug: ቀጣዩን ቤት፣ መሬት፣ ኪራይ ወይም የተማሪ ክፍል ያግኙ",
   heroSubtitle: "makaug በAI የተጎለበተ የፍለጋ ቴክኖሎጂን በመጠቀም በኡጋንዳ ያሉ የህዝብ የኦንላይን ንብረት ምንጮችን ይፈትሻል፣ የንብረት እድሎችንም በአንድ ቦታ ያደራጃል።",
   heroSubtitlePrefix: "makaug በAI የተጎለበተ የፍለጋ ቴክኖሎጂን በመጠቀም በኡጋንዳ ያሉ የህዝብ የኦንላይን ንብረት ምንጮችን ይፈትሻል፣ ያደራጃል",
   heroSubtitleCountLabelSingular: "የንብረት እድል",
@@ -2748,7 +2748,7 @@ I18N_UI.ar = Object.assign({}, I18N_UI.en, {
   navAI: "اكتشف روبوت AI",
   navFraud: "الاحتيال",
   heroBadge: "كل عقار في أوغندا، في مكان واحد", // REVIEW: Arabic, confirm with a native speaker
-  heroTitleHtml: "اعثر على بيتك أو أرضك أو إيجارك التالي",
+  heroTitleHtml: "makaug: اعثر على بيتك أو أرضك أو إيجارك التالي",
   heroSubtitle: "يستخدم makaug بحثاً مدعوماً بالذكاء الاصطناعي لفحص مصادر العقارات العامة على الإنترنت في أوغندا وتنظيم الفرص في مكان واحد.",
   heroSubtitlePrefix: "يستخدم makaug بحثاً مدعوماً بالذكاء الاصطناعي لفحص مصادر العقارات العامة على الإنترنت في أوغندا وتنظيم",
   heroSubtitleCountLabelSingular: "فرصة عقارية",
@@ -9619,6 +9619,22 @@ function renderHeroPropertyOpportunityCounter() {
   }
 }
 
+function publicHeroBrandName() {
+  const fromConfig = String(window.__COUNTRY_CONFIG__ && window.__COUNTRY_CONFIG__.brandName || "").trim();
+  if (fromConfig) return fromConfig.toLowerCase();
+  const code = String((window.__COUNTRY_CONFIG__ && window.__COUNTRY_CONFIG__.countryCode) || (document.body && document.body.getAttribute("data-country-code")) || "UG").trim().toUpperCase();
+  if (code === "ZA") return "seshaikhaya";
+  if (code === "KE") return "nyumbake";
+  return "makaug";
+}
+
+function brandedHeroTitleHtml(html) {
+  const brand = publicHeroBrandName();
+  const text = String(html || "");
+  if (brand === "makaug") return text;
+  return text.replace(/^makaug:/i, brand + ":");
+}
+
 function applyLanguageUI() {
   const pathname = normalizeRoutePath(window.location.pathname || "/");
   const hasCanonicalAreaSeoTitle = /^\/(?:for-sale|to-rent|land|commercial|student-accommodation)(?:\/[a-z0-9-]+)+$/i.test(pathname)
@@ -9704,7 +9720,7 @@ function applyLanguageUI() {
   const heroBadgeHtml = `<i class="fas fa-check-circle text-green-300"></i> ${tr("heroBadge")}`;
   if (heroBadge && heroBadge.innerHTML !== heroBadgeHtml) heroBadge.innerHTML = heroBadgeHtml;
   const heroTitle = document.getElementById("hero-title");
-  const heroTitleHtml = tr("heroTitleHtml");
+  const heroTitleHtml = brandedHeroTitleHtml(tr("heroTitleHtml"));
   if (heroTitle && heroTitle.innerHTML !== heroTitleHtml) heroTitle.innerHTML = heroTitleHtml;
   renderHeroPropertyOpportunityCounter();
   setTextById("hero-tab-rent", tr("heroRent"));

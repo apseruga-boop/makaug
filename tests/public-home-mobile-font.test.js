@@ -56,7 +56,7 @@ test('actual Uganda public homepage renderer limits only the Latin preload hint 
     assert.ok(output.indexOf('<meta charset="UTF-8">') < output.indexOf(link));
     assert.ok(output.indexOf('data-public-font-faces') < output.indexOf(link));
     assert.ok(output.indexOf('data-public-font-faces') < output.indexOf('<body'));
-    assert.ok(output.includes('Find your next home, land, rental, or student room'));
+    assert.ok(output.includes('makaug: find your next home, land, rental, or student room'));
     for (const forbidden of PUBLIC_FORBIDDEN_STRINGS) assert.ok(!output.includes(forbidden), `${route}: ${forbidden}`);
   }
 });
