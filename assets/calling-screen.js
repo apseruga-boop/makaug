@@ -302,7 +302,7 @@
     '@media (max-width:1100px){#mkc-overlay.mkc-noscript .mkc-grid{grid-template-columns:minmax(0,1fr)}}',
     '@media (max-width:720px){#mkc-overlay.mkc-focus .mkc-grid{grid-template-columns:1fr}.mkc-wrapgrid,.mkc-wrapchecks{grid-template-columns:1fr}.mkc-comm small{display:none}.mkc-replies{grid-template-columns:1fr}}',
     '.mkc-splitsum{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.mkc-splitrows{display:flex;flex-direction:column;gap:6px}.mkc-splitrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.mkc-splitrow input[type=time]{width:110px}.mkc-splitrow select{min-width:170px}',
-    '.mkc-posted{font-size:14px;margin-top:4px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;border-radius:8px;padding:6px 8px;line-height:1.35}.mkc-wabtn{background:#16a34a!important;color:#fff!important;border-color:#16a34a!important;font-weight:800}.mkc-hitchip{background:#10b981;color:#fff;border-radius:99px;padding:4px 10px;font-weight:800;font-size:12px;white-space:nowrap}.mkc-intlchip{background:#334155;color:#e2e8f0;border-radius:99px;padding:4px 10px;font-size:11px;white-space:nowrap}.mkc-mode.dry i{background:#94a3b8!important}.mkc-fellback{background:#fef3c7;border:1px solid #fde68a;color:#78350f;border-radius:10px;padding:6px 10px;margin:0 0 6px;font-size:13px}.mkc-sugg{background:#eef2ff;color:#3730a3;border-radius:99px;padding:2px 4px 2px 10px;font-size:12px;margin-left:8px}.mkc-ev2 h5{margin:0 0 6px;font-size:13px}.mkc-evgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:10px;margin-top:10px}.mkc-evcard{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px}.mkc-evsec{margin:6px 0;font-size:13px}.mkc-chart{width:100%;height:auto;display:block}.mkc-oncall{pointer-events:none}.mkc-hit{cursor:pointer}.mkc-evbarsbox{position:relative}.mkc-evtip{position:absolute;left:0;top:0;z-index:5;pointer-events:none;transition:none;will-change:transform;background:#0f172a;color:#fff;font-size:12px;font-weight:700;line-height:1.3;padding:6px 8px;border-radius:8px;max-width:300px;white-space:normal;box-shadow:0 4px 14px rgba(0,0,0,.25)}.mkc-evtip[hidden]{display:none}.mkc-evbarswrap{overflow-x:auto;-webkit-overflow-scrolling:touch}@media(max-width:640px){.mkc-evbars{min-width:560px}}.mkc-evkpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.mkc-evkpi{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px}.mkc-evkpi .v{font-size:20px;font-weight:900}.mkc-evkpi .l{font-size:12px;color:#64748b}.mkc-evkpi .s{margin-top:2px}@media(max-width:640px){.mkc-evkpis{grid-template-columns:repeat(2,minmax(0,1fr))}}.mkc-trend{font-size:12px;font-weight:800;margin-left:4px}.mkc-trend.up{color:#16a34a}.mkc-trend.down{color:#dc2626}.mkc-trend.flat{color:#64748b}.mkc-legs{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;font-size:11px;color:#475569}.mkc-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}.mkc-evtl{list-style:none;margin:0;padding:0;font-size:13px;max-height:320px;overflow:auto}.mkc-evtl li{padding:4px 0;border-bottom:1px solid #f1f5f9}.mkc-evtl li.warn,.mkc-evtl li.bad{color:#b45309}.mkc-evtl li.bad{color:#b91c1c}.mkc-evtl ul{margin:4px 0 0 16px;padding:0;list-style:disc}.mkc-audit{list-style:none;margin:0;padding:0;font-size:13px}.mkc-audit li{padding:3px 0}.mkc-flag{background:#fee2e2;color:#991b1b;border-radius:6px;padding:1px 6px;font-size:12px;font-weight:700}.mkc-table tr.bad td{background:#fff1f2}.mkc-callhelp{margin-top:10px;text-align:left;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:8px 12px;font-size:13px;color:#1e3a8a;line-height:1.4}.mkc-callhelp summary{cursor:pointer;font-weight:800}.mkc-callhelp ol{margin:4px 0 6px 22px;padding:0;list-style:decimal}.mkc-callhelp li{display:list-item}.mkc-callhelp li{margin:2px 0}.mkc-callhelp p{margin:6px 0 0}.mkc-meetcard{background:#f0fdf4;border:2px solid #16a34a;border-radius:16px;padding:16px;color:#14532d}',
+    '.mkc-posted{font-size:14px;margin-top:4px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;border-radius:8px;padding:6px 8px;line-height:1.35}.mkc-wabtn{background:#16a34a!important;color:#fff!important;border-color:#16a34a!important;font-weight:800}.mkc-hitchip{background:#10b981;color:#fff;border-radius:99px;padding:4px 10px;font-weight:800;font-size:12px;white-space:nowrap}.mkc-intlchip{background:#334155;color:#e2e8f0;border-radius:99px;padding:4px 10px;font-size:11px;white-space:nowrap}.mkc-mode.dry i{background:#94a3b8!important}.mkc-fellback{background:#fef3c7;border:1px solid #fde68a;color:#78350f;border-radius:10px;padding:6px 10px;margin:0 0 6px;font-size:13px}.mkc-sugg{background:#eef2ff;color:#3730a3;border-radius:99px;padding:2px 4px 2px 10px;font-size:12px;margin-left:8px}.mkc-ev2 h5{margin:0 0 6px;font-size:13px}.mkc-evgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:10px;margin-top:10px}.mkc-evcard{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px}.mkc-evsec{margin:6px 0;font-size:13px}.mkc-chart{width:100%;height:auto;display:block}.mkc-oncall{pointer-events:none}.mkc-hit{cursor:pointer}.mkc-evbarsbox{position:relative}.mkc-evtip{position:absolute;left:0;top:0;z-index:5;pointer-events:none;transition:none;will-change:transform;background:#0f172a;color:#fff;font-size:12px;font-weight:700;line-height:1.3;padding:6px 8px;border-radius:8px;max-width:300px;white-space:normal;box-shadow:0 4px 14px rgba(0,0,0,.25)}.mkc-evtip[hidden]{display:none}.mkc-evcard[data-mkc-chartcard]{cursor:pointer}.mkc-evcard[data-mkc-chartcard] h5 .mkc-chart-hint{font-weight:600;font-size:11px;color:#64748b;margin-left:6px}.mkc-chartpop{position:fixed;inset:0;z-index:120;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px}.mkc-chartpop>div{background:#fff;border-radius:16px;max-width:920px;width:min(920px,100%);max-height:92vh;overflow:auto;padding:16px 16px 20px;position:relative;box-shadow:0 20px 50px rgba(15,23,42,.35)}.mkc-chartpop .mkc-chart{min-height:240px}.mkc-chartpop-x{position:absolute;top:10px;right:10px}.mkc-charttip{position:absolute;z-index:6;pointer-events:none;background:#0f172a;color:#fff;font-size:12px;font-weight:700;line-height:1.35;padding:7px 9px;border-radius:8px;max-width:280px;white-space:pre-line;box-shadow:0 4px 14px rgba(0,0,0,.25)}.mkc-charttip[hidden]{display:none}@media(max-width:640px){.mkc-chartpop{padding:8px;align-items:flex-end}.mkc-chartpop>div{border-radius:16px 16px 0 0;max-height:88vh;padding-bottom:24px}}.mkc-evbarswrap{overflow-x:auto;-webkit-overflow-scrolling:touch}@media(max-width:640px){.mkc-evbars{min-width:560px}}.mkc-evkpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.mkc-evkpi{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px}.mkc-evkpi .v{font-size:20px;font-weight:900}.mkc-evkpi .l{font-size:12px;color:#64748b}.mkc-evkpi .s{margin-top:2px}@media(max-width:640px){.mkc-evkpis{grid-template-columns:repeat(2,minmax(0,1fr))}}.mkc-trend{font-size:12px;font-weight:800;margin-left:4px}.mkc-trend.up{color:#16a34a}.mkc-trend.down{color:#dc2626}.mkc-trend.flat{color:#64748b}.mkc-legs{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;font-size:11px;color:#475569}.mkc-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}.mkc-evtl{list-style:none;margin:0;padding:0;font-size:13px;max-height:320px;overflow:auto}.mkc-evtl li{padding:4px 0;border-bottom:1px solid #f1f5f9}.mkc-evtl li.warn,.mkc-evtl li.bad{color:#b45309}.mkc-evtl li.bad{color:#b91c1c}.mkc-evtl ul{margin:4px 0 0 16px;padding:0;list-style:disc}.mkc-audit{list-style:none;margin:0;padding:0;font-size:13px}.mkc-audit li{padding:3px 0}.mkc-flag{background:#fee2e2;color:#991b1b;border-radius:6px;padding:1px 6px;font-size:12px;font-weight:700}.mkc-table tr.bad td{background:#fff1f2}.mkc-callhelp{margin-top:10px;text-align:left;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:8px 12px;font-size:13px;color:#1e3a8a;line-height:1.4}.mkc-callhelp summary{cursor:pointer;font-weight:800}.mkc-callhelp ol{margin:4px 0 6px 22px;padding:0;list-style:decimal}.mkc-callhelp li{display:list-item}.mkc-callhelp li{margin:2px 0}.mkc-callhelp p{margin:6px 0 0}.mkc-meetcard{background:#f0fdf4;border:2px solid #16a34a;border-radius:16px;padding:16px;color:#14532d}',
     '.mkc-meetcard h3{margin:0;font-size:19px;font-weight:900;color:#14532d}',
     '.mkc-meetcard .mm-sub{margin:4px 0 14px;color:#166534;font-size:14px;line-height:1.4}',
     '.mkc-meetcard .mm-form{display:grid;grid-template-columns:minmax(150px,190px) minmax(220px,1fr) minmax(170px,240px) auto;gap:12px;align-items:end}',
@@ -3448,29 +3448,118 @@
     if (unit === 'month') return M[d.getUTCMonth()];
     return d.getUTCDate() + ' ' + M[d.getUTCMonth()];
   }
-  function barChart(series, unit, key, color, fmt) {
-    var W = 560, H = 150, P = 22, n = series.length || 1; var max = Math.max.apply(null, series.map(function (r) { return r[key] || 0; }).concat([1]));
+  var CHART_TXT = {
+    en: { hint: 'Click to enlarge', close: 'Close', calls: 'Calls', talk: 'Talk time', outcomes: 'Outcomes', closes: 'Closes', someone: 'Someone', noCloses: 'No payments in this period', paid: 'paid' },
+    lg: { hint: 'Nyiga okugaziya', close: 'Ggalawo', calls: 'Essimu', talk: 'Obudde bw’okwogera', outcomes: 'Ebyavaamu', closes: 'Ezatasibwa', someone: 'Omuntu', noCloses: 'Tewali nsasula mu kiseera kino', paid: 'yasasudde' },
+    sw: { hint: 'Bofya kuongeza', close: 'Funga', calls: 'Simu', talk: 'Muda wa kuzungumza', outcomes: 'Matokeo', closes: 'Malipo', someone: 'Mtu', noCloses: 'Hakuna malipo katika kipindi hiki', paid: 'amelipa' },
+    ac: { hint: 'Dii me medo dit', close: 'Lor', calls: 'Cing', talk: 'Cawa me lok', outcomes: 'Adwogi', closes: 'Cul', someone: 'Ngo', noCloses: 'Cul pe tye i kare man', paid: 'oculo' },
+    ny: { hint: 'Dinira kuti ŵukule', close: 'Jhala', calls: 'Mafoni', talk: 'Nyengo yakuyowoya', outcomes: 'Vyafuma', closes: 'Malipiro', someone: 'Munthu', noCloses: 'Palije malipiro mu nyengo iyi', paid: 'walipira' },
+    rn: { hint: 'Kanda kugwiza', close: 'Funga', calls: 'Amahamagara', talk: 'Igihe co kuvuga', outcomes: 'Ivyavuyemo', closes: 'Amahera', someone: 'Umuntu', noCloses: 'Nta mahera yishiuwe muri iki gihe', paid: 'yarishuye' },
+    sm: { hint: 'Guji sii weyneen', close: 'Cuf', calls: 'Wicitaan', talk: 'Waqtiga hadalka', outcomes: 'Natiijooyin', closes: 'Lacag', someone: 'Qof', noCloses: 'Lacag ma jirto muddadan', paid: 'wuu bixiyay' },
+    am: { hint: 'ለማሳደግ ይጫኑ', close: 'ዝጋ', calls: 'ጥሪዎች', talk: 'የንግግር ጊዜ', outcomes: 'ውጤቶች', closes: 'ክፍያዎች', someone: 'አንድ ሰው', noCloses: 'በዚህ ጊዜ ክፍያ የለም', paid: 'ከፍሏል' },
+    ar: { hint: 'انقر للتكبير', close: 'إغلاق', calls: 'المكالمات', talk: 'وقت الحديث', outcomes: 'النتائج', closes: 'الدفعات', someone: 'شخص', noCloses: 'لا مدفوعات في هذه الفترة', paid: 'دفع' }
+  };
+  function CT(k) {
+    var lang = (typeof uiLang === 'function' ? uiLang() : 'en');
+    var pack = CHART_TXT[lang] || CHART_TXT.en;
+    return pack[k] || CHART_TXT.en[k] || k;
+  }
+  function ugxAmt(n) {
+    if (n == null || n === '') return '';
+    return 'UGX ' + Math.round(Number(n)).toLocaleString('en-US');
+  }
+  function chartDayTip(r, unit) {
+    var lines = [periodLabel(r.k, unit), CT('calls') + ': ' + (r.calls || 0), CT('talk') + ': ' + hm((r.talk_s || 0) * 1000)];
+    var outs = r.outcomes || {};
+    var keys = Object.keys(outs);
+    if (keys.length) lines.push(CT('outcomes') + ': ' + keys.map(function (k) { return k.replace(/_/g, ' ') + ' ' + outs[k]; }).join(', '));
+    var items = r.close_items || [];
+    if (!items.length) lines.push(CT('closes') + ': 0. ' + CT('noCloses'));
+    else items.forEach(function (it) {
+      var who = it.name || (it.phone_tail ? ('•••' + it.phone_tail) : CT('someone'));
+      lines.push(CT('closes') + ': ' + who + (it.amount_ugx != null ? ' · ' + ugxAmt(it.amount_ugx) : ' · ' + CT('paid')));
+    });
+    return lines.join('\n');
+  }
+  function chartSvg(series, unit, key, color, fmt, H) {
+    H = H || 150;
+    var W = 560, P = 22, n = series.length || 1; var max = Math.max.apply(null, series.map(function (r) { return r[key] || 0; }).concat([1]));
     var bw = (W - P * 2) / n;
     var bars = series.map(function (r, i) {
       var v = r[key] || 0; var h = Math.round((H - P * 2) * v / max); var x = P + i * bw + bw * 0.15; var y = H - P - h;
-      return '<g><rect x="' + x.toFixed(1) + '" y="' + y + '" width="' + (bw * 0.7).toFixed(1) + '" height="' + Math.max(h, v ? 2 : 0) + '" rx="3" fill="' + color + '"' + (i === n - 1 ? '' : ' opacity="0.75"') + '><title>' + esc(periodLabel(r.k, unit)) + ': ' + esc(fmt ? fmt(v) : String(v)) + '</title></rect>'
-        + (v ? '<text x="' + (x + bw * 0.35).toFixed(1) + '" y="' + (y - 3) + '" text-anchor="middle" font-size="10" fill="#334155">' + esc(fmt ? fmt(v) : String(v)) + '</text>' : '')
-        + ((n <= 8 || i % 2 === n % 2 || i === n - 1) ? '<text x="' + (x + bw * 0.35).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="9" fill="#64748b">' + esc(periodLabel(r.k, unit)) + '</text>' : '') + '</g>';
+      var tip = esc(chartDayTip(r, unit));
+      return '<g><rect x="' + x.toFixed(1) + '" y="' + y + '" width="' + (bw * 0.7).toFixed(1) + '" height="' + Math.max(h, v ? 2 : 0) + '" rx="3" fill="' + color + '"' + (i === n - 1 ? '' : ' opacity="0.75"') + '></rect>'
+        + (v ? '<text x="' + (x + bw * 0.35).toFixed(1) + '" y="' + (y - 3) + '" text-anchor="middle" font-size="' + (H > 200 ? 12 : 10) + '" fill="#334155">' + esc(fmt ? fmt(v) : String(v)) + '</text>' : '')
+        + ((n <= 8 || i % 2 === n % 2 || i === n - 1) ? '<text x="' + (x + bw * 0.35).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="9" fill="#64748b">' + esc(periodLabel(r.k, unit)) + '</text>' : '')
+        + '<rect class="mkc-hit" data-tip="' + tip + '" x="' + (P + i * bw).toFixed(1) + '" y="' + P + '" width="' + bw.toFixed(1) + '" height="' + (H - P * 2) + '" fill="transparent"></rect></g>';
     }).join('');
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="mkc-chart" role="img"><line x1="' + P + '" y1="' + (H - P) + '" x2="' + (W - P) + '" y2="' + (H - P) + '" stroke="#e2e8f0"/>' + bars + '</svg>';
   }
-  function outcomeChart(series, unit) {
-    var W = 560, H = 150, P = 22, n = series.length || 1; var keys = {};
+  function barChart(series, unit, key, color, fmt) { return chartSvg(series, unit, key, color, fmt, 150); }
+  function outcomeChart(series, unit, H) {
+    H = H || 150;
+    var W = 560, P = 22, n = series.length || 1; var keys = {};
     series.forEach(function (r) { Object.keys(r.outcomes || {}).forEach(function (k) { keys[k] = 1; }); }); keys = Object.keys(keys);
     var max = Math.max.apply(null, series.map(function (r) { return r.calls || 0; }).concat([1])); var bw = (W - P * 2) / n;
     var bars = series.map(function (r, i) {
       var y = H - P; var x = P + i * bw + bw * 0.15;
-      return keys.map(function (k, j) { var v = (r.outcomes || {})[k] || 0; if (!v) return ''; var h = (H - P * 2) * v / max; y -= h; return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + (bw * 0.7).toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + outColor(k, j) + '"><title>' + esc(periodLabel(r.k, unit)) + ' · ' + esc(k.replace(/_/g, ' ')) + ': ' + v + '</title></rect>'; }).join('')
-        + ((n <= 8 || i % 2 === n % 2 || i === n - 1) ? '<text x="' + (x + bw * 0.35).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="9" fill="#64748b">' + esc(periodLabel(r.k, unit)) + '</text>' : '');
+      var stack = keys.map(function (k, j) { var v = (r.outcomes || {})[k] || 0; if (!v) return ''; var h = (H - P * 2) * v / max; y -= h; return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + (bw * 0.7).toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + outColor(k, j) + '"></rect>'; }).join('')
+        + ((n <= 8 || i % 2 === n % 2 || i === n - 1) ? '<text x="' + (x + bw * 0.35).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="9" fill="#64748b">' + esc(periodLabel(r.k, unit)) + '</text>' : '')
+        + '<rect class="mkc-hit" data-tip="' + esc(chartDayTip(r, unit)) + '" x="' + (P + i * bw).toFixed(1) + '" y="' + P + '" width="' + bw.toFixed(1) + '" height="' + (H - P * 2) + '" fill="transparent"></rect>';
+      return stack;
     }).join('');
     var legend = keys.map(function (k, j) { return '<span class="mkc-leg"><i style="background:' + outColor(k, j) + '"></i>' + esc(k.replace(/_/g, ' ')) + '</span>'; }).join('');
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="mkc-chart" role="img"><line x1="' + P + '" y1="' + (H - P) + '" x2="' + (W - P) + '" y2="' + (H - P) + '" stroke="#e2e8f0"/>' + bars + '</svg><div class="mkc-legs">' + (legend || '<span class="mkc-muted">No calls in this range.</span>') + '</div>';
   }
+  function bindChartTips(root) {
+    if (!root) return;
+    var tip = root.querySelector(':scope > .mkc-charttip') || (function () { var d = document.createElement('div'); d.className = 'mkc-charttip'; d.hidden = true; root.style.position = root.style.position || 'relative'; root.appendChild(d); return d; })();
+    var hide = function () { tip.hidden = true; };
+    var show = function (el, ev) {
+      var text = el.getAttribute('data-tip'); if (!text) return;
+      tip.textContent = text; tip.hidden = false;
+      var box = root.getBoundingClientRect();
+      var x = (ev && ev.clientX != null ? ev.clientX : el.getBoundingClientRect().left) - box.left + 12;
+      var y = (ev && ev.clientY != null ? ev.clientY : el.getBoundingClientRect().top) - box.top - 8;
+      if (x + 200 > box.width) x = Math.max(8, box.width - 220);
+      if (y < 8) y = 12;
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    };
+    root.addEventListener('pointermove', function (ev) { var el = ev.target && ev.target.closest ? ev.target.closest('[data-tip]') : null; if (el && root.contains(el)) show(el, ev); else hide(); });
+    root.addEventListener('pointerleave', hide);
+    root.addEventListener('pointerdown', function (ev) { var el = ev.target && ev.target.closest ? ev.target.closest('[data-tip]') : null; if (el && root.contains(el)) show(el, ev); });
+  }
+  function closeChartPop() {
+    var pop = document.getElementById('mkc-chartpop');
+    if (!pop) return;
+    if (pop.__onKey) document.removeEventListener('keydown', pop.__onKey);
+    pop.remove();
+  }
+  function openChartPop(kind, series, unit) {
+    closeChartPop();
+    var title = CT(kind);
+    var body = kind === 'outcomes' ? outcomeChart(series, unit, 280) : chartSvg(series, unit, kind === 'talk' ? 'talk_s' : kind, kind === 'talk' ? '#8b5cf6' : (kind === 'closes' ? '#16a34a' : '#0ea5e9'), kind === 'talk' ? function (v) { return hm(v * 1000); } : null, 280);
+    var pop = document.createElement('div');
+    pop.id = 'mkc-chartpop'; pop.className = 'mkc-chartpop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', title);
+    pop.innerHTML = '<div data-mkc-chartpop-box><button type="button" class="mkc-btn sm ghost mkc-chartpop-x" data-x aria-label="' + esc(CT('close')) + '">✕ ' + esc(CT('close')) + '</button><h3 style="margin:0 32px 10px 0;font-weight:900">' + esc(title) + '</h3><div data-mkc-chartpop-body style="position:relative">' + body + '</div></div>';
+    document.body.appendChild(pop);
+    bindChartTips(q('[data-mkc-chartpop-body]', pop) || pop);
+    var shut = function () { closeChartPop(); };
+    q('[data-x]', pop).onclick = shut;
+    pop.addEventListener('click', function (ev) { if (ev.target === pop) shut(); });
+    pop.__onKey = function (ev) { if (ev.key === 'Escape') shut(); };
+    document.addEventListener('keydown', pop.__onKey);
+  }
+  function bindChartPops(el, series, unit) {
+    qa('[data-mkc-chartcard]', el).forEach(function (card) {
+      bindChartTips(card);
+      var kind = card.getAttribute('data-mkc-chartcard');
+      var open = function (ev) { if (ev.target && ev.target.closest && ev.target.closest('a,button')) return; openChartPop(kind, series, unit); };
+      card.addEventListener('click', open);
+      card.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(ev); } });
+    });
+  }
+
   function callTip(c) {
     var ms = function (sec) { sec = Math.round(sec); return sec < 60 ? sec + 's' : Math.floor(sec / 60) + 'm ' + pad(sec % 60) + 's'; };
     return kTime(c.from) + '–' + kTime(c.to) + ' · ' + (c.talk_s == null ? 'talk not saved' : c.talk_s === 0 ? 'no talk' : 'talk ' + ms(c.talk_s)) + ' · ' + String(c.outcome || '').replace(/_/g, ' ') + ' · ' + (c.gap_s == null ? 'first call today' : 'gap since last call ' + hm(c.gap_s * 1000));
@@ -3670,8 +3759,8 @@
         + '<div class="mkc-evsec"><b>Counted for:</b> ' + esc(personName(person)) + ' · <b>Logins used today:</b> ' + (logins || '<span class="mkc-muted">none</span>') + (shared ? '<div class="mkc-flag" style="display:inline-block;margin-top:4px">Shared login used: calls still count for the caller picked on the screen. Give each caller their own login.</div>' : '') + '</div>'
         + '<div class="mkc-row" style="margin:8px 0;gap:6px" data-k-evunit>' + ['day', 'week', 'month'].map(function (u) { return '<button type="button" class="mkc-chip' + (u === unit ? ' on' : '') + '" data-k-evu="' + u + '">' + ({ day: 'Day by day', week: 'Week by week', month: 'Month by month' }[u]) + '</button>'; }).join('') + '</div>'
         + '<div class="mkc-evkpis" data-k-evsum>' + kpi('Calls ' + unitName, cur.calls || 0, 'calls') + kpi('Not answered ' + unitName, cur.not_answered || 0, 'not_answered') + kpi('Talk time ' + unitName, hm((cur.talk_s || 0) * 1000), 'talk_s') + kpi('Spoke to ' + unitName, cur.connected || 0, 'connected') + kpi('Closes ' + unitName, cur.closes || 0, 'closes') + '</div><div class="mkc-muted" style="font-size:11px;margin-top:3px">' + trendNote + '. ▲ up · ▼ down.</div>'
-        + '<div class="mkc-evgrid"><div class="mkc-evcard"><h5>Calls</h5>' + barChart(tr, unit, 'calls', '#0ea5e9') + '</div><div class="mkc-evcard"><h5>Talk time</h5>' + barChart(tr, unit, 'talk_s', '#8b5cf6', function (v) { return hm(v * 1000); }) + '</div>'
-        + '<div class="mkc-evcard"><h5>Outcomes</h5>' + outcomeChart(tr, unit) + '</div><div class="mkc-evcard"><h5>Closes</h5>' + barChart(tr, unit, 'closes', '#16a34a') + '</div></div>'
+        + '<div class="mkc-evgrid"><div class="mkc-evcard" data-mkc-chartcard="calls" tabindex="0"><h5>' + esc(CT('calls')) + ' <span class="mkc-chart-hint">' + esc(CT('hint')) + '</span></h5>' + barChart(tr, unit, 'calls', '#0ea5e9') + '</div><div class="mkc-evcard" data-mkc-chartcard="talk" tabindex="0"><h5>' + esc(CT('talk')) + ' <span class="mkc-chart-hint">' + esc(CT('hint')) + '</span></h5>' + barChart(tr, unit, 'talk_s', '#8b5cf6', function (v) { return hm(v * 1000); }) + '</div>'
+        + '<div class="mkc-evcard" data-mkc-chartcard="outcomes" tabindex="0"><h5>' + esc(CT('outcomes')) + ' <span class="mkc-chart-hint">' + esc(CT('hint')) + '</span></h5>' + outcomeChart(tr, unit) + '</div><div class="mkc-evcard" data-mkc-chartcard="closes" tabindex="0"><h5>' + esc(CT('closes')) + ' <span class="mkc-chart-hint">' + esc(CT('hint')) + '</span></h5>' + barChart(tr, unit, 'closes', '#16a34a') + '</div></div>'
         + '<div class="mkc-evcard" style="margin-top:10px"><h5>Today\'s sessions</h5>' + sessionBars(e) + '<div data-k-evtime style="margin-top:6px">' + taskTimeHtml(e.task_ms) + '</div></div>'
         + '<div class="mkc-evgrid"><div class="mkc-evcard" data-k-evdrops><h5>Drop-offs ' + ((e.dropoffs || []).length ? '<span class="mkc-flag">' + e.dropoffs.length + '</span>' : '') + '</h5>' + (drops ? '<ul class="mkc-evtl">' + drops + '</ul>' : '<p class="mkc-good">No drop-offs today.</p>') + '</div>'
         + '<div class="mkc-evcard" data-k-evaudit><h5>Are we tracking everything?</h5><ul class="mkc-audit">' + audit + '</ul></div></div>'
@@ -3680,6 +3769,7 @@
       q('[data-k-evx]', el).onclick = function () { K.open = null; el.innerHTML = ''; stopEvAuto(); };
       var rf = q('[data-k-evrefresh]', el); if (rf) rf.onclick = function () { openEvidence(host, person, true, true); };
       bindEvBars(el);
+      bindChartPops(el, tr, unit);
       if (prev) {
         qa('[data-k-evtl] details', el).forEach(function (d, i) { if (prev.open[i]) d.open = true; });
         var wrapEl = q('.mkc-evbarswrap', el); if (wrapEl) wrapEl.scrollLeft = prev.sx;
