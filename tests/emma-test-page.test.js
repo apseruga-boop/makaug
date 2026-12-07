@@ -1,5 +1,6 @@
 'use strict';
-// Emma hidden test page v2 (7 Dec 2026): guards, live search tool, "Send me these", speech helpers.
+// Emma hidden test page v2/v3 (7 Dec 2026): guards, live search tool (rent vs sale, roads, our listings
+// first, found online last), open_listing, contact capture with a saved search, speech helpers, 9 languages.
 // No database, no network. Run: node --test tests/emma-test-page.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -22,7 +23,7 @@ function row(n, overrides = {}) {
   };
 }
 
-async function start({ env = {}, rows = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => row(n)), sent = { sent: true } } = {}) {
+async function start({ env = {}, rows = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => row(n)), byOrigin = null, sent = { sent: true }, detail = null, stays = [] } = {}) {
   const calls = [];
   const queries = [];
   const emails = [];
@@ -39,7 +40,13 @@ async function start({ env = {}, rows = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => row(
     env: { EMMA_TEST_ENABLED: 'true', EMMA_TEST_TOKEN: TOKEN, NUANCE_API_KEY: KEY, PUBLIC_BASE_URL: 'https://makaug.com', ...env },
     fetchImpl,
     logger: quiet,
-    searchListings: async (query) => { queries.push(query); return { ok: true, data: rows, pagination: { total: rows.length } }; },
+    searchListings: async (query) => {
+      queries.push(query);
+      const data = byOrigin ? (byOrigin[query.listing_origin] || []) : rows;
+      return { ok: true, data, pagination: { total: data.length } };
+    },
+    searchStays: async (_db, query) => { queries.push({ stays: true, ...query }); return { listings: stays, total: stays.length }; },
+    loadDetail: async (_db, card) => (detail ? detail(card) : null),
     loadRefs: async (_db, ids) => Object.fromEntries(ids.map((id, i) => [id, `MK-TEST-${i + 1}`])),
     loadListings: async (_db, ids) => rows.filter((r) => ids.includes(r.id)).map((r, i) => ({ ...r, inquiry_reference: `MK-TEST-${i + 1}` })),
     sendEmail: async (args) => { emails.push(args); return sent; },
@@ -62,7 +69,7 @@ test('flag off, short token or no key: everything is 404 and the provider is nev
     try {
       const h = { 'x-emma-test-token': env.EMMA_TEST_TOKEN || TOKEN };
       assert.equal((await fetch(`${s.base}/emma-test?t=${h['x-emma-test-token']}`)).status, 404);
-      for (const p of ['/api/emma/session', '/api/emma/search', '/api/emma/send']) assert.equal((await post(s.base, p, h, {})).status, 404, p);
+      for (const p of ['/api/emma/session', '/api/emma/search', '/api/emma/listing', '/api/emma/send']) assert.equal((await post(s.base, p, h, {})).status, 404, p);
       assert.equal(s.calls.length, 0);
       assert.equal(s.queries.length, 0);
     } finally { await s.close(); }
@@ -109,7 +116,7 @@ test('session: responses delegation with the search tool, persona mira, key only
     const mint = JSON.parse(s.calls.find((c) => c.url.endsWith('/session-tokens')).options.body);
     assert.equal(mint.personality.persona_id, 'mira');
     assert.equal(mint.interface_setup.delegation.type, 'responses');
-    assert.equal(mint.interface_setup.delegation.responses.tools[0].name, 'search_listings');
+    assert.deepEqual(mint.interface_setup.delegation.responses.tools.map((t) => t.name), ['search_listings', 'open_listing']);
     assert.equal(mint.interface_setup.delegation.responses.reasoning.effort, 'minimal');
   } finally { await s.close(); }
 });
@@ -133,7 +140,8 @@ test('search: criteria become the public site query; 6 cards; spoken result carr
     assert.equal(body.tool_result.results.length, 6);
     assert.ok(!/\d{5,}/.test(spoken), spoken);
     assert.ok(!/MK-|http|ZZTITLEZZ/.test(spoken), spoken);
-    assert.match(body.tool_result.results[0].say, /^Card 1: 4 bedroom house in Chahn-jah, Kahm-pah-lah, for sale, 800 million shillings/);
+    assert.match(body.tool_result.results[0].say, /^Card one: four bedroom house in Chahn-jah, Kahm-pah-lah, for sale, eight hundred million shillings/);
+    assert.ok(!/\d/.test(spoken.replace(/"(total|shown|card|our_listings_shown|found_online_shown)":\d+/g, '')), spoken);
     assert.ok(emma.asciiOnly(spoken));
   } finally { await s.close(); }
 });
@@ -141,6 +149,7 @@ test('search: criteria become the public site query; 6 cards; spoken result carr
 test('search: land drops the bedroom filter and reversed budgets are swapped', () => {
   const { query } = emma.searchQueryFromCriteria({ purpose: 'land', area: 'Kira', bedrooms: 3, budget_min: 500, budget_max: 100 });
   assert.equal(query.listing_type, 'land');
+  assert.equal(query.transaction_type, 'sale');
   assert.equal(query.min_beds, undefined);
   assert.equal(query.min_price, '100');
   assert.equal(query.max_price, '500');
@@ -182,6 +191,10 @@ test('prompt: plain ASCII English, no provider name, pronunciation and money rul
     assert.ok(!/nuance/i.test(text));
   }
   assert.match(emma.EMMA_SYSTEM_PROMPT, /maka U G/);
+  assert.match(emma.EMMA_SYSTEM_PROMPT, /Happy to help/);
+  assert.match(emma.EMMA_SYSTEM_PROMPT, /buy or to rent/);
+  for (const road of ['Entebbe Road', 'Jinja Road', 'Gayaza Road', 'Bombo Road', 'Masaka Road', 'Ggaba Road']) assert.ok(emma.EMMA_SYSTEM_PROMPT.includes(road), road);
+  assert.ok(emma.asciiOnly(JSON.stringify(emma.OPEN_LISTING_TOOL)));
   assert.match(emma.EMMA_SYSTEM_PROMPT, /Ugandan shillings/);
   for (const place of ['Kampala', 'Ntinda', 'Kira', 'Najjera', 'Muyenga', 'Kololo', 'Bukoto', 'Mukono', 'Wakiso', 'Entebbe', 'Munyonyo', 'Naalya', 'Kyanja', 'Bweyogerere', 'Kisaasi', 'Lubowa', 'Makindye', 'Nansana']) {
     assert.ok(emma.PRONUNCIATION[place], place);
@@ -189,13 +202,200 @@ test('prompt: plain ASCII English, no provider name, pronunciation and money rul
 });
 
 test('spoken prices read naturally', () => {
-  assert.equal(emma.spokenPrice({ price: 800000000, price_currency: 'UGX' }), '800 million shillings');
-  assert.match(emma.spokenPrice({ price: 1200000, price_currency: 'UGX', price_period: 'month' }), /^1\.2 million shillings/);
+  assert.equal(emma.spokenPrice({ price: 800000000, price_currency: 'UGX' }), 'eight hundred million shillings');
+  assert.equal(emma.spokenPrice({ price: 350000000, price_currency: 'UGX' }), 'three hundred and fifty million shillings');
+  assert.equal(emma.spokenPrice({ price: 1200000, price_currency: 'UGX', price_period: 'month' }), 'one point two million shillings a month');
+  assert.equal(emma.spokenPrice({ price: 850000, price_currency: 'UGX', price_period: 'mo' }), 'eight hundred and fifty thousand shillings a month');
+  assert.equal(emma.spokenPrice({ price: 4500000000 }), 'four point five billion shillings');
+  assert.equal(emma.spokenPrice({ price: 1500, price_currency: 'USD', price_period: 'month' }), 'one point five thousand US dollars a month');
+  assert.equal(emma.numberWords(105), 'one hundred and five');
 });
 
-test('page strings: Kiswahili and Arabic are partly translated, the rest is listed as English-only', () => {
-  assert.ok(emmaEnglishOnly('sw').length < emmaEnglishOnly('lg').length);
+test('page strings: every new and v2 string is translated in all 9 languages', () => {
   assert.deepEqual(emmaEnglishOnly('en'), []);
+  for (const lang of ['lg', 'sw', 'ac', 'ny', 'rn', 'sm', 'am', 'ar']) assert.deepEqual(emmaEnglishOnly(lang), [], lang);
   const html = renderEmmaTestPage({ query: { t: 'x', lang: 'sw' }, headers: {} }, {});
   assert.match(html, /Nitumie hizi/);
+  assert.match(renderEmmaTestPage({ query: { t: 'x', lang: 'lg' }, headers: {} }, {}), /Mpeereza bino/);
+  assert.match(renderEmmaTestPage({ query: { t: 'x', lang: 'ar' }, headers: {} }, {}), /dir="rtl"/);
+});
+
+// ---- v3 ----
+
+const rentRow = (n, o = {}) => row(n, { listing_type: 'rent', price: 2500000, price_period: 'mo', ...o });
+
+test('rent vs sale: a rent search never shows a sale listing, a buy search never shows a rental', async () => {
+  const mixed = [row(1), rentRow(2), row(3, { listing_type: 'land' }), rentRow(4), row(5, { price_period: 'month' }), row(6, { listing_type: 'student' })];
+  const s = await start({ rows: mixed });
+  try {
+    const rent = await (await post(s.base, '/api/emma/search', auth, { criteria: { purpose: 'rent', category: 'home', area: 'Kyanja' } })).json();
+    assert.ok(s.queries.every((q) => q.listing_type === 'rent'));
+    assert.deepEqual(rent.cards.map((c) => c.id), [uuid(2), uuid(4)]);
+    assert.ok(rent.cards.every((c) => c.kind === 'to rent'));
+    s.queries.length = 0;
+    const buy = await (await post(s.base, '/api/emma/search', auth, { criteria: { purpose: 'buy', category: 'home', area: 'Kyanja' } })).json();
+    assert.ok(s.queries.every((q) => q.listing_type === 'sale'));
+    assert.deepEqual(buy.cards.map((c) => c.id), [uuid(1)], 'sale only, and a sale row priced per month is dropped');
+  } finally { await s.close(); }
+});
+
+test('rent vs sale: commercial and land follow the transaction type', async () => {
+  const rows = [
+    row(1, { listing_type: 'commercial', transaction_type: 'rent', price_period: 'month' }),
+    row(2, { listing_type: 'commercial', transaction_type: 'sale' }),
+    row(3, { listing_type: 'land', transaction_type: 'rent', price_period: 'mo' }),
+    row(4, { listing_type: 'land', transaction_type: null, price_period: 'once' }),
+    row(5, { listing_type: 'land', transaction_type: 'sale' })
+  ];
+  const s = await start({ rows });
+  try {
+    const shopRent = await (await post(s.base, '/api/emma/search', auth, { criteria: { purpose: 'rent', category: 'commercial', area: 'Kyanja' } })).json();
+    assert.equal(s.queries[0].transaction_type, 'rent');
+    assert.deepEqual(shopRent.cards.map((c) => c.id), [uuid(1)]);
+    assert.equal(shopRent.cards[0].kind, 'commercial to rent');
+    const shopBuy = await (await post(s.base, '/api/emma/search', auth, { criteria: { purpose: 'buy', category: 'commercial', area: 'Kyanja' } })).json();
+    assert.deepEqual(shopBuy.cards.map((c) => c.id), [uuid(2)]);
+    const landBuy = await (await post(s.base, '/api/emma/search', auth, { criteria: { purpose: 'buy', category: 'land', area: 'Kyanja' } })).json();
+    assert.deepEqual(landBuy.cards.map((c) => c.id), [uuid(4), uuid(5)]);
+    const landRent = await (await post(s.base, '/api/emma/search', auth, { criteria: { purpose: 'rent', category: 'land', area: 'Kyanja' } })).json();
+    assert.deepEqual(landRent.cards.map((c) => c.id), [uuid(3)]);
+  } finally { await s.close(); }
+});
+
+test('priority: our agents, then owners, then found online last with a badge and a closing line; photos first in each group', async () => {
+  const byOrigin = {
+    agent: [row(1, { primary_image_url: null }), row(2)],
+    private: [row(3)],
+    found_online: [row(4), row(5), row(6), row(7)]
+  };
+  const s = await start({ byOrigin });
+  try {
+    const body = await (await post(s.base, '/api/emma/search', auth, { criteria: { purpose: 'buy', category: 'home', area: 'Kyanja' } })).json();
+    assert.deepEqual(s.queries.map((q) => q.listing_origin).sort(), ['agent', 'found_online', 'private']);
+    assert.deepEqual(body.cards.map((c) => c.id), [uuid(2), uuid(1), uuid(3), uuid(4), uuid(5), uuid(6)]);
+    assert.deepEqual(body.cards.map((c) => c.origin), ['agent', 'agent', 'private', 'found_online', 'found_online', 'found_online']);
+    assert.equal(body.total, 7);
+    assert.equal(body.tool_result.our_listings_shown, 3);
+    assert.equal(body.tool_result.found_online_shown, 3);
+    assert.equal(body.tool_result.closing_line, emma.FOUND_ONLINE_CLOSING);
+    assert.match(body.tool_result.results[3].say, /found online\.$/);
+    assert.match(body.tool_result.results[0].say, /from a makaug agent\.$/);
+  } finally { await s.close(); }
+  const ours = await start({ byOrigin: { agent: [row(1)], private: [], found_online: [] } });
+  try {
+    const body = await (await post(ours.base, '/api/emma/search', auth, { criteria: { purpose: 'buy', category: 'home', area: 'Kyanja' } })).json();
+    assert.equal(body.tool_result.closing_line, undefined, 'no found-online line when none is shown');
+  } finally { await ours.close(); }
+});
+
+test('roads: Entebbe Road searches the corridor, Emma says what it covers; Ggaba Road uses known areas', async () => {
+  const s = await start({ rows: [rentRow(1, { area: 'Kajjansi', district: 'Wakiso' }), rentRow(2, { area: 'Lubowa', district: 'Wakiso' })] });
+  try {
+    const body = await (await post(s.base, '/api/emma/search', auth, { criteria: { purpose: 'rent', category: 'home', road: 'on Entebbe Rd', bedrooms: 2 } })).json();
+    assert.equal(s.queries[0].area, 'Entebbe Road');
+    assert.equal(body.plan.road, 'Entebbe Road');
+    assert.match(body.tool_result.road, /^En-teb-beh Road covers Loo-boh-wah, Kah-jahn-see, Chee-ten-deh, Chee-soo-bee, Ah-bah-yee-tah Ah-bah-bee-ree, En-teb-beh/);
+    assert.match(body.saved_search_url, /^https:\/\/makaug\.com\/to-rent\?area=Entebbe\+Road&bedrooms=2&shortlist=/);
+    assert.match(body.tool_result.results[0].say, /Kah-jahn-see, Wah-chee-soh, to rent/);
+  } finally { await s.close(); }
+  const area = emma.searchPlanFromCriteria({ purpose: 'buy', category: 'home', area: 'Gayaza road' });
+  assert.equal(area.query.area, 'Gayaza Road');
+  const ggaba = emma.searchPlanFromCriteria({ purpose: 'rent', category: 'commercial', road: 'Gaba road' });
+  assert.equal(ggaba.query.location_ids, 'kampala:kansanga,kampala:kabalagala,kampala:bunga,kampala:ggaba,kampala:munyonyo');
+  assert.equal(ggaba.query.area, undefined);
+  for (const name of ['Jinja Road', 'Bombo Road', 'Masaka Road', 'Hoima Road', 'Kira Road', 'Port Bell Road']) assert.ok(emma.findRoad(name), name);
+  const both = emma.searchPlanFromCriteria({ purpose: 'buy', category: 'home', area: 'Kajjansi', road: 'Entebbe Road' });
+  assert.equal(both.query.area, 'Kajjansi', 'an area beats the road when both are given');
+});
+
+test('short stays use the short-stay search and are priced per night', async () => {
+  const stays = [{ id: uuid(9), slug: 'kololo-flat', title: 'Kololo flat', area: 'Kololo', district: 'Kampala', bedrooms: 1, nightly_ugx: 150000, primary_image: 'https://img.example.com/s.jpg', place_type_label: 'Entire place' }];
+  const s = await start({ stays });
+  try {
+    const body = await (await post(s.base, '/api/emma/search', auth, { criteria: { purpose: 'rent', category: 'short_stay', area: 'Kololo', budget_max: 200000 } })).json();
+    assert.equal(s.queries[0].stays, true);
+    assert.equal(s.queries[0].q, 'Kololo');
+    assert.equal(body.cards[0].source, 'stay');
+    assert.equal(body.cards[0].url, 'https://makaug.com/short-term/kololo-flat');
+    assert.match(body.tool_result.results[0].say, /one hundred and fifty thousand shillings a night/);
+  } finally { await s.close(); }
+});
+
+test('open_listing: the card opens from the live listing; spoken lines carry no phone, link or long number', async () => {
+  const detail = (card) => (card.id === uuid(2) ? {
+    ...row(2, { listing_type: 'rent', price: 1800000, price_period: 'month', listing_origin: 'agent', agent_company: 'Test Homes' }),
+    title: 'Lovely 3 bed house', bathrooms: 2,
+    description: 'Spacious house with a garden. Call 0700 000 000 or see https://example.com. Water 24 hours.',
+    images: [{ url: 'https://img.example.com/2a.jpg' }, { url: 'https://img.example.com/2b.jpg' }, { url: 'http://insecure.example.com/x.jpg' }]
+  } : null);
+  const s = await start({ detail });
+  try {
+    const res = await post(s.base, '/api/emma/listing', auth, { card_number: 2, card: { id: uuid(2), source: 'property' } });
+    const body = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(body.detail.card_number, 2);
+    assert.deepEqual(body.detail.images, ['https://img.example.com/2a.jpg', 'https://img.example.com/2b.jpg']);
+    assert.equal(body.detail.kind, 'to rent');
+    assert.equal(body.detail.bathrooms, 2);
+    assert.equal(body.detail.agent, 'Test Homes');
+    assert.equal(body.detail.url, `https://makaug.com/property/${uuid(2)}`);
+    const spoken = body.tool_result.say.join(' ');
+    assert.match(spoken, /^Card two is a four bedroom house in Chahn-jah, Kahm-pah-lah, to rent, one point eight million shillings a month/);
+    assert.match(spoken, /two bathrooms/);
+    assert.ok(!/\d/.test(spoken), spoken);
+    assert.ok(!/http|example\.com|0700/.test(spoken), spoken);
+    assert.equal((await post(s.base, '/api/emma/listing', auth, { card_number: 3, card: { id: uuid(3) } })).status, 404);
+    assert.equal((await post(s.base, '/api/emma/listing', auth, { card_number: 1, card: { id: 'nope' } })).status, 400);
+  } finally { await s.close(); }
+});
+
+test('open_listing: a found-online card ends with the check-it-yourself line and names no agent', () => {
+  const card = emma.cardFromRow(row(1, { listing_origin: 'found_online', agent_name: 'Someone' }));
+  const { detail, tool_result: out } = emma.detailFromListing({ description: 'Nice plot.' }, card, { cardNumber: 1 });
+  assert.equal(detail.found_online, true);
+  assert.equal(detail.agent, null);
+  assert.equal(out.say[out.say.length - 1], emma.FOUND_ONLINE_CLOSING);
+});
+
+test('contact typed in chat: lead saved with the filters and a saved-search link; email carries the link; nothing is messaged', async () => {
+  const s = await start();
+  try {
+    const criteria = { purpose: 'rent', category: 'home', road: 'Entebbe Road', budget_max: 3000000, bedrooms: 3 };
+    const res = await post(s.base, '/api/emma/send', auth, { via: 'chat', phone: '+10 000 000 000', email: 'a@b.co', criteria, listing_ids: [uuid(1), uuid(2)] });
+    const body = await res.json();
+    assert.equal(res.status, 201);
+    assert.match(body.saved_search_url, /^https:\/\/makaug\.com\/to-rent\?area=Entebbe\+Road&max_price=3000000&bedrooms=3&shortlist=00000000-0000-4000-8000-000000000001%2C00000000-0000-4000-8000-000000000002/);
+    const lead = s.leads[0];
+    assert.equal(lead.source, 'emma_ai');
+    assert.equal(lead.metadata.saved_search_url, body.saved_search_url);
+    assert.equal(lead.metadata.typed_in_chat, true);
+    assert.equal(lead.metadata.criteria.listing_type, 'rent');
+    assert.equal(lead.metadata.whatsapp_requested, true);
+    assert.ok(s.emails[0].text.includes(body.saved_search_url));
+    assert.equal(s.calls.length, 0);
+    const onlyCriteria = await post(s.base, '/api/emma/send', auth, { via: 'chat', email: 'c@d.co', criteria });
+    assert.equal(onlyCriteria.status, 201, 'a contact with filters but no cards yet is still saved');
+  } finally { await s.close(); }
+});
+
+test('page v3: numbered cards with a found-online badge, a detail view, the open_listing tool and chat contact capture', async () => {
+  const s = await start();
+  try {
+    const html = await (await fetch(`${s.base}/emma-test?t=${TOKEN}`)).text();
+    assert.match(html, /id="detail"/);
+    assert.match(html, /id="fo-note"/);
+    assert.match(html, /open_listing/);
+    assert.match(html, /class="badge fo"/);
+    assert.match(html, /contactIn\(text\)/);
+    assert.match(html, /Happy to help/);
+    assert.match(html, /Open your saved search/);
+    assert.ok(!html.includes(KEY));
+  } finally { await s.close(); }
+});
+
+test('descriptions read aloud: money and numbers in words, no phones or links, whole words only', () => {
+  const said = emma.spokenDescription('Listed at UGX 1,500,000 per month, 3 bedrooms, 24/7 security. Call 0700 000 000 or www.example.com. ' + 'Spacious garden and parking. '.repeat(12));
+  assert.match(said, /^Listed at one point five million shillings per month, three bedrooms, day and night security\. Call or Spacious/);
+  assert.ok(!/\d|www|example/.test(said), said);
+  assert.ok(said.length <= 221 && /[a-z]\.$/.test(said), said);
 });
