@@ -82,7 +82,7 @@ test('Move to Featured Properties pins the listing and writes the audit log', as
   assert.equal(client.released, true);
 });
 
-test('Take off Featured Properties clears the pin', async () => {
+test('Unpin from Featured clears the pin', async () => {
   const { app, audits, queries } = mount({
     listing: { id: LISTING_ID, agent_id: AGENT_A, status: 'approved', featured: true }
   });
@@ -121,7 +121,7 @@ test('the Move to dropdown always offers Featured Properties and uses every curr
   const source = read('assets', 'makaug-app.js');
   const start = source.indexOf('function adminAgentManagerListingActions(l, agentId)');
   const end = source.indexOf('\nfunction adminAgentManagerListingEditForm', start);
-  const context = { adminAttr: (v) => String(v), adminEscape: (v) => String(v), adminAgentManagerChip: (label) => label, adminAgentManagerListingEditForm: () => "", ADMIN_AGENT_MANAGER_STATE: { rows: [{ id: 'self', full_name: 'Only me' }], detail: { move_agents: [{ id: 'other', full_name: 'Other Agent', phone: '0700000278' }] } } };
+  const context = { adminAttr: (v) => String(v), adminEscape: (v) => String(v), translateListingLabel: (v) => v, adminAgentManagerChip: (label) => label, adminAgentManagerListingEditForm: () => "", ADMIN_AGENT_MANAGER_STATE: { rows: [{ id: 'self', full_name: 'Only me' }], detail: { move_agents: [{ id: 'other', full_name: 'Other Agent', phone: '0700000278' }] } } };
   vm.runInNewContext(source.slice(start, end) + '\nthis.adminAgentManagerListingActions = adminAgentManagerListingActions;', context);
   const html = context.adminAgentManagerListingActions({ id: LISTING_ID, featured: false }, 'self');
   assert.match(html, /<option value="featured">Featured Properties</);
@@ -130,7 +130,7 @@ test('the Move to dropdown always offers Featured Properties and uses every curr
   assert.doesNotMatch(html, />Only me/);
   assert.match(html, /adminAgentManagerMoveListing\('.*', event\)/);
   const featured = context.adminAgentManagerListingActions({ id: LISTING_ID, featured: true }, 'self');
-  assert.match(featured, /value="unfeatured">Take off Featured Properties</);
+  assert.match(featured, /value="unfeatured">Unpin from Featured</);
   assert.match(source, /data-listing-move-msg/);
   assert.match(source, /Choose where to move this listing/);
   assert.match(source, /z-index: 11000/ === false ? /showMoveMessage/ : /showMoveMessage/);
@@ -141,14 +141,14 @@ test('the toast sits above the agent panel, and the daily rotation leaves a staf
   const toast = page.slice(page.indexOf('    .toast {'), page.indexOf('.toast.show'));
   assert.match(toast, /z-index:\s*11000/);
   const rotation = read('services', 'featuredRotationService.js');
-  assert.equal((rotation.match(/featured_pinned/g) || []).length, 2);
-  assert.match(rotation, /featured_pinned', 'false'\) NOT IN \('true', '1', 'yes'\)/);
+  assert.equal((rotation.match(/featuredPinProtectedSql\(\)/g) || []).length, 2);
+  assert.match(rotation, /AND NOT \$\{featuredPinProtectedSql\(\)\}/);
 });
 
 test('Move to labels are translated in every site language', () => {
   for (const lang of ['ac', 'am', 'ar', 'lg', 'ny', 'rn', 'sm', 'sw']) {
     const pack = JSON.parse(read('assets', 'i18n', `site-${lang}.json`)).phrases;
-    for (const phrase of ['Move to…', 'Move', 'Featured Properties', 'Take off Featured Properties', 'Choose where to move this listing.', 'Added to Featured Properties.', 'Taken off Featured Properties.']) {
+    for (const phrase of ['Move to…', 'Move', 'Featured Properties', 'Take off Featured Properties', 'Unpin from Featured', 'Pinned to Featured', 'Unpin this listing from Featured Properties?', 'Add this listing to Featured Properties on the public site? It will stay with this agent.', 'Choose where to move this listing.', 'Added to Featured Properties.', 'Taken off Featured Properties.']) {
       assert.ok(pack[phrase] && pack[phrase] !== phrase, `${lang}: ${phrase}`);
     }
   }

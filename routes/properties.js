@@ -11,7 +11,9 @@ const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
 const {
   approvedSignedUpAgentListingSql,
   featuredAgentDailyOrderSql,
-  featuredAgentDateKey
+  featuredAgentDateKey,
+  publicFeaturedListingSql,
+  publicFeaturedOrderSql
 } = require('../utils/featuredAgentSelection');
 const { agentFirstOrderSql } = require('../utils/agentFirstRank');
 const { publicListingPayload, hideImplausiblePrice } = require('../utils/publicListingPayload');
@@ -3103,10 +3105,10 @@ async function listPropertiesHandler(req, res, next) {
     const featuredAgentDate = featuredAgentDateKey();
     if (featuredFilterRequested) {
       if (featuredOnly) {
-        // Homepage and /featured share this query. It is a daily shuffle of
-        // live listings from approved signed-up agents, not the stored
-        // featured flag (that flag was being set on found-online imports).
-        filters.push(approvedSignedUpAgentListingSql('p'));
+        // Homepage and /featured: daily shuffle of signed-up agent listings,
+        // plus staff-pinned live listings (King Move to Featured). The bare
+        // featured flag is not enough, because rotation also sets it.
+        filters.push(publicFeaturedListingSql('p'));
       } else {
         filters.push("(COALESCE(p.extra_fields->>'featured', 'false') NOT IN ('true', '1', 'yes'))");
       }
@@ -3371,7 +3373,7 @@ async function listPropertiesHandler(req, res, next) {
     const priceSortRankSql = `(CASE WHEN p.price IS NOT NULL AND p.price > 0 AND p.price <= ${publicPriceSortMaxUgx} THEN 0 ELSE 1 END)`;
     const priceSortValueSql = effectivePriceUgxSql('p');
     const sortMap = {
-      featured: featuredAgentDailyOrderSql('p', featuredAgentDate),
+      featured: publicFeaturedOrderSql('p', featuredAgentDate),
       newest: 'p.created_at DESC, p.id DESC',
       oldest: 'p.created_at ASC, p.id ASC',
       price_asc: `${priceSortRankSql} ASC, ${priceSortValueSql} ASC NULLS LAST, p.created_at DESC, p.id DESC`,

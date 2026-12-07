@@ -11,7 +11,12 @@ const {
   featuredAgentDailyOrderSql,
   featuredAgentDailyRank,
   featuredAgentDateKey,
-  sortFeaturedAgentListings
+  featuredPinProtectedSql,
+  featuredPinnedListingSql,
+  publicFeaturedListingSql,
+  publicFeaturedOrderSql,
+  sortFeaturedAgentListings,
+  sortPublicFeaturedListings
 } = require('../utils/featuredAgentSelection');
 
 const root = path.resolve(__dirname, '..');
@@ -61,13 +66,13 @@ test('featured SQL keeps found-online and unsigned agents out of the public feed
     properties.indexOf('const featuredAgentDate = featuredAgentDateKey();'),
     properties.indexOf('if (listingOrigin)')
   );
-  assert.match(featuredBranch, /approvedSignedUpAgentListingSql\('p'\)/);
-  assert.doesNotMatch(featuredBranch, /extra_fields->>'featured', 'false'\) IN \('true'/);
-  assert.match(properties, /featured: featuredAgentDailyOrderSql\('p', featuredAgentDate\)/);
+  assert.match(featuredBranch, /publicFeaturedListingSql\('p'\)/);
+  assert.doesNotMatch(featuredBranch, /filters\.push\(approvedSignedUpAgentListingSql\('p'\)\)/);
+  assert.match(properties, /featured: publicFeaturedOrderSql\('p', featuredAgentDate\)/);
 
   const homepage = read('services/publicSeoRenderService.js');
-  assert.match(homepage, /approvedSignedUpAgentListingSql\('p'\)/);
-  assert.match(homepage, /featuredAgentDailyOrderSql\('p', featuredDateRef\)/);
+  assert.match(homepage, /publicFeaturedListingSql\('p'\)/);
+  assert.match(homepage, /publicFeaturedOrderSql\('p', featuredDateRef\)/);
   assert.match(homepage, /id="home-featured"/);
 
   const app = read('assets/makaug-app.js');
@@ -75,6 +80,39 @@ test('featured SQL keeps found-online and unsigned agents out of the public feed
   assert.match(picker, /isFoundOnlineListing/);
   assert.doesNotMatch(picker, /sortListingsByNewest/);
   assert.match(app, /function syncFeaturedSectionVisibility/);
+});
+
+test('staff-pinned live listings join the public featured feed and sort first, newest pin first', () => {
+  const includeSql = publicFeaturedListingSql('p');
+  assert.match(includeSql, /p\.agent_id IS NOT NULL/);
+  assert.match(includeSql, /featured_agent\.user_id IS NOT NULL/);
+  assert.match(includeSql, /featured_pinned', 'false'\) IN \('true', '1', 'yes'\)/);
+  assert.match(includeSql, /extra_fields->>'featured', 'false'\) IN \('true', '1', 'yes'\)/);
+  assert.match(includeSql, /found_online_property_source_v1/);
+  const orderSql = publicFeaturedOrderSql('p', '2026-12-07');
+  assert.match(orderSql, /CASE WHEN/);
+  assert.match(orderSql, /featured_at' DESC NULLS LAST/);
+  assert.match(orderSql, /md5\('2026-12-07' \|\| p\.id::text\) ASC/);
+
+  const unsignedPinned = {
+    id: '82e58d5c-5e74-404e-94f5-f5c543e4a959',
+    featured: true,
+    featured_pinned: true,
+    featured_at: '2026-12-06T19:43:34.802Z',
+    extra_fields: { featured: true, featured_pinned: true, featured_at: '2026-12-06T19:43:34.802Z' }
+  };
+  const olderPin = {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    extra_fields: { featured: true, featured_pinned: true, featured_at: '2026-12-01T10:00:00.000Z' }
+  };
+  const shuffleA = { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', featured: false };
+  const shuffleB = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' };
+  const ordered = sortPublicFeaturedListings([shuffleA, olderPin, shuffleB, unsignedPinned], '2026-12-07').map((row) => row.id);
+  assert.equal(ordered[0], unsignedPinned.id);
+  assert.equal(ordered[1], olderPin.id);
+  assert.deepEqual(ordered.slice(2), sortFeaturedAgentListings([shuffleA, shuffleB], '2026-12-07').map((row) => row.id));
+  assert.equal(featuredPinProtectedSql('p'), "COALESCE(p.extra_fields->>'featured_pinned', 'false') IN ('true', '1', 'yes')");
+  assert.match(featuredPinnedListingSql('p'), /featured_pinned/);
 });
 
 test('the daily rotation no longer refills a short day from found-online imports', () => {
