@@ -470,6 +470,8 @@ app.use('/api/saved-properties', savedPropertiesRoutes);
 app.use('/api/saves', savesRoutes);
 app.use('/api/money-sms', require('./routes/moneySms'));
 app.use('/api/pay', require('./routes/pay').api);
+// Emma, the AI property consultant: hidden test page and its API. Off unless EMMA_TEST_ENABLED=true.
+app.use(require('./routes/emma').createEmmaRouter({ db }));
 app.use('/legal', require('./routes/legalDocs'));
 function withStaffDb(req, res, next) {
   const db = require('./config/database');
@@ -613,6 +615,7 @@ app.get('/robots.txt', (_req, res) => {
     'Disallow: /king',
     'Disallow: /staff',
     'Disallow: /dashboard',
+    'Disallow: /emma-test',
     'Disallow: /api/',
     `Sitemap: ${baseUrl}/sitemap.xml`
   ];
