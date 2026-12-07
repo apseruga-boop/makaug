@@ -6,7 +6,10 @@
  *   GET  /emma-test?t=<test token>   the test page (404 unless the flag is on and the token is right)
  *   POST /api/emma/session           mints a short-lived session token (header x-emma-test-token)
  *   POST /api/emma/search            Emma's search_listings tool: the site's public search, top 6 as cards
- *   POST /api/emma/send              "Send me these": emails the cards and/or saves a WhatsApp number on a lead
+ *                                    (our agents' and owners' listings first, then found online)
+ *   POST /api/emma/listing           Emma's open_listing tool: one card in detail, re-read from the live listing
+ *   POST /api/emma/send              "Send me these": emails the cards and a saved-search link and/or saves a
+ *                                    WhatsApp number on a lead
  *
  * Off unless EMMA_TEST_ENABLED=true. Every route answers the ordinary 404 when
  * the flag is off or the test token is missing or wrong. The provider API key
@@ -28,6 +31,8 @@ const SESSIONS_PER_IP_PER_HOUR = 8;
 const BAD_TOKEN_TRIES_PER_IP_PER_HOUR = 30;
 const SEARCHES_PER_IP_PER_HOUR = 120;
 const SENDS_PER_IP_PER_HOUR = 6;
+const DETAILS_PER_IP_PER_HOUR = 120;
+const ORIGINS = ['agent', 'private', 'found_online'];
 const HOUR_MS = 60 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NUANCE_TIMEOUT_MS = 12000;
@@ -62,6 +67,11 @@ function createHourlyCounter(now) {
 }
 
 const defaultSearch = (query) => require('./properties').searchPublicListings(query);
+const defaultSearchStays = (db, query) => require('../services/shortTermService').searchShortTermListings(db, query);
+async function defaultLoadDetail(db, card) {
+  if (card.source === 'stay') return require('../services/shortTermService').getShortTermListing(db, card.id);
+  return require('./properties').publicListingDetail(card.id);
+}
 
 // References for the cards (the public card payload leaves them out).
 async function defaultLoadRefs(db, ids) {
@@ -74,10 +84,14 @@ async function defaultLoadRefs(db, ids) {
 async function defaultLoadListings(db, ids) {
   if (!ids.length) return [];
   const { publicVisibleInventoryWhere } = require('../services/publicInventoryMetricsService');
+  const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
   const result = await db.query(
     `SELECT p.id::text AS id, p.title, p.area, p.district, p.listing_type, p.property_type, p.bedrooms, p.price,
             p.price_currency, p.price_period, p.price_on_application, p.inquiry_reference,
-            p.extra_fields->>'transaction_type' AS transaction_type, p.extra_fields->>'price_review' AS price_review
+            COALESCE(p.transaction_type, p.extra_fields->>'transaction_type') AS transaction_type, p.extra_fields->>'price_review' AS price_review,
+            CASE WHEN ${foundOnlinePropertySql('p')} THEN 'found_online'
+                 WHEN p.agent_id IS NOT NULL OR LOWER(COALESCE(p.lister_type, '')) = 'agent' THEN 'agent'
+                 ELSE 'private' END AS listing_origin
        FROM properties p
       WHERE p.id = ANY($1::uuid[]) AND LOWER(COALESCE(p.status, '')) = 'approved' AND ${publicVisibleInventoryWhere('p')}`,
     [ids]
@@ -91,6 +105,8 @@ function createEmmaRouter({
   fetchImpl = (...args) => fetch(...args),
   now = () => Date.now(),
   searchListings = defaultSearch,
+  searchStays = defaultSearchStays,
+  loadDetail = defaultLoadDetail,
   loadRefs = defaultLoadRefs,
   loadListings = defaultLoadListings,
   sendEmail = (args) => require('../services/emailService').sendSupportEmail(args),
@@ -103,6 +119,7 @@ function createEmmaRouter({
   const badTokens = createHourlyCounter(now);
   const searches = createHourlyCounter(now);
   const sends = createHourlyCounter(now);
+  const details = createHourlyCounter(now);
 
   const flagOn = () => String(env.EMMA_TEST_ENABLED || '').trim().toLowerCase() === 'true';
   const testToken = () => String(env.EMMA_TEST_TOKEN || '').trim();
@@ -201,7 +218,7 @@ function createEmmaRouter({
               responses: {
                 model: 'default',
                 instructions: emma.EMMA_TOOL_INSTRUCTIONS,
-                tools: [emma.SEARCH_LISTINGS_TOOL],
+                tools: emma.EMMA_TOOLS,
                 parallel_tool_calls: false,
                 // Fastest sensible: little thinking before a call or an answer.
                 reasoning: { effort: 'minimal' }
@@ -228,6 +245,28 @@ function createEmmaRouter({
     }
   });
 
+  // One search per origin, so our agents' and owners' listings are never pushed
+  // out by the (much larger) found-online stock; then rent/sale is checked again.
+  async function searchProperties(plan) {
+    const pages = await Promise.all(ORIGINS.map(async (origin) => {
+      try {
+        return await searchListings({ ...plan.query, listing_origin: origin });
+      } catch (error) {
+        logger.warn('Emma search part failed', { origin, message: error && error.message });
+        return null;
+      }
+    }));
+    if (pages.every((page) => page == null)) throw new Error('search failed');
+    let total = 0;
+    const rows = [];
+    pages.forEach((page, i) => {
+      const data = Array.isArray(page?.data) ? page.data : [];
+      total += Number(page?.pagination?.total ?? page?.total ?? data.length) || data.length;
+      data.forEach((row) => rows.push({ ...row, listing_origin: row.listing_origin || ORIGINS[i] }));
+    });
+    return { rows, total };
+  }
+
   router.post('/api/emma/search', async (req, res) => {
     noStore(res);
     const verdict = guard(req, headerToken(req));
@@ -235,22 +274,72 @@ function createEmmaRouter({
     if (searches.count(verdict.key) >= SEARCHES_PER_IP_PER_HOUR) return res.status(429).json({ ok: false, error: 'Too many searches. Please try again later.' });
     searches.add(verdict.key);
     const started = now();
-    const { query, keywords } = emma.searchQueryFromCriteria(req.body && req.body.criteria);
+    const plan = emma.searchPlanFromCriteria(req.body && req.body.criteria);
     try {
-      const payload = await searchListings(query);
-      const rows = Array.isArray(payload?.data) ? payload.data : [];
-      const total = Number(payload?.pagination?.total ?? payload?.total ?? rows.length) || rows.length;
-      let cards = emma.rankCards(rows.map((row) => emma.cardFromRow(row, { base: baseUrl() })), keywords);
-      try {
-        const refs = await loadRefs(db, cards.map((c) => c.id).filter((id) => UUID.test(id)));
-        cards = cards.map((c) => ({ ...c, ref: refs[c.id] || c.ref }));
-      } catch (error) {
-        logger.warn('Emma refs failed', { message: error.message });
+      let cards;
+      let total;
+      if (plan.mode === 'stays') {
+        const found = await searchStays(db, plan.query);
+        const stays = Array.isArray(found?.listings) ? found.listings : [];
+        total = Number(found?.total) || stays.length;
+        cards = stays.map((stay) => emma.cardFromStay(stay, { base: baseUrl() }));
+      } else {
+        const found = await searchProperties(plan);
+        total = found.total;
+        cards = found.rows.map((row) => emma.cardFromRow(row, { base: baseUrl() }));
       }
-      return res.json({ ok: true, query, total, cards, tool_result: emma.toolResultFromCards(cards, total), took_ms: now() - started });
+      const before = cards.length;
+      cards = emma.prioritiseCards(cards.filter((card) => emma.matchesPlan(card, plan)), { keywords: plan.keywords });
+      const dropped = before - cards.length;
+      if (plan.mode === 'properties') {
+        try {
+          const refs = await loadRefs(db, cards.map((c) => c.id).filter((id) => UUID.test(id)));
+          cards = cards.map((c) => ({ ...c, ref: refs[c.id] || c.ref }));
+        } catch (error) {
+          logger.warn('Emma refs failed', { message: error.message });
+        }
+      }
+      return res.json({
+        ok: true,
+        query: plan.query,
+        plan: { mode: plan.mode, category: plan.category, purpose: plan.purpose, listing_type: plan.listingType, transaction: plan.transaction, road: plan.road ? plan.road.name : null },
+        total,
+        cards,
+        saved_search_url: emma.savedSearchUrl(req.body && req.body.criteria, cards.map((c) => c.id), { base: baseUrl() }),
+        tool_result: emma.toolResultFromCards(cards, total, { road: plan.road }),
+        checked_out: dropped > 0 ? dropped : 0,
+        took_ms: now() - started
+      });
     } catch (error) {
       logger.warn('Emma search failed', { message: error && error.message });
       return res.status(502).json({ ok: false, cards: [], tool_result: { error: { message: 'The search did not answer. Say so and offer to try again.' } } });
+    }
+  });
+
+  router.post('/api/emma/listing', async (req, res) => {
+    noStore(res);
+    const verdict = guard(req, headerToken(req));
+    if (!verdict.ok) return notFound(req, res);
+    if (details.count(verdict.key) >= DETAILS_PER_IP_PER_HOUR) return res.status(429).json({ ok: false, error: 'Too many requests. Please try again later.' });
+    details.add(verdict.key);
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const card = body.card && typeof body.card === 'object' ? body.card : {};
+    const id = String(card.id || '').trim();
+    const source = card.source === 'stay' ? 'stay' : 'property';
+    const cardNumber = Math.max(1, Math.min(emma.EMMA_RESULTS, Math.round(Number(body.card_number)) || 1));
+    if (!UUID.test(id)) return res.status(400).json({ ok: false, error: 'Unknown card.', tool_result: { error: { message: 'That card is not on the screen. Ask which card they mean.' } } });
+    try {
+      const listing = await loadDetail(db, { id, source });
+      if (!listing) return res.status(404).json({ ok: false, error: 'That listing is no longer live.', tool_result: { error: { message: 'That listing is no longer live. Say so and offer another card.' } } });
+      // The card is rebuilt from the live listing, never trusted from the browser.
+      const fresh = source === 'stay'
+        ? emma.cardFromStay(listing, { base: baseUrl() })
+        : emma.cardFromRow({ ...listing, primary_image_url: listing.primary_image_url || listing.image }, { base: baseUrl() });
+      const out = emma.detailFromListing(listing, fresh, { cardNumber, base: baseUrl() });
+      return res.json({ ok: true, ...out });
+    } catch (error) {
+      logger.warn('Emma listing failed', { message: error && error.message });
+      return res.status(502).json({ ok: false, tool_result: { error: { message: 'The listing did not open. Say so and offer to try again.' } } });
     }
   });
 
@@ -268,29 +357,39 @@ function createEmmaRouter({
     const phoneDigits = phone.replace(/\D/g, '');
     const phoneOk = phoneDigits.length >= 9 && phoneDigits.length <= 15;
     const ids = (Array.isArray(body.listing_ids) ? body.listing_ids : []).map((id) => clean(id, 64)).filter((id) => UUID.test(id)).slice(0, emma.EMMA_RESULTS);
+    const criteria = body.criteria && typeof body.criteria === 'object' ? body.criteria : null;
+    const stayIds = (Array.isArray(body.stay_ids) ? body.stay_ids : []).map((id) => clean(id, 64)).filter((id) => UUID.test(id)).slice(0, emma.EMMA_RESULTS);
     if (!emailOk && !phoneOk) return res.status(400).json({ ok: false, error: 'Please add an email address or a WhatsApp number.' });
-    if (!ids.length) return res.status(400).json({ ok: false, error: 'There are no properties on screen to send yet.' });
+    if (!ids.length && !stayIds.length && !criteria) return res.status(400).json({ ok: false, error: 'There are no properties on screen to send yet.' });
     sends.add(verdict.key);
 
     let listings = [];
-    try {
-      listings = await loadListings(db, ids);
-    } catch (error) {
-      logger.warn('Emma send: listings failed', { message: error.message });
+    if (ids.length) {
+      try {
+        listings = await loadListings(db, ids);
+      } catch (error) {
+        logger.warn('Emma send: listings failed', { message: error.message });
+      }
     }
-    if (!listings.length) return res.status(400).json({ ok: false, error: 'Those properties are no longer live.' });
+    if (ids.length && !listings.length && !criteria && !stayIds.length) return res.status(400).json({ ok: false, error: 'Those properties are no longer live.' });
     const cards = listings.map((row) => emma.cardFromRow(row, { base: baseUrl(), ref: row.inquiry_reference }));
     const refs = cards.map((c) => c.ref).filter(Boolean);
+    const shortlist = [...cards.map((c) => c.id), ...stayIds];
+    const savedSearch = emma.savedSearchUrl(criteria || {}, shortlist, { base: baseUrl() });
 
     let emailed = false;
     if (emailOk) {
-      const lines = cards.map((c, i) => `${i + 1}. ${[c.bedrooms ? `${c.bedrooms} bedroom` : '', c.property_type || 'property'].filter(Boolean).join(' ')}${c.place ? ` in ${c.place}` : ''} (${c.kind}), ${c.price_text}${c.ref ? `, ref ${c.ref}` : ''}\n${c.url}`);
+      const lines = cards.map((c, i) => `${i + 1}. ${[c.bedrooms ? `${c.bedrooms} bedroom` : '', c.property_type || 'property'].filter(Boolean).join(' ')}${c.place ? ` in ${c.place}` : ''} (${c.kind}), ${c.price_text}${c.ref ? `, ref ${c.ref}` : ''}${c.found_online ? ' [found online]' : ''}\n${c.url}`);
       const text = [
         `Hello${name ? ` ${name}` : ''},`,
         '',
         'Here are the properties you looked at with Emma, the makaug AI property consultant:',
         '',
-        lines.join('\n\n'),
+        lines.length ? lines.join('\n\n') : 'We will look for more matches and send them to you.',
+        '',
+        ...(cards.some((c) => c.found_online) ? ['Listings marked [found online] were found on other sites, not posted with makaug. Please check the details, the price and the disclaimers yourself before you pay anything.', ''] : []),
+        'Your saved search (your filters and this shortlist):',
+        savedSearch,
         '',
         'Reply to this email or open a listing to contact the agent.',
         '',
@@ -311,7 +410,7 @@ function createEmmaRouter({
         leadType: 'property_need',
         channel: 'web',
         explicitContact: true,
-        message: `Asked Emma (AI consultant) to send ${refs.length} properties: ${refs.join(', ')}`.slice(0, 500),
+        message: `Asked Emma (AI consultant) to send ${shortlist.length} properties${refs.length ? `: ${refs.join(', ')}` : ''}. Saved search: ${savedSearch}`.slice(0, 500),
         contact: {
           name: name || 'Emma visitor',
           email: emailOk ? email : null,
@@ -320,7 +419,18 @@ function createEmmaRouter({
           roleType: 'property_seeker'
         },
         activityType: 'emma_ai_send_me_these',
-        metadata: { route: '/emma-test', emma_test: true, listing_refs: refs, listing_ids: cards.map((c) => c.id), emailed, whatsapp_requested: phoneOk }
+        metadata: {
+          route: '/emma-test',
+          emma_test: true,
+          listing_refs: refs,
+          listing_ids: cards.map((c) => c.id),
+          stay_ids: stayIds,
+          saved_search_url: savedSearch,
+          criteria: criteria ? emma.searchPlanFromCriteria(criteria).query : null,
+          typed_in_chat: body.via === 'chat',
+          emailed,
+          whatsapp_requested: phoneOk
+        }
       });
     } catch (error) {
       logger.warn('Emma lead failed', { message: error.message });
@@ -328,7 +438,7 @@ function createEmmaRouter({
 
     let whatsappHello = '';
     try { whatsappHello = phoneOk ? helloLink() : ''; } catch (_error) { whatsappHello = ''; }
-    return res.status(201).json({ ok: true, emailed, email_requested: emailOk, whatsapp_saved: phoneOk, whatsapp_hello: whatsappHello || null, refs });
+    return res.status(201).json({ ok: true, emailed, email_requested: emailOk, whatsapp_saved: phoneOk, whatsapp_hello: whatsappHello || null, refs, saved_search_url: savedSearch });
   });
 
   return router;

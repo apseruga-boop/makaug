@@ -6735,6 +6735,17 @@ module.exports.publicCategoryOpportunityQuery = publicCategoryOpportunityQuery;
 // The public search exactly as GET /api/properties/search answers an anonymous
 // visitor (approved, public media, the 180-day found-online rule). Used by Emma.
 module.exports.searchPublicListings = (query = {}) => captureListPage({ ...query, public_only: 'true', status: 'approved', card_fields: 'true' });
+// One listing exactly as GET /api/properties/:id answers an anonymous visitor
+// (live status, not a launch seed, public media), or null. Used by Emma.
+module.exports.publicListingDetail = async (id) => {
+  if (!PROPERTY_UUID_PATTERN.test(String(id || '').trim())) return null;
+  const loaded = await loadPropertyWithImages(String(id).trim());
+  if (!loaded) return null;
+  const { property, images } = loaded;
+  if (!isPublicLivePropertyStatus(property.status) || isLaunchSeedListing(property)) return null;
+  if (!summariseListingMedia(images, property.extra_fields || {}).ok) return null;
+  return publicPropertyRow(property, images, { privileged: false });
+};
 module.exports._test = {
   isDefaultStatusNoteReason,
   addCanonicalLocationSearchFilter,

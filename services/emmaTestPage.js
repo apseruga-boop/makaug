@@ -1,7 +1,7 @@
 'use strict';
 
 // The hidden Emma test page (/emma-test). One self-contained HTML document.
-// Strings: the page's own Kiswahili and Arabic below, then the site phrase packs
+// Strings: the page's own translations (emmaTestPageStrings.js), then the site phrase packs
 // (assets/i18n/site-<lang>.json, English text is the key), then English.
 // emmaEnglishOnly(lang) lists what still shows in English for a language.
 
@@ -60,68 +60,44 @@ const PHRASES = Object.freeze({
   land: 'Land',
   commercial: 'Commercial',
   students: 'Student Accommodation',
-  poa: 'Price on application'
+  poa: 'Price on application',
+  foundOnline: 'Found online',
+  fromAgent: 'makaug agent',
+  fromOwner: 'Owner',
+  cardWord: 'Card',
+  tapHint: 'Tap a card to see more.',
+  foundOnlineNote: 'Cards marked Found online were found on other sites, not posted with makaug. Check the details, the price and the disclaimers yourself before you pay anything.',
+  close: 'Close',
+  openFull: 'Open the full listing',
+  price: 'Price',
+  propertyType: 'Property type',
+  area: 'Area',
+  bedrooms: 'Bedrooms',
+  bathrooms: 'Bathrooms',
+  agent: 'Agent',
+  description: 'Description',
+  details: 'Details',
+  opening: 'Opening the card...',
+  detailError: "We couldn't open that listing. Please try another card.",
+  shortStay: 'Short stay',
+  commercialRent: 'Commercial to rent',
+  commercialSale: 'Commercial for sale',
+  landRent: 'Land to rent',
+  contactSaved: 'Got it. Your details are received and we will send this over to you.',
+  savedSearch: 'Open your saved search',
+  typeHint: 'Type a question, or your WhatsApp number or email to get these sent to you.'
 });
 
-// Only languages we can write with confidence. Everything else falls back to
-// the site packs, then English.
-const OWN = Object.freeze({
-  sw: {
-    title: 'Ongea na Emma',
-    aiLabel: 'Emma ni msaidizi wa AI',
-    start: 'Anza kuongea na Emma',
-    end: 'Maliza simu',
-    timeLeft: 'Muda uliobaki',
-    connecting: 'Inaunganisha na Emma. Hii inaweza kuchukua sekunde chache.',
-    live: 'Unaongea na Emma. Ongea ukiwa tayari.',
-    ended: 'Simu imeisha.',
-    busy: 'Emma ana shughuli, jaribu tena baada ya dakika moja.',
-    mic: 'Emma anahitaji kipaza sauti chako ili akusikie. Tafadhali ruhusu na ujaribu tena.',
-    unavailable: 'Emma hawezi kuanza sasa hivi. Tafadhali jaribu tena baadaye.',
-    cameraOn: 'Washa kamera yangu',
-    cameraOff: 'Zima kamera yangu',
-    typeLabel: 'Au mwandikie Emma',
-    typeSend: 'Tuma',
-    results: 'Mali alizopata Emma',
-    searching: 'Inatafuta matangazo ya sasa...',
-    noResults: 'Hakuna tangazo lililolingana. Jaribu eneo au bajeti nyingine.',
-    view: 'Angalia',
-    sendTitle: 'Nitumie hizi',
-    sendButton: 'Nitumie hizi',
-    emailed: 'Imetumwa. Angalia barua pepe yako.',
-    waButton: 'Tuma Hi kwa makaug kwenye WhatsApp',
-    poa: 'Bei kwa maombi'
-  },
-  ar: {
-    title: 'تحدث مع إيما',
-    aiLabel: 'إيما مساعدة ذكاء اصطناعي',
-    start: 'ابدأ الحديث مع إيما',
-    end: 'إنهاء المكالمة',
-    timeLeft: 'الوقت المتبقي',
-    connecting: 'جارٍ الاتصال بإيما. قد يستغرق ذلك بضع ثوانٍ.',
-    live: 'أنت تتحدث مع إيما. تحدث عندما تكون جاهزًا.',
-    ended: 'انتهت المكالمة.',
-    busy: 'إيما مشغولة، حاول مرة أخرى بعد دقيقة.',
-    unavailable: 'لا تستطيع إيما البدء الآن. يرجى المحاولة لاحقًا.',
-    cameraOn: 'تشغيل الكاميرا',
-    cameraOff: 'إيقاف الكاميرا',
-    typeLabel: 'أو اكتب لإيما',
-    typeSend: 'إرسال',
-    results: 'العقارات التي وجدتها إيما',
-    searching: 'جارٍ البحث في الإعلانات الحالية...',
-    noResults: 'لا توجد إعلانات مطابقة. جرّب منطقة أو ميزانية أخرى.',
-    view: 'عرض',
-    sendTitle: 'أرسل لي هذه',
-    sendButton: 'أرسل لي هذه',
-    emailed: 'تم الإرسال. تحقق من بريدك الإلكتروني.',
-    poa: 'السعر عند الطلب'
-  }
-});
+// The page's own translations for all 8 other languages (services/emmaTestPageStrings.js).
+const OWN = require('./emmaTestPageStrings');
 
 // Keys whose English text already has a translation in every site pack.
 const PACK_KEYS = Object.freeze({
   language: 'Language', name: 'Your name', emailAddress: 'Email address', whatsapp: 'WhatsApp',
-  forSale: 'For sale', toRent: 'To rent', land: 'Land', commercial: 'Commercial', students: 'Student Accommodation'
+  forSale: 'For sale', toRent: 'To rent', land: 'Land', commercial: 'Commercial', students: 'Student Accommodation',
+  foundOnline: 'Found online', close: 'Close', price: 'Price', propertyType: 'Property type', area: 'Area',
+  bedrooms: 'Bedrooms', bathrooms: 'Bathrooms', agent: 'Agent', description: 'Description', details: 'Details',
+  shortStay: 'Short stay'
 });
 
 const packCache = new Map();
@@ -245,6 +221,31 @@ input{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-r
 #wa{display:none;margin-top:10px;background:#1f8f4e;color:#fff;text-decoration:none;font-weight:800;border-radius:12px;padding:13px 16px;text-align:center}
 .notice{font-size:12px;color:var(--muted);margin-top:14px}
 .side{display:grid;gap:16px}
+.lc{cursor:pointer;font:inherit;text-align:start;padding:0}
+.lc .num{width:30px;height:30px;font-size:15px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.lc .badge{position:absolute;top:8px;inset-inline-end:8px;font-size:11px;font-weight:800;border-radius:999px;padding:4px 8px;background:#fff;color:var(--green);border:1px solid var(--line)}
+.lc .badge.fo{background:#fff4d6;color:#7a4b00;border-color:#f5c451}
+.lc .kind{font-size:12px;font-weight:800;color:var(--green);text-transform:uppercase;letter-spacing:.3px}
+#fo-note{display:none;margin:12px 0 0;font-size:13px;background:#fff8e6;border:1px solid #f5d27a;border-radius:12px;padding:10px 12px;color:#5c3d00}
+#tap-hint{font-size:12px;color:var(--muted);margin:8px 0 0}
+#detail{display:none;margin-top:14px;border:2px solid var(--green);border-radius:16px;overflow:hidden;background:#fff}
+#detail.open{display:block}
+#detail .dhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:var(--green);color:#fff}
+#detail .dhead b{font-size:15px}
+#detail .dclose{background:#fff;color:var(--green);font-size:13px;padding:6px 12px;border-radius:999px}
+#detail .photos{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;background:#e4ece8}
+#detail .photos img{height:220px;width:auto;max-width:92%;object-fit:cover;scroll-snap-align:start;flex:0 0 auto}
+#detail .dbody{padding:12px 14px 14px}
+#detail h3{margin:0 0 4px;font-size:18px}
+#detail .dprice{font-size:20px;font-weight:800;margin:2px 0 8px}
+#detail dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 10px;font-size:14px}
+#detail dt{color:var(--muted);font-weight:700}
+#detail dd{margin:0}
+#detail .ddesc{font-size:14px;color:#2d3b34;white-space:pre-line;margin:0 0 10px}
+#detail .dfo{font-size:13px;background:#fff8e6;border:1px solid #f5d27a;border-radius:10px;padding:8px 10px;color:#5c3d00;margin:0 0 10px}
+#detail .dlink{display:block;text-align:center;background:var(--green);color:#fff;font-weight:800;text-decoration:none;border-radius:12px;padding:12px}
+#saved-link{display:none;margin-top:8px;font-weight:800;color:var(--green)}
+@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.lc .price{font-size:14px}.lc .body{padding:8px 9px 10px}.lc .badge{font-size:10px;padding:3px 6px}#detail .photos img{height:180px}}
 </style>
 </head>
 <body>
@@ -267,6 +268,7 @@ input{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-r
 <p id="status" role="status" aria-live="polite"></p>
 <div class="cap"><b>${esc(t('captions'))}:</b> <span id="captions"></span></div>
 <label class="typelabel" for="typed">${esc(t('typeLabel'))}</label>
+<p id="type-hint" class="cap" style="min-height:0;margin:2px 0 0">${esc(t('typeHint'))}</p>
 <form class="type" id="typeform"><input id="typed" maxlength="300" autocomplete="off" disabled><button type="submit" id="typesend" disabled>${esc(t('typeSend'))}</button></form>
 <div class="cam"><button type="button" id="camera" aria-pressed="false">${esc(t('cameraOn'))}</button><p>${esc(t('cameraNotice'))}</p></div>
 <video id="selfview" autoplay playsinline muted></video>
@@ -277,6 +279,9 @@ input{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-r
 <h2>${esc(t('results'))}</h2>
 <p id="results-status">${esc(t('resultsEmpty'))}</p>
 <div class="grid" id="cards"></div>
+<p id="tap-hint" hidden>${esc(t('tapHint'))}</p>
+<p id="fo-note">${esc(t('foundOnlineNote'))}</p>
+<section id="detail" aria-live="polite" aria-labelledby="detail-title"></section>
 </section>
 <section class="card">
 <h2>${esc(t('sendTitle'))}</h2>
@@ -288,6 +293,7 @@ input{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-r
 <button type="submit" id="send">${esc(t('sendButton'))}</button>
 <p id="send-status" role="status" aria-live="polite"></p>
 <a id="wa" target="_blank" rel="noopener">${esc(t('waButton'))}</a>
+<a id="saved-link" target="_blank" rel="noopener">${esc(t('savedSearch'))}</a>
 </form>
 </section>
 </div>
@@ -347,41 +353,97 @@ const conversation = createNuanceConversation({
   mediaDevices: () => ({ cameraEnabled: cameraWanted })
 });
 
-const KIND = { sale: S.forSale, rent: S.toRent, land: S.land, commercial: S.commercial, student: S.students, students: S.students };
+const KIND = { sale: S.forSale, rent: S.toRent, land: S.land, commercial: S.commercial, student: S.students, students: S.students, short_stay: S.shortStay };
+function kindLabel(c) {
+  if (c.listing_type === 'commercial') return c.transaction_type === 'rent' ? S.commercialRent : c.transaction_type === 'sale' ? S.commercialSale : S.commercial;
+  if (c.listing_type === 'land') return c.transaction_type === 'rent' ? S.landRent : S.land;
+  return KIND[c.listing_type] || '';
+}
 function esc(v) { return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+let lastCriteria = null, savedUrl = '';
 function renderCards(cards) {
   shown = cards;
+  closeDetail();
   cardsEl.innerHTML = cards.map((c, i) => {
-    const meta = [c.bedrooms ? c.bedrooms + ' ' + S.bedroomsShort : '', c.property_type || '', KIND[c.listing_type] || ''].filter(Boolean).join(' · ');
-    const img = c.image ? '<img src="' + esc(c.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<div class="noimg"></div>';
-    return '<a class="lc" id="card-' + (i + 1) + '" href="' + esc(c.url) + '" target="_blank" rel="noopener">' + img + '<span class="num">' + (i + 1) + '</span><div class="body"><div class="price">' + esc(c.price_on_application ? S.poa : c.price_text) + '</div><div class="meta">' + esc(c.place || '') + '</div><div class="meta">' + esc(meta) + '</div><div class="meta">' + esc(c.ref || '') + '</div><div class="go">' + esc(S.view) + ' &rarr;</div></div></a>';
+    const meta = [c.bedrooms ? c.bedrooms + ' ' + S.bedroomsShort : '', c.property_type || ''].filter(Boolean).join(' · ');
+    const img = c.image ? '<img src="' + esc(c.image) + '" alt="" referrerpolicy="no-referrer">' : '<div class="noimg"></div>';
+    const badge = c.found_online ? '<span class="badge fo">' + esc(S.foundOnline) + '</span>' : (c.origin === 'agent' ? '<span class="badge">' + esc(S.fromAgent) + '</span>' : '');
+    return '<button type="button" class="lc" id="card-' + (i + 1) + '" data-n="' + (i + 1) + '" aria-label="' + esc(S.cardWord + ' ' + (i + 1)) + '">' + img + '<span class="num">' + (i + 1) + '</span>' + badge + '<div class="body"><div class="kind">' + esc(kindLabel(c)) + '</div><div class="price">' + esc(c.price_on_application ? S.poa : c.price_text) + '</div><div class="meta">' + esc(c.place || '') + '</div><div class="meta">' + esc(meta) + '</div><div class="meta">' + esc(c.ref || '') + '</div><div class="go">' + esc(S.details) + ' &rarr;</div></div></button>';
   }).join('');
   resultsStatus.textContent = cards.length ? '' : S.noResults;
+  $('tap-hint').hidden = !cards.length;
+  $('fo-note').style.display = cards.some((c) => c.found_online) ? 'block' : 'none';
 }
+cardsEl.addEventListener('click', (e) => {
+  const el = e.target.closest('.lc');
+  if (el) openCard(Number(el.dataset.n)).catch(() => {});
+});
 async function search(criteria) {
   resultsStatus.textContent = S.searching;
+  lastCriteria = criteria || null;
   const t0 = performance.now();
   const r = await fetch('/api/emma/search', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-emma-test-token': T }, body: JSON.stringify({ criteria }) });
   const j = await r.json().catch(() => ({}));
   M.toolMs.push(Math.round(performance.now() - t0));
   M.searches.push({ criteria, total: j.total, refs: (j.cards || []).map((c) => c.ref) });
+  savedUrl = j.saved_search_url || '';
   if (Array.isArray(j.cards)) renderCards(j.cards);
   else resultsStatus.textContent = S.noResults;
   return j.tool_result || { error: { message: 'The search did not answer.' } };
 }
 
+const detailEl = $('detail');
+function closeDetail() { detailEl.classList.remove('open'); detailEl.innerHTML = ''; document.querySelectorAll('.lc.flash').forEach((el) => el.classList.remove('flash')); }
+function flash(n) { document.querySelectorAll('.lc.flash').forEach((el) => el.classList.remove('flash')); const el = $('card-' + n); if (el) el.classList.add('flash'); }
+function renderDetail(d) {
+  const rows = [
+    [S.price, d.price_on_application ? S.poa : d.price_text],
+    [S.propertyType, [kindLabel(d), d.property_type].filter(Boolean).join(' · ')],
+    [S.area, d.place],
+    [S.bedrooms, d.bedrooms],
+    [S.bathrooms, d.bathrooms],
+    [S.agent, d.found_online ? S.foundOnline : (d.agent || '')]
+  ].filter((row) => row[1]);
+  const photos = (d.images || []).map((u) => '<img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer">').join('');
+  detailEl.innerHTML = '<div class="dhead"><b id="detail-title">' + esc(S.cardWord + ' ' + d.card_number + ' · ' + S.details) + '</b><button type="button" class="dclose">' + esc(S.close) + '</button></div>'
+    + (photos ? '<div class="photos">' + photos + '</div>' : '')
+    + '<div class="dbody"><h3>' + esc(d.title || '') + '</h3><div class="dprice">' + esc(d.price_on_application ? S.poa : d.price_text) + '</div>'
+    + '<dl>' + rows.map((row) => '<dt>' + esc(row[0]) + '</dt><dd>' + esc(row[1]) + '</dd>').join('') + '</dl>'
+    + (d.description ? '<p class="ddesc"><b>' + esc(S.description) + ':</b> ' + esc(d.description) + '</p>' : '')
+    + (d.found_online ? '<p class="dfo">' + esc(S.foundOnlineNote) + '</p>' : '')
+    + '<a class="dlink" href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(S.openFull) + ' &rarr;</a></div>';
+  detailEl.classList.add('open');
+  detailEl.querySelector('.dclose').addEventListener('click', closeDetail);
+  detailEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+async function openCard(n) {
+  const card = shown[n - 1];
+  if (!card) return { error: { message: 'There is no card ' + n + ' on the screen. Say which cards there are.' } };
+  flash(n);
+  detailEl.classList.add('open');
+  detailEl.innerHTML = '<div class="dbody">' + esc(S.opening) + '</div>';
+  const r = await fetch('/api/emma/listing', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-emma-test-token': T }, body: JSON.stringify({ card_number: n, card: { id: card.id, source: card.source } }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.detail) { detailEl.innerHTML = '<div class="dbody">' + esc(S.detailError) + '</div>'; return j.tool_result || { error: { message: 'The listing did not open.' } }; }
+  renderDetail(j.detail);
+  return j.tool_result;
+}
+
 conversation.onToolCall(async (call) => {
   let out;
   try {
-    out = call.name === 'search_listings' ? await search(call.arguments || {}) : { error: { message: 'Unknown tool' } };
-  } catch (_e) { out = { error: { message: 'The search did not answer. Say so and offer to try again.' } }; }
+    if (call.name === 'search_listings') out = await search(call.arguments || {});
+    else if (call.name === 'open_listing') out = await openCard(Math.round(Number((call.arguments || {}).card_number)) || 0);
+    else out = { error: { message: 'Unknown tool' } };
+  } catch (_e) { out = { error: { message: 'That did not work. Say so and offer to try again.' } }; }
   try { await conversation.sendToolResult(call.callId, out); } catch (_e) {}
 });
 
+const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
 function greet() {
   if (greeted || !started || !presented) return;
   greeted = true;
-  conversation.sendInterfaceEvent({ type: 'response.create', response: { instructions: "Greet the visitor warmly, say you are Emma, makaug's AI property consultant, and ask what they are looking for." } });
+  conversation.sendInterfaceEvent({ type: 'response.create', response: { instructions: "Say: Happy to help, I am Emma, maka U G's AI property consultant. We have live listings on the site right now. Let me know what you need. Then ask if they want to buy or rent." } });
 }
 conversation.onInterfaceEvent((event) => {
   if (event.type === 'session.started') { started = true; M.startedAt = performance.now(); setTyping(true); greet(); }
@@ -389,8 +451,8 @@ conversation.onInterfaceEvent((event) => {
   if (event.type === 'session.output_transcript.delta') {
     if (waitingReply && lastUserDone) { M.replyGapsMs.push(Math.round(performance.now() - lastUserDone)); waitingReply = false; }
     captions.textContent += String(event.delta || '');
-    const m = /card (\\d)/i.exec(captions.textContent.slice(-40));
-    if (m) { document.querySelectorAll('.lc.flash').forEach((el) => el.classList.remove('flash')); const el = $('card-' + m[1]); if (el) el.classList.add('flash'); }
+    const m = /card (\\d|one|two|three|four|five|six)\\b/i.exec(captions.textContent.slice(-40));
+    if (m) flash(WORDS[m[1].toLowerCase()] || Number(m[1]));
   }
   if (event.type === 'session.output_audio.done') captions.textContent = '';
 });
@@ -429,13 +491,44 @@ window.addEventListener('pagehide', () => { if (running) { try { conversation.di
 $('typeform').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('typed').value.trim();
-  if (!text || !started) return;
+  if (!text) return;
+  // A number or email typed here is saved on our side and never sent into the
+  // call (the voice must not read it back). Emma is only told it was saved.
+  const contact = contactIn(text);
+  if (contact) { $('typed').value = ''; saveContact(contact, 'chat').catch(() => {}); return; }
+  if (!started) return;
   $('typed').value = '';
   lastUserDone = performance.now(); waitingReply = true;
   conversation.sendInterfaceEvent({ type: 'response.item.create', item: { type: 'message', role: 'user', content: text } });
   conversation.sendInterfaceEvent({ type: 'response.create' });
 });
 
+function contactIn(text) {
+  const email = (/[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}/.exec(text) || [''])[0];
+  const digits = text.replace(/[^\\d+]/g, '');
+  const phone = /\\+?\\d[\\d\\s().-]{7,}\\d/.test(text) && digits.replace(/\\D/g, '').length >= 9 ? (/\\+?\\d[\\d\\s().-]{7,}\\d/.exec(text) || [''])[0] : '';
+  return email || phone ? { email, phone } : null;
+}
+async function saveContact({ email, phone, name }, via) {
+  const out = $('send-status'), wa = $('wa'), saved = $('saved-link');
+  out.textContent = ''; wa.style.display = 'none'; saved.style.display = 'none';
+  const body = { name: name || '', email, phone, via, criteria: lastCriteria, listing_ids: shown.filter((c) => c.source !== 'stay').map((c) => c.id), stay_ids: shown.filter((c) => c.source === 'stay').map((c) => c.id) };
+  const r = await fetch('/api/emma/send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-emma-test-token': T }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { out.textContent = j.error && !shown.length && !lastCriteria ? S.needCards : S.sendError; return false; }
+  const parts = [S.contactSaved];
+  if (j.email_requested && !j.emailed) parts.push(S.emailFailed);
+  if (j.email_requested && j.emailed) parts.push(S.emailed);
+  if (j.whatsapp_saved) { parts.push(S.waSaved); const link = j.whatsapp_hello || WA; if (link) { wa.href = link; wa.style.display = 'block'; } }
+  if (j.saved_search_url) { saved.href = j.saved_search_url; saved.style.display = 'block'; }
+  out.textContent = parts.join(' ');
+  if (started) {
+    const how = j.whatsapp_saved && j.email_requested ? 'their WhatsApp number and email' : j.whatsapp_saved ? 'their WhatsApp number' : 'their email';
+    const extra = j.whatsapp_saved ? ' Then remind them to tap the green button on the screen to send Hi to makaug on WhatsApp, so we can send it there.' : '';
+    try { conversation.sendInterfaceEvent({ type: 'response.create', response: { instructions: 'The visitor just typed ' + how + ' on the screen and it was saved. Say: Got it, your details are received, we will send this over to you, with a link to this search.' + extra + ' Do not repeat the number or the email.' } }); } catch (_e) {}
+  }
+  return true;
+}
 function showSelf() {
   try { const tr = conversation.user.videoTrack; if (tr) { tr.attach(selfview); selfview.style.display = 'block'; } } catch (_e) {}
 }
@@ -452,23 +545,15 @@ camBtn.addEventListener('click', async () => {
 
 $('sendform').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const f = e.target, out = $('send-status'), wa = $('wa');
-  out.textContent = ''; wa.style.display = 'none';
+  const f = e.target, out = $('send-status');
   const email = f.email.value.trim(), phone = f.phone.value.trim();
   if (!email && !phone) { out.textContent = S.needContact; return; }
-  if (!shown.length) { out.textContent = S.needCards; return; }
+  if (!shown.length && !lastCriteria) { out.textContent = S.needCards; return; }
   $('send').disabled = true;
-  try {
-    const r = await fetch('/api/emma/send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-emma-test-token': T }, body: JSON.stringify({ name: f.name.value, email, phone, listing_ids: shown.map((c) => c.id) }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || 'send');
-    const parts = [];
-    if (j.email_requested) parts.push(j.emailed ? S.emailed : S.emailFailed);
-    if (j.whatsapp_saved) { parts.push(S.waSaved); const link = j.whatsapp_hello || WA; if (link) { wa.href = link; wa.style.display = 'block'; } }
-    out.textContent = parts.join(' ');
-  } catch (err) { out.textContent = S.sendError; }
+  try { await saveContact({ email, phone, name: f.name.value }, 'form'); } catch (_err) { out.textContent = S.sendError; }
   $('send').disabled = false;
 });
+window.__emmaTest = { renderCards, openCard, search, saveContact };
 </script>
 </body>
 </html>`;
