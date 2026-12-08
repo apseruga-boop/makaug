@@ -926,7 +926,8 @@ async function afterClaimConfirmed(db, { claimId, result = {}, actor = 'admin', 
   let receipt = null;
   try {
     if (entry && !result.reinstatement && entry.kind === 'listing_fee' && entry.property_id) {
-      receipt = await sendListerBillingMessage(db, { propertyId: entry.property_id, kind: 'reinstated', actor });
+      // The receipt, with the days it covers and the listing's link (6 Dec 2026).
+      receipt = await require('./paymentReceiptService').sendPaymentReceipt(db, { entryId: entry.id, backLive: Boolean(result.back_live), actor });
     } else if (result.pendingAgent?.pending) {
       // A new agent who has paid but is not approved yet was already told
       // "payment received, finishing your checks" — not "live again".
@@ -937,8 +938,8 @@ async function afterClaimConfirmed(db, { claimId, result = {}, actor = 'admin', 
       ).catch(() => ({ rows: [] }))).rows[0];
       if (link) receipt = await require('./payLinkService').notifyPaid(db, link, result);
     } else if (entry?.agent_id && !result.reinstatement?.reinstated) {
-      // Not taken down, just paid: thank them.
-      receipt = await sendAgentBillingMessage(db, { agentId: entry.agent_id, kind: 'paid', actor, force: true });
+      // Not taken down, just paid: thank them, with the receipt (6 Dec 2026).
+      receipt = await require('./paymentReceiptService').sendPaymentReceipt(db, { entryId: entry.id, actor });
     } else if (result.reinstatement?.reinstated) {
       receipt = result.reinstatement.notice || { status: 'reinstated' };
     }
@@ -1009,7 +1010,8 @@ async function recordListingPayment(db, { propertyId, payment, actor }) {
   } catch (error) {
     // The ledger and paid-until date already stand; the link can be closed by hand.
   }
-  return { entry: row, months, period_start: start, period_end: end };
+  // Taken down for the fee and back up with this payment: the receipt says so.
+  return { entry: row, months, period_start: start, period_end: end, back_live: Boolean(property.lister_billing_suspended_at) };
 }
 
 // --- Private listers: pay from approval. Listings live before 10 Nov 2026 keep their 7 free days. ---

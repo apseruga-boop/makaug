@@ -1145,7 +1145,9 @@ const WAITS_THE_WEEK_KINDS = Object.freeze([
   'lead_handoff_agent_billing_paid',
   'lead_handoff_agent_billing_reinstated',
   'lead_handoff_pay_link_paid',
-  'lead_handoff_off_plan_walkthrough_ready'
+  'lead_handoff_off_plan_walkthrough_ready',
+  // A private lister's receipt (paymentReceiptService, 6 Dec 2026).
+  'lead_handoff_lister_billing_paid'
 ]);
 
 /**
