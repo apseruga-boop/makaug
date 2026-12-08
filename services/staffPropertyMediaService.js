@@ -72,6 +72,13 @@ async function changeStaffPropertyImage({ propertyId, imageId, actorId, restore 
         JSON.stringify({ image_ids: affected.map((image) => image.id), public_image_count: publicImages.length })]
     );
     await client.query('COMMIT');
+    // The photo's fingerprint goes with it, so Agent 007 can put it on the right
+    // listing; it comes back if the photo does (propertyPhotoFingerprintService).
+    const fingerprints = require('./propertyPhotoFingerprintService');
+    const urls = [...new Set((affected || []).map((image) => image.url).filter(Boolean))];
+    Promise.all(urls.map((url) => (restore
+      ? fingerprints.restorePhotoFingerprint(database, { propertyId, url })
+      : fingerprints.releasePhotoFingerprint(database, { propertyId, url })))).catch(() => null);
     return { id: propertyId, images, extra_fields: nextExtra, action };
   } catch (error) {
     await client.query('ROLLBACK');
