@@ -238,6 +238,14 @@ test('page strings: every v5 string is translated in all 9 languages', () => {
   assert.ok(PHRASES.notice.includes('2 minutes'));
 });
 
+test('page strings: the one-frame call labels are translated in all 9 languages', () => {
+  for (const key of ['micMute', 'micUnmute', 'camShort', 'you']) {
+    for (const lang of ['lg', 'sw', 'ac', 'ny', 'rn', 'sm', 'am', 'ar']) {
+      assert.ok(!emmaEnglishOnly(lang).includes(key), `${lang} ${key}`);
+    }
+  }
+});
+
 test('migration 284: only adds nullable columns and indexes; rollback drops them', () => {
   const sql = fs.readFileSync(path.join(root, 'db/migrations/284_emma_public_usage.sql'), 'utf8').replace(/--.*$/gm, '');
   assert.ok(!/\b(UPDATE|DELETE|DROP)\b/.test(sql));
@@ -276,4 +284,12 @@ test('the AI page: the consultant button sits next to Continue on WhatsApp, open
   assert.match(app, /btn\.disabled = down/);
   const built = fs.readFileSync(path.join(root, 'assets/build/makaug-app.min.js'), 'utf8');
   assert.ok(built.includes('emma-consultant-btn') && built.includes('/emma-consultant?embed=1'), 'the built bundle is current');
+});
+
+test('the overlay gives its top bar back once Emma\'s page says it is ready (one full frame)', () => {
+  const app = fs.readFileSync(path.join(root, 'assets/makaug-app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'assets/design-refresh-1104.css'), 'utf8');
+  assert.match(app, /event\.data\.type === "ready" && emmaConsultantOverlay/);
+  assert.match(css, /\.mk-emma-overlay\.mk-emma-ready \.mk-emma-bar \{ display: none; \}/);
+  assert.match(css, /\.mk-emma-overlay \{[^}]*height: 100dvh/);
 });
