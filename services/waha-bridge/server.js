@@ -132,6 +132,11 @@ async function waha(path, { method = 'GET', body, timeoutMs = 45000, base = cfg.
     if (!res.ok) {
       const err = new Error(`WAHA ${method} ${path} -> ${res.status}: ${String(text).slice(0, 300)}`);
       err.statusCode = res.status;
+      // Render's own 502/503 page while makaug-waha restarts or is swapped for
+      // a new version: the request never reached WAHA, which always answers in
+      // JSON. 8 Dec 2026, 04:49 UTC: two messages (Arthur's Agent 007 menu, the
+      // lead desk report) were reported "may have been delivered" and dropped.
+      if ((res.status === 502 || res.status === 503) && /^\s*<(?:!doctype|html)/i.test(String(text))) err.gatewayPage = true;
       throw err;
     }
     return parsed;
@@ -204,6 +209,37 @@ async function wahaSessionStatus() {
     if (err.statusCode === 404) return 'NOT_FOUND';
     return `ERROR:${err.message.slice(0, 80)}`;
   }
+}
+
+/**
+ * WAHA's own version, asked once an hour. 8 Dec 2026: WhatsApp stopped
+ * accepting the WAHA we ran (gows-2026.8.2, released 1 Sep) and the bot was
+ * down for 5 h 25 min; nothing anywhere said how old it was. makaug compares
+ * this with the newest release and asks for the update in time.
+ */
+let wahaVersionInfo = null;
+let wahaVersionNextTry = 0;
+
+async function wahaVersion() {
+  if (Date.now() < wahaVersionNextTry) return wahaVersionInfo;
+  wahaVersionNextTry = Date.now() + 5 * 60 * 1000; // a failed ask waits five minutes
+  for (const p of ['/api/server/version', '/api/version']) {
+    try {
+      const v = await waha(p, { timeoutMs: 10000 });
+      if (v && typeof v === 'object' && v.version) {
+        wahaVersionInfo = {
+          version: String(v.version).slice(0, 40),
+          engine: v.engine ? String(v.engine).slice(0, 20) : null,
+          tier: v.tier ? String(v.tier).slice(0, 20) : null,
+        };
+        wahaVersionNextTry = Date.now() + 60 * 60 * 1000;
+        break;
+      }
+    } catch (err) {
+      if (err.statusCode !== 404) break; // WAHA is down: try again later
+    }
+  }
+  return wahaVersionInfo;
 }
 
 // ---------------------------------------------------------- makaug calls ---
@@ -1015,7 +1051,8 @@ async function sendViaWaha(msg) {
  *      makaug hands it back (lost ack, lapsed claim).
  *   3. When a send fails in a way that might still have reached the phone (a
  *      timeout, a dropped connection, a WAHA 5xx), makaug is told not to retry.
- *      Only a clear rejection (WAHA 4xx: nothing was sent) may be retried.
+ *      Only a clear rejection (WAHA 4xx: nothing was sent) may be retried, and
+ *      Render's own 502/503 page (WAHA was not there to receive it).
  *   4. The same text is never sent to the same person twice within
  *      DUPLICATE_BODY_WINDOW_MS, whatever the queue says.
  */
@@ -1047,6 +1084,7 @@ function bodyKey(msg) {
 /** Could this failure have happened after WhatsApp already had the message? */
 function sendOutcomeUnknown(err) {
   if (err?.notSent) return false;
+  if (err?.gatewayPage) return false; // Render answered, not WAHA: nothing was sent
   const code = Number(err?.statusCode || 0);
   if (!code) return true; // timeout, abort, connection reset: the phone may have it
   return code >= 500;
@@ -1195,6 +1233,7 @@ function degradeReason() {
 async function heartbeat() {
   const wahaStatus = await wahaSessionStatus();
   sessionStatusCache = wahaStatus;
+  const version = await wahaVersion().catch(() => null);
   const status = effectiveStatus(wahaStatus);
   const reason = degradeReason();
   try {
@@ -1215,6 +1254,7 @@ async function heartbeat() {
           consecutive_send_failures: consecutiveSendFailures,
           last_inbound_at: lastInboundAt ? new Date(lastInboundAt).toISOString() : null,
           last_send_at: lastSendAt ? new Date(lastSendAt).toISOString() : null,
+          ...(version ? { waha_version: version.version, waha_engine: version.engine, waha_tier: version.tier } : {}),
           note: 'WAHA GOWS transport (no browser).',
         },
       },
@@ -1545,6 +1585,7 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         service: 'makaug-waha-bridge',
         waha_status: sessionStatusCache,
+        waha_version: wahaVersionInfo ? wahaVersionInfo.version : null,
         bridge_status: effectiveStatus(sessionStatusCache),
         consecutive_send_failures: consecutiveSendFailures,
         stats: { sent: sentCount, failed: failedCount, inbound: inboundCount, duplicates_ignored: duplicateCount, undelivered_released: lostCount, resends_prevented: resendsPrevented, sent_but_unrecorded: ackRetriesExhausted, media_fallbacks: mediaFallbacksUsed, inbound_handover_retries: inboundHandoverRetries, media_missing: mediaMissingCount },

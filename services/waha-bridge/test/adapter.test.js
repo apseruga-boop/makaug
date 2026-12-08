@@ -37,6 +37,8 @@ let outbox = [];
 const failInboundOnce = new Set();
 // Makes every delivery of a message fail, the way a sustained outage does.
 const failInboundAlways = new Set();
+// Sends Render answers with its own 502 page, once each.
+const gatewayFailed = new Set();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -125,9 +127,18 @@ const wahaSrv = http.createServer(async (req, res) => {
     return reply(res, 200, { lid: decoded, pn: null });
   }
   if (url.pathname.startsWith('/api/sessions/')) return reply(res, 200, { name: 'default', status: 'WORKING' });
+  if (url.pathname === '/api/server/version') return reply(res, 200, { version: '2026.11.1', engine: 'GOWS', tier: 'CORE', browser: null });
   if (url.pathname.startsWith('/api/send')) {
     const parsed = JSON.parse((await body(req)).toString());
     received.sends.push({ endpoint: url.pathname, body: parsed });
+    // Render's own page while makaug-waha is swapped for a new version (8 Dec
+    // 2026): WAHA never saw the request. Once, then WAHA is back.
+    if (String(parsed?.text || '').includes('gateway-once') && !gatewayFailed.has(parsed.text)) {
+      gatewayFailed.add(parsed.text);
+      const page = Buffer.from('<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8">\n    <title>Bad Gateway</title>');
+      res.writeHead(502, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': page.length });
+      return res.end(page);
+    }
     // Real WAHA downloads the file before it can send it, and answers 500 with
     // the fetch error inside when that download is refused. A hotlinked CDN
     // thumbnail is exactly how that happens in production.
@@ -639,6 +650,24 @@ async function post(url, obj, headers = {}) {
       'the fallback is counted, so a listing whose photos never send is visible rather than silent');
     console.log('✓ a picture that cannot be fetched falls back to sending the words');
 
+    // 8c. Render's own 502 page is not "may have been delivered": nothing
+    //     reached WAHA, so makaug may send it again, and when it does the
+    //     bridge sends it (8 Dec 2026: Arthur's Agent 007 menu was dropped).
+    const gatewayText = 'gateway-once: here is the Agent 007 menu';
+    outbox = [{ id: 'ob2c', recipient: '256700111222', text: gatewayText, media_url: '', media_type: 'text' }];
+    await sleep(2400);
+    const gatewayAck = received.acks.find((a) => a.id === 'ob2c' && a.kind === 'failed');
+    assert.ok(gatewayAck, 'the 502 is reported as a failure');
+    assert.ok(/-> 502: <!DOCTYPE html>/.test(gatewayAck.body.error), 'with what Render answered');
+    assert.ok(!gatewayAck.body.do_not_retry && !gatewayAck.body.ambiguous_browser_send,
+      'and not as "may have been delivered": makaug may try it again');
+    outbox = [{ id: 'ob2c', recipient: '256700111222', text: gatewayText, media_url: '', media_type: 'text' }];
+    await sleep(2400);
+    assert.ok(received.acks.some((a) => a.id === 'ob2c' && a.kind === 'sent' && !a.body.duplicate_suppressed),
+      'the second try is really sent, not swallowed as a duplicate');
+    assert.strictEqual(received.sends.filter((x) => x.body.text === gatewayText).length, 2, 'WAHA saw it twice: refused once by Render, sent once');
+    console.log('✓ a send Render answered with its own 502 page can be tried again, and is sent');
+
     // 9. failures are reported, not swallowed
     outbox = [{ id: 'ob3', recipient: '', text: 'nowhere', media_type: 'text' }];
     await sleep(2200);
@@ -650,7 +679,11 @@ async function post(url, obj, headers = {}) {
     const hb = received.heartbeats[received.heartbeats.length - 1];
     assert.strictEqual(hb.status, 'online', 'WORKING maps to online');
     assert.strictEqual(hb.metadata.transport, 'waha_gows', 'heartbeat identifies the transport');
-    console.log('✓ heartbeat reports online + transport to makaug');
+    assert.strictEqual(hb.metadata.waha_version, '2026.11.1', 'heartbeat says which WAHA runs, so makaug can tell when it is old');
+    assert.strictEqual(hb.metadata.waha_engine, 'GOWS');
+    const versionHealth = await fetch(`${adapterUrl}/health`).then((r) => r.json());
+    assert.strictEqual(versionHealth.waha_version, '2026.11.1', '/health shows it too');
+    console.log('✓ heartbeat reports online + transport + WAHA version to makaug');
 
     // 10b. a run of failed sends must show as degraded, even though WAHA still
     //      reports WORKING. A green status while nothing sends is the lie that
