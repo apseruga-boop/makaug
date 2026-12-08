@@ -32706,7 +32706,10 @@ router.post('/web-bridge/outbox/:id/failed', asyncRoute(async (req, res) => {
   // so a retry could deliver twice. The WAHA bridge: WhatsApp refused the
   // recipient outright, so a retry could only fail again.
   const permanent = flag(req.body.permanent);
-  const suppressRetry = permanent || (ambiguousBrowserSend && flag(req.body.do_not_retry));
+  // Render's own 502/503 page: WAHA never saw the message, so the bridge's
+  // "it may have gone, do not retry" does not hold (8 Dec 2026).
+  const neverReachedWaha = whatsappWebBridgeService.gatewayPageNotSent(req.body.error);
+  const suppressRetry = permanent || (ambiguousBrowserSend && flag(req.body.do_not_retry) && !neverReachedWaha);
   const retryDelaySeconds = Math.min(3600, Math.max(0, Number(req.body.retry_after_seconds) || 0));
 
   const updated = await markWhatsappWebBridgeMessageFailed(
