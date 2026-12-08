@@ -6,6 +6,7 @@ const {
   PENDING_AGENT_OVERRIDE_ACTION
 } = require('../utils/listingApprovalAgentGuard');
 const { moderationActorLabel, moderationNotesForApproval, moderationNotesForRejection } = require('../utils/moderationNotes');
+const { patchAsksForShortStay, movePropertyToShortStay } = require('../services/moderationMoveToShortStay');
 const { autoPinForApproval, correctedPinForNewListing } = require('../services/listingCoordinateRepairService');
 const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
 const {
@@ -5506,6 +5507,30 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
     }
     if (nextStatus === 'rejected' && isDefaultStatusNoteReason(moderationReason, current)) {
       return res.status(400).json({ ok: false, code: 'reject_reason_not_typed', error: 'Type the reason for rejecting this listing. Its own status note isn\'t a rejection reason.' });
+    }
+    // Short-term stay picked in the preview and Approve pressed: the row goes
+    // to the short-stay queue (st_listing, pending) instead of being approved
+    // as a main listing. The Short stays desk and the King still approve it there.
+    const statusListingPatch = statusListingPatchFromBody(req.body);
+    if (patchAsksForShortStay(statusListingPatch)) {
+      if (nextStatus !== 'approved') {
+        return res.status(400).json({
+          ok: false,
+          code: 'short_stay_move_needs_save_or_approve',
+          error: 'To move this listing to short stays, use Save preview changes or Approve.'
+        });
+      }
+      const moved = await movePropertyToShortStay(db, {
+        propertyId: req.params.id,
+        patch: statusListingPatch,
+        actor: moderationActorLabel(req.userAuth || req.adminAuth || {})
+      });
+      clearPublicPropertiesCache('moderation_moved_to_short_stay');
+      return res.json({
+        ok: true,
+        ...moved,
+        data: { id: moved.property_id, status: 'hidden', moved_to_short_stay: true, short_stay: moved.short_stay }
+      });
     }
     const approvalWarnings = [];
     const listingPatchResult = await applyStatusListingPatchBeforeModeration(
