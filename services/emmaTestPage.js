@@ -291,7 +291,7 @@ button svg{width:22px;height:22px;flex:0 0 auto}
 #results-status:empty{display:none}
 .grid{display:flex;flex-direction:column;gap:8px}
 .lc{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;display:flex;flex-direction:row;text-decoration:none;color:inherit;position:relative;cursor:pointer;font:inherit;text-align:start;padding:0;min-height:80px}
-.lc img,.lc .noimg{width:104px;flex:0 0 104px;object-fit:cover;background:#e4ece8;display:block;align-self:stretch}
+.lc img,.lc .noimg{width:104px;height:88px;flex:0 0 104px;object-fit:cover;background:#e4ece8;display:block;align-self:stretch}
 .lc .noimg{background:linear-gradient(160deg,#e4ece8,#cfdcd5)}
 .lc .num{position:absolute;top:6px;inset-inline-start:6px;background:var(--green);color:#fff;font-weight:800;font-size:14px;border-radius:999px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .lc .body{padding:7px 10px;display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
