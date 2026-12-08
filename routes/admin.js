@@ -6392,7 +6392,7 @@ router.delete('/properties/:id/images/:imageId', async (req, res, next) => {
     const existing = await client.query(
       `DELETE FROM property_images
        WHERE property_id = $1 AND id = $2
-       RETURNING id, is_primary`,
+       RETURNING id, is_primary, url`,
       [req.params.id, req.params.imageId]
     );
     if (!existing.rows.length) {
@@ -6427,6 +6427,13 @@ router.delete('/properties/:id/images/:imageId', async (req, res, next) => {
       ]
     );
     await client.query('COMMIT');
+    // Its fingerprint goes with it: Agent 007 can then put the photo on the
+    // listing it belongs to (8 Dec 2026, the Kira house's photos).
+    if (existing.rows[0].url) {
+      require('../services/propertyPhotoFingerprintService')
+        .releasePhotoFingerprint(db, { propertyId: req.params.id, url: existing.rows[0].url })
+        .catch(() => null);
+    }
     await writeAudit('admin_listing_image_deleted', {
       property_id: req.params.id,
       image_id: req.params.imageId
@@ -12168,14 +12175,20 @@ router.patch('/whatsapp/conversations/:phone', async (req, res, next) => {
 // property that person sends next (John Yan's two headshots, 7 Nov 2026, would
 // have gone onto his next listing). Clears the held media and any retries;
 // the chat, its step and its caption are left alone.
+// With clear_drafts, the descriptions still waiting go too (8 Dec 2026: an
+// agent's one plot, already live, had left three "not saved yet" drafts that
+// she would have been reminded of).
 router.post('/whatsapp/conversations/:phone/clear-held-media', async (req, res, next) => {
   try {
     const phone = normalizeConversationPhone(req.params.phone);
     if (!phone) return res.status(400).json({ ok: false, error: 'Invalid phone' });
+    const clearDrafts = parseBooleanLike(req.body?.clear_drafts, false);
     const before = await db.query(
       `SELECT current_step,
               COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(session_data->'pending_property_media') = 'array' THEN session_data->'pending_property_media' END), 0) AS held,
-              COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(session_data->'media_retry_queue') = 'array' THEN session_data->'media_retry_queue' END), 0) AS retries
+              COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(session_data->'media_retry_queue') = 'array' THEN session_data->'media_retry_queue' END), 0) AS retries,
+              (CASE WHEN COALESCE(session_data->>'pending_property_caption', '') <> '' THEN 1 ELSE 0 END)
+                + COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(session_data->'pending_property_queue') = 'array' THEN session_data->'pending_property_queue' END), 0) AS drafts
          FROM whatsapp_sessions WHERE phone = $1`,
       [phone]
     );
@@ -12185,10 +12198,17 @@ router.post('/whatsapp/conversations/:phone/clear-held-media', async (req, res, 
           SET session_data = COALESCE(session_data, '{}'::jsonb)
                 - 'pending_property_media' - 'pending_property_media_message_id'
                 - 'pending_property_media_stored_at' - 'pending_media_from_burst' - 'media_retry_queue'
+                - (CASE WHEN $2::boolean THEN ARRAY['pending_property_caption', 'pending_caption_sender_ms', 'pending_caption_media_too_large',
+                     'pending_property_queue', 'pending_orphan_sender_ms', 'employee_incomplete_notice'] ELSE ARRAY[]::text[] END)
         WHERE phone = $1`,
-      [phone]
+      [phone, clearDrafts]
     );
-    const cleared = { held_media: Number(before.rows[0].held || 0), retries: Number(before.rows[0].retries || 0), step: before.rows[0].current_step };
+    const cleared = {
+      held_media: Number(before.rows[0].held || 0),
+      retries: Number(before.rows[0].retries || 0),
+      drafts: clearDrafts ? Number(before.rows[0].drafts || 0) : 0,
+      step: before.rows[0].current_step
+    };
     await writeAudit('admin_whatsapp_held_media_cleared', { phone, ...cleared, reason: String(req.body?.reason || '').slice(0, 300) || null }, adminActorId(req));
     return res.json({ ok: true, data: cleared });
   } catch (error) {
