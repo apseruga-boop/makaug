@@ -66,8 +66,10 @@ test('migration 217 pins 24 approved listings at verified area centres and stays
   assert.equal(BATCH_ID, 'auto_pin_20261110');
 
   // 12 Nov 2026: Akright City was remapped from the Kirinnya estate centroid
-  // to Bwebajja. The 217 rows still record the pin that was applied then.
-  const catalogueCorrectedAfter217 = new Set(['wakiso:akright city']);
+  // to Bwebajja. 8 Dec 2026: Kololo, which sat on Ntinda's centre, was moved
+  // to Kololo hill (migration 285 moves the pins). The 217 rows still record
+  // the pin that was applied then.
+  const catalogueCorrectedAfter217 = new Set(['wakiso:akright city', 'kampala:kololo']);
   for (const row of AUTO_PIN_217_ROWS) {
     assert.equal(isOnUgandaLand(row.lat, row.lng), true, row.ref);
     const entry = canonicalLocationByKey(row.to_key);
@@ -81,6 +83,9 @@ test('migration 217 pins 24 approved listings at verified area centres and stays
   assert.equal(akrightCityPin.lat, 0.179);
   assert.equal(akrightCityPin.lng, 32.541);
   assert.equal(AUTO_PIN_217_ROWS.filter((row) => row.to_key === 'wakiso:akright city').every((row) => row.lat === 0.3303 && row.lng === 32.677), true);
+  const kololoPin = canonicalLocationPinPoint(canonicalLocationByKey('kampala:kololo'));
+  assert.deepEqual([kololoPin.lat, kololoPin.lng], [0.33, 32.595]);
+  assert.equal(AUTO_PIN_217_ROWS.filter((row) => row.to_key === 'kampala:kololo').every((row) => row.lat === 0.356 && row.lng === 32.612), true);
 
   const titlePins = AUTO_PIN_217_ROWS.filter((row) => row.set_area);
   assert.deepEqual(titlePins.map((row) => row.ref).sort(), ['MK-20260922-6F5C3B', 'MK-20261004-4D2362']);

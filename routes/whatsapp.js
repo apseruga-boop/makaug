@@ -18649,6 +18649,21 @@ function formatCheapestAreasLine(lang, areaStats = []) {
 }
 
 /** What they are looking for, said the way a person would: "single rooms to rent", "homes for sale". */
+/**
+ * How far a listing is from the place asked about, as the list says it. A
+ * listing whose pin is another place's centre is not where its pin says (8 Dec
+ * 2026: two Kololo offices on Ntinda's centre were "100 m from Ntinda"): it is
+ * named by its own place instead, with no distance.
+ */
+function distanceLabelFor(row = {}, km = 0, label = '') {
+  const { formatDistance } = require('../services/landmarkService');
+  try {
+    const borrowed = require('../utils/ugandaLocationRegistry').pinIsAnotherPlacesCentre({ lat: row.latitude, lng: row.longitude, area: row.area });
+    if (borrowed) return normalizeInput(row.area) ? `in ${normalizeInput(row.area)}` : '';
+  } catch (_) { /* measured as before */ }
+  return `${formatDistance(km)} from ${label}`;
+}
+
 function searchWhatPhrase(filters = {}) {
   const searchType = normalizeListingType(filters.searchType || 'any');
   const home = normalizeInput(filters.propertyType || '').toLowerCase();
@@ -18658,7 +18673,11 @@ function searchWhatPhrase(filters = {}) {
   if (searchType === 'student') return plural || 'student rooms';
   if (searchType === 'commercial') {
     const tenure = commercialSearchTenure(filters);
-    return `${plural || 'commercial spaces'}${tenure === 'rent' ? ' to rent' : (tenure === 'sale' ? ' for sale' : '')}`;
+    const deal = tenure === 'rent' ? ' to rent' : (tenure === 'sale' ? ' for sale' : '');
+    // "House for rent as an office" (8 Dec 2026) was answered "I don't have any
+    // houses to rent in Ntinda" a minute after 29 homes to rent there were shown.
+    if (/^(?:house|houses|home|homes|bungalow|bungalows|apartment|apartments|flat|flats)$/.test(home)) return `${plural}${deal} for an office`;
+    return `${plural || 'commercial spaces'}${deal}`;
   }
   const noun = `${beds}${plural || (searchType === 'sale' ? 'homes' : 'places')}`;
   if (searchType === 'rent') return `${noun} to rent`;
@@ -19514,7 +19533,7 @@ async function findPropertiesNearLandmark(filters = {}) {
   const rows = nearRows.map((row) => {
     const out = {
       ...row,
-      distance_label: `${landmarks.formatDistance(row.distance_km)} from ${proximity.label}`,
+      distance_label: distanceLabelFor(row, row.distance_km, proximity.label),
       proximity_header: header
     };
     if (proximity.kind && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude))) {
@@ -24598,7 +24617,18 @@ function continueFromLastSearch(filters = {}, sessionData = {}, { keepArea = tru
   if (!brief || !filters || typeof filters !== 'object') return filters;
   const lastType = normalizeListingType(brief.search_type || 'any');
   const newType = normalizeListingType(filters.searchType || 'any');
-  if (newType !== 'any' && lastType !== 'any' && newType !== lastType) return filters;
+  if (newType !== 'any' && lastType !== 'any' && newType !== lastType) {
+    // Homes and offices are looked for in the same places: "House for rent as an
+    // office" a minute after homes to rent in Ntinda is in Ntinda (8 Dec 2026),
+    // not "Which area?". Only the place goes on; land after a room stays a new search.
+    const homesAndOffices = new Set(['rent', 'sale', 'commercial']);
+    if (keepArea && homesAndOffices.has(newType) && homesAndOffices.has(lastType)
+      && !normalizeInput(filters.area || '') && !normalizeInput(filters.district || '') && !filters.useSharedLocation
+      && !searchPlacesOf(filters).length && normalizeInput(brief.area || '')) {
+      return { ...filters, area: normalizeInput(brief.area), carriedArea: true, continuedFromLastSearch: ['area'], hasSignal: true };
+    }
+    return filters;
+  }
   const out = { ...filters };
   const carried = [];
   if (newType === 'any' && lastType !== 'any') {
@@ -25605,7 +25635,6 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
       const point = await areaPointFor(area, deps);
       if (!point) return [];
       const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
-      const { formatDistance } = require('../services/landmarkService');
       for (const miles of NEARBY_FALLBACK_MILES) {
         const near = await nearFinder(
           searchType,
@@ -25617,7 +25646,7 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
         const header = `within ${miles} miles of ${point.label}`;
         return near.rows.map((row) => ({
           ...row,
-          distance_label: `${formatDistance(row.distance_km)} from ${point.label}`,
+          distance_label: distanceLabelFor(row, row.distance_km, point.label),
           proximity_header: header
         }));
       }
@@ -25643,11 +25672,10 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
     const point = await areaPointFor(area, deps);
     if (!point) return [];
     const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
-    const { formatDistance } = require('../services/landmarkService');
     for (const miles of NEARBY_FALLBACK_MILES) {
       const near = await nearFinder(searchType, { lat: point.lat, lng: point.lng }, { ...filters, searchType, area: null, district: null }, miles);
       if (!near || near.usedNearestFallback || !near.rows?.length) continue;
-      return near.rows.map((row) => ({ ...row, distance_label: `${formatDistance(row.distance_km)} from ${point.label}`, proximity_header: `within ${miles} miles of ${point.label}` }));
+      return near.rows.map((row) => ({ ...row, distance_label: distanceLabelFor(row, row.distance_km, point.label), proximity_header: `within ${miles} miles of ${point.label}` }));
     }
     return [];
   };
@@ -25902,7 +25930,6 @@ async function pointsOfPlaces(names = [], deps = {}) {
  */
 async function nearPlacesAtRadius(points = [], searchType = 'any', filters = {}, miles = 3, deps = {}) {
   const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
-  const { formatDistance } = require('../services/landmarkService');
   const placeLetGo = { ...filters, searchType, area: null, district: null, searchAreas: null, searchAreaLabel: null };
   const nearest = new Map();
   for (const point of points) {
@@ -25912,7 +25939,7 @@ async function nearPlacesAtRadius(points = [], searchType = 'any', filters = {},
       const id = String(row?.id || '');
       const had = nearest.get(id);
       if (!id || (had && !(Number(row.distance_km) < Number(had.distance_km)))) continue;
-      nearest.set(id, { ...row, distance_label: `${formatDistance(row.distance_km)} from ${point.label}` });
+      nearest.set(id, { ...row, distance_label: distanceLabelFor(row, row.distance_km, point.label) });
     }
   }
   const found = [...nearest.values()];
@@ -33605,6 +33632,7 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  distanceLabelFor,
   courtesyNeedsNobody,
   agentLineIsANameOnly,
   agentLineDescribesAProperty,
