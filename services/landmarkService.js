@@ -30,6 +30,36 @@ const ALIASES = [
   [/^(?:garden city|garden city mall)$/, 'Garden City', 'mall']
 ];
 
+// Streets and strips people search by name that OpenStreetMap lists as a road,
+// not as a point of interest, so they are missing from data/uganda-landmarks.json.
+// "rentals near Bandali Rise": Bandali Rise is the nightlife strip in Bugolobi
+// (Nakawa, Kampala). Centre from OpenStreetMap way 45504290 (Nominatim):
+// 0.3184929, 32.6200278. source 'area' so "See all" opens the listings page
+// filtered to the name (/to-rent?q=Bandali Rise), which the road corridor
+// "road:bandali-rise" in utils/ugandaLocationRegistry resolves.
+const CURATED_PLACES = [
+  {
+    name: 'Bandali Rise',
+    kind: 'street',
+    lat: 0.3184929,
+    lng: 32.6200278,
+    district: 'Kampala',
+    source: 'area',
+    pattern: /\b(?:bandali|bandaly)(?:\s+(?:rise|road))?\b/
+  }
+];
+
+function curatedPlace(text = '') {
+  const clean = normalize(text).replace(/^(the|a|an)\s+/, '');
+  if (!clean) return null;
+  for (const place of CURATED_PLACES) {
+    if (place.pattern.test(clean)) {
+      return { name: place.name, kind: place.kind, lat: place.lat, lng: place.lng, district: place.district, source: place.source };
+    }
+  }
+  return null;
+}
+
 let data = null;
 function load() {
   if (data) return data;
@@ -133,6 +163,20 @@ function nearestOfKind(point, kind, { limit = 3, withinKm = 15 } = {}) {
     .slice(0, limit);
 }
 
+// A curated street named without "near" ("Bandali Rise rentals", "rentals in
+// Bandali Rise", "Bandali Rise") is a search around that street.
+const CURATED_SEARCH_WORDS = /\b(?:rentals?|rent|for rent|to let|sale|for sale|buy|houses?|homes?|apartments?|flats?|rooms?|bedrooms?|plots?|land|property|properties|commercial|offices?|shops?|in|at|near|around|on|kampala|bugolobi|\d+\s*(?:bed|br|bedroom))\b/g;
+function curatedPlaceInSearch(lower = '') {
+  const place = curatedPlace(lower);
+  if (!place) return null;
+  const rest = normalize(lower).replace(CURATED_PLACES.find((p) => p.name === place.name).pattern, ' ').replace(CURATED_SEARCH_WORDS, ' ').replace(/[^a-z]+/g, ' ').trim();
+  return rest ? null : place;
+}
+
+function curatedProximity(place) {
+  return { radiusMiles: DEFAULT_NEAR_MILES, radiusExplicit: false, target: place.name, kind: null, area: null, generic: false };
+}
+
 const STOP_AFTER_TARGET = /\s+(?:for rent|for sale|to rent|to buy|to let|for students?|under|below|less than|max|budget|with|which|that|where|per month|a month|monthly|rentals?|apartments?|houses?|homes?|flats?|rooms?|plots?|land|property|properties|bedrooms?|\d+\s*(?:bed|br|bedroom)|please|asap|ugx|usd|shs)\b.*$/;
 
 function cleanTarget(raw = '') {
@@ -156,6 +200,7 @@ function parseProximityQuery(text = '') {
   const raw = String(text || '').replace(/\s+/g, ' ').trim();
   const lower = raw.toLowerCase();
   if (!lower || /\b(near|around|close to)\s+me\b|\bmy location\b|\bnearby me\b/.test(lower)) return null;
+  const bareCurated = curatedPlaceInSearch(lower);
 
   const unitRe = '(km|kms|kilomet(?:er|re)s?|k\\.m\\.?|mi|mile|miles)';
   let radiusMiles = null;
@@ -170,7 +215,7 @@ function parseProximityQuery(text = '') {
     targetRaw = m[3];
   } else {
     m = lower.match(/\b(?:near(?:by)?|close to|close by|next to|around|walking distance (?:to|from)|not far from|near to|karibu na|karibu ya|okumpi ne|okumpi n'|okumpi na|kumpi ne)\s+(.+)$/);
-    if (!m) return null;
+    if (!m) return bareCurated ? curatedProximity(bareCurated) : null;
     targetRaw = m[1];
   }
 
@@ -188,7 +233,7 @@ function parseProximityQuery(text = '') {
   const normalizedTarget = normalize(target).replace(/^(the|a|an)\s+/, '');
   const generic = GENERIC_TARGET.test(normalizedTarget);
   const kind = kindFromText(target);
-  if (!normalizedTarget) return null;
+  if (!normalizedTarget) return bareCurated ? curatedProximity(bareCurated) : null;
   if (!radiusMiles) radiusMiles = DEFAULT_NEAR_MILES;
   radiusMiles = Math.max(0.25, Math.min(MAX_RADIUS_MILES, radiusMiles));
   return {
@@ -217,6 +262,8 @@ function formatDistance(km) {
 function resolveProximityCenter(target = '') {
   const clean = normalize(target).replace(/^(the|a|an)\s+/, '');
   if (!clean) return null;
+  const curated = curatedPlace(clean);
+  if (curated) return curated;
   if (ALIASES.some(([re]) => re.test(clean))) {
     const lm = resolveLandmark(clean);
     if (lm) return { ...lm, source: 'landmark' };
