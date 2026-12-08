@@ -47,7 +47,8 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
   },
   {
     name: 'Kololo', district: 'Kampala', town: 'Kampala', level: 'area',
-    aliases: ['Kololo'], lat: 0.356, lng: 32.612,
+    // Kololo hill, not Ntinda's centre (0.356, 32.612 until 8 Dec 2026).
+    aliases: ['Kololo'], lat: 0.33, lng: 32.595,
     source: 'makaug_verified_location_override'
   },
   {

@@ -13,7 +13,10 @@ const {
 const DETAILED_LOCATIONS = [
   { name: 'Kampala', district: 'Kampala', level: 'district', lat: 0.3476, lng: 32.5825, aliases: ['Kampala', 'Kampala City', 'Central Kampala'] },
   { name: 'Nakasero', district: 'Kampala', lat: 0.318, lng: 32.582 },
-  { name: 'Kololo', district: 'Kampala', lat: 0.356, lng: 32.612 },
+  // Kololo's own centre (Kololo hill). Until 8 Dec 2026 this was 0.356, 32.612,
+  // Ntinda's: 37 Kololo listings sat on Ntinda on the map, and two Kololo
+  // offices were offered as "100 m from Ntinda".
+  { name: 'Kololo', district: 'Kampala', lat: 0.33, lng: 32.595 },
   { name: 'Old Kampala', district: 'Kampala', lat: 0.313, lng: 32.569 },
   { name: 'Makerere', district: 'Kampala', lat: 0.335, lng: 32.568 },
   { name: 'Wandegeya', district: 'Kampala', lat: 0.336, lng: 32.57 },
@@ -1373,6 +1376,50 @@ function pinDistanceKm(point, entry) {
   return centre ? haversineKm(point, centre) : null;
 }
 
+// Every place's centre on a 0.001° grid, built when first asked.
+let centresByCell = null;
+function centresNear(lat, lng) {
+  if (!centresByCell) {
+    centresByCell = new Map();
+    registry.forEach((entry) => {
+      if (!POINT_LEVELS.has(entry.level)) return;
+      const point = entryPinPoint(entry);
+      if (!point || !Number.isFinite(Number(point.lat)) || !Number.isFinite(Number(point.lng))) return;
+      const cell = `${Math.round(Number(point.lat) * 1000)}:${Math.round(Number(point.lng) * 1000)}`;
+      if (!centresByCell.has(cell)) centresByCell.set(cell, []);
+      centresByCell.get(cell).push({ entry, lat: Number(point.lat), lng: Number(point.lng) });
+    });
+  }
+  const out = [];
+  const la = Math.round(lat * 1000);
+  const lo = Math.round(lng * 1000);
+  for (let i = -2; i <= 2; i += 1) {
+    for (let j = -2; j <= 2; j += 1) out.push(...(centresByCell.get(`${la + i}:${lo + j}`) || []));
+  }
+  return out;
+}
+
+/**
+ * The place whose centre a listing's pin is on, when that is not the
+ * listing's own place and the listing's own place is well away from it
+ * (8 Dec 2026): a Kololo listing pinned on Ntinda's centre is not "100 m from
+ * Ntinda". Returns that place's name, or ''.
+ */
+function pinIsAnotherPlacesCentre({ lat, lng, area = '' } = {}, { toleranceDeg = 0.0015, ownWithinKm = 1 } = {}) {
+  const la = Number(lat);
+  const lo = Number(lng);
+  const own = String(area || '').trim();
+  if (!Number.isFinite(la) || !Number.isFinite(lo) || !own) return '';
+  const centre = centresNear(la, lo).find((item) => Math.abs(item.lat - la) <= toleranceDeg && Math.abs(item.lng - lo) <= toleranceDeg);
+  if (!centre) return '';
+  if (normalizeLocationKey(centre.entry.name) === normalizeLocationKey(own)) return '';
+  const hit = resolveCanonicalUgandaLocation(own);
+  const ownPoint = hit && hit.status === 'matched' ? entryPinPoint(hit.match) : null;
+  if (!ownPoint) return '';
+  if (haversineKm({ lat: la, lng: lo }, ownPoint) <= ownWithinKm) return '';
+  return centre.entry.name;
+}
+
 function nearestCanonicalArea(point, districtHint = '', maxKm = NEAR_AREA_KM) {
   if (!point) return null;
   let best = null;
@@ -1680,6 +1727,7 @@ module.exports = {
   resolveCanonicalUgandaLocationFromText,
   resolveCanonicalUgandaLocationFromAddress,
   canonicalLocationPinPoint: entryPinPoint,
+  pinIsAnotherPlacesCentre,
   canonicalUgandaDistrictsMentionedInText,
   canonicalizeLocationRows,
   canonicalLocationOptions,
