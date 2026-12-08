@@ -298,7 +298,7 @@ button svg{width:22px;height:22px;flex:0 0 auto}
 .lc .kind{font-size:11px;font-weight:800;color:var(--green);text-transform:uppercase;letter-spacing:.3px}
 .lc .price{font-weight:800;font-size:15px}
 .lc .meta{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lc .meta:last-child{display:none}
+.lc .meta:nth-last-child(2){display:none}
 .lc .go{display:none;margin-top:auto;padding-top:6px;font-size:13px;font-weight:800;color:var(--green)}
 .lc .badge{position:absolute;bottom:6px;inset-inline-end:6px;font-size:10px;font-weight:800;border-radius:999px;padding:2px 7px;background:#fff;color:var(--green);border:1px solid var(--line)}
 .lc .badge.fo{background:#fff4d6;color:#7a4b00;border-color:#f5c451}
@@ -423,7 +423,7 @@ body.sheet-open #phone-pill{display:none}
   .lc .body{padding:9px 11px 11px}
   .lc .price{font-size:16px}
   .lc .meta{font-size:13px}
-  .lc .meta:last-child{display:block}
+  .lc .meta:nth-last-child(2){display:block}
   .lc .badge{bottom:auto;top:8px}
   #detail .photos img{height:210px}
 }
