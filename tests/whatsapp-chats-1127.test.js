@@ -141,7 +141,7 @@ test('CONTACT promises what it gives: who posted a listing found online, the own
   const withNumber = { ...foundOnline, extra_fields: { ...foundOnline.extra_fields, public_contact_phone: '0700000123' } };
   const ours = { ...foundOnline, listed_via: 'whatsapp', extra_fields: {} };
   // 1 Dec 2026: one picked from a list no longer says "or 2 to see the other".
-  assert.match(cards.buildWhatsappPropertyPickCard(foundOnline), /🌐 Found online · not checked by us\n🔗 makaug\.com\/p\/0a0a0a0a · photos and map\n\nReply \*CONTACT\* to see who posted it\.$/);
+  assert.match(cards.buildWhatsappPropertyPickCard(foundOnline), /🌐 Found online by our search · not posted or checked by us\n🔗 makaug\.com\/p\/0a0a0a0a · photos and map\n\nReply \*CONTACT\* to see who posted it\.$/);
   assert.match(cards.buildWhatsappPropertyPickCard(withNumber), /Reply \*CONTACT\* for their number\.$/);
   assert.match(cards.buildWhatsappPropertyPickCard(ours), /Reply \*CONTACT\* for the owner's number\.$/);
   for (const row of [foundOnline, withNumber, ours]) assert.strictEqual(route.whatsappReplyKind(cards.buildWhatsappPropertyPickCard(row)), 'pick');

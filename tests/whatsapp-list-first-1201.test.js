@@ -109,7 +109,7 @@ test('each line says whether it is to rent or for sale, when the search did not 
     '    *USh 180M* · for sale',
     `    makaug.com/p/${codeOf(2)}`,
     '',
-    '🌐 *Found online* · not checked by us',
+    '🌐 *Found online* · found across the web by our search, not posted or checked by us',
     '*3.* 4-bed house, Masaka',
     '    *USh 700K a month* · to rent',
     `    makaug.com/p/${codeOf(3)}`,
@@ -149,7 +149,7 @@ test('"a house in Masaka" is shown the houses in Masaka at once, and asked rent 
     assert.strictEqual(lines[0], 'Here is what I have for a house:');
     assert.strictEqual(lines[1], '🔎 *4 properties in Masaka*');
     // Ours from makaug agents, then what was listed with us, then what we found online.
-    const order = ['👔 *From makaug agents*', '🏠 *Listed with makaug*', '🌐 *Found online* · not checked by us'].map((title) => reply.indexOf(title));
+    const order = ['👔 *From makaug agents*', '🏠 *Listed with makaug*', '🌐 *Found online* · found across the web by our search, not posted or checked by us'].map((title) => reply.indexOf(title));
     assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
     assert.strictEqual((reply.match(/ · (?:to rent|for sale)$/gm) || []).length, 4, 'every line says which it is');
     assert.strictEqual(lines[lines.length - 1], 'To *rent* or to *buy*? Tell me, with your budget, and I will narrow it down.');

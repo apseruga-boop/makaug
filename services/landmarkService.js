@@ -273,8 +273,13 @@ function resolveProximityCenter(target = '') {
       const registry = require('../utils/ugandaLocationRegistry');
       const hit = registry.resolveCanonicalUgandaLocation(target);
       const match = hit?.status === 'matched' ? hit.match : null;
-      if (match && Number.isFinite(Number(match.lat)) && Number.isFinite(Number(match.lng))) {
-        return { name: match.name, kind: 'area', lat: Number(match.lat), lng: Number(match.lng), district: match.district || null, source: 'area' };
+      // A curated place often carries no point of its own; the catalogue's
+      // centre for it does. Without it "areas near nakawa" (7 Dec 2026) fell
+      // through to "Nakawa Vocational Training Institute", the first landmark
+      // with the word in its name.
+      const point = match ? (registry.canonicalLocationPinPoint?.(match) || match) : null;
+      if (match && point && Number.isFinite(Number(point.lat)) && Number.isFinite(Number(point.lng))) {
+        return { name: match.name, kind: 'area', lat: Number(point.lat), lng: Number(point.lng), district: match.district || null, source: 'area' };
       }
     } catch (_error) { /* registry unavailable */ }
   }
@@ -288,8 +293,9 @@ function areaCenter(name = '') {
     const registry = require('../utils/ugandaLocationRegistry');
     const hit = registry.resolveCanonicalUgandaLocation(name);
     const match = hit?.status === 'matched' ? hit.match : null;
-    if (match && Number.isFinite(Number(match.lat)) && Number.isFinite(Number(match.lng))) {
-      return { name: match.name, kind: 'area', lat: Number(match.lat), lng: Number(match.lng), district: match.district || null };
+    const point = match ? (registry.canonicalLocationPinPoint?.(match) || match) : null;
+    if (match && point && Number.isFinite(Number(point.lat)) && Number.isFinite(Number(point.lng))) {
+      return { name: match.name, kind: 'area', lat: Number(point.lat), lng: Number(point.lng), district: match.district || null };
     }
   } catch (_error) { /* registry unavailable */ }
   return null;

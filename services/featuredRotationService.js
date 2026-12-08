@@ -346,7 +346,7 @@ async function runFeaturedRotation(db, options = {}) {
            )
          )
          WHERE COALESCE(extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
-         AND NOT ${featuredPinProtectedSql()}`,
+         AND NOT ${featuredPinProtectedSql('')}`,
         [actorId]
       );
       await client.query(
@@ -402,7 +402,7 @@ async function runFeaturedRotation(db, options = {}) {
          )
        )
        WHERE COALESCE(extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
-         AND NOT ${featuredPinProtectedSql()}`,
+         AND NOT ${featuredPinProtectedSql('')}`,
       [actorId]
     );
     await client.query(

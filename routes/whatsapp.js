@@ -5240,8 +5240,28 @@ function releaseEmployeePendingCaption(data = {}, { before = '', caption = '' } 
     && normalizeInput(before) !== normalizeInput(caption)
     ? normalizeInput(before)
     : '';
-  if (keptForMedia) {
-    rememberEmployeeQueuedSubmission(data, { caption: keptForMedia, storedMedia: [], senderMs: data.pending_caption_sender_ms });
+  // A description still waiting for its photos belongs to another property
+  // when a photo arrives with words of its own. 8 Dec 2026, 06:45 in Kampala,
+  // Ronald for an agent: "Kira brand new house ... 1.6b" was waiting, with the
+  // Buwaate mansion's description behind it, when "A block of 20 apartments in
+  // kyanja" came with its photo. The Kira description was dropped here, the
+  // Buwaate one became the only one waiting, and the Kira house's photos went
+  // up on the Buwaate mansion. With another description already waiting, it
+  // is kept in line: two are waiting, so the photos that follow are held and
+  // asked about (employeeHoldReason), not guessed. Alone, it is released as
+  // before, so the new property's own photos still go to it.
+  const anotherWaiting = employeePendingSubmissionQueue(data).some((entry) => entry.caption && !entry.media.length);
+  const keptWaiting = !keptForMedia
+    && anotherWaiting
+    && normalizeInput(before)
+    && normalizeInput(caption)
+    && normalizeInput(before) !== normalizeInput(caption)
+    && !employeePendingStoredMedia(data).length
+    && !employeeCaptionLikelySameProperty(normalizeInput(before), caption, data)
+    ? normalizeInput(before)
+    : '';
+  if (keptForMedia || keptWaiting) {
+    rememberEmployeeQueuedSubmission(data, { caption: keptForMedia || keptWaiting, storedMedia: [], senderMs: data.pending_caption_sender_ms });
   }
   delete data.pending_property_caption;
   delete data.pending_caption_media_too_large;
@@ -10435,13 +10455,14 @@ const agentTalkNotes = new Map();
 const agentUnplacedNotedAt = new Map();
 
 /** The note itself: now, or at 7am when it is night in Kampala. */
-async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = null, customer = false } = {}) {
+async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = null, customer = false, answered = false } = {}) {
   const body = personThread.teamNote({
     name: agent.full_name || (customer ? 'A customer' : ''),
     company: agent.company_name || '',
     phone,
     lines,
     typed,
+    answered,
     siteUrl: HOME_URL
   });
   return require('../services/leadDeskService').holdOrSendToTeam(db, {
@@ -10458,23 +10479,24 @@ async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = n
  * on our team last typed to them, when the line is an answer to a person;
  * absent, the line is one the assistant could not place.
  */
-function noteAgentTalkForTeam({ phone = '', agent = {}, said = '', typed = null, customer = false } = {}) {
+function noteAgentTalkForTeam({ phone = '', agent = {}, said = '', typed = null, customer = false, answered = false } = {}) {
   const key = String(phone || '').replace(/\D/g, '');
   const line = normalizeInput(said);
   if (key.length < 9 || !line) return;
-  const waiting = agentTalkNotes.get(key) || { lines: [], agent: {}, typed: null, timer: null, customer: false };
+  const waiting = agentTalkNotes.get(key) || { lines: [], agent: {}, typed: null, timer: null, customer: false, answered: false };
   if (waiting.timer) clearTimeout(waiting.timer);
   if (waiting.lines.length < 12) waiting.lines.push(line.slice(0, 300));
   if (agent && (agent.full_name || agent.id)) waiting.agent = agent;
   if (typed) waiting.typed = typed;
   if (customer) waiting.customer = true;
+  if (answered) waiting.answered = true;
   waiting.timer = setTimeout(() => {
     agentTalkNotes.delete(key);
     if (!waiting.typed) {
       if (agentUnplacedNotedAt.size > 2000) agentUnplacedNotedAt.clear();
       agentUnplacedNotedAt.set(key, Date.now());
     }
-    deferWhatsappWork('agent talk note to the team', () => sendAgentTalkNote({ phone: key, agent: waiting.agent, lines: waiting.lines, typed: waiting.typed, customer: waiting.customer }));
+    deferWhatsappWork('agent talk note to the team', () => sendAgentTalkNote({ phone: key, agent: waiting.agent, lines: waiting.lines, typed: waiting.typed, customer: waiting.customer, answered: waiting.answered }));
   }, agentTalkNoteDelayMs({ answerToAPerson: Boolean(waiting.typed), lastNotedAt: agentUnplacedNotedAt.get(key) || 0 }));
   if (typeof waiting.timer.unref === 'function') waiting.timer.unref();
   agentTalkNotes.set(key, waiting);
@@ -10524,6 +10546,10 @@ function isOpeningReply(message = '', lang = 'en') {
   }
   // A question about what a place has goes to the person talking to them.
   if (text.startsWith(FEATURE_REPLY_OPENING)) return true;
+  // "Welcome back, carry on where we left off?" (idleResumePrompt) only asks
+  // where to begin. 6 Dec 2026: a renter answered our apology and its list
+  // with "They nice houses" and was asked, again, for her asking price.
+  if (/Do you want to carry on where we left off|Oyagala tugende mu maaso gye twakoma|Unataka tuendelee tulipoishia/.test(text)) return true;
   return /I am here with you\. Next step:|Which area\? For example Ntinda, Kira or Kyanja\.|Do you want to \*rent\* or to \*buy\*\?/.test(text);
 }
 
@@ -10550,6 +10576,33 @@ async function customerTalkIsForAPerson({ phone = '', said = '', reply = '', lan
   });
   if (!typed) return false;
   noteAgentTalkForTeam({ phone, agent: { full_name: contactName || '' }, said, typed, customer: true });
+  return true;
+}
+
+/**
+ * An answer to a question somebody on our team asked a customer (7 Dec 2026).
+ *
+ * Phillip had asked a renter whether she would go up to 150,000 for a room
+ * near Nakawa. Three days later she answered "no i want it in a budget of
+ * 100k, with in areas near nakawa": the assistant ran a search (fine), and
+ * nobody on the team heard she had answered. When the last thing the team
+ * typed to them in the last few days asked something, what they say is noted
+ * to the team as well. The assistant's own answer still goes.
+ */
+// The question each customer's answer was noted for (phone:time typed), so the
+// team hears the answer once, not every search they make in the days after.
+const answeredTeamQuestions = new Map();
+
+async function noteAnswerToTeamQuestion({ phone = '', said = '', contactName = '' } = {}) {
+  if (!normalizeInput(said) || isTeamNumber(phone)) return false;
+  const typed = await personThread.lastTypedByTeam(db, phone).catch(() => null);
+  if (!typed || !/\?/.test(String(typed.text || ''))) return false;
+  const key = `${String(phone || '').replace(/\D/g, '')}:${new Date(typed.at).getTime()}`;
+  if (answeredTeamQuestions.has(key)) return false;
+  if (await findApprovedAgentByPhone(phone).catch(() => null)) return false;
+  if (answeredTeamQuestions.size > 2000) answeredTeamQuestions.clear();
+  answeredTeamQuestions.set(key, Date.now());
+  noteAgentTalkForTeam({ phone, agent: { full_name: contactName || '' }, said, typed, customer: true, answered: true });
   return true;
 }
 
@@ -16596,6 +16649,24 @@ function parseInboundLocation(payload = {}) {
     label: label || null,
     address: address || null
   };
+}
+
+/**
+ * Where the place was asked for, a photo or a line with no letter or number in
+ * it is no place. 7 Dec 2026: "👆👆" was looked up and answered "I don't have
+ * *👆👆* on my map yet". 8 Dec 2026: a guest's photo got the same "not on my
+ * map" again. Returns the reply, or '' for anything that may be a place.
+ */
+function searchAreaNotAPlaceReply({ mediaUrl = '', sharedLocation = null, cleanBody = '', mediaType = '' } = {}) {
+  if (sharedLocation || isLocationPreviewWithoutCoordinates(mediaType, cleanBody)) return '';
+  const said = normalizeInput(cleanBody);
+  if (mediaUrl && !said) {
+    return "Thanks for the picture 🙂 I can't read places from photos yet. Please type the area or the place's name in words, for example *Ntinda* or *Freedom City*.\n\nOr reply *MENU* and pick *6* to talk to a person from our team.";
+  }
+  if (said && !/[\p{L}\p{N}]/u.test(said)) {
+    return "Sorry, I didn't catch that 🙂 Please type the area in words, for example *Ntinda* or *Mukono*.\n\nSelling or letting your own place? Reply *MENU* and pick *1*. Or pick *6* there to talk to a person.";
+  }
+  return '';
 }
 
 function isLocationPreviewWithoutCoordinates(mediaType = '', body = '') {
@@ -24472,12 +24543,105 @@ function shortStayArea(text = '', sessionData = {}) {
 }
 
 /**
+ * The next answer in a short-stay conversation (8 Dec 2026, 12:30 in Kampala).
+ *
+ * A guest asked about "the Airbnb" and was sent the cheapest stays. They wrote
+ * "70k" and were asked which area for a search of every kind of property; then
+ * "Freedom city" was "not on my map", although a studio at Freedom City at
+ * UGX 70,000 a night was live. For a few hours after a short-stay answer, a
+ * price, a place or a number of people is more of the same request, and is
+ * answered with stays: { ask, area } or null.
+ */
+const SHORT_STAY_FOLLOW_UP_HOURS = 6;
+// Words that make a short answer a sentence, not the name of a place: "I want to
+// book" or "is it available" is never searched as a place.
+const NOT_PLACE_WORDS = new Set(('i im i\'m me my we our you your it its it\'s this that there they them is are was am be '
+  + 'do does did can could will would should have has had want wanted need needed looking look like please pls kindly '
+  + 'book booking booked reserve pay paid payment deposit price prices cost how much many what when where which who why '
+  + 'the a an and or but with for to of on about still available yes no ok okay sure fine good great nice cool alright '
+  + 'thanks thank you hello hi hey send more photos pictures picture video location call number contact '
+  + 'tonight today tomorrow weekend night nights day days week weeks date dates check stay stays room rooms studio '
+  + 'apartment apartments house houses place places airbnb hotel guest guests people person cheap cheaper cheapest '
+  + 'other another one two any some see show me also again').split(/\s+/).filter(Boolean));
+
+const SHORT_STAY_MONTHS = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const SHORT_STAY_ARRIVAL = new RegExp('\\b(?:today|tonight|tomorrow|this weekend|next weekend|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day'
+  + `|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${SHORT_STAY_MONTHS}|may)`
+  + `|(?:${SHORT_STAY_MONTHS}|may)\\s+\\d{1,2}(?:st|nd|rd|th)?`
+  + '|\\d{1,2}\\s*[/.-]\\s*\\d{1,2}(?:\\s*[/.-]\\s*\\d{2,4})?)\\b', 'i');
+
+// "I want to book", "is it still available?", "how do I pay?" after the stays were sent.
+const SHORT_STAY_BOOKING = /\b(?:book|booking|reserve|reservation|i(?:'ll| will) take (?:it|this|that|one)|i want (?:it|this|that|this one|that one|the first|the second)|how (?:do|can) i (?:pay|book|reserve|get it)|can i (?:pay|book|reserve|come)|(?:is it|are they) (?:still )?available|still available|availability|deposit)\b/i;
+
+/**
+ * A guest who wants to book one of the stays we sent (8 Dec 2026). Only a
+ * person can check the dates with the host, so a person is asked for.
+ */
+function shortStayWantsToBook(text = '', sessionData = {}) {
+  const context = sessionData && typeof sessionData.short_stay_followup === 'object' ? sessionData.short_stay_followup : null;
+  const at = context && context.at ? new Date(context.at).getTime() : 0;
+  if (!at || !Number.isFinite(at) || Date.now() - at > SHORT_STAY_FOLLOW_UP_HOURS * 3600 * 1000) return false;
+  const clean = normalizeInput(text);
+  if (!clean || clean.length > 160 || !SHORT_STAY_BOOKING.test(clean)) return false;
+  // "Book for 15th December" or "3 people" is more of the request, and answered with stays.
+  return !shortStayFollowUp(clean, sessionData);
+}
+
+/** A short answer that reads as a place: "Freedom city", "near Ntinda". */
+function shortStayFollowUpPlace(text = '') {
+  const clean = normalizeInput(text)
+    .replace(/^(?:please|pls|plz|kindly)\s+/i, '')
+    .replace(/[\s,]+(?:please|pls|plz|kindly|thanks|thank you)[.!]*$/i, '')
+    .replace(/^(?:in|at|near|around|nearby|close to|by|within)\s+/i, '')
+    .replace(/[.!]+$/, '')
+    .trim();
+  if (!clean || !/^[a-z][a-z' .-]{1,40}$/i.test(clean)) return '';
+  const words = clean.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 3 || words.some((word) => NOT_PLACE_WORDS.has(word))) return '';
+  const place = normalizeInput(parseAreaFromText(clean, {}) || clean);
+  if (!place || NOT_A_UGANDA_PLACE.test(place) || /^(?:any|anywhere|uganda|any area)$/i.test(place)) return '';
+  return place;
+}
+
+function shortStayFollowUp(text = '', sessionData = {}) {
+  const context = sessionData && typeof sessionData.short_stay_followup === 'object' ? sessionData.short_stay_followup : null;
+  const at = context && context.at ? new Date(context.at).getTime() : 0;
+  if (!at || !Number.isFinite(at) || Date.now() - at > SHORT_STAY_FOLLOW_UP_HOURS * 3600 * 1000) return null;
+  const clean = normalizeInput(text);
+  if (!clean || clean.length > 80) return null;
+  const lower = clean.toLowerCase();
+  if (isGreetingText(clean) || isCourtesyOnly(clean) || isAffirmativeReply(clean) || isNegativeReply(clean)) return null;
+  if (/^(?:menu|home|start|restart|help|language|stop|[1-9])$/i.test(lower)) return null;
+  // Asking for something that is not a stay ("land in Mukono", "2 bedroom to rent") is a new request.
+  if (/\b(?:land|plots?|acres?|decimals?|for sale|to buy|buy|sell|selling|rent|rental|renting|to let|lease|list|listing|agents?|per month|a month|monthly|bedrooms?|shop|office)\b/.test(lower)) return null;
+  const money = lower.match(/^(?:ugx|ush|shs?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\s*(?:ugx|shs?|ush)?\s*(?:(?:a|per|each)\s+(?:night|day))?$/);
+  const nightlyMax = money ? nightlyAmount(money[1], money[2]) : null;
+  const guestsMatch = lower.match(/\b(\d{1,2})\s*(?:people|persons?|guests?|adults?|pax)\b/);
+  const guests = guestsMatch ? Number(guestsMatch[1]) : null;
+  // The answer to "which date do you arrive?": "15th December", "tomorrow", "20/12".
+  const dateMatch = !money && clean.split(/\s+/).length <= 10 ? lower.match(SHORT_STAY_ARRIVAL) : null;
+  const arrive = dateMatch ? normalizeInput(clean.slice(dateMatch.index, dateMatch.index + dateMatch[0].length)).slice(0, 40) : '';
+  const nightsMatch = arrive ? lower.match(/\b(\d{1,3})\s*nights?\b/) : null;
+  const area = !money && !guestsMatch && !arrive ? shortStayFollowUpPlace(clean) : '';
+  if (!nightlyMax && !guests && !area && !arrive) return null;
+  return {
+    ask: {
+      nightlyMax: nightlyMax || context.nightlyMax || null,
+      guests: guests || context.guests || null,
+      nights: (nightsMatch ? Math.min(365, Number(nightsMatch[1])) : null) || context.nights || null,
+      arrive: arrive || normalizeInput(context.arrive || '') || null
+    },
+    area: area || normalizeInput(context.area || '')
+  };
+}
+
+/**
  * Short stays near the place asked, cheapest first, with a link to each, and
  * the questions that get the guest the right one. The request goes on the
  * lead desk so a person can ask the host about dates and a discount.
  */
-async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionData = {} } = {}) {
-  const area = shortStayArea(text, sessionData);
+async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionData = {}, areaOverride = '' } = {}) {
+  const area = normalizeInput(areaOverride) || shortStayArea(text, sessionData);
   const { searchShortTermListings } = require('../services/shortTermService');
   const base = { limit: 4, sort: 'price_asc' };
   if (ask.guests) base.guests = ask.guests;
@@ -24501,18 +24665,22 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
     logger.warn('WhatsApp short-stay search failed:', error.message || String(error));
   }
   if (phone) {
+    // The arrival day is what the team needs to ask the host: kept on the request even when it is counted on an earlier one.
+    const arriving = ask.arrive ? `Arriving ${ask.arrive}.` : '';
     createNoMatchLead({
       userPhone: phone,
       searchType: 'short_term',
       preferredArea: area,
       notes: [
         'Short stay asked on WhatsApp.',
+        arriving,
         ask.nights ? `About ${ask.nights} nights.` : '',
         ask.guests ? `${ask.guests} guests.` : '',
         ask.nightlyMax ? `Up to UGX ${Number(ask.nightlyMax).toLocaleString('en-US')} a night.` : ''
       ].filter(Boolean).join(' '),
       filters: { maxBudgetUgx: ask.nightlyMax || null, pricePeriod: 'night' },
-      queryText: text
+      queryText: text,
+      extraNote: arriving
     });
   }
   const lines = [
@@ -24528,7 +24696,14 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
   });
   lines.push('', `More places: ${HOME_URL}/short-term`);
   if (ask.nights && ask.nights >= 7) lines.push('', `For ${ask.nights} nights a host will often give a lower price — our team will ask.`);
-  lines.push('', 'To find the right one: which date do you arrive, how many people are staying, and what is your budget a night?');
+  // Only what is not known yet is asked again (8 Dec 2026: "70k" was answered
+  // with "what is your budget a night?").
+  const stillToAsk = [ask.arrive ? '' : 'which date do you arrive', ask.guests ? '' : 'how many people are staying', ask.nightlyMax ? '' : 'what is your budget a night'].filter(Boolean);
+  const asked = stillToAsk.length > 2
+    ? `${stillToAsk.slice(0, -1).join(', ')}, and ${stillToAsk[stillToAsk.length - 1]}`
+    : stillToAsk.join(' and ');
+  if (ask.arrive) lines.push('', `Arriving ${ask.arrive}: a person on our team will check that date with the host and reply to you here.`);
+  if (stillToAsk.length) lines.push('', `${ask.arrive ? 'To help them' : 'To find the right one'}: ${asked}?`);
   return lines.join('\n');
 }
 
@@ -24555,7 +24730,7 @@ const SAME_REQUEST_HOURS = 24;
  *
  * Returns true when an earlier request took this one.
  */
-async function countedOnEarlierRequest({ userPhone, searchType, preferredArea, budget, bedsMin, propertyType }) {
+async function countedOnEarlierRequest({ userPhone, searchType, preferredArea, budget, bedsMin, propertyType, extraNote = '' }) {
   const phoneKey = String(userPhone || '').replace(/\D/g, '').slice(-9);
   if (!phoneKey) return false;
   let earlierId = '';
@@ -24605,9 +24780,112 @@ async function countedOnEarlierRequest({ userPhone, searchType, preferredArea, b
         WHERE source_ref = 'property_leads:' || $1::text`,
       [earlierId, times]
     ).catch(() => null);
+    await addNoteToRequest(earlierId, extraNote);
     return true;
   } catch (error) {
     logger.warn('WhatsApp same-request check failed, saving the request as new:', error.message || String(error));
+    return false;
+  }
+}
+
+/**
+ * The same need said less exactly a moment before (7 Dec 2026, 10:48 in
+ * Kampala). A renter wrote "no i want it in a budget of 100k, with in areas
+ * near nakawa" and, three minutes later, "single room in a budget of 100k in
+ * areas near nakawa". The first was "a property in Nakawa", the second "a place
+ * to rent in Nakawa": two entries on the lead desk, and two reminders to Arthur
+ * five minutes apart. On 8 Dec a guest's "70k" opened a second short-stay
+ * request beside the one with no budget.
+ *
+ * Within a day, the same person saying everything their earlier request said
+ * and adding what it left out (to rent or to buy, the place, the budget, the
+ * size, the kind of place) is making that request more exact: it is counted
+ * on it, and the entry keeps what is now known. Leaving something out that
+ * the earlier request said is still another request, as before.
+ */
+async function countedOnLooserRequest({ userPhone, searchType, preferredArea, budget, bedsMin, propertyType, extraNote = '' }) {
+  const phoneKey = String(userPhone || '').replace(/\D/g, '').slice(-9);
+  if (!phoneKey) return false;
+  try {
+    const found = await db.query(
+      `SELECT pl.id AS looser_request_id
+         FROM property_leads pl
+         LEFT JOIN demand_leads dl ON dl.source_ref = 'property_leads:' || pl.id
+        WHERE pl.purpose = 'search'
+          AND pl.created_at >= NOW() - ($7 || ' hours')::interval
+          AND RIGHT(REGEXP_REPLACE(COALESCE(pl.phone, ''), '\\D', '', 'g'), 9) = $1
+          -- Each thing the earlier request said is said again; what it left out may be new.
+          AND (LOWER(TRIM(COALESCE(pl.preferred_area, ''))) = LOWER(TRIM($2)) OR TRIM(COALESCE(pl.preferred_area, '')) = '')
+          AND (COALESCE(NULLIF(pl.category, ''), 'any') = $3 OR COALESCE(NULLIF(pl.category, ''), 'any') = 'any')
+          AND (pl.budget IS NOT DISTINCT FROM $4::numeric OR pl.budget IS NULL)
+          AND ((pl.payload->>'beds_min') IS NULL OR (pl.payload->>'beds_min') = $5::text)
+          AND ((pl.payload->>'property_type') IS NULL OR (pl.payload->>'property_type') = $6::text)
+          AND (dl.id IS NULL OR (dl.archived_at IS NULL AND dl.status IN ('new', 'matched', 'sent_to_agent')))
+        ORDER BY pl.created_at DESC
+        LIMIT 1`,
+      [phoneKey, preferredArea || '', searchType || 'any', budget, bedsMin == null ? null : String(bedsMin), propertyType, String(SAME_REQUEST_HOURS)]
+    );
+    const id = String(found?.rows?.[0]?.looser_request_id || '');
+    if (!id) return false;
+    const updated = await db.query(
+      `UPDATE property_leads
+          SET category = CASE WHEN COALESCE(NULLIF(category, ''), 'any') = 'any' AND $2::text <> 'any' THEN $2::text ELSE category END,
+              preferred_area = COALESCE(NULLIF(TRIM(preferred_area), ''), NULLIF(TRIM($3::text), '')),
+              budget = COALESCE(budget, $6::numeric),
+              payload = COALESCE(payload, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
+                'beds_min', COALESCE(payload->>'beds_min', $4::text),
+                'property_type', COALESCE(payload->>'property_type', $5::text),
+                'max_budget_ugx', COALESCE(NULLIF(payload->'max_budget_ugx', 'null'::jsonb), to_jsonb($6::numeric)),
+                'asked_times', COALESCE(NULLIF(payload->>'asked_times', '')::int, 1) + 1,
+                'asked_again_at', NOW()))
+        WHERE id::text = $1
+        RETURNING category, preferred_area, budget, (payload->>'asked_times')::int AS asked_times`,
+      [id, searchType || 'any', preferredArea || '', bedsMin == null ? null : String(bedsMin), propertyType, budget]
+    );
+    const row = updated?.rows?.[0];
+    if (!row) return false;
+    // The desk's own copy, read the way the desk reads a new request (its words for rent or buy, its spelling of the place).
+    const desk = require('../services/leadDeskService');
+    await db.query(
+      `UPDATE demand_leads
+          SET want = CASE WHEN want = 'any' THEN ${desk.WANT_SQL('$2::text')} ELSE want END,
+              area = COALESCE(NULLIF(TRIM(area), ''), ${desk.AREA_SQL('$3::text')}),
+              budget = COALESCE(budget, NULLIF($5::numeric, 0)::bigint),
+              metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('asked_times', $4::int, 'asked_again_at', NOW())
+        WHERE source_ref = 'property_leads:' || $1::text`,
+      [id, row.category || '', row.preferred_area || '', Number(row.asked_times) || 2, row.budget == null ? null : row.budget]
+    ).catch(() => null);
+    await addNoteToRequest(id, extraNote);
+    return true;
+  } catch (error) {
+    logger.warn('WhatsApp looser same-request check failed, saving the request as new:', error.message || String(error));
+    return false;
+  }
+}
+
+/**
+ * Something new said about a request already on the desk ("Arriving 15th
+ * December."): added to its notes and to what the desk shows, once.
+ */
+async function addNoteToRequest(id, note = '') {
+  const said = normalizeInput(note).slice(0, 200);
+  if (!id || !said) return false;
+  try {
+    await db.query(
+      `UPDATE property_leads
+          SET notes = CONCAT_WS(' ', NULLIF(TRIM(COALESCE(notes, '')), ''), $2::text)
+        WHERE id::text = $1 AND STRPOS(COALESCE(notes, ''), $2::text) = 0`,
+      [String(id), said]
+    );
+    await db.query(
+      `UPDATE demand_leads
+          SET message = CONCAT_WS(' ', NULLIF(TRIM(COALESCE(message, '')), ''), $2::text)
+        WHERE source_ref = 'property_leads:' || $1::text AND STRPOS(COALESCE(message, ''), $2::text) = 0`,
+      [String(id), said]
+    );
+    return true;
+  } catch (error) {
+    logger.warn('Could not add to the request notes:', error.message || String(error));
     return false;
   }
 }
@@ -24633,13 +24911,16 @@ function createNoMatchLead({
   preferredArea = '',
   notes = '',
   filters = {},
-  queryText = ''
+  queryText = '',
+  extraNote = ''
 }) {
   const budget = Number(filters.maxBudgetUgx) > 0 ? Number(filters.maxBudgetUgx) : null;
   const bedsMin = Number(filters.bedsMin) > 0 ? Number(filters.bedsMin) : null;
   const propertyType = normalizeInput(filters.propertyType || '') || null;
   deferWhatsappWork('WhatsApp no-match lead capture', async () => (await countedOnEarlierRequest({
-    userPhone, searchType, preferredArea, budget, bedsMin, propertyType
+    userPhone, searchType, preferredArea, budget, bedsMin, propertyType, extraNote
+  })) || (await countedOnLooserRequest({
+    userPhone, searchType, preferredArea, budget, bedsMin, propertyType, extraNote
   })) || db.query(
     `INSERT INTO property_leads (phone, preferred_area, purpose, category, budget, notes, payload)
      VALUES ($1, $2, 'search', $3, $4, $5, $6::jsonb)`,
@@ -27517,10 +27798,10 @@ function talkToPersonMessage(lang, date = new Date()) {
   return messages[code] || messages.en;
 }
 
-async function talkToPersonReply({ phone, lang = 'en', contactName = '', text = '' } = {}) {
+async function talkToPersonReply({ phone, lang = 'en', contactName = '', text = '', reason: givenReason = '' } = {}) {
   const said = normalizeInput(text);
   const fromMenu = said === '6';
-  const reason = fromMenu ? 'Picked 6, Talk to a person, on the menu' : 'Asked to talk to a person';
+  const reason = normalizeInput(givenReason) || (fromMenu ? 'Picked 6, Talk to a person, on the menu' : 'Asked to talk to a person');
   await safeConversationControl(phone, {
     status: 'needs_human',
     priority: 'high',
@@ -27612,6 +27893,38 @@ async function sellerAgentReply({ phone = '', lang = 'en', text = '', sessionDat
       : 'Meanwhile, tell us what it is, how many bedrooms, and your price, and they will see it.',
     '',
     'Or, to list it yourself, reply *MENU* and pick *1*: buyers then call you directly.'
+  ].join('\n');
+}
+
+/**
+ * "I would to assist me get a buyer for my plot" (7 Dec 2026, 13:31 in
+ * Kampala). Somebody selling their own plot was answered "Sure, I can look for
+ * land for you. Which area?"; their "👆👆" was then looked up as a place, and
+ * they were shown plots for sale on Mityana Road. Asking us for buyers or
+ * tenants for their own place is selling or letting it: they are told how
+ * makaug reaches buyers, and 1 starts the listing.
+ */
+const WANTS_BUYERS_FOR_THEIR_OWN = /\b(?:get|find|need|want|look(?:ing)? for|search(?:ing)? for|bring|connect (?:me )?(?:to|with)|help (?:me )?(?:to )?(?:get|find))\b[^.?!]{0,30}\b(?:buyers?|purchasers?|tenants?|clients?|customers?)\b[^.?!]{0,25}\b(?:for|of|to)\s+(?:my|our)\s+(?:land|plots?|house|home|property|properties|apartments?|flats?|shop|shops|building|kibanja|estate|rentals?|rooms?|hostel)\b/i;
+
+function sellerWantsBuyers(text = '') {
+  const clean = normalizeInput(text);
+  if (!clean || clean.length > 400) return false;
+  return WANTS_BUYERS_FOR_THEIR_OWN.test(clean);
+}
+
+function sellerWantsBuyersReply(text = '') {
+  const clean = normalizeInput(text);
+  const tenants = /\btenants?\b/i.test(clean) && !/\b(?:buyers?|purchasers?)\b/i.test(clean);
+  const land = /\b(?:land|plots?|kibanja|estate)\b/i.test(clean);
+  const what = land ? (/\bplots?\b/i.test(clean) ? 'your plot' : 'your land') : 'your property';
+  const who = tenants ? 'tenants' : 'buyers';
+  return [
+    `👋 Happy to help you find ${who} for ${what}.`,
+    '',
+    `The quickest way is to list it on makaug: ${who} then contact you directly, and we take no commission. It costs ${controlRoom.ownerFeeLabel()} a month from the day it goes live, and nothing is charged automatically.`,
+    '',
+    'Reply *1* and I will take you through it: a few short questions, then your photos.',
+    'Or reply *6* to talk to a person from our team.'
   ].join('\n');
 }
 
@@ -28405,6 +28718,12 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond(await sellerAgentReply({ phone, lang, text: cleanBody, sessionData, contactName: runtime.contactName || '' }), 'main_menu');
   }
 
+  // "Help me get a buyer for my plot" is selling it, not looking for one (7 Dec 2026).
+  if (listingStartSteps.includes(step) && sellerWantsBuyers(cleanBody)) {
+    await patchSessionData(phone, { pending_search_filters: null });
+    return respond(sellerWantsBuyersReply(cleanBody), 'main_menu');
+  }
+
   if (explicitListingStart) {
     queueExplainerVideoOnce({ phone, kind: 'lister', lang });
     return routeExplicitListingStart();
@@ -28608,12 +28927,42 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond(rentingProcessReply(lang, sessionData), step === 'search_area' ? 'search_area' : 'main_menu');
   }
 
+  // A guest who wants to book one of the stays we sent: a person checks with the host (8 Dec 2026).
+  if (['greeting', 'main_menu', 'search_type', 'search_area'].includes(step) && !mediaUrl && !sharedLocation
+    && shortStayWantsToBook(cleanBody, sessionData)) {
+    const handOver = await talkToPersonReply({
+      phone,
+      lang,
+      contactName: runtime.contactName || sessionData.contact_name || '',
+      text: cleanBody,
+      reason: 'A short-stay guest wants to book: check the date and the place with the host'
+    });
+    return respond(`To book, a person on our team checks the date with the host first.\n\n${handOver}`, 'main_menu');
+  }
+
+  // More of a short-stay request: a price, a place or how many people (8 Dec 2026).
+  const stayFollow = ['greeting', 'main_menu', 'search_type', 'search_area'].includes(step) && !mediaUrl && !sharedLocation
+    ? shortStayFollowUp(cleanBody, sessionData)
+    : null;
+  if (stayFollow) {
+    const reply = await shortStayGuestReply({ phone, text: cleanBody, ask: stayFollow.ask, sessionData, areaOverride: stayFollow.area });
+    await patchSessionData(phone, {
+      pending_search_filters: null,
+      short_stay_followup: { ...stayFollow.ask, area: stayFollow.area || null, at: new Date().toISOString() }
+    });
+    return respond(reply, 'main_menu');
+  }
+
   // A room by the night is a short stay, not a property search (23 Nov 2026).
   const stayAsk = ['greeting', 'main_menu', 'search_type', 'search_area'].includes(step) && cleanBody.length > 3
     ? shortStayAsk(cleanBody)
     : null;
   if (stayAsk) {
-    return respond(await shortStayGuestReply({ phone, text: cleanBody, ask: stayAsk, sessionData }), 'main_menu');
+    const reply = await shortStayGuestReply({ phone, text: cleanBody, ask: stayAsk, sessionData });
+    await patchSessionData(phone, {
+      short_stay_followup: { ...stayAsk, area: shortStayArea(cleanBody, sessionData) || null, at: new Date().toISOString() }
+    });
+    return respond(reply, 'main_menu');
   }
 
   if (
@@ -29380,6 +29729,9 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   }
 
   // SEARCH AREA
+  // A photo, or "👆👆", where the place was asked for is no place (7–8 Dec 2026).
+  const notAPlace = step === 'search_area' ? searchAreaNotAPlaceReply({ mediaUrl, sharedLocation, cleanBody, mediaType: runtime.mediaType }) : '';
+  if (notAPlace) return respond(notAPlace, 'search_area');
   if (step === 'search_area') {
     const searchType = normalizeListingType(sessionData.search_type || 'any');
     const pendingFilters = sessionData.pending_search_filters && typeof sessionData.pending_search_filters === 'object'
@@ -31456,6 +31808,12 @@ async function processInboundRuntimeUnlocked({
     return { message: '', nextStep: sessionStep };
   }
 
+  // An answer to a question our team asked: the assistant still answers, and
+  // the team is told what they said (7 Dec 2026).
+  if (message && !isAudioNote && normalizeInput(effectiveBody)) {
+    await noteAnswerToTeamQuestion({ phone, said: effectiveBody, contactName }).catch(() => false);
+  }
+
   // Never the same list twice: what would narrow it is asked instead (4 Dec 2026).
   const listAgain = message ? sameListAgainReply({ reply: message, sessionData: sessionForMessage?.session_data || {} }) : '';
   if (listAgain) message = listAgain;
@@ -32973,6 +33331,14 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  shortStayWantsToBook,
+  sellerWantsBuyers,
+  sellerWantsBuyersReply,
+  shortStayFollowUp,
+  noteAnswerToTeamQuestion,
+  answeredTeamQuestions,
+  countedOnLooserRequest,
+  countedOnEarlierRequest,
   holdAgentSavedReply,
   missingMediaKind,
   missingMediaNotice,
