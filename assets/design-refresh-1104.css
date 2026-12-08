@@ -228,3 +228,22 @@ html.route-loading body::before { content: ""; position: fixed; top: 0; left: 0;
   .mk-home-map-tabs::-webkit-scrollbar { display: none; }
   .mk-home-map-tabs button { flex: 0 0 auto; scroll-snap-align: start; }
 }
+
+/* Maka AI online consultant (Emma) button and full-screen overlay on the AI page, 8 Dec 2026. */
+.mk-ai-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.mk-ai-actions .mk-ai-cta, .mk-ai-actions .mk-emma-btn { margin-top: 0; }
+.mk-emma-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; border: 2px solid #15603f; background: #fff; color: #15603f; padding: 12px 22px; font-size: 16px; font-weight: 900; cursor: pointer; box-shadow: 0 10px 24px rgba(21,96,63,.16); transition: transform .12s ease, background .12s ease; }
+.mk-emma-btn:hover:not(:disabled) { background: #ecfdf3; transform: translateY(-1px); }
+.mk-emma-btn:disabled { cursor: not-allowed; border-color: #d1d5db; background: #f3f4f6; color: #6b7280; box-shadow: none; }
+.mk-emma-btn .mk-emma-ai { background: #f5c451; color: #3b2a00; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 900; }
+.mk-emma-btn:disabled .mk-emma-ai { background: #e5e7eb; color: #6b7280; }
+@media (max-width: 639px) { .mk-ai-actions > * { width: 100%; } }
+.mk-emma-note { flex-basis: 100%; margin: 0; font-size: 14px; color: #4b5563; }
+.mk-emma-note[hidden] { display: none; }
+.mk-emma-overlay { position: fixed; inset: 0; z-index: 2147483000; background: #f6f9f7; display: flex; flex-direction: column; }
+.mk-emma-overlay[hidden] { display: none; }
+.mk-emma-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: #15603f; color: #fff; }
+.mk-emma-bar b { font-size: 16px; }
+.mk-emma-close { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 44px; padding: 8px 14px; border: 0; border-radius: 999px; background: #fff; color: #15603f; font-weight: 900; font-size: 15px; cursor: pointer; }
+.mk-emma-frame { flex: 1 1 auto; width: 100%; border: 0; background: #f6f9f7; }
+body.mk-emma-open { overflow: hidden; }

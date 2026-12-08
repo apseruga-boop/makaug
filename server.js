@@ -616,6 +616,7 @@ app.get('/robots.txt', (_req, res) => {
     'Disallow: /staff',
     'Disallow: /dashboard',
     'Disallow: /emma-test',
+    'Disallow: /emma-consultant',
     'Disallow: /api/',
     `Sitemap: ${baseUrl}/sitemap.xml`
   ];

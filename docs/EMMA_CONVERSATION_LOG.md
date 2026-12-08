@@ -47,3 +47,13 @@ What to look for each week:
 3. `notices` with `greeting_retry`: Emma was slow to greet.
 4. `outcome` counts: how many calls end in a lead (`contact_left`).
 5. `credits_used_after - credits_used_before`: what one call costs.
+
+## Public use (8 Dec 2026, migration 284)
+
+Emma is on the AI page (/discover-ai-chatbot) as the "Maka AI online consultant" button. It opens /emma-consultant in a full-screen overlay; a call only starts when the visitor presses Start.
+
+- Calls are 2 minutes (120 s). Emma is asked to wrap up at 15 s left; a visitor who says nothing for 20 s after the greeting is ended (`idle`). The server also ends any Nuance call still running 145 s after it started.
+- Limits (server-side): 1 call at a time, EMMA_DAILY_SESSION_CAP calls a day (default 10), EMMA_VISITOR_DAILY_LIMIT per visitor cookie (default 1), EMMA_IP_DAILY_LIMIT per IP hash (default 3, phone networks share IPs). Kill switch: EMMA_PUBLIC_ENABLED=false. Days are UTC days, the same as Nuance's daily credits.
+- GET /api/emma/status: available | busy | out_of_credits | disabled (+ `visitor_used`). Based on Nuance's own GET /usage balance (cached 45 s) plus our counts. No credit is spent. When Nuance refuses a call for credits, the button stays grey until 00:00 UTC.
+- Log: each row has `source` (public/test), `page`, and salted hashes of the visitor cookie and IP (no raw IP). Refused starts are rows with outcome `refused` and the reason in `end_reason` (busy, out_of_credits, daily_cap, visitor_limit, ip_limit, disabled, unavailable). End reasons for calls: completed, timeout, idle, closed, error, out_of_credits, busy.
+- Admin: GET /api/admin/emma/usage?days=7 (per-day sessions, seconds, average, leads, searches, cards opened, refusals, end reasons, today's Nuance balance). GET /api/admin/emma/conversations as before.

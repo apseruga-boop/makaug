@@ -516,7 +516,7 @@ test('conversation log routes: session row, log saved with credits after, lead l
     const minted = await (await post(base, '/api/emma/session', auth, { lang: 'sw' })).json();
     assert.match(minted.log_key, /^emc_[0-9a-f]{24}$/);
     const insert = sql.find((q) => /INSERT INTO emma_conversations/.test(q.text));
-    assert.deepEqual(insert.params, [minted.log_key, 'sw', 4]);
+    assert.deepEqual(insert.params, [minted.log_key, 'sw', 4, 'test', '/emma-test', null, null]);
     assert.equal((await post(base, '/api/emma/log', {}, { log_key: minted.log_key })).status, 404, 'needs the test token');
     assert.equal((await post(base, '/api/emma/log', auth, { log_key: 'emc_bad' })).status, 400);
     used = 7;

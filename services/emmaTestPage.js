@@ -30,7 +30,10 @@ const PHRASES = Object.freeze({
   unavailable: "Emma can't start right now. Please try again later.",
   credits: 'Emma has finished for today. Please try again tomorrow.',
   limit: 'You have used all of your test calls for this hour. Please try again later.',
-  notice: 'Emma is an AI assistant, not a person. Your voice is processed by an AI service during the call. A call lasts up to 3 minutes.',
+  notice: 'Emma is an AI assistant, not a person. Your voice is processed by an AI service during the call. A call lasts up to 2 minutes.',
+  idleEnded: "The call ended because we couldn't hear you. You can still search below, or chat with the makaug team on WhatsApp.",
+  visitorLimit: "You have had today's call with Emma. You can still search below, or chat with the makaug team on WhatsApp. Emma is back tomorrow.",
+  timeUp: 'Your two minutes are up. You can still search below, or chat with the makaug team on WhatsApp.',
   cameraOn: 'Turn on my camera',
   cameraOff: 'Turn off my camera',
   cameraNotice: 'Optional. If you turn your camera on, your video goes to our AI video provider so Emma can see you. It is off unless you turn it on.',
@@ -151,7 +154,16 @@ function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function renderEmmaTestPage(req = {}, { maxSessionSeconds = 180, whatsappHello = '' } = {}) {
+function renderEmmaTestPage(req = {}, {
+  maxSessionSeconds = 120, whatsappHello = '', mode = 'test', pageToken = '', embed = false,
+  idleSeconds = 20, wrapUpSeconds = 15, wrapUpInstructions = ''
+} = {}) {
+  // mode 'public' is the page the AI page's full-screen overlay opens (/emma-consultant): it carries a
+  // signed page token instead of the test token, never starts a call before Start is pressed, and tells
+  // the parent page when the visitor closes it. mode 'test' is the hidden /emma-test page.
+  const isPublic = mode === 'public';
+  const fromPath = String((req.query && req.query.from) || '');
+  const pagePath = /^\/[a-z0-9/_-]{0,100}$/i.test(fromPath) ? fromPath : (isPublic ? '/discover-ai-chatbot' : '/emma-test');
   // ?chrome=0 hides the site's own header and footer inside the phone view.
   const hideChrome = String((req.query && req.query.chrome) || '') === '0';
   const requested = notFoundLanguageFromRequest(req);
@@ -165,7 +177,9 @@ function renderEmmaTestPage(req = {}, { maxSessionSeconds = 180, whatsappHello =
   const langLinks = NOT_FOUND_LANGS.map((code) => {
     const entry = Object.values(LANGUAGE_REGISTRY).find((item) => item.legacyCode === code);
     const label = (entry && entry.nativeName) || code;
-    const href = `/emma-test?t=${encodeURIComponent(token)}&lang=${code}`;
+    const href = isPublic
+      ? `/emma-consultant?lang=${code}${embed ? '&embed=1' : ''}&from=${encodeURIComponent(pagePath)}`
+      : `/emma-test?t=${encodeURIComponent(token)}&lang=${code}`;
     return `<a href="${esc(href)}" hreflang="${code}" lang="${code}"${code === lang ? ' aria-current="true"' : ''}>${esc(label)}</a>`;
   }).join('');
   const extraFont = lang === 'am' ? '&family=Noto+Sans+Ethiopic:wght@400;700' : (lang === 'ar' ? '&family=Noto+Naskh+Arabic:wght@400;700' : '');
@@ -213,6 +227,12 @@ button:disabled{opacity:.5;cursor:default}
 #end{background:#fff;color:var(--red);border:2px solid var(--red)}
 .timer{margin-inline-start:auto;font-weight:800;font-variant-numeric:tabular-nums;font-size:20px}
 .timer small{display:block;font-size:11px;font-weight:600;color:var(--muted);text-align:end}
+.timer span{font-size:26px;line-height:1}
+.timer.low{color:var(--red)}
+.timer.low span{animation:blink 1s steps(2,start) infinite}
+@keyframes blink{50%{opacity:.45}}
+body.embed header{display:none}
+body.embed main{padding-top:12px}
 #status{min-height:1.5em;margin:10px 0 0;color:var(--muted);font-size:14px}
 #status.err{color:var(--red);font-weight:700}
 .cap{font-size:13px;color:var(--muted);margin-top:8px;min-height:2.6em}
@@ -324,7 +344,7 @@ select{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-
 @media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.lc .price{font-size:14px}.lc .body{padding:8px 9px 10px}.lc .badge{font-size:10px;padding:3px 6px}#detail .photos img{height:180px}}
 </style>
 </head>
-<body>
+<body class="${embed ? 'embed' : ''}">
 <header><div class="bar"><a class="brand" href="/">maka<span>ug</span></a><nav class="langs" aria-label="${esc(t('language'))}">${langLinks}</nav></div></header>
 <main>
 <section>
@@ -410,8 +430,16 @@ const GREETING_EN = ${JSON.stringify(EMMA_GREETING)};
 const HIDE_CHROME = ${hideChrome ? 'true' : 'false'};
 ${cardNumberFrom.toString()}
 ${openRequestIn.toString()}
-const MAX = ${Number(maxSessionSeconds) || 180};
+const MAX = ${Number(maxSessionSeconds) || 120};
+const PUBLIC = ${isPublic ? 'true' : 'false'};
+const EMBED = ${embed ? 'true' : 'false'};
+const IDLE_SECONDS = ${Number(idleSeconds) || 20};
+const WRAP_UP_SECONDS = ${Number(wrapUpSeconds) || 15};
+const WRAP_UP = ${JSON.stringify(String(wrapUpInstructions || ''))};
 const T = new URLSearchParams(location.search).get('t') || '';
+const AUTH = PUBLIC ? { 'x-emma-public': ${JSON.stringify(String(pageToken || ''))}, 'x-emma-page': ${JSON.stringify(pagePath)} } : { 'x-emma-test-token': T, 'x-emma-page': ${JSON.stringify(pagePath)} };
+// The site page that opened this one (the AI page overlay) hears when the call ends.
+const tellParent = (type) => { try { if (EMBED && window.parent !== window) window.parent.postMessage({ source: 'emma', type }, location.origin); } catch (_e) {} };
 const $ = (id) => document.getElementById(id);
 const video = $('avatar-video'), audio = $('avatar-audio'), startBtn = $('start'), endBtn = $('end');
 const statusEl = $('status'), clock = $('clock'), captions = $('captions'), placeholder = $('placeholder');
@@ -435,18 +463,50 @@ function sendLog(ended) {
   if (!LOG.key || (LOG.sent && ended)) return Promise.resolve();
   if (ended) LOG.sent = true;
   clearTimeout(logTimer);
-  return fetch('/api/emma/log', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'x-emma-test-token': T }, body: JSON.stringify(logPayload(ended)) }).catch(() => {});
+  return fetch('/api/emma/log', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...AUTH }, body: JSON.stringify(logPayload(ended)) }).catch(() => {});
 }
 function logSoon() { if (!LOG.key || LOG.sent) return; clearTimeout(logTimer); logTimer = setTimeout(() => sendLog(false), 3000); }
 function endEmmaTurn() { if (emmaTurn.trim()) { LOG.transcript.push({ role: 'emma', text: emmaTurn.trim(), t: since() }); logSoon(); } emmaTurn = ''; }
 
 function say(text, bad) { statusEl.textContent = text || ''; statusEl.className = bad ? 'err' : ''; }
-function paint() { clock.textContent = Math.floor(left / 60) + ':' + String(Math.max(0, left) % 60).padStart(2, '0'); }
+let wrapped = false, idleTimer = null, ourReason = '', providerReason = '', timeoutTimer = null;
+function paint() {
+  clock.textContent = Math.floor(left / 60) + ':' + String(Math.max(0, left) % 60).padStart(2, '0');
+  clock.parentElement.classList.toggle('low', running && left <= WRAP_UP_SECONDS);
+  // About 15 seconds before the end Emma is asked to wrap up politely.
+  if (running && started && !wrapped && left > 0 && left <= WRAP_UP_SECONDS) {
+    wrapped = true;
+    LOG.notices.push({ type: 'wrap_up', code: '', t: since() });
+    try { conversation.sendInterfaceEvent({ type: 'response.create', response: { instructions: WRAP_UP } }); } catch (_e) {}
+  }
+  if (running && started && left <= 0 && !timeoutTimer) timeoutTimer = setTimeout(() => { if (running) endCall('timeout'); }, 4000);
+}
+function stopIdle() { if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; } }
+// Ends the call from our side (idle, time up, closed) with the reason for the log.
+async function endCall(reason) {
+  if (!running) return;
+  ourReason = reason;
+  endBtn.disabled = true;
+  try { await conversation.disconnect(); } catch (_e) {}
+  reset(reason === 'idle' ? S.idleEnded : reason === 'timeout' ? S.timeUp : S.ended, false, reason);
+  if (reason === 'idle' || reason === 'timeout') showFallback(reason === 'idle' ? 'idle' : 'timeup', 0);
+}
 function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
 function startTimer() { stopTimer(); timer = setInterval(() => { left = Math.max(0, left - 1); paint(); }, 1000); }
+// The host page (the AI page's overlay) can close the call, and hears when it ends. Esc asks the host to close.
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !e.data || e.data.source !== 'emma-host') return;
+  if (e.data.type === 'close') { if (running) endCall('closed').then(() => tellParent('closed')); else tellParent('closed'); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && EMBED) tellParent('escape'); });
 function setTyping(on) { $('typed').disabled = !on; $('typesend').disabled = !on; }
-function reset(msg, bad) {
-  if (LOG.key && !LOG.sent) { endEmmaTurn(); sendLog(true); }
+function reset(msg, bad, reason) {
+  if (LOG.key && !LOG.sent) {
+    LOG.endReason = reason || ourReason || (started && left <= 3 ? 'timeout' : (providerReason === 'error' ? 'error' : 'completed'));
+    endEmmaTurn(); sendLog(true);
+  }
+  stopIdle(); clearTimeout(timeoutTimer); timeoutTimer = null; wrapped = false; ourReason = ''; providerReason = '';
+  if (running || started) tellParent('ended');
   clearTimeout(greetTimer); $('greet-line').classList.remove('on');
   running = false; started = false; presented = false; greeted = false; stopTimer(); left = MAX; paint();
   emmaSpeaking = false; emmaSpoke = false; userSpoke = false;
@@ -460,7 +520,7 @@ function reset(msg, bad) {
 let warm = null;
 class SessionRefused extends Error { constructor(code, message, retry) { super(message); this.code = code; this.retry = retry || 0; } }
 async function mint() {
-  const r = await fetch('/api/emma/session', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-emma-test-token': T }, body: JSON.stringify({ lang: LANG }) });
+  const r = await fetch('/api/emma/session', { method: 'POST', headers: { 'Content-Type': 'application/json', ...AUTH }, body: JSON.stringify({ lang: LANG }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.token) throw new SessionRefused(j.code || (r.status === 409 ? 'busy' : 'unavailable'), j.error || S.unavailable, Number(j.retry_after_seconds) || 0);
   return j;
@@ -470,7 +530,8 @@ function useMinted(j) {
   return j.token;
 }
 function prewarm() {
-  if (running || (warm && Date.now() - warm.at < 40000)) return;
+  // The public page never mints before Start is pressed (a token costs nothing, but a call must be asked for).
+  if (PUBLIC || running || (warm && Date.now() - warm.at < 40000)) return;
   const p = mint();
   warm = { at: Date.now(), p };
   p.catch(() => { warm = null; });
@@ -516,7 +577,7 @@ async function search(criteria) {
   resultsStatus.textContent = S.searching;
   lastCriteria = criteria || null;
   const t0 = performance.now();
-  const r = await fetch('/api/emma/search', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-emma-test-token': T }, body: JSON.stringify({ criteria }) });
+  const r = await fetch('/api/emma/search', { method: 'POST', headers: { 'Content-Type': 'application/json', ...AUTH }, body: JSON.stringify({ criteria }) });
   const j = await r.json().catch(() => ({}));
   M.toolMs.push(Math.round(performance.now() - t0));
   M.searches.push({ criteria, total: j.total, refs: (j.cards || []).map((c) => c.ref) });
@@ -639,7 +700,7 @@ async function openCard(n, via) {
   flash(n);
   detailEl.classList.add('open');
   detailEl.innerHTML = '<div class="dbody">' + esc(S.opening) + '</div>';
-  const r = await fetch('/api/emma/listing', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-emma-test-token': T }, body: JSON.stringify({ card_number: n, card: { id: card.id, source: card.source } }) });
+  const r = await fetch('/api/emma/listing', { method: 'POST', headers: { 'Content-Type': 'application/json', ...AUTH }, body: JSON.stringify({ card_number: n, card: { id: card.id, source: card.source } }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.detail) {
     detailEl.innerHTML = '<div class="dbody">' + esc(S.detailError) + '</div>';
@@ -732,6 +793,7 @@ conversation.onInterfaceEvent((event) => {
     started = true; M.startedAt = performance.now(); LOG.startedAt = performance.now(); setTyping(true);
     if (presented) greet(); else setTimeout(greet, 2500);
   }
+  if (typeof event.type === 'string' && event.type.indexOf('session.input_transcript') === 0) { userSpoke = true; stopIdle(); }
   if (event.type === 'session.input_transcript.done') {
     lastUserDone = performance.now(); waitingReply = true; userSpoke = true;
     const text = String(event.transcript || event.text || '').trim();
@@ -743,7 +805,7 @@ conversation.onInterfaceEvent((event) => {
       maybeOpenFromVoice(text);
     }
   }
-  if (event.type === 'session.closed') LOG.endReason = String(event.reason || '') || null;
+  if (event.type === 'session.closed') providerReason = String(event.reason || '');
   if (event.type === 'error' || event.type === 'info') { LOG.notices.push({ type: event.type, code: String((event.error && event.error.code) || event.code || ''), t: since() }); logSoon(); }
   if (event.type === 'session.output_transcript.delta') {
     emmaSpeaking = true; emmaSpoke = true;
@@ -753,7 +815,11 @@ conversation.onInterfaceEvent((event) => {
     const m = /card (\\d|one|two|three|four|five|six)\\b/i.exec(captions.textContent.slice(-40));
     if (m) flash(WORDS[m[1].toLowerCase()] || Number(m[1]));
   }
-  if (event.type === 'session.output_audio.done') { captions.textContent = ''; emmaSpeaking = false; endEmmaTurn(); }
+  if (event.type === 'session.output_audio.done') {
+    captions.textContent = ''; emmaSpeaking = false; endEmmaTurn();
+    // If the visitor says nothing for IDLE_SECONDS after the greeting, the call ends so no credits are wasted.
+    if (!userSpoke && !idleTimer && running) idleTimer = setTimeout(() => { if (!userSpoke && running) endCall('idle'); }, IDLE_SECONDS * 1000);
+  }
 });
 conversation.onChange((event) => {
   if (event.type === 'tracks-changed') {
@@ -765,7 +831,7 @@ conversation.onChange((event) => {
     placeholder.hidden = true; say(S.live); left = MAX; paint(); startTimer(); if (started) greet();
   }
   if (event.type === 'time-remaining' && typeof event.secondsRemaining === 'number') { left = Math.round(event.secondsRemaining); paint(); }
-  if (event.type === 'session-ended') reset(S.ended);
+  if (event.type === 'session-ended') { const timedOut = started && left <= 3; reset(timedOut ? S.timeUp : S.ended); if (timedOut) showFallback('timeup', 0); }
 });
 
 // Busy or out of credits: a friendly note, then search without a call, the
@@ -773,12 +839,12 @@ conversation.onChange((event) => {
 let retryTimer = null;
 function showFallback(kind, waitSeconds) {
   const box = $('fallback'), retry = $('fb-retry');
-  $('fb-title').textContent = kind === 'credits' ? S.creditsTitle : kind === 'busy' ? S.busyTitle : kind === 'limit' ? S.limit : S.unavailable;
+  $('fb-title').textContent = kind === 'credits' ? S.creditsTitle : kind === 'busy' ? S.busyTitle : kind === 'limit' ? S.limit : kind === 'visitor' ? S.visitorLimit : kind === 'idle' ? S.idleEnded : kind === 'timeup' ? S.timeUp : S.unavailable;
   const wa = $('fb-wa');
   if (WA) { wa.href = WA; wa.hidden = false; } else wa.hidden = true;
   box.hidden = false; $('quick').hidden = false;
   clearInterval(retryTimer);
-  retry.hidden = kind === 'credits';
+  retry.hidden = ['credits', 'visitor', 'idle', 'timeup'].includes(kind);
   let wait = kind === 'busy' ? Math.max(0, Math.min(300, Number(waitSeconds) || 60)) : 0;
   const tick = () => { retry.disabled = wait > 0; retry.textContent = S.tryAgain + (wait > 0 ? ' (' + wait + ')' : ''); if (wait <= 0) clearInterval(retryTimer); wait -= 1; };
   tick(); if (wait > 0) retryTimer = setInterval(tick, 1000);
@@ -794,7 +860,7 @@ $('quickform').addEventListener('submit', (e) => {
   search(criteria).catch(() => { resultsStatus.textContent = S.noResults; });
 });
 function refusalKind(error) {
-  if (error instanceof SessionRefused) return error.code === 'busy' ? 'busy' : error.code === 'credits_spent' ? 'credits' : error.code === 'rate_limited' ? 'limit' : 'unavailable';
+  if (error instanceof SessionRefused) return error.code === 'busy' ? 'busy' : error.code === 'credits_spent' ? 'credits' : error.code === 'visitor_limit' ? 'visitor' : error.code === 'rate_limited' ? 'limit' : 'unavailable';
   if (error instanceof ActiveSessionError) return 'busy';
   if (error instanceof ApiError && error.code === 'credits_spent') return 'credits';
   if (error instanceof ApiError && [409, 429, 503].includes(error.status)) return 'busy';
@@ -811,15 +877,16 @@ startBtn.addEventListener('click', async () => {
     await conversation.connect();
     if (cameraWanted) showSelf();
   } catch (error) {
-    if (error instanceof MediaAccessError) { reset(S.mic, true); return; }
+    if (error instanceof MediaAccessError) { reset(S.mic, true, 'error'); return; }
     const kind = refusalKind(error);
-    const msg = kind === 'busy' ? S.busy : kind === 'credits' ? S.credits : kind === 'limit' ? S.limit : S.unavailable;
-    reset(msg, true);
+    const msg = kind === 'busy' ? S.busy : kind === 'credits' ? S.credits : kind === 'limit' ? S.limit : kind === 'visitor' ? S.visitorLimit : S.unavailable;
+    reset(msg, true, kind === 'credits' ? 'out_of_credits' : kind === 'busy' ? 'busy' : 'error');
+    if (kind === 'credits') fetch('/api/emma/report', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...AUTH }, body: JSON.stringify({ reason: 'out_of_credits' }) }).catch(() => {});
     showFallback(kind, error && error.retry);
   }
 });
-endBtn.addEventListener('click', async () => { endBtn.disabled = true; try { await conversation.disconnect(); } catch (_e) {} reset(S.ended); });
-window.addEventListener('pagehide', () => { if (LOG.key && !LOG.sent) { LOG.endReason = LOG.endReason || 'page_closed'; endEmmaTurn(); sendLog(true); } if (running) { try { conversation.disconnect(); } catch (_e) {} } });
+endBtn.addEventListener('click', () => { endCall('closed'); });
+window.addEventListener('pagehide', () => { if (LOG.key && !LOG.sent) { LOG.endReason = ourReason || 'closed'; endEmmaTurn(); sendLog(true); } if (running) { try { conversation.disconnect(); } catch (_e) {} } });
 
 $('typeform').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -830,6 +897,7 @@ $('typeform').addEventListener('submit', (e) => {
   const contact = contactIn(text);
   if (contact) { $('typed').value = ''; LOG.transcript.push({ role: 'user', text: '[typed contact details, saved on the lead]', t: since() }); saveContact(contact, 'chat').catch(() => {}); return; }
   if (!started) return;
+  userSpoke = true; stopIdle();
   $('typed').value = '';
   LOG.transcript.push({ role: 'user', text: '[typed] ' + text, t: since() }); logSoon(); maybeOpenFromVoice(text);
   lastUserDone = performance.now(); waitingReply = true;
@@ -847,7 +915,7 @@ async function saveContact({ email, phone, name }, via) {
   const out = $('send-status'), wa = $('wa'), saved = $('saved-link');
   out.textContent = ''; wa.style.display = 'none'; saved.style.display = 'none';
   const body = { log_key: LOG.key || undefined, name: name || '', email, phone, via, criteria: lastCriteria, listing_ids: shown.filter((c) => c.source !== 'stay').map((c) => c.id), stay_ids: shown.filter((c) => c.source === 'stay').map((c) => c.id) };
-  const r = await fetch('/api/emma/send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-emma-test-token': T }, body: JSON.stringify(body) });
+  const r = await fetch('/api/emma/send', { method: 'POST', headers: { 'Content-Type': 'application/json', ...AUTH }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { out.textContent = j.error && !shown.length && !lastCriteria ? S.needCards : S.sendError; return false; }
   const parts = [S.contactSaved];

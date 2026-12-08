@@ -470,7 +470,7 @@
   </style>
   <link rel="stylesheet" href="/assets/off-plan.css?v=20261107-off-plan-v6">
   <link rel="stylesheet" href="/assets/short-term.css?v=20261130-st-banner-a2">
-  <link rel="stylesheet" href="/assets/design-refresh-1104.css?v=20261110-st-lead-guide">
+  <link rel="stylesheet" href="/assets/design-refresh-1104.css?v=20261208-emma-consultant">
   <link rel="preload" as="image" type="image/webp" href="/assets/hero/kampala-evening-desktop.webp" media="(min-width: 768px)" fetchpriority="high" data-home-hero-preload>
   <link rel="preload" as="image" type="image/webp" href="/assets/hero/kampala-evening-mobile.webp" media="(max-width: 767px)" fetchpriority="high" data-home-hero-preload>
   <link rel="preload" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
@@ -6805,9 +6805,13 @@
         <button type="button" data-discover-chip="buy-entebbe" data-discover-label="demoBuyEntebbe" onclick="pickDiscoverChip('buy-entebbe')" class="discover-chip mk-ai-prompt inline-flex items-center rounded-full border border-gray-200 bg-white px-4 py-2 text-sm font-bold text-gray-800" aria-pressed="false">Buy in Entebbe</button>
         <button type="button" data-discover-chip="rent-najjera" data-discover-label="demoRentNajjera" onclick="pickDiscoverChip('rent-najjera')" class="discover-chip mk-ai-prompt inline-flex items-center rounded-full border border-gray-200 bg-white px-4 py-2 text-sm font-bold text-gray-800" aria-pressed="false">Rent in Najjera</button>
           </div>
-          <a id="ai-cta-btn" href="https://wa.me/256780863394?text=Hi%20makaug%2C%20I%27d%20like%20to%20use%20the%20makaug%20WhatsApp%20assistant.%20Page%3A%20makaug.com%2Fdiscover-ai-chatbot" target="_blank" rel="noopener noreferrer" class="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-green-700 px-6 py-3.5 text-base font-black text-white hover:bg-green-600 sm:w-auto mk-ai-cta" data-public-whatsapp-link data-whatsapp-context="ai-chatbot">
+          <div class="mk-ai-actions">
+            <a id="ai-cta-btn" href="https://wa.me/256780863394?text=Hi%20makaug%2C%20I%27d%20like%20to%20use%20the%20makaug%20WhatsApp%20assistant.%20Page%3A%20makaug.com%2Fdiscover-ai-chatbot" target="_blank" rel="noopener noreferrer" class="inline-flex w-full items-center justify-center gap-2 rounded-full bg-green-700 px-6 py-3.5 text-base font-black text-white hover:bg-green-600 sm:w-auto mk-ai-cta" data-public-whatsapp-link data-whatsapp-context="ai-chatbot">
             <i class="fab fa-whatsapp text-xl"></i> Continue on WhatsApp
           </a>
+            <button type="button" id="emma-consultant-btn" class="mk-emma-btn" onclick="emmaConsultantOpen()" aria-haspopup="dialog"><i class="fas fa-video" aria-hidden="true"></i> <span id="emma-consultant-label">Maka AI online consultant</span> <span class="mk-emma-ai">AI</span></button>
+            <p id="emma-consultant-note" class="mk-emma-note" role="status" aria-live="polite" hidden></p>
+          </div>
         </div>
         <div class="mk-ai-phone-col">
           <div class="mk-iphone" aria-label="Live WhatsApp demo">
