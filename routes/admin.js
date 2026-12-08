@@ -13516,6 +13516,30 @@ router.post('/outlook-agent/actions/:id/send', async (req, res, next) => {
   }
 });
 
+// The WhatsApp watchdog (8 Dec 2026): what it sees now, the outage it is
+// tracking if any, and its last emails. Read-only.
+router.get('/whatsapp/watchdog', async (req, res, next) => {
+  try {
+    const data = await require('../services/whatsappWatchdogService').watchdogStatus(db);
+    return res.json({ ok: true, data });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Send the watchdog's test email to Arthur and Ronald, so the address and the
+// email provider are known to work before an outage needs them.
+router.post('/whatsapp/watchdog/test-email', async (req, res, next) => {
+  try {
+    const delivery = await require('../services/whatsappWatchdogService').sendTestEmail();
+    await db.query(`INSERT INTO audit_logs (actor_id, action, details) VALUES ($1, 'whatsapp_watchdog_test_email', $2::jsonb)`,
+      [adminActorId(req), JSON.stringify(delivery)]).catch(() => {});
+    return res.status(delivery.anySent ? 200 : 502).json({ ok: delivery.anySent, data: delivery.results });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 // Read-only look at the WhatsApp send queue: what is waiting, for whom, since
 // when, and why it has not gone. Changes nothing and sends nothing.
 router.get('/whatsapp/outbox-health', async (req, res, next) => {

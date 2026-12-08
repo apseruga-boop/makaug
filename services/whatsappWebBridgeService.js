@@ -57,12 +57,28 @@ function isDeliverableWhatsappRecipient(value) {
 }
 
 /**
+ * Render's own error page, not WAHA's answer: the request never got to WAHA.
+ * 8 Dec 2026, 04:49 UTC: makaug-waha was being swapped for the new version,
+ * Render answered 502 with its HTML page, the bridge read "5xx: may have been
+ * delivered", and Arthur's Agent 007 menu and the lead desk report were dropped
+ * for good. WAHA answers in JSON; an HTML 502/503 means nothing was sent.
+ */
+function gatewayPageNotSent(message = '') {
+  return /-> 50[23]:\s*<(?:!doctype|html)/i.test(String(message || ''));
+}
+
+/**
  * Read a bridge's failure report. Some failures will never succeed on a retry
  * — the number is not on WhatsApp, the id is not a person — and some mean
  * "slow down", not "try again in a second".
  */
 function classifyBridgeSendError(message = '') {
   const text = String(message || '');
+  // Nothing reached WAHA: it waits like a session that is down. Three minutes,
+  // so the bridge's two-minute "same text, same person" guard has passed.
+  if (gatewayPageNotSent(text)) {
+    return { permanent: false, reason: 'waha_unreachable', retryDelaySeconds: 180 };
+  }
   // The WhatsApp session itself is down: logged out, restarting, waiting to be
   // linked. Nothing is wrong with the message or with the person it is for.
   // WAHA answers 422 for it ("Session status is not as expected"), and a 422
@@ -1363,7 +1379,7 @@ async function markWhatsappWebBridgeMessageFailed(id, errorMessage = 'bridge_sen
   // The session was down. The try is not counted against the message, nor the
   // hand-over that led to it: it has not yet had a chance to be sent. After a
   // day and a half of that, it is let go.
-  const sessionDown = !suppressRetry && classified.reason === 'session_not_ready';
+  const sessionDown = !suppressRetry && ['session_not_ready', 'waha_unreachable'].includes(classified.reason);
   const retryDelay = Math.max(
     baseDelay,
     Number(options?.retryDelaySeconds) || 0,
@@ -1435,6 +1451,7 @@ module.exports = {
   waitsForThem,
   notSentUntilTheyWrite,
   classifyBridgeSendError,
+  gatewayPageNotSent,
   bridgeSessionCannotSend,
   bridgeCarriedSource,
   BRIDGE_CARRIED_SOURCES,

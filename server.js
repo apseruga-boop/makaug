@@ -3025,6 +3025,8 @@ async function start() {
       media_delay_ms: whatsappMediaDelay
     });
     startGreetingNameCache(db);
+    // Emails Arthur and Ronald when WhatsApp cannot answer for 10 minutes, and when it is back (8 Dec 2026).
+    require('./services/whatsappWatchdogService').startWhatsappWatchdog(db);
     startBillingScheduler(db);
     require('./services/payLinkService').startPayLinkScheduler(db);
     // Every morning, the callers' "Names to fix" as a message from King on their dashboard (24 Nov 2026).
