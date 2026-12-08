@@ -1526,6 +1526,22 @@ const MAIN_ROAD_CORRIDORS = [
       ['Nakifuma', 'Mukono'], ['Kasawo', 'Mukono'], ['Kabembe', 'Mukono'],
       ['Kayunga Central', 'Kayunga'], ['Kangulumira', 'Kayunga'], ['Nazigo', 'Kayunga']
     ]
+  },
+  // Bandali Rise: the nightlife strip in Bugolobi (Nakawa, Kampala), centre
+  // 0.3184929, 32.6200278 (OpenStreetMap way 45504290). Searched by name with
+  // or without "Road", so its aliases do not all contain the word "road".
+  {
+    key: 'road:bandali-rise',
+    name: 'Bandali Rise',
+    aliases: [
+      'Bandali Rise', 'Bandaly Rise', 'Bandali', 'Bandaly',
+      'Bandali Rise Bugolobi', 'Bandaly Rise Bugolobi', 'Bugolobi Bandali Rise',
+      'Bandali Road', 'Bandaly Road'
+    ],
+    areas: [
+      ['Bugolobi', 'Kampala'], ['Mbuya', 'Kampala'], ['Nakawa', 'Kampala'],
+      ['Luzira', 'Kampala'], ['Naguru', 'Kampala']
+    ]
   }
 ];
 
@@ -1565,9 +1581,14 @@ function mainRoadCorridorByKey(value = '') {
 
 function mainRoadCorridorByQuery(value = '') {
   const key = roadQueryKey(value);
-  if (!key || !/\broad\b/.test(key)) return null;
-  return mainRoadByAlias.get(key) || null;
+  if (!key) return null;
+  const hit = mainRoadByAlias.get(key) || null;
+  // Named roads only, unless the whole text is a registered alias (Bandali Rise).
+  if (!hit || (!/\broad\b/.test(key) && !NON_ROAD_CORRIDOR_ALIASES.has(key))) return null;
+  return hit;
 }
+// Aliases of a road corridor that do not say "road" (Bandali Rise).
+const NON_ROAD_CORRIDOR_ALIASES = new Set(['bandali rise', 'bandaly rise', 'bandali', 'bandaly', 'bandali rise bugolobi', 'bandaly rise bugolobi', 'bugolobi bandali rise']);
 
 function mainRoadLiveListingCount(road, rows = []) {
   if (!road) return 0;
