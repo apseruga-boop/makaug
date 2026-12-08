@@ -15,7 +15,7 @@ const MAX_TEXT = 1000;
 const MAX_TOOL_CALLS = 40;
 const OPEN_VIA = ['tool', 'voice', 'tap'];
 const LANGS = ['en', 'lg', 'sw', 'ac', 'ny', 'rn', 'sm', 'am', 'ar'];
-// A row can be written to for this long after its call started (a call is 3 minutes at most).
+// A row can be written to for this long after its call started (a call is 2 minutes at most).
 const WRITE_WINDOW_MINUTES = 30;
 
 function newSessionKey() {
@@ -111,12 +111,91 @@ function outcomeOf(record, { contactCaptured = false } = {}) {
   return 'no_conversation';
 }
 
-async function startConversation(db, { sessionKey, language, creditsUsedBefore }) {
+// The day Nuance counts credits in: UTC (00:00 UTC; that is 00:00 in London in winter, 01:00 in summer).
+const TODAY_SQL = "started_at >= (date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')";
+// A call that counts against a visitor's one-a-day and the daily cap: Emma spoke, or it is still running.
+const BILLABLE_SQL = "outcome IS DISTINCT FROM 'refused' AND (greeted IS TRUE OR (ended_at IS NULL AND started_at > NOW() - INTERVAL '4 minutes'))";
+const REFUSAL_REASONS = ['busy', 'out_of_credits', 'daily_cap', 'visitor_limit', 'ip_limit', 'disabled', 'rate_limited', 'unavailable'];
+
+async function startConversation(db, { sessionKey, language, creditsUsedBefore, source = null, page = null, visitorHash = null, ipHash = null }) {
   await db.query(
-    `INSERT INTO emma_conversations (session_key, language, credits_used_before, outcome)
-     VALUES ($1, $2, $3, 'started') ON CONFLICT (session_key) DO NOTHING`,
-    [sessionKey, LANGS.includes(language) ? language : null, Number.isFinite(Number(creditsUsedBefore)) ? Number(creditsUsedBefore) : null]
+    `INSERT INTO emma_conversations (session_key, language, credits_used_before, outcome, source, page, visitor_hash, ip_hash)
+     VALUES ($1, $2, $3, 'started', $4, $5, $6, $7) ON CONFLICT (session_key) DO NOTHING`,
+    [
+      sessionKey, LANGS.includes(language) ? language : null,
+      Number.isFinite(Number(creditsUsedBefore)) ? Number(creditsUsedBefore) : null,
+      source === 'public' || source === 'test' ? source : null,
+      page ? String(page).split(/[?#]/)[0].slice(0, 120) : null,
+      visitorHash, ipHash
+    ]
   );
+}
+
+// A call we turned away, so missed demand shows up in the usage report.
+async function logRefusal(db, { reason, language, source = 'public', page = null, visitorHash = null, ipHash = null }) {
+  const why = REFUSAL_REASONS.includes(reason) ? reason : 'unavailable';
+  await db.query(
+    `INSERT INTO emma_conversations (session_key, language, outcome, end_reason, ended_at, duration_seconds, source, page, visitor_hash, ip_hash)
+     VALUES ($1, $2, 'refused', $3, NOW(), 0, $4, $5, $6, $7)`,
+    [newSessionKey(), LANGS.includes(language) ? language : null, why, source === 'test' ? 'test' : 'public', page ? String(page).split(/[?#]/)[0].slice(0, 120) : null, visitorHash, ipHash]
+  );
+}
+
+// What today's calls look like (UTC day), for the limits. Test-page calls count
+// toward the daily cap (they spend the same credits) but not toward a visitor's one a day.
+async function todaysCounts(db, { visitorHash = null, ipHash = null, maxSeconds = 120 } = {}) {
+  const result = await db.query(
+    `SELECT
+        COUNT(*) FILTER (WHERE ${BILLABLE_SQL})::int AS sessions_today,
+        COUNT(*) FILTER (WHERE ${BILLABLE_SQL} AND source = 'public' AND $1::text IS NOT NULL AND visitor_hash = $1)::int AS visitor_today,
+        COUNT(*) FILTER (WHERE ${BILLABLE_SQL} AND source = 'public' AND $2::text IS NOT NULL AND ip_hash = $2)::int AS ip_today,
+        COUNT(*) FILTER (WHERE outcome IS DISTINCT FROM 'refused' AND ended_at IS NULL AND started_at > NOW() - ($3::int * INTERVAL '1 second'))::int AS active_now
+       FROM emma_conversations
+      WHERE ${TODAY_SQL}`,
+    [visitorHash, ipHash, Math.round(maxSeconds) + 30]
+  );
+  const row = (result.rows && result.rows[0]) || {};
+  return { sessionsToday: row.sessions_today || 0, visitorToday: row.visitor_today || 0, ipToday: row.ip_today || 0, activeNow: row.active_now || 0 };
+}
+
+// Per-day usage for the admin report (UTC days, newest first).
+async function usageByDay(db, { days = 7 } = {}) {
+  const d = Math.max(1, Math.min(90, Math.round(Number(days)) || 7));
+  const result = await db.query(
+    `SELECT to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+            COUNT(*) FILTER (WHERE outcome IS DISTINCT FROM 'refused')::int AS sessions,
+            COUNT(*) FILTER (WHERE outcome IS DISTINCT FROM 'refused' AND source = 'public')::int AS public_sessions,
+            COUNT(*) FILTER (WHERE outcome IS DISTINCT FROM 'refused' AND source = 'test')::int AS test_sessions,
+            COALESCE(SUM(duration_seconds) FILTER (WHERE outcome IS DISTINCT FROM 'refused'), 0)::int AS total_seconds,
+            COALESCE(ROUND(AVG(duration_seconds) FILTER (WHERE outcome IS DISTINCT FROM 'refused' AND greeted IS TRUE)), 0)::int AS avg_seconds,
+            COUNT(*) FILTER (WHERE contact_captured)::int AS leads,
+            COUNT(*) FILTER (WHERE outcome IS DISTINCT FROM 'refused' AND jsonb_array_length(card_opens) > 0)::int AS sessions_with_cards_opened,
+            COALESCE(SUM((SELECT COUNT(*) FROM jsonb_array_elements(tool_calls) c WHERE c->>'name' = 'search_listings')) FILTER (WHERE outcome IS DISTINCT FROM 'refused'), 0)::int AS searches,
+            COALESCE(SUM(jsonb_array_length(card_opens)) FILTER (WHERE outcome IS DISTINCT FROM 'refused'), 0)::int AS cards_opened,
+            COUNT(*) FILTER (WHERE outcome = 'refused')::int AS refused,
+            COUNT(*) FILTER (WHERE outcome = 'refused' AND end_reason = 'busy')::int AS refused_busy,
+            COUNT(*) FILTER (WHERE outcome = 'refused' AND end_reason = 'out_of_credits')::int AS refused_out_of_credits,
+            COUNT(*) FILTER (WHERE outcome = 'refused' AND end_reason IN ('daily_cap', 'visitor_limit', 'ip_limit', 'rate_limited'))::int AS refused_limit,
+            COUNT(*) FILTER (WHERE outcome = 'refused' AND end_reason IN ('disabled', 'unavailable'))::int AS refused_other
+       FROM emma_conversations
+      WHERE started_at > NOW() - ($1::int * INTERVAL '1 day')
+      GROUP BY 1
+      ORDER BY 1 DESC`,
+    [d]
+  );
+  const reasons = await db.query(
+    `SELECT to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COALESCE(end_reason, 'unknown') AS reason, COUNT(*)::int AS n
+       FROM emma_conversations
+      WHERE started_at > NOW() - ($1::int * INTERVAL '1 day') AND outcome IS DISTINCT FROM 'refused'
+      GROUP BY 1, 2`,
+    [d]
+  );
+  const byDay = new Map();
+  for (const r of reasons.rows || []) {
+    if (!byDay.has(r.day)) byDay.set(r.day, {});
+    byDay.get(r.day)[r.reason] = r.n;
+  }
+  return (result.rows || []).map((row) => ({ ...row, end_reasons: byDay.get(row.day) || {} }));
 }
 
 // Writes the page's latest picture of the call. Only rows started in the last
@@ -166,7 +245,7 @@ async function listConversations(db, { days = 7, limit = 500 } = {}) {
   const result = await db.query(
     `SELECT id, session_key, provider_conversation_id, started_at, ended_at, duration_seconds, language, outcome, end_reason,
             transcript, tool_calls, cards_shown, card_opens, notices, contact_captured, contact_channel, lead_id,
-            credits_used_before, credits_used_after, greeted
+            credits_used_before, credits_used_after, greeted, source, page
        FROM emma_conversations
       WHERE started_at > NOW() - ($1::int * INTERVAL '1 day')
       ORDER BY started_at DESC
@@ -185,5 +264,9 @@ module.exports = {
   newSessionKey,
   outcomeOf,
   saveConversation,
-  startConversation
+  startConversation,
+  logRefusal,
+  todaysCounts,
+  usageByDay,
+  REFUSAL_REASONS
 };

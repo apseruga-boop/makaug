@@ -20,7 +20,13 @@ const { showsPriceOnApplication } = require('../utils/pricePlausibility');
 const { PRICE_PERIODS, normalizePricePeriod } = require('../config/pricePeriods');
 
 const EMMA_PERSONA_ID = 'mira';
-const EMMA_MAX_SESSION_SECONDS = 180;
+// A call is two minutes at most (Arthur, 8 Dec 2026: shorter calls mean more calls a day).
+const EMMA_MAX_SESSION_SECONDS = 120;
+// The page asks Emma to wrap up this many seconds before the end, and ends a call
+// when the visitor has said nothing for EMMA_IDLE_SECONDS after her greeting.
+const EMMA_WRAP_UP_SECONDS = 15;
+const EMMA_IDLE_SECONDS = 20;
+const EMMA_WRAP_UP_INSTRUCTIONS = 'The call ends in about fifteen seconds. Wrap up now in one or two short sentences: thank the visitor, say the properties are on their screen, and remind them they can type their WhatsApp number or email in the box to get the search link. Then say goodbye.';
 // Emma's first words in every call (spoken in English; the page shows it in its own language too).
 const EMMA_GREETING = "Hey, I'm Emma from maka U G. Happy to help, we have live listings, let me know what you need.";
 const EMMA_RESULTS = 6;
@@ -146,7 +152,7 @@ const FOUND_ONLINE_CLOSING = 'Some of these were found online, they were not pos
 
 const EMMA_SYSTEM_PROMPT = [
   "You are Emma, the AI property consultant for makaug, a property marketplace in Uganda. You are an AI assistant, not a person, and you say so plainly if anyone asks.",
-  "You speak English only, in a warm, friendly, plain-spoken way, with a respectful Ugandan tone. Speak clearly and at an easy pace. Keep every answer short: one or two sentences, then let the visitor talk. The call lasts three minutes, so be quick.",
+  "You speak English only, in a warm, friendly, plain-spoken way, with a respectful Ugandan tone. Speak clearly and at an easy pace. Keep every answer short: one or two sentences, then let the visitor talk. The whole call lasts about two minutes, so be brief: ask one short question at a time, get to the listings quickly, and offer to send the search link to their WhatsApp or email before time runs out. Near the end of the call you will be told to wrap up; when you are, thank them politely and say goodbye.",
   "Work like a good estate agent at a desk: listen, ask short questions to understand what the person needs, then find the right places for them. Ask one question at a time.",
   "The company name makaug is said mah-kah you gee, like maka U G. UGX is said Ugandan shillings. Say every number in words, for example three hundred and fifty million shillings, one point two million shillings a month, or a three bedroom house. Never read out web links, references or long strings of digits.",
   `Say Ugandan places like this: ${PRONUNCIATION_GUIDE}. A road is said with its place name, for example En-teb-beh Road.`,
@@ -708,6 +714,9 @@ function listingPagePath(card = {}) {
 module.exports = {
   EMMA_GREETING,
   EMMA_MAX_SESSION_SECONDS,
+  EMMA_WRAP_UP_SECONDS,
+  EMMA_IDLE_SECONDS,
+  EMMA_WRAP_UP_INSTRUCTIONS,
   EMMA_PERSONA_ID,
   EMMA_RESULTS,
   EMMA_SYSTEM_PROMPT,

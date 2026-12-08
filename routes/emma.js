@@ -14,8 +14,17 @@
  *                                    cleaned and saved in emma_conversations (services/emmaConversationLog.js)
  *   GET  /api/admin/emma/conversations  read-only export of that log, behind the admin login
  *
- * Off unless EMMA_TEST_ENABLED=true. Every route answers the ordinary 404 when
- * the flag is off or the test token is missing or wrong. The provider API key
+ * The hidden test page is off unless EMMA_TEST_ENABLED=true. Every test route answers the ordinary 404 when
+ * the flag is off or the test token is missing or wrong.
+ *
+ * Public (the "Maka AI online consultant" button on /discover-ai-chatbot, 8 Dec 2026), on unless
+ * EMMA_PUBLIC_ENABLED=false:
+ *   GET  /emma-consultant            the same Emma page for the full-screen overlay (signed page token inside)
+ *   GET  /api/emma/status            available | busy | out_of_credits | disabled, no credits spent
+ *   POST /api/emma/session ...       the same endpoints, with the page token (x-emma-public) instead of the test token
+ *   GET  /api/admin/emma/usage       per-day sessions, seconds, leads and refusals (admin login)
+ * Limits are enforced here: one call at a time, a daily cap, one call per visitor a day, and a
+ * server-side reaper that ends any conversation still running after the 2-minute limit. The provider API key
  * (NUANCE_API_KEY) stays on the server and is never put in a response or a log.
  * No WhatsApp message is ever sent from here: a visitor must send Hi first.
  */
@@ -27,6 +36,7 @@ const emma = require('../services/emmaConsultantService');
 const conversationLog = require('../services/emmaConversationLog');
 const { renderEmmaTestPage } = require('../services/emmaTestPage');
 const { renderPublicNotFoundPage } = require('../services/publicNotFoundPage');
+const access = require('../services/emmaAccess');
 const { rateLimitClientKey } = require('../utils/clientIp');
 
 const NUANCE_API_DEFAULT = 'https://api.nuancelabs.ai';
@@ -41,6 +51,10 @@ const ORIGINS = ['agent', 'private', 'found_online'];
 const HOUR_MS = 60 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NUANCE_TIMEOUT_MS = 12000;
+const USAGE_CACHE_MS = 45 * 1000;
+const STATUS_PER_IP_PER_HOUR = 240;
+const REFUSALS_PER_IP_PER_HOUR = 20;
+const REAP_GRACE_SECONDS = 25;
 
 function sha256(value) {
   return crypto.createHash('sha256').update(String(value || '')).digest();
@@ -128,11 +142,16 @@ function createEmmaRouter({
   const sends = createHourlyCounter(now);
   const details = createHourlyCounter(now);
   const logs = createHourlyCounter(now);
+  const statusHits = createHourlyCounter(now);
+  const refusals = createHourlyCounter(now);
 
   const flagOn = () => String(env.EMMA_TEST_ENABLED || '').trim().toLowerCase() === 'true';
   const testToken = () => String(env.EMMA_TEST_TOKEN || '').trim();
   const nuanceKey = () => String(env.NUANCE_API_KEY || '').trim();
   const nuanceApi = () => String(env.NUANCE_API_URL || NUANCE_API_DEFAULT).replace(/\/+$/, '');
+  const limits = () => access.limitsFrom(env);
+  const secret = () => access.secretFrom(env);
+  const publicOn = () => limits().publicEnabled && Boolean(nuanceKey());
   const baseUrl = () => String(env.PUBLIC_BASE_URL || env.APP_BASE_URL || 'https://makaug.com').replace(/\/+$/, '');
 
   function guard(req, supplied) {
@@ -145,6 +164,18 @@ function createEmmaRouter({
       return { ok: false };
     }
     return { ok: true, key };
+  }
+
+  // The test token (hidden page) or a signed page token (the public overlay).
+  function authorize(req) {
+    const key = rateLimitClientKey(req);
+    if (!nuanceKey() || badTokens.count(key) >= BAD_TOKEN_TRIES_PER_IP_PER_HOUR) return { ok: false };
+    const test = req.get('x-emma-test-token') || '';
+    if (test && flagOn() && testToken().length >= TEST_TOKEN_MIN_LENGTH && safeEqual(test, testToken())) return { ok: true, mode: 'test', key };
+    const pub = req.get('x-emma-public') || '';
+    if (pub && limits().publicEnabled && access.verifyPageToken(secret(), pub, now())) return { ok: true, mode: 'public', key };
+    badTokens.add(key);
+    return { ok: false };
   }
 
   function notFound(req, res) {
@@ -168,7 +199,7 @@ function createEmmaRouter({
     });
     let whatsappHello = '';
     try { whatsappHello = helloLink(); } catch (_error) { whatsappHello = ''; }
-    return res.type('html').send(renderEmmaTestPage(req, { maxSessionSeconds: emma.EMMA_MAX_SESSION_SECONDS, whatsappHello }));
+    return res.type('html').send(renderEmmaTestPage(req, { maxSessionSeconds: emma.EMMA_MAX_SESSION_SECONDS, whatsappHello, mode: 'test', idleSeconds: emma.EMMA_IDLE_SECONDS, wrapUpSeconds: emma.EMMA_WRAP_UP_SECONDS, wrapUpInstructions: emma.EMMA_WRAP_UP_INSTRUCTIONS }));
   });
 
   async function nuanceFetch(path, options = {}) {
@@ -192,75 +223,256 @@ function createEmmaRouter({
   const BUSY = { ok: false, code: 'busy', retry_after_seconds: 60, error: 'Emma is busy, try again in a minute.' };
   const SPENT = { ok: false, code: 'credits_spent', error: 'Emma has finished for today. Please try again tomorrow.' };
   const UNAVAILABLE = { ok: false, code: 'unavailable', error: "Emma can't start right now. Please try again later." };
+  const VISITOR_LIMIT = { ok: false, code: 'visitor_limit', error: "You have had today's call with Emma. Please try again tomorrow." };
+  const DISABLED = { ok: false, code: 'disabled', error: "Emma isn't taking calls right now." };
+
+  // --- What Nuance says about credits and running calls (no credit is spent reading it) ---
+  let usageCache = null;
+  let outOfCreditsUntil = 0;
+  // Nuance refused a call for credits: the button greys out for everyone until the daily credits renew (00:00 UTC).
+  const markOutOfCredits = (until) => { outOfCreditsUntil = until || access.nextUtcMidnight(now()); usageCache = null; };
+
+  async function readUsage({ fresh = false } = {}) {
+    if (!fresh && usageCache && now() - usageCache.at < USAGE_CACHE_MS) return usageCache.value;
+    try {
+      const response = await nuanceFetch('/usage');
+      if (!response.ok) return null;
+      const usage = await readJson(response);
+      const value = {
+        used: Number.isFinite(Number(usage?.credits?.used)) ? Number(usage.credits.used) : null,
+        available: Number.isFinite(Number(usage?.available_credits)) ? Number(usage.available_credits) : null,
+        active: Number.isFinite(Number(usage?.active_sessions)) ? Number(usage.active_sessions) : 0,
+        limit: Number.isFinite(Number(usage?.limits?.concurrent_sessions)) ? Number(usage.limits.concurrent_sessions) : null,
+        renewsAt: usage?.credits?.renews_at || null
+      };
+      usageCache = { at: now(), value };
+      return value;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  // Server-side two-minute limit: the call's length is asked for by the page, so anything still
+  // running well past the limit is ended here. Also frees a place held by a page that vanished.
+  async function reapOverrunning() {
+    const maxAge = (emma.EMMA_MAX_SESSION_SECONDS + REAP_GRACE_SECONDS) * 1000;
+    let ended = 0;
+    try {
+      const response = await nuanceFetch('/conversations/active');
+      if (!response.ok) return 0;
+      const body = await readJson(response);
+      for (const item of (Array.isArray(body.items) ? body.items : []).slice(0, 10)) {
+        const created = Date.parse(/Z|[+-]\d\d:?\d\d$/.test(String(item.created_at)) ? item.created_at : `${item.created_at}Z`);
+        if (!UUID.test(String(item.id || '')) || !Number.isFinite(created) || now() - created < maxAge) continue;
+        const stop = await nuanceFetch(`/conversation/${item.id}/end`, { method: 'POST', headers: { 'Content-Length': '0' } });
+        if (stop.ok) { ended += 1; logger.warn('Emma call ended by the server after the time limit', { seconds: Math.round((now() - created) / 1000) }); }
+      }
+    } catch (error) {
+      logger.warn('Emma reaper failed', { message: error && error.message });
+    }
+    if (ended) usageCache = null;
+    return ended;
+  }
+  function scheduleReaper() {
+    const timer = setTimeout(() => { reapOverrunning().catch(() => {}); }, (emma.EMMA_MAX_SESSION_SECONDS + REAP_GRACE_SECONDS + 3) * 1000);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  }
+
+  // --- The visitor: a cookie id and the IP address, only ever stored as salted hashes ---
+  function visitorOf(req, res) {
+    const visitor = access.visitorFrom(req);
+    if (visitor.setCookie && res) res.append('Set-Cookie', visitor.setCookie);
+    return {
+      visitorHash: access.hashWith(secret(), 'visitor', visitor.id),
+      ipHash: access.hashWith(secret(), 'ip', rateLimitClientKey(req))
+    };
+  }
+
+  // The page a call was started from (a plain path the page tells us, never a query string).
+  const pageOf = (req) => {
+    const raw = String(req.get('x-emma-page') || '').split(/[?#]/)[0];
+    return /^\/[a-z0-9/_-]{0,100}$/i.test(raw) ? raw : null;
+  };
+
+  async function countsFor(who) {
+    try {
+      return await convoLog.todaysCounts(db, { ...who, maxSeconds: emma.EMMA_MAX_SESSION_SECONDS });
+    } catch (error) {
+      logger.warn('Emma usage count failed', { message: error && error.message });
+      return null;
+    }
+  }
+
+  async function recordRefusal(req, who, reason, language, mode) {
+    if (refusals.count(who.ipHash) >= REFUSALS_PER_IP_PER_HOUR) return;
+    refusals.add(who.ipHash);
+    try {
+      await convoLog.logRefusal(db, { reason, language, source: mode, page: pageOf(req), visitorHash: who.visitorHash, ipHash: who.ipHash });
+    } catch (error) {
+      logger.warn('Emma refusal log failed', { message: error && error.message });
+    }
+  }
+
+  // One call is started at a time on this server, so two visitors cannot both pass the checks.
+  let startChain = Promise.resolve();
+  const exclusive = (fn) => { const run = startChain.then(fn, fn); startChain = run.catch(() => {}); return run; };
 
   router.post('/api/emma/session', async (req, res) => {
     noStore(res);
-    const verdict = guard(req, headerToken(req));
+    const verdict = authorize(req);
     if (!verdict.ok) return notFound(req, res);
-    const { key } = verdict;
+    const { key, mode } = verdict;
+    const lang = String((req.body && req.body.lang) || '').slice(0, 4);
+    const who = mode === 'public' ? visitorOf(req, res) : { visitorHash: null, ipHash: null };
+    const refuse = async (status, body, reason) => {
+      if (mode === 'public') await recordRefusal(req, who, reason, lang, mode);
+      if (status === 409) res.set('Retry-After', '60');
+      return res.status(status).json(body);
+    };
     if (sessions.count(key) >= SESSIONS_PER_IP_PER_HOUR) {
       const wait = Math.max(60, Math.ceil((sessions.oldest(key) + HOUR_MS - now()) / 1000));
       res.set('Retry-After', String(wait));
       return res.status(429).json({ ok: false, code: 'rate_limited', retry_after_seconds: wait, error: 'You have used all of your test calls for this hour. Please try again later.' });
     }
-    let creditsUsedBefore = null;
-    try {
-      const usageResponse = await nuanceFetch('/usage');
-      if (usageResponse.ok) {
-        const usage = await readJson(usageResponse);
-        creditsUsedBefore = Number.isFinite(Number(usage?.credits?.used)) ? Number(usage.credits.used) : null;
-        const limit = Number(usage?.limits?.concurrent_sessions);
-        if (Number.isFinite(limit) && Number(usage.active_sessions) >= limit) {
-          res.set('Retry-After', '60');
-          return res.status(409).json(BUSY);
-        }
-        if (Number.isFinite(Number(usage.available_credits)) && Number(usage.available_credits) <= 0) return res.status(429).json(SPENT);
+    return exclusive(async () => {
+      const cfg = limits();
+      if (mode === 'public') {
+        if (!cfg.publicEnabled) return refuse(503, DISABLED, 'disabled');
+        if (outOfCreditsUntil > now()) return refuse(429, SPENT, 'out_of_credits');
       }
-      const endUser = `emma-${crypto.createHash('sha256').update(`emma:${key}`).digest('hex').slice(0, 32)}`;
-      const response = await nuanceFetch('/session-tokens', {
-        method: 'POST',
-        body: JSON.stringify({
-          end_user_id: endUser,
-          personality: { persona_id: emma.EMMA_PERSONA_ID, system_prompt: emma.EMMA_SYSTEM_PROMPT },
-          interface_setup: {
-            delegation: {
-              type: 'responses',
-              responses: {
-                model: 'default',
-                instructions: emma.EMMA_TOOL_INSTRUCTIONS,
-                tools: emma.EMMA_TOOLS,
-                parallel_tool_calls: false,
-                // Fastest sensible: little thinking before a call or an answer.
-                reasoning: { effort: 'minimal' }
-              }
-            }
-            // The camera stays available, but the page only turns it on when the visitor asks.
+      const counts = await countsFor(who);
+      if (mode === 'public') {
+        // Without a count we cannot keep to the limits, so no call starts.
+        if (!counts) return refuse(503, UNAVAILABLE, 'unavailable');
+        if (counts.visitorToday >= cfg.visitorDaily) return refuse(429, VISITOR_LIMIT, 'visitor_limit');
+        if (counts.ipToday >= cfg.ipDaily) return refuse(429, VISITOR_LIMIT, 'ip_limit');
+        if (counts.sessionsToday >= cfg.dailyCap) return refuse(429, SPENT, 'daily_cap');
+      }
+      if (counts && counts.activeNow >= cfg.concurrent) return refuse(409, BUSY, 'busy');
+      let creditsUsedBefore = null;
+      try {
+        const usage = await readUsage({ fresh: true });
+        if (usage) {
+          creditsUsedBefore = usage.used;
+          if (usage.limit != null && usage.active >= usage.limit) {
+            // A place held by a call that outlived its time limit is freed for the next visitor.
+            await reapOverrunning();
+            return refuse(409, BUSY, 'busy');
           }
-        })
-      });
-      const body = await readJson(response);
-      if (!response.ok) {
-        const code = String(body.code || body?.error?.code || '');
-        logger.warn('Emma session token refused', { status: response.status, code });
-        if (response.status === 429 && code === 'credits_spent') return res.status(429).json(SPENT);
-        if ([409, 429, 503].includes(response.status)) return res.status(409).json(BUSY);
+          if (usage.available != null && usage.available < Math.max(1, cfg.minCredits)) { markOutOfCredits(); return refuse(429, SPENT, 'out_of_credits'); }
+        }
+        const endUser = `emma-${crypto.createHash('sha256').update(`emma:${key}`).digest('hex').slice(0, 32)}`;
+        const response = await nuanceFetch('/session-tokens', {
+          method: 'POST',
+          body: JSON.stringify({
+            end_user_id: endUser,
+            personality: { persona_id: emma.EMMA_PERSONA_ID, system_prompt: emma.EMMA_SYSTEM_PROMPT },
+            interface_setup: {
+              delegation: {
+                type: 'responses',
+                responses: {
+                  model: 'default',
+                  instructions: emma.EMMA_TOOL_INSTRUCTIONS,
+                  tools: emma.EMMA_TOOLS,
+                  parallel_tool_calls: false,
+                  // Fastest sensible: little thinking before a call or an answer.
+                  reasoning: { effort: 'minimal' }
+                }
+              }
+              // The camera stays available, but the page only turns it on when the visitor asks.
+            }
+          })
+        });
+        const body = await readJson(response);
+        if (!response.ok) {
+          const code = String(body.code || body?.error?.code || '');
+          logger.warn('Emma session token refused', { status: response.status, code });
+          if (response.status === 429 && code === 'credits_spent') { markOutOfCredits(); return refuse(429, SPENT, 'out_of_credits'); }
+          if ([409, 429, 503].includes(response.status)) return refuse(409, BUSY, 'busy');
+          return refuse(502, UNAVAILABLE, 'unavailable');
+        }
+        if (Array.isArray(body.warnings) && body.warnings.length) logger.warn('Emma session token warnings', { warnings: body.warnings.slice(0, 5) });
+        sessions.add(key);
+        usageCache = null;
+        // Our own random key for the conversation log (no IP address or name is stored with it).
+        const logKey = convoLog.newSessionKey();
+        try {
+          await convoLog.startConversation(db, {
+            sessionKey: logKey, language: lang, creditsUsedBefore,
+            source: mode, page: pageOf(req) || (mode === 'public' ? '/discover-ai-chatbot' : '/emma-test'),
+            visitorHash: who.visitorHash, ipHash: who.ipHash
+          });
+        } catch (error) {
+          logger.warn('Emma conversation log start failed', { message: error && error.message });
+        }
+        scheduleReaper();
+        return res.status(200).json({
+          ok: true, token: body.token, expires_at: body.expires_at || null, log_key: logKey,
+          max_session_seconds: emma.EMMA_MAX_SESSION_SECONDS, idle_seconds: emma.EMMA_IDLE_SECONDS, wrap_up_seconds: emma.EMMA_WRAP_UP_SECONDS
+        });
+      } catch (error) {
+        logger.warn('Emma session failed', { message: error && error.name === 'AbortError' ? 'timeout' : (error && error.message) });
         return res.status(502).json(UNAVAILABLE);
       }
-      if (Array.isArray(body.warnings) && body.warnings.length) logger.warn('Emma session token warnings', { warnings: body.warnings.slice(0, 5) });
-      sessions.add(key);
-      // Our own random key for the conversation log (no IP, no name is stored with it).
-      const logKey = convoLog.newSessionKey();
-      const lang = String((req.body && req.body.lang) || '').slice(0, 4);
-      try {
-        await convoLog.startConversation(db, { sessionKey: logKey, language: lang, creditsUsedBefore });
-      } catch (error) {
-        logger.warn('Emma conversation log start failed', { message: error && error.message });
-      }
-      return res.status(200).json({ ok: true, token: body.token, expires_at: body.expires_at || null, max_session_seconds: emma.EMMA_MAX_SESSION_SECONDS, log_key: logKey });
+    });
+  });
+
+  // GET /api/emma/status: can a visitor start a call now? Reads Nuance's usage (cached 45 s)
+  // and our own counts. It never starts a session and spends no credit.
+  async function computeStatus(req, res) {
+    const cfg = limits();
+    const who = visitorOf(req, res);
+    if (!cfg.publicEnabled || !nuanceKey()) return { status: 'disabled', reason: cfg.publicEnabled ? 'not_configured' : 'switched_off', visitor_used: false };
+    const counts = await countsFor(who);
+    const visitorUsed = Boolean(counts && (counts.visitorToday >= cfg.visitorDaily || counts.ipToday >= cfg.ipDaily));
+    if (outOfCreditsUntil > now()) return { status: 'out_of_credits', reason: 'credits_spent', visitor_used: visitorUsed };
+    if (counts && counts.sessionsToday >= cfg.dailyCap) return { status: 'out_of_credits', reason: 'daily_cap', visitor_used: visitorUsed };
+    const usage = await readUsage();
+    if (usage && usage.available != null && usage.available < Math.max(1, cfg.minCredits)) return { status: 'out_of_credits', reason: 'credits_spent', visitor_used: visitorUsed };
+    if ((usage && usage.limit != null && usage.active >= usage.limit) || (counts && counts.activeNow >= cfg.concurrent)) return { status: 'busy', reason: 'in_a_call', retry_after_seconds: 60, visitor_used: visitorUsed };
+    return { status: 'available', visitor_used: visitorUsed };
+  }
+
+  router.get('/api/emma/status', async (req, res) => {
+    noStore(res);
+    const key = rateLimitClientKey(req);
+    if (statusHits.count(key) >= STATUS_PER_IP_PER_HOUR) return res.status(429).json({ ok: false, status: 'busy', retry_after_seconds: 60 });
+    statusHits.add(key);
+    try {
+      return res.json({ ok: true, ...(await computeStatus(req, res)), max_session_seconds: emma.EMMA_MAX_SESSION_SECONDS });
     } catch (error) {
-      logger.warn('Emma session failed', { message: error && error.name === 'AbortError' ? 'timeout' : (error && error.message) });
-      return res.status(502).json(UNAVAILABLE);
+      logger.warn('Emma status failed', { message: error && error.message });
+      return res.json({ ok: true, status: 'busy', reason: 'unknown', visitor_used: false, retry_after_seconds: 60 });
     }
+  });
+
+  // The page tells us when Nuance itself refused its call for credits (the call is made from the browser),
+  // so the button greys out at once. Checked against Nuance's own balance; unconfirmed reports only pause it 10 minutes.
+  const reports = createHourlyCounter(now);
+  router.post('/api/emma/report', async (req, res) => {
+    noStore(res);
+    const verdict = authorize(req);
+    if (!verdict.ok) return notFound(req, res);
+    if (reports.count(verdict.key) >= 20) return res.status(429).json({ ok: false });
+    reports.add(verdict.key);
+    if (String((req.body && req.body.reason) || '') !== 'out_of_credits') return res.status(400).json({ ok: false });
+    const usage = await readUsage({ fresh: true });
+    if (usage && usage.available != null && usage.available < Math.max(1, limits().minCredits)) markOutOfCredits();
+    else markOutOfCredits(now() + 10 * 60 * 1000);
+    return res.json({ ok: true });
+  });
+
+  // The page the "Maka AI online consultant" overlay opens (same page as /emma-test, public mode).
+  router.get('/emma-consultant', (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Permissions-Policy': 'microphone=(self), camera=(self)' });
+    if (!publicOn()) return notFound(req, res);
+    visitorOf(req, res);
+    let whatsappHello = '';
+    try { whatsappHello = helloLink(); } catch (_error) { whatsappHello = ''; }
+    return res.type('html').send(renderEmmaTestPage(req, {
+      maxSessionSeconds: emma.EMMA_MAX_SESSION_SECONDS, whatsappHello, mode: 'public', pageToken: access.signPageToken(secret(), now()), embed: String(req.query.embed || '') === '1',
+      idleSeconds: emma.EMMA_IDLE_SECONDS, wrapUpSeconds: emma.EMMA_WRAP_UP_SECONDS, wrapUpInstructions: emma.EMMA_WRAP_UP_INSTRUCTIONS
+    }));
   });
 
   // One search per origin, so our agents' and owners' listings are never pushed
@@ -287,7 +499,7 @@ function createEmmaRouter({
 
   router.post('/api/emma/search', async (req, res) => {
     noStore(res);
-    const verdict = guard(req, headerToken(req));
+    const verdict = authorize(req);
     if (!verdict.ok) return notFound(req, res);
     if (searches.count(verdict.key) >= SEARCHES_PER_IP_PER_HOUR) return res.status(429).json({ ok: false, error: 'Too many searches. Please try again later.' });
     searches.add(verdict.key);
@@ -337,7 +549,7 @@ function createEmmaRouter({
 
   router.post('/api/emma/listing', async (req, res) => {
     noStore(res);
-    const verdict = guard(req, headerToken(req));
+    const verdict = authorize(req);
     if (!verdict.ok) return notFound(req, res);
     if (details.count(verdict.key) >= DETAILS_PER_IP_PER_HOUR) return res.status(429).json({ ok: false, error: 'Too many requests. Please try again later.' });
     details.add(verdict.key);
@@ -364,7 +576,7 @@ function createEmmaRouter({
 
   router.post('/api/emma/send', async (req, res) => {
     noStore(res);
-    const verdict = guard(req, headerToken(req));
+    const verdict = authorize(req);
     if (!verdict.ok) return notFound(req, res);
     if (sends.count(verdict.key) >= SENDS_PER_IP_PER_HOUR) return res.status(429).json({ ok: false, error: 'Too many requests. Please try again later.' });
     const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -441,8 +653,8 @@ function createEmmaRouter({
         },
         activityType: 'emma_ai_send_me_these',
         metadata: {
-          route: '/emma-test',
-          emma_test: true,
+          route: verdict.mode === 'public' ? '/discover-ai-chatbot' : '/emma-test',
+          emma_test: verdict.mode !== 'public',
           listing_refs: refs,
           listing_ids: cards.map((c) => c.id),
           stay_ids: stayIds,
@@ -471,7 +683,7 @@ function createEmmaRouter({
 
   router.post('/api/emma/log', async (req, res) => {
     noStore(res);
-    const verdict = guard(req, headerToken(req));
+    const verdict = authorize(req);
     if (!verdict.ok) return notFound(req, res);
     if (logs.count(verdict.key) >= LOGS_PER_IP_PER_HOUR) return res.status(429).json({ ok: false });
     logs.add(verdict.key);
@@ -481,13 +693,8 @@ function createEmmaRouter({
     const record = conversationLog.cleanRecord(body);
     let creditsUsedAfter = null;
     if (record.ended) {
-      try {
-        const usageResponse = await nuanceFetch('/usage');
-        if (usageResponse.ok) {
-          const usage = await readJson(usageResponse);
-          if (Number.isFinite(Number(usage?.credits?.used))) creditsUsedAfter = Number(usage.credits.used);
-        }
-      } catch (_error) { creditsUsedAfter = null; }
+      const usage = await readUsage({ fresh: true });
+      if (usage && usage.used != null) creditsUsedAfter = usage.used;
     }
     try {
       const saved = await convoLog.saveConversation(db, logKey, record, { creditsUsedAfter });
@@ -512,6 +719,25 @@ function createEmmaRouter({
     } catch (error) {
       logger.warn('Emma conversation export failed', { message: error && error.message });
       return res.status(500).json({ ok: false, error: 'Could not read the conversation log.' });
+    }
+  });
+
+  // Per-day usage: sessions, seconds, leads, searches and the calls we turned away (UTC days, newest first).
+  router.get('/api/admin/emma/usage', requireAdmin, async (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+    try {
+      const days = await convoLog.usageByDay(db, { days: req.query.days });
+      const usage = await readUsage({ fresh: true });
+      const cfg = limits();
+      return res.json({
+        ok: true,
+        days,
+        provider: usage ? { credits_used_today: usage.used, available_credits: usage.available, active_calls: usage.active, renews_at: usage.renewsAt } : null,
+        limits: { max_session_seconds: emma.EMMA_MAX_SESSION_SECONDS, idle_seconds: emma.EMMA_IDLE_SECONDS, daily_session_cap: cfg.dailyCap, visitor_daily: cfg.visitorDaily, ip_daily: cfg.ipDaily, public_enabled: cfg.publicEnabled, concurrent: cfg.concurrent }
+      });
+    } catch (error) {
+      logger.warn('Emma usage report failed', { message: error && error.message });
+      return res.status(500).json({ ok: false, error: 'Could not read the usage report.' });
     }
   });
 

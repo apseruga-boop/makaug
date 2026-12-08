@@ -540,4 +540,64 @@ Object.assign(rn, V4.rn);
 Object.assign(am, V4.am);
 Object.assign(ar, V4.ar);
 
+// v5 (8 Dec 2026): calls are 2 minutes; why a call ended early; one call per visitor a day.
+const V5 = {
+  lg: {
+    notice: "Emma mubeezi wa AI, si muntu. Eddoboozi lyo likolebwako empeereza ya AI mu kiseera ky'essimu. Essimu emala eddakiika 2 zokka.",
+    idleEnded: 'Essimu ekomye kubanga tetukuwulidde. Osobola okunoonya wansi, oba okwogera ne ttiimu ya makaug ku WhatsApp.',
+    visitorLimit: 'Omaze essimu yo eya leero ne Emma. Osobola okunoonya wansi, oba okwogera ne ttiimu ya makaug ku WhatsApp. Emma addamu enkya.',
+    timeUp: 'Eddakiika zo bbiri ziweddeko. Osobola okunoonya wansi, oba okwogera ne ttiimu ya makaug ku WhatsApp.'
+  },
+  sm: {
+    notice: "Emma omubeezi wa AI, si muntu. Eddoboozi lyo likolebwako empeereza ya AI mu kiseera ky'essimu. Essimu emala eddakiika 2 zokka.",
+    idleEnded: 'Essimu ekomye kubanga tetukuwulidde. Osobola okunoonia wansi, oba okwogera ni ttiimu ya makaug ku WhatsApp.',
+    visitorLimit: 'Omaze essimu yo eya leero ni Emma. Osobola okunoonia wansi, oba okwogera ni ttiimu ya makaug ku WhatsApp. Geraako edda.',
+    timeUp: 'Eddakiika zo bbiri ziweddeko. Osobola okunoonia wansi, oba okwogera ni ttiimu ya makaug ku WhatsApp.'
+  },
+  sw: {
+    notice: 'Emma ni msaidizi wa AI, si mtu. Sauti yako inachakatwa na huduma ya AI wakati wa simu. Simu hudumu hadi dakika 2.',
+    idleEnded: 'Simu imeisha kwa sababu hatukukusikia. Bado unaweza kutafuta hapa chini, au kuzungumza na timu ya makaug kwenye WhatsApp.',
+    visitorLimit: 'Umepata simu yako ya leo na Emma. Bado unaweza kutafuta hapa chini, au kuzungumza na timu ya makaug kwenye WhatsApp. Emma anarudi kesho.',
+    timeUp: 'Dakika zako mbili zimeisha. Bado unaweza kutafuta hapa chini, au kuzungumza na timu ya makaug kwenye WhatsApp.'
+  },
+  ac: {
+    notice: 'Emma obedo lakony me AI, pe dano. Dwani kitiyo kwede ki tic me AI i kare me cim. Cim tero dakika 2 keken.',
+    idleEnded: 'Cim otum pien pe wawinyo dwani. Pud itwero yenyo piny, onyo lok ki lutic pa makaug i WhatsApp.',
+    visitorLimit: 'Ibedo ki cim mamegi pa tin ki Emma. Pud itwero yenyo piny, onyo lok ki lutic pa makaug i WhatsApp. Tim ber i tem doki diki.',
+    timeUp: 'Dakika ariyo mamegi otum. Pud itwero yenyo piny, onyo lok ki lutic pa makaug i WhatsApp.'
+  },
+  ny: {
+    notice: "Emma n'omuhwezi wa AI, ti muntu. Iraka ryawe nirikorwaho obuhereza bwa AI omu bwire bw'esimu. Esimu emara edakiika 2 zonka.",
+    idleEnded: 'Esimu ehwaire ahabw\'okuba titwakuhurire. Noobaasa kushaka hansi, nari kugamba na tiimu ya makaug aha WhatsApp.',
+    visitorLimit: "Omazire esimu yaawe y'eizooba na Emma. Noobaasa kushaka hansi, nari kugamba na tiimu ya makaug aha WhatsApp. Shubyamu nyenkya.",
+    timeUp: 'Edakiika zaawe ibiri zihwaire. Noobaasa kushaka hansi, nari kugamba na tiimu ya makaug aha WhatsApp.'
+  },
+  rn: {
+    notice: "Emma n'omuhwezi wa AI, ti muntu. Iraka ryawe nirikorwaho obuhereza bwa AI omu bwire bw'esimu. Esimu emara edakiika 2 zonka.",
+    idleEnded: "Esimu ehwaire ahabw'okuba titwakuhurire. Nosobora kuserra hansi, rundi kugamba na tiimu ya makaug ha WhatsApp.",
+    visitorLimit: "Omazire esimu yaawe y'erizooba na Emma. Nosobora kuserra hansi, rundi kugamba na tiimu ya makaug ha WhatsApp. Shubyamu nyenkya.",
+    timeUp: 'Edakiika zaawe ibiri zihwaire. Nosobora kuserra hansi, rundi kugamba na tiimu ya makaug ha WhatsApp.'
+  },
+  am: {
+    notice: 'ኤማ የAI ረዳት እንጂ ሰው አይደለችም። በጥሪው ወቅት ድምጽዎ በAI አገልግሎት ይሰራል። አንድ ጥሪ እስከ 2 ደቂቃ ይቆያል።',
+    idleEnded: 'ድምጽዎን መስማት ስላልቻልን ጥሪው አብቅቷል። አሁንም ከታች መፈለግ፣ ወይም ከmakaug ቡድን ጋር በWhatsApp መወያየት ይችላሉ።',
+    visitorLimit: 'የዛሬውን ጥሪዎን ከኤማ ጋር አድርገዋል። አሁንም ከታች መፈለግ፣ ወይም ከmakaug ቡድን ጋር በWhatsApp መወያየት ይችላሉ። ኤማ ነገ ትመለሳለች።',
+    timeUp: 'ሁለት ደቂቃዎ አልቋል። አሁንም ከታች መፈለግ፣ ወይም ከmakaug ቡድን ጋር በWhatsApp መወያየት ይችላሉ።'
+  },
+  ar: {
+    notice: 'إيما مساعدة ذكاء اصطناعي وليست شخصًا. تتم معالجة صوتك بواسطة خدمة ذكاء اصطناعي أثناء المكالمة. تستمر المكالمة حتى دقيقتين.',
+    idleEnded: 'انتهت المكالمة لأننا لم نسمعك. لا يزال بإمكانك البحث أدناه، أو التحدث مع فريق makaug على WhatsApp.',
+    visitorLimit: 'لقد أجريت مكالمتك اليوم مع إيما. لا يزال بإمكانك البحث أدناه، أو التحدث مع فريق makaug على WhatsApp. تعود إيما غدًا.',
+    timeUp: 'انتهت دقيقتاك. لا يزال بإمكانك البحث أدناه، أو التحدث مع فريق makaug على WhatsApp.'
+  }
+};
+Object.assign(lg, V5.lg);
+Object.assign(sm, V5.sm);
+Object.assign(sw, V5.sw);
+Object.assign(ac, V5.ac);
+Object.assign(ny, V5.ny);
+Object.assign(rn, V5.rn);
+Object.assign(am, V5.am);
+Object.assign(ar, V5.ar);
+
 module.exports = Object.freeze({ lg, sw, ac, ny, rn, sm, am, ar });

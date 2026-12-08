@@ -7714,6 +7714,10 @@ const DISCOVER_UI_I18N = {
     title: "Find property on WhatsApp",
     sub: "Search, list or find a broker in 9 languages.",
     cta: "Continue on WhatsApp",
+    emmaBtn: "Maka AI online consultant",
+    emmaNoteDown: "Consultant back tomorrow. Chat with Maka AI or WhatsApp.",
+    emmaNoteBusy: "The consultant is on another call. Try again in a minute.",
+    emmaClose: "Close",
     chipRentNtinda: "Rent in Ntinda",
     chipBuyKira: "Buy in Kira",
     chipLandMukono: "Land in Mukono",
@@ -7732,6 +7736,10 @@ const DISCOVER_UI_I18N = {
     title: "Noonya property ku WhatsApp",
     sub: "Noonya, teeka oba noonya broker mu nnimi 9.",
     cta: "Genda mu maaso ku WhatsApp",
+    emmaBtn: "Maka AI omuwabuzi ku mutimbagano",
+    emmaNoteDown: "Omuwabuzi addamu enkya. Yogera ne Maka AI oba WhatsApp.",
+    emmaNoteBusy: "Omuwabuzi ali ku ssimu endala. Gezaako nate mu ddakiika emu.",
+    emmaClose: "Ggalawo",
     chipRentNtinda: "Panga mu Ntinda",
     chipBuyKira: "Gula mu Kira",
     chipLandMukono: "Ettaka mu Mukono",
@@ -7750,6 +7758,10 @@ const DISCOVER_UI_I18N = {
     title: "Tafuta mali kwenye WhatsApp",
     sub: "Tafuta, orodhesha au pata wakala kwa lugha 9.",
     cta: "Endelea kwenye WhatsApp",
+    emmaBtn: "Mshauri wa Maka AI mtandaoni",
+    emmaNoteDown: "Mshauri anarudi kesho. Zungumza na Maka AI au WhatsApp.",
+    emmaNoteBusy: "Mshauri yuko kwenye simu nyingine. Jaribu tena baada ya dakika moja.",
+    emmaClose: "Funga",
     chipRentNtinda: "Panga huko Ntinda",
     chipBuyKira: "Nunua huko Kira",
     chipLandMukono: "Ardhi huko Mukono",
@@ -7768,6 +7780,10 @@ const DISCOVER_UI_I18N = {
     title: "Yenyo gang i WhatsApp",
     sub: "Yenyo, tera listing onyo nong broker i dhok 9.",
     cta: "Mede i WhatsApp",
+    emmaBtn: "Lakony me Maka AI i intanet",
+    emmaNoteDown: "Lakony bino doki diki. Lok ki Maka AI onyo WhatsApp.",
+    emmaNoteBusy: "Lakony tye i cim mukene. Tem doki i ngeye dakika acel.",
+    emmaClose: "Lor",
     chipRentNtinda: "Gero i Ntinda",
     chipBuyKira: "Wil i Kira",
     chipLandMukono: "Lobo i Mukono",
@@ -7786,6 +7802,10 @@ const DISCOVER_UI_I18N = {
     title: "Noonya property omu WhatsApp",
     sub: "Noonya, teka nari shanga broker omu ndimi 9.",
     cta: "Guma omu WhatsApp",
+    emmaBtn: "Omuhwezi wa Maka AI aha yintaneti",
+    emmaNoteDown: "Omuhwezi aragaruka nyenkya. Gamba na Maka AI nari WhatsApp.",
+    emmaNoteBusy: "Omuhwezi ari ahandi ha simu. Shubyamu bwanyima y'edakiika emwe.",
+    emmaClose: "Kinga",
     chipRentNtinda: "Pangisa omu Ntinda",
     chipBuyKira: "Gura omu Kira",
     chipLandMukono: "Eitaka omu Mukono",
@@ -7804,6 +7824,10 @@ const DISCOVER_UI_I18N = {
     title: "Shaka property kuri WhatsApp",
     sub: "Shaka, tera nari shaka broker mu ndimi 9.",
     cta: "Bandanya kuri WhatsApp",
+    emmaBtn: "Omuhwezi wa Maka AI ha yintaneti",
+    emmaNoteDown: "Omuhwezi aragaruka nyenkya. Gamba na Maka AI rundi WhatsApp.",
+    emmaNoteBusy: "Omuhwezi ari ahandi ha simu. Shubyamu bwanyima y'edakiika emwe.",
+    emmaClose: "Kinga",
     chipRentNtinda: "Pangisha i Ntinda",
     chipBuyKira: "Gura i Kira",
     chipLandMukono: "Itaka i Mukono",
@@ -7822,6 +7846,10 @@ const DISCOVER_UI_I18N = {
     title: "Noonia property ku WhatsApp",
     sub: "Noonia, teka oba noonia broker mu nnimi 9.",
     cta: "Genda mu maaso ku WhatsApp",
+    emmaBtn: "Omuwabuzi wa Maka AI ku yintaneeti",
+    emmaNoteDown: "Omuwabuzi addamu enkya. Yogera ni Maka AI oba WhatsApp.",
+    emmaNoteBusy: "Omuwabuzi ali ku ssimu endala. Geraako edda mu ddakiika emu.",
+    emmaClose: "Ggalawo",
     chipRentNtinda: "Kodesa mu Ntinda",
     chipBuyKira: "Gula mu Kira",
     chipLandMukono: "Itaka mu Mukono",
@@ -7840,6 +7868,10 @@ const DISCOVER_UI_I18N = {
     title: "በ WhatsApp ንብረት ይፈልጉ",
     sub: "በ9 ቋንቋዎች ይፈልጉ፣ ይዘርዝሩ ወይም ደላል ያግኙ።",
     cta: "በ WhatsApp ይቀጥሉ",
+    emmaBtn: "የMaka AI የመስመር ላይ አማካሪ",
+    emmaNoteDown: "አማካሪው ነገ ይመለሳል። ከMaka AI ወይም በWhatsApp ይወያዩ።",
+    emmaNoteBusy: "አማካሪው በሌላ ጥሪ ላይ ነው። ከአንድ ደቂቃ በኋላ ይሞክሩ።",
+    emmaClose: "ዝጋ",
     chipRentNtinda: "በ Ntinda ይከራዩ",
     chipBuyKira: "በ Kira ይግዙ",
     chipLandMukono: "በ Mukono መሬት",
@@ -7858,6 +7890,10 @@ const DISCOVER_UI_I18N = {
     title: "ابحث عن عقار على WhatsApp",
     sub: "ابحث أو أدرج أو اعثر على وسيط بتسع لغات.",
     cta: "تابع على WhatsApp",
+    emmaBtn: "مستشار Maka AI عبر الإنترنت",
+    emmaNoteDown: "المستشار يعود غدًا. تحدث مع Maka AI أو عبر WhatsApp.",
+    emmaNoteBusy: "المستشار في مكالمة أخرى. حاول مرة أخرى بعد دقيقة.",
+    emmaClose: "إغلاق",
     chipRentNtinda: "إيجار في نتيندا",
     chipBuyKira: "اشترِ في كيرا",
     chipLandMukono: "أرض في موكونو",
@@ -8987,7 +9023,150 @@ function applyAiChatbotLanguageUI() {
   const btn = document.getElementById("ai-cta-btn");
   if (btn) btn.innerHTML = `<i class="fab fa-whatsapp text-lg"></i> ${aiTr("cta")}`;
   paintDiscoverChips();
+  emmaConsultantPaint();
   if (discoverCache.id) renderDiscoverResults();
+}
+
+// "Maka AI online consultant" (Emma, the AI video consultant), 8 Dec 2026.
+// The button sits next to "Continue on WhatsApp". It opens /emma-consultant in a full-screen overlay
+// (an iframe on the same origin, so there is one Emma page and no second copy of her code). A call only
+// starts when the visitor presses Start inside the overlay, never when the page loads or the button is
+// pressed. Close (X or Esc) ends the call at once. The button is greyed out when the server says Emma has
+// no credits left today, is switched off, or this visitor has had today's call.
+var emmaConsultantState = { status: "unknown", visitorUsed: false, forced: false, timer: null };
+var emmaConsultantOverlay = null;
+var emmaConsultantOpener = null;
+
+function emmaConsultantIsDown() {
+  const st = emmaConsultantState || {};
+  return st.status === "out_of_credits" || st.status === "disabled" || st.visitorUsed === true;
+}
+
+function emmaConsultantPaint() {
+  const btn = document.getElementById("emma-consultant-btn");
+  if (!btn) return;
+  const label = document.getElementById("emma-consultant-label");
+  if (label) label.textContent = aiTr("emmaBtn");
+  const note = document.getElementById("emma-consultant-note");
+  const down = emmaConsultantIsDown();
+  btn.disabled = down;
+  btn.setAttribute("aria-disabled", down ? "true" : "false");
+  if (note) {
+    const text = down ? aiTr("emmaNoteDown") : ((emmaConsultantState || {}).status === "busy" ? aiTr("emmaNoteBusy") : "");
+    note.textContent = text;
+    note.hidden = !text;
+  }
+}
+
+async function emmaConsultantRefreshStatus() {
+  // ?emma_status=out_of_credits|busy|disabled|available on the page forces the look (for checking the design); it changes nothing on the server.
+  const forced = new URLSearchParams(location.search).get("emma_status");
+  if (["out_of_credits", "busy", "disabled", "available"].includes(forced)) {
+    emmaConsultantState.status = forced;
+    emmaConsultantState.forced = true;
+    emmaConsultantPaint();
+    return;
+  }
+  try {
+    const response = await fetch("/api/emma/status", { credentials: "same-origin", cache: "no-store" });
+    const data = await response.json();
+    if (data && data.ok !== false && data.status) {
+      emmaConsultantState.status = String(data.status);
+      emmaConsultantState.visitorUsed = Boolean(data.visitor_used);
+    }
+  } catch (_error) {
+    // Keep what we know: a failed check never greys the button out by itself.
+  }
+  emmaConsultantPaint();
+}
+
+function emmaConsultantWatchStatus() {
+  emmaConsultantRefreshStatus();
+  if (emmaConsultantState.timer) return;
+  emmaConsultantState.timer = setInterval(() => {
+    if (document.hidden || currentPage !== "ai-chatbot" || emmaConsultantOverlay) return;
+    emmaConsultantRefreshStatus();
+  }, 60000);
+}
+
+function emmaConsultantOpen() {
+  if (emmaConsultantOverlay || emmaConsultantIsDown()) return;
+  emmaConsultantOpener = document.activeElement;
+  const overlay = document.createElement("div");
+  overlay.className = "mk-emma-overlay";
+  overlay.id = "emma-consultant-overlay";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", aiTr("emmaBtn"));
+  const bar = document.createElement("div");
+  bar.className = "mk-emma-bar";
+  const title = document.createElement("b");
+  title.textContent = aiTr("emmaBtn");
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "mk-emma-close";
+  close.id = "emma-consultant-close";
+  close.setAttribute("aria-label", aiTr("emmaClose"));
+  close.innerHTML = '<i class="fas fa-xmark" aria-hidden="true"></i> ';
+  close.appendChild(document.createTextNode(aiTr("emmaClose")));
+  close.addEventListener("click", () => emmaConsultantClose());
+  bar.appendChild(title);
+  bar.appendChild(close);
+  const frame = document.createElement("iframe");
+  frame.className = "mk-emma-frame";
+  frame.title = aiTr("emmaBtn");
+  frame.setAttribute("allow", "microphone; camera; autoplay");
+  frame.src = `/emma-consultant?embed=1&lang=${encodeURIComponent(currentLang || "en")}&from=${encodeURIComponent("/discover-ai-chatbot")}`;
+  overlay.appendChild(bar);
+  overlay.appendChild(frame);
+  document.body.appendChild(overlay);
+  document.body.classList.add("mk-emma-open");
+  emmaConsultantOverlay = overlay;
+  document.addEventListener("keydown", emmaConsultantKeydown, true);
+  window.addEventListener("message", emmaConsultantMessage);
+  close.focus();
+}
+
+function emmaConsultantKeydown(event) {
+  if (event.key === "Escape" && emmaConsultantOverlay) {
+    event.preventDefault();
+    emmaConsultantClose();
+  }
+}
+
+function emmaConsultantMessage(event) {
+  if (event.origin !== location.origin || !event.data || event.data.source !== "emma") return;
+  if (event.data.type === "escape") emmaConsultantClose();
+  if (event.data.type === "closed") emmaConsultantRemove();
+  if (event.data.type === "ended") emmaConsultantRefreshStatus();
+}
+
+// Hides the overlay at once and tells Emma's page to end the call; the frame is removed when it confirms
+// (or after 1.5 seconds), and removing it also ends the call if the message never arrived.
+function emmaConsultantClose() {
+  const overlay = emmaConsultantOverlay;
+  if (!overlay || overlay.dataset.closing) return;
+  overlay.dataset.closing = "1";
+  overlay.hidden = true;
+  document.body.classList.remove("mk-emma-open");
+  const frame = overlay.querySelector("iframe");
+  try { frame?.contentWindow?.postMessage({ source: "emma-host", type: "close" }, location.origin); } catch (_error) { /* removed below */ }
+  setTimeout(emmaConsultantRemove, 1500);
+}
+
+function emmaConsultantRemove() {
+  const overlay = emmaConsultantOverlay;
+  if (!overlay) return;
+  emmaConsultantOverlay = null;
+  document.removeEventListener("keydown", emmaConsultantKeydown, true);
+  window.removeEventListener("message", emmaConsultantMessage);
+  const frame = overlay.querySelector("iframe");
+  if (frame) frame.src = "about:blank";
+  overlay.remove();
+  document.body.classList.remove("mk-emma-open");
+  try { emmaConsultantOpener?.focus?.(); } catch (_error) { /* the opener may be gone */ }
+  emmaConsultantOpener = null;
+  emmaConsultantRefreshStatus();
 }
 
 function applyFraudLanguageUI() {
@@ -61399,6 +61578,7 @@ function showPage(page, options = {}) {
   if (targetPage === "admin-setup-status") renderAdminSetupStatus();
   if (targetPage === "marketplace") loadMarketplacePage();
   if (targetPage === "ai-chatbot") loadDiscoverChip(discoverChipId);
+  if (targetPage === "ai-chatbot") emmaConsultantWatchStatus();
   if (targetPage === "advertise") initializeAdvertisingSelfServe();
   if (targetPage === "valuation") initializeValuationPage();
   if (targetPage === "tiktok-connect") initializeTikTokDisplayPage();
