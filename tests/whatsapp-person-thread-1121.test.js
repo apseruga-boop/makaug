@@ -148,7 +148,9 @@ test('a voice note back to a person is theirs to listen to', async () => {
   }, { typed: true });
   await withWorld(async ({ at }) => {
     const reply = await at('employee_property_media', '', { mediaType: 'audio/ogg; codecs=opus' });
-    assert.match(reply.message, /cannot listen to voice notes/, 'unchanged when nobody is talking to them');
+    // 8 Dec 2026: when nobody is talking to them, a person on the team listens
+    // to it (it used to be "I cannot listen to voice notes yet").
+    assert.match(reply.message, /a person will listen to it and reply here/, 'passed to the team when nobody is talking to them');
   });
 });
 

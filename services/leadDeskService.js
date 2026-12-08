@@ -266,6 +266,7 @@ async function syncDemandLeads(db, { days = 365, full = false } = {}) {
            pl.created_at, pl.created_at + INTERVAL '24 hours',
            jsonb_build_object('raw_area', pl.preferred_area, 'raw_category', pl.category)
              || jsonb_strip_nulls(jsonb_build_object('asked_times', pl.payload->'asked_times', 'asked_again_at', pl.payload->'asked_again_at'))
+             || jsonb_strip_nulls(jsonb_build_object('budget_said', pl.payload->'budget_said'))
       FROM property_leads pl
      WHERE pl.purpose = 'search'
        AND pl.created_at >= NOW() - ($1 || ' days')::interval
@@ -1170,7 +1171,10 @@ function askedAgainWords(l = {}) {
 function leadLine(l) {
   const who = text(l.name) || text(l.phone) || 'Someone';
   const what = `${wantPhrase(l.want)}${l.area ? ` in ${l.area}` : ''}`;
-  const budget = money(l.budget) ? `, up to ${money(l.budget)}` : '';
+  // A budget said in dollars carries the dollars too (8 Dec 2026: "up to UGX
+  // 190,000" for a student who had written "USD 50–70 per month").
+  const budgetSaid = text(l.metadata && typeof l.metadata === 'object' ? l.metadata.budget_said : '');
+  const budget = money(l.budget) ? `, up to ${money(l.budget)}${budgetSaid ? ` (${budgetSaid})` : ''}` : '';
   const said = cleanSaid(l.message);
   return `• ${who} — ${what}${budget} (${SOURCE_LABEL[l.source] || l.source})${said ? ` — "${said.slice(0, 90)}"` : ''}${askedAgainWords(l)}`;
 }

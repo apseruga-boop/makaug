@@ -118,7 +118,7 @@ test('a new agent who says hi before approval is told the welcome comes the mome
   // Wired in where an agent's greeting is answered: after the approved agent,
   // before the staff and customer replies.
   const source = read('routes/whatsapp.js');
-  const approvedMenu = source.indexOf('message: agentMenuReply({ agent: askingAgent, greet: true })');
+  const approvedMenu = source.indexOf('message: agentMenuReply({ agent: askingAgent, greet: true');
   const pendingHello = source.indexOf('message: pendingAgentHelloReply(pendingAgent)');
   const staffReply = source.indexOf('const staffReply = staffIntakeGreetingReply({ phone, session, cleanBody });');
   assert.ok(approvedMenu > 0 && pendingHello > approvedMenu && staffReply > pendingHello);

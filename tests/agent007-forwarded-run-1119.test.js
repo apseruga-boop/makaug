@@ -100,7 +100,8 @@ test('"Hlo" is hello: an approved agent whose welcome is waiting is not sent the
   }
   // The greeting is what sends the waiting welcome with a word, not the menu.
   const source = read('routes/whatsapp.js');
-  assert.match(source, /if \(AGENT_GREETING\.test\(askedText\) && await agentWelcomeIsWaiting\(phone\)\) \{\n\s+return \{ handled: true, nextStep: currentStep, message: agentWelcomeArrivingReply\(askingAgent\) \};/);
+  // (8 Dec 2026: with the how-are-you answered when there was one.)
+  assert.match(source, /if \(AGENT_GREETING\.test\(askedText\) && await agentWelcomeIsWaiting\(phone\)\) \{\n\s+return \{ handled: true, nextStep: currentStep, message: agentWelcomeArrivingReply\(askingAgent(?:, \{ askedHowWeAre: HOW_ARE_YOU\.test\(askedText\) \})?\) \};/);
 });
 
 test('the summary counts properties, not the line of held photos, and says how to send them', async () => {

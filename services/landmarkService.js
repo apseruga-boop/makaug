@@ -27,8 +27,28 @@ const ALIASES = [
   [/^(?:kawempe hospital|kawempe referral hospital|kawempe national referral hospital)$/, 'Kawempe National Referal Hospital', 'hospital', 'Kawempe Hospital'],
   [/^(?:kampala international school|kisu|kis)$/, 'Kampala International School', 'school'],
   [/^(?:acacia|acacia mall|the acacia mall)$/, 'The Acacia Mall', 'mall', 'Acacia Mall'],
-  [/^(?:garden city|garden city mall)$/, 'Garden City', 'mall']
+  [/^(?:garden city|garden city mall)$/, 'Garden City', 'mall'],
+  // KIU has two campuses (8 Dec 2026). A student joining "KIU Western Campus"
+  // asked for a house "near KIU" and was answered from "Kiu Teaching hospital",
+  // the first place in the data with the word in its name. Said on its own,
+  // KIU is the main campus in Kansanga, Kampala; the Western Campus is in
+  // Ishaka, Bushenyi, and is named as such.
+  [/^(?:kiu western(?: campus)?|kiu west(?: campus)?|kiu wc|kiu ishaka|kiu bushenyi|kiu ishaka campus|kampala international university western(?: campus)?|kampala international university ishaka)$/, 'Kampala International University Western Campus', 'school', 'KIU Western Campus (Ishaka)'],
+  [/^(?:kiu|k i u|kiu main(?: campus)?|kiu kampala|kiu kansanga|kampala international university|kampala international university main campus)$/, 'Kampala International University', 'university', 'KIU (Kansanga)']
 ];
+
+/**
+ * "near KIU" in a message that says the person is at KIU's Western Campus
+ * (Ishaka, Bushenyi) means that campus, not the one in Kansanga.
+ */
+const KIU_WESTERN_SAID = /\b(?:kiu|kampala international university)\s+(?:western|west)\b|\bwestern campus\b|\bishaka\b|\bbushenyi\b/;
+function campusSaidElsewhere(target = '', lower = '') {
+  const clean = normalize(target);
+  if (/^(?:kiu|kampala international university)$/.test(clean) && KIU_WESTERN_SAID.test(String(lower || '').toLowerCase())) {
+    return 'kiu western campus';
+  }
+  return target;
+}
 
 // Streets and strips people search by name that OpenStreetMap lists as a road,
 // not as a point of interest, so they are missing from data/uganda-landmarks.json.
@@ -219,7 +239,7 @@ function parseProximityQuery(text = '') {
     targetRaw = m[1];
   }
 
-  let target = cleanTarget(targetRaw);
+  let target = campusSaidElsewhere(cleanTarget(targetRaw), lower);
   let area = null;
   const inArea = target.match(/^(.*?)\s+(?:in|at|e|mu|omu)\s+([a-z][a-z' -]{2,})$/i);
   if (inArea && (GENERIC_TARGET.test(normalize(inArea[1]).replace(/^(the|a|an)\s+/, '')) || kindFromText(inArea[1]))) {
