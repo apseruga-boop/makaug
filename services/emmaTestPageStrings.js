@@ -591,13 +591,31 @@ const V5 = {
     timeUp: 'انتهت دقيقتاك. لا يزال بإمكانك البحث أدناه، أو التحدث مع فريق makaug على WhatsApp.'
   }
 };
+const V6 = {
+  lg: { micMute: 'Sirisa akazindaalo kange', micUnmute: 'Ggulawo akazindaalo kange', camShort: 'Kkamera', you: 'Ggwe' },
+  sm: { micMute: 'Sirisa akazindaalo kange', micUnmute: 'Ggulawo akazindaalo kange', camShort: 'Kkamera', you: 'Ggwe' },
+  sw: { micMute: 'Zima maikrofoni yangu', micUnmute: 'Washa maikrofoni yangu', camShort: 'Kamera', you: 'Wewe' },
+  ac: { micMute: 'Lor mikirofon na', micUnmute: 'Yab mikirofon na', camShort: 'Kamera', you: 'In' },
+  ny: { micMute: 'Kinga mikirofoni yangye', micUnmute: 'Iguraho mikirofoni yangye', camShort: 'Kamera', you: 'Iwe' },
+  rn: { micMute: 'Kinga mikirofoni yangye', micUnmute: 'Iguraho mikirofoni yangye', camShort: 'Kamera', you: 'Iwe' },
+  am: { micMute: 'ማይክሮፎኔን አጥፋ', micUnmute: 'ማይክሮፎኔን አብራ', camShort: 'ካሜራ', you: 'እርስዎ' },
+  ar: { micMute: 'كتم الميكروفون', micUnmute: 'إلغاء كتم الميكروفون', camShort: 'الكاميرا', you: 'أنت' }
+};
 Object.assign(lg, V5.lg);
+Object.assign(lg, V6.lg);
 Object.assign(sm, V5.sm);
+Object.assign(sm, V6.sm);
 Object.assign(sw, V5.sw);
+Object.assign(sw, V6.sw);
 Object.assign(ac, V5.ac);
+Object.assign(ac, V6.ac);
 Object.assign(ny, V5.ny);
+Object.assign(ny, V6.ny);
 Object.assign(rn, V5.rn);
+Object.assign(rn, V6.rn);
 Object.assign(am, V5.am);
+Object.assign(am, V6.am);
 Object.assign(ar, V5.ar);
+Object.assign(ar, V6.ar);
 
 module.exports = Object.freeze({ lg, sw, ac, ny, rn, sm, am, ar });

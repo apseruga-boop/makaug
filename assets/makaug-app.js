@@ -9136,6 +9136,8 @@ function emmaConsultantKeydown(event) {
 
 function emmaConsultantMessage(event) {
   if (event.origin !== location.origin || !event.data || event.data.source !== "emma") return;
+  // Emma's page has its own close, so the overlay's top bar gives its height back to the call (one full frame).
+  if (event.data.type === "ready" && emmaConsultantOverlay) emmaConsultantOverlay.classList.add("mk-emma-ready");
   if (event.data.type === "escape") emmaConsultantClose();
   if (event.data.type === "closed") emmaConsultantRemove();
   if (event.data.type === "ended") emmaConsultantRefreshStatus();

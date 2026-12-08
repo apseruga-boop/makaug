@@ -31,7 +31,7 @@ export function createNuanceConversation(opts) {
   const h = { tool: [], iface: [], change: [] };
   const fake = { sent: [], results: [], token: null };
   const c = {
-    avatar: {}, user: {},
+    avatar: {}, user: { videoTrack: { attach() {} }, async enableVideo() {}, async disableVideo() {}, async muteAudio() { fake.muted = true; }, async unmuteAudio() { fake.muted = false; } },
     onToolCall(f) { h.tool.push(f); return () => {}; },
     onInterfaceEvent(f) { h.iface.push(f); return () => {}; },
     onChange(f) { h.change.push(f); return () => {}; },
@@ -201,4 +201,84 @@ test('simulated busy and out of credits: friendly message, search without a call
       assert.match(await page.textContent('#status'), /finished for today/);
     });
   } finally { await spent.close(); }
+});
+
+// One frame: the call is a single screen. Emma (small in the corner on a phone), the visitor's own camera, what Emma shows and the controls are all inside the viewport at once, and the page itself never scrolls.
+const inside = (b, w, h) => b.width > 0 && b.height > 0 && b.left >= -1 && b.top >= -1 && b.right <= w + 1 && b.bottom <= h + 1;
+async function oneFrameCheck(s, { width, height, mobile, lang = 'en', minCards }) {
+  const { chromium } = require('playwright-core');
+  const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+  try {
+    const ctx = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`${s.base}/emma-test?t=${TOKEN}&lang=${lang}`);
+    await page.waitForFunction(() => window.__emmaTest && window.__fake);
+    const fits = () => page.evaluate(() => ({ doc: document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth + 1, body: document.body.scrollHeight <= innerHeight + 1 }));
+    assert.deepEqual(await fits(), { doc: true, body: true }, 'the idle screen fits without scrolling');
+    assert.equal(await page.isVisible('#start'), true);
+    await page.click('#start');
+    await page.waitForFunction(() => window.__fake.token === 'st_fake');
+    await page.evaluate(() => { window.__fake.emit({ type: 'session.started' }); window.__fake.change({ type: 'avatar-presented' }); });
+    await page.click('#camera');
+    await page.waitForSelector('#self-tile.on');
+    await page.evaluate(() => {
+      const f = window.__fake;
+      f.emit({ type: 'session.output_transcript.delta', delta: 'I found six homes in Kira.' });
+      f.tool({ callId: 'c1', name: 'search_listings', arguments: { purpose: 'rent', category: 'home', area: 'Kira' }, argumentsJson: '{}' });
+    });
+    await page.waitForFunction(() => document.querySelectorAll('#cards .lc').length === 6);
+    await page.waitForTimeout(700);
+    const box = (sel) => page.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; }, sel);
+    for (const sel of ['#emma-tile', '#self-tile', '#controls', '#clock', '#end', '#mic', '#camera', '#typeform']) assert.ok(inside(await box(sel), width, height), `${sel} is inside the screen`);
+    assert.deepEqual(await fits(), { doc: true, body: true }, 'the call screen does not scroll');
+    const visibleCards = await page.evaluate(() => { const st = document.getElementById('stream').getBoundingClientRect(); return [...document.querySelectorAll('#cards .lc')].filter((c) => { const r = c.getBoundingClientRect(); return r.top >= st.top - 1 && r.bottom <= st.bottom + 1 && r.left >= 0 && r.right <= innerWidth + 1; }).length; });
+    assert.ok(visibleCards >= minCards, `${visibleCards} cards in view`);
+    const e = await box('#emma-tile'), me = await box('#self-tile'), st = await box('#stream');
+    if (mobile) assert.ok(e.width <= 140 && me.width <= e.width, 'Emma is a corner tile on a phone');
+    assert.ok(e.bottom <= st.top + 1 || e.right <= st.left + 1, 'Emma is not on top of the stream');
+    assert.ok(Math.abs((me.left + me.right) / 2 - (e.left + e.right) / 2) < 200 && me.top < e.bottom && me.bottom > e.top, 'the visitor tile sits with Emma in the same frame');
+    // The mute button works and the opened listing arrives in the stream, in view.
+    await page.click('#mic');
+    assert.equal(await page.evaluate(() => window.__fake.muted), true);
+    assert.equal(await page.getAttribute('#mic', 'aria-pressed'), 'true');
+    await page.evaluate(() => window.__fake.tool({ callId: 'c2', name: 'open_listing', arguments: { card_number: 2 }, argumentsJson: '{"card_number":2}' }));
+    await page.waitForFunction(() => document.querySelector('#detail.open h3'));
+    await page.waitForTimeout(800);
+    const d = await page.evaluate(() => { const r = document.getElementById('detail').getBoundingClientRect(), s = document.getElementById('stream').getBoundingClientRect(); return r.top < s.bottom - 40 && r.bottom > s.top + 40; });
+    assert.equal(d, true, 'the opened listing is in view in the stream');
+    assert.deepEqual(await fits(), { doc: true, body: true }, 'still no page scroll with a listing open');
+    if (width < 1200) {
+      await page.click('.dsee');
+      await page.waitForTimeout(500);
+      const sheet = await box('#phonewrap');
+      assert.ok(inside(sheet, width, height) && sheet.top >= e.bottom - 1 || width >= 900, 'the site view opens inside the frame, below Emma');
+      assert.ok(inside(await box('#emma-tile'), width, height), 'Emma stays on screen with the site view open');
+      await page.click('#phone-close');
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.dir), lang === 'ar' ? 'rtl' : 'ltr');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+}
+
+test('one frame on a phone: Emma small in the corner, the visitor camera beside her, 3+ cards, the opened listing and the controls all on one screen with no page scroll', { skip: !HAVE_CHROME && 'Chrome not installed' }, async () => {
+  const s = await start();
+  try { await oneFrameCheck(s, { width: 390, height: 844, mobile: true, minCards: 3 }); } finally { await s.close(); }
+});
+
+test('one frame on a small phone and in Arabic (right to left)', { skip: !HAVE_CHROME && 'Chrome not installed' }, async () => {
+  const s = await start();
+  try {
+    await oneFrameCheck(s, { width: 360, height: 640, mobile: true, minCards: 2 });
+    await oneFrameCheck(s, { width: 390, height: 844, mobile: true, lang: 'ar', minCards: 3 });
+  } finally { await s.close(); }
+});
+
+test('one frame on a desktop and a tablet: Emma large with the visitor tile on her, the stream beside her, controls along the bottom', { skip: !HAVE_CHROME && 'Chrome not installed' }, async () => {
+  const s = await start();
+  try {
+    await oneFrameCheck(s, { width: 1280, height: 800, mobile: false, minCards: 3 });
+    await oneFrameCheck(s, { width: 1024, height: 768, mobile: false, minCards: 2 });
+  } finally { await s.close(); }
 });

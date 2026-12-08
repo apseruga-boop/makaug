@@ -100,7 +100,7 @@ test('page: hidden, bundled SDK, results and send boxes, camera off by default, 
     assert.ok(!html.includes(KEY));
     assert.match(html, /id="cards"/);
     assert.match(html, /Send me these/);
-    assert.match(html, /aria-pressed="false">Turn on my camera/);
+    assert.match(html, /id="camera" aria-pressed="false" aria-label="Turn on my camera"/);
     assert.match(html, /AI video provider/);
     assert.match(html, /https:\/\/wa\.me\//);
     assert.match(html, /maka<span>ug<\/span>/);

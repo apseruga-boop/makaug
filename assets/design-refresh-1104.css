@@ -240,10 +240,12 @@ html.route-loading body::before { content: ""; position: fixed; top: 0; left: 0;
 @media (max-width: 639px) { .mk-ai-actions > * { width: 100%; } }
 .mk-emma-note { flex-basis: 100%; margin: 0; font-size: 14px; color: #4b5563; }
 .mk-emma-note[hidden] { display: none; }
-.mk-emma-overlay { position: fixed; inset: 0; z-index: 2147483000; background: #f6f9f7; display: flex; flex-direction: column; }
+.mk-emma-overlay { position: fixed; inset: 0; z-index: 2147483000; background: #f6f9f7; display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); overscroll-behavior: contain; touch-action: none; }
+.mk-emma-overlay.mk-emma-ready .mk-emma-bar { display: none; }
 .mk-emma-overlay[hidden] { display: none; }
 .mk-emma-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: #15603f; color: #fff; }
 .mk-emma-bar b { font-size: 16px; }
 .mk-emma-close { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 44px; padding: 8px 14px; border: 0; border-radius: 999px; background: #fff; color: #15603f; font-weight: 900; font-size: 15px; cursor: pointer; }
-.mk-emma-frame { flex: 1 1 auto; width: 100%; border: 0; background: #f6f9f7; }
+.mk-emma-frame { flex: 1 1 auto; min-height: 0; width: 100%; border: 0; background: #f6f9f7; touch-action: auto; }
 body.mk-emma-open { overflow: hidden; }
+html:has(body.mk-emma-open) { overflow: hidden; }

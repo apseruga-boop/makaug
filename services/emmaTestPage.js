@@ -96,6 +96,10 @@ const PHRASES = Object.freeze({
   phoneHint: "Emma's search and the card she opens, on the real makaug.com website.",
   phoneBack: 'Back to results',
   phoneShow: 'See it on makaug.com',
+  micMute: 'Mute my microphone',
+  micUnmute: 'Unmute my microphone',
+  camShort: 'Camera',
+  you: 'You',
   privacy: 'Chats with Emma are saved to help us improve the service.',
   busyTitle: 'Emma is with another visitor right now.',
   creditsTitle: 'Emma has finished her calls for today.',
@@ -189,7 +193,7 @@ function renderEmmaTestPage(req = {}, {
 <html lang="${lang}" dir="${dir}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <title>${esc(t('title'))} | makaug</title>
@@ -200,119 +204,157 @@ function renderEmmaTestPage(req = {}, {
 <style>
 :root{--green:#15603f;--green-dark:#0f4a31;--ink:#16241d;--muted:#5b6b62;--line:#dfe7e2;--bg:#f6f9f7;--gold:#f5c451;--red:#b3134f}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:"Plus Jakarta Sans","Noto Sans Ethiopic","Noto Naskh Arabic",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
-header{background:var(--green);color:#fff}
-.bar{max-width:1380px;margin:0 auto;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
-.brand{font-weight:800;font-size:24px;letter-spacing:-.5px;color:#fff;text-decoration:none}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font-family:"Plus Jakarta Sans","Noto Sans Ethiopic","Noto Naskh Arabic",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.4;-webkit-text-size-adjust:100%}
+/* One frame: the whole call (Emma, you, what she shows, the controls) is a single screen that never scrolls; only the stream inside it does. */
+#app{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);overflow:hidden}
+header{background:var(--green);color:#fff;flex:0 0 auto}
+.bar{padding:6px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:44px}
+.brand{font-weight:800;font-size:22px;letter-spacing:-.5px;color:#fff;text-decoration:none}
 .brand span{color:var(--gold)}
-.langs{display:flex;flex-wrap:wrap;gap:4px}
-.langs a{color:#dcfce7;text-decoration:none;font-size:12px;font-weight:700;padding:4px 8px;border-radius:999px;border:1px solid transparent}
+.langs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;min-width:0}
+.langs::-webkit-scrollbar{display:none}
+.langs a{color:#dcfce7;text-decoration:none;font-size:12px;font-weight:700;padding:4px 8px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
 .langs a[aria-current="true"]{background:var(--green-dark);border-color:#86efac;color:#fff}
-main{max-width:1380px;margin:0 auto;padding:20px 16px 48px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
-@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) 372px;align-items:start}main>.side{grid-column:1 / -1}}
-@media(min-width:1240px){main{grid-template-columns:minmax(0,420px) 372px minmax(0,1fr)}main>.side{grid-column:auto}}
-h1{font-size:26px;margin:0 0 6px;letter-spacing:-.5px}
-.ai{display:inline-block;background:var(--gold);color:#3b2a00;font-weight:800;font-size:13px;padding:5px 12px;border-radius:999px;margin-bottom:10px}
-.intro{color:var(--muted);margin:0 0 14px}
-.stage{background:#0b1f16;border-radius:20px;overflow:hidden;position:relative;aspect-ratio:1/1;width:100%}
-@media(min-width:900px){.stage{aspect-ratio:11/10}}
-.stage video{width:100%;height:100%;object-fit:cover;display:block;background:#0b1f16}
-.placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#dcfce7;text-align:center;padding:24px;background:linear-gradient(160deg,#15603f,#0b1f16)}
-.placeholder b{font-size:44px;letter-spacing:-1px}
+.bartitle{display:none;font-weight:800;font-size:15px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.leave{display:none;background:rgba(255,255,255,.16);color:#fff;border-radius:999px;width:36px;height:36px;padding:0;align-items:center;justify-content:center}
+body.embed #app{padding:0}
+body.embed .controls{padding-bottom:8px}
+body.embed .langs{display:none}
+body.embed .bartitle{display:block}
+body.embed .leave{display:flex}
+#main{flex:1 1 auto;min-height:0;position:relative;overflow:hidden;display:grid;gap:10px;padding:10px 12px 8px;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+/* Emma's column: before the call the intro and a big Emma; during the call a small corner tile with what she says beside it. */
+#vcol{grid-column:1;grid-row:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.intro-box .ai{display:inline-block;background:var(--gold);color:#3b2a00;font-weight:800;font-size:12px;padding:4px 10px;border-radius:999px;margin-bottom:6px}
+h1{font-size:21px;margin:0 0 4px;letter-spacing:-.5px;line-height:1.2}
+.intro{color:var(--muted);margin:0;font-size:13.5px}
+.tiles{position:relative;flex:1 1 auto;min-height:150px}
+.tile{position:absolute;overflow:hidden;background:#0b1f16;border-radius:18px}
+.tile video{width:100%;height:100%;object-fit:cover;display:block;background:#0b1f16}
+.tile.emma{inset:0}
+.tile .tag{position:absolute;bottom:6px;inset-inline-start:8px;font-size:11px;font-weight:800;color:#fff;background:rgba(0,0,0,.45);border-radius:999px;padding:2px 8px;pointer-events:none}
+.tile.me{display:none;bottom:10px;inset-inline-end:10px;width:92px;height:122px;border-radius:14px;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35);z-index:2}
+.tile.me.on{display:block}
+.tile.me video{transform:scaleX(-1)}
+.placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#dcfce7;text-align:center;padding:16px;background:linear-gradient(160deg,#15603f,#0b1f16)}
+.placeholder b{font-size:44px;letter-spacing:-1px;line-height:1}
 .placeholder[hidden]{display:none}
-.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
-button{font:inherit;font-weight:800;font-size:16px;border:0;border-radius:12px;padding:14px 18px;cursor:pointer}
+.say{min-width:0}
+#status{min-height:1.4em;margin:0;color:var(--muted);font-size:13px}
+#status.err{color:var(--red);font-weight:700}
+.cap{font-size:13px;color:var(--muted);margin:4px 0 0}
+.cap b{color:var(--ink)}
+.cap .txt{display:block;color:var(--ink)}
+.cap:has(.txt:empty){display:none}
+.notes{display:flex;flex-direction:column;gap:4px}
+.notice,.privacy,.cam-notice{font-size:11.5px;color:var(--muted);margin:0}
+button{font:inherit;font-weight:800;font-size:16px;border:0;border-radius:14px;padding:12px 16px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 button:disabled{opacity:.5;cursor:default}
-#start{background:var(--green);color:#fff;flex:1 1 200px}
-#end{background:#fff;color:var(--red);border:2px solid var(--red)}
-.timer{margin-inline-start:auto;font-weight:800;font-variant-numeric:tabular-nums;font-size:20px}
-.timer small{display:block;font-size:11px;font-weight:600;color:var(--muted);text-align:end}
-.timer span{font-size:26px;line-height:1}
+button svg{width:22px;height:22px;flex:0 0 auto}
+/* The controls stay on screen at the bottom of the frame: time left, microphone, camera, end or close. */
+.controls{flex:0 0 auto;display:flex;gap:8px;align-items:center;padding:8px 12px max(8px,env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}
+.timer{font-weight:800;font-variant-numeric:tabular-nums;line-height:1;min-width:52px}
+.timer small{display:none;font-size:10px;font-weight:700;color:var(--muted);margin-bottom:2px}
+.timer span{font-size:22px}
 .timer.low{color:var(--red)}
 .timer.low span{animation:blink 1s steps(2,start) infinite}
 @keyframes blink{50%{opacity:.45}}
-body.embed header{display:none}
-body.embed main{padding-top:12px}
-#status{min-height:1.5em;margin:10px 0 0;color:var(--muted);font-size:14px}
-#status.err{color:var(--red);font-weight:700}
-.cap{font-size:13px;color:var(--muted);margin-top:8px;min-height:2.6em}
-.cap b{color:var(--ink)}
-.cam{display:flex;gap:10px;align-items:flex-start;margin-top:10px}
-#camera{background:#fff;color:var(--green);border:2px solid var(--green);font-size:14px;padding:9px 12px;white-space:nowrap}
-.cam p{margin:0;font-size:12px;color:var(--muted)}
-#selfview{width:96px;border-radius:10px;display:none;margin-top:8px}
-.type{display:flex;gap:8px;margin-top:10px}
-.type input{flex:1}
-.type button{background:var(--green);color:#fff;font-size:14px;padding:10px 14px}
-.typelabel{font-size:12px;font-weight:700;color:var(--muted);margin-top:12px;display:block}
-.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px}
-.card h2{font-size:18px;margin:0 0 8px}
-.card p.help{margin:0 0 12px;color:var(--muted);font-size:14px}
-#results-status{font-size:14px;color:var(--muted);margin:0 0 10px}
-.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
-.lc{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;display:flex;flex-direction:column;text-decoration:none;color:inherit;position:relative}
-.lc img{width:100%;aspect-ratio:4/3;object-fit:cover;background:#e4ece8;display:block}
-.lc .noimg{width:100%;aspect-ratio:4/3;background:linear-gradient(160deg,#e4ece8,#cfdcd5)}
-.lc .num{position:absolute;top:8px;inset-inline-start:8px;background:var(--green);color:#fff;font-weight:800;font-size:13px;border-radius:999px;width:26px;height:26px;display:flex;align-items:center;justify-content:center}
-.lc .body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:2px;flex:1}
-.lc .price{font-weight:800;font-size:16px}
-.lc .meta{font-size:13px;color:var(--muted)}
-.lc .go{margin-top:auto;padding-top:6px;font-size:13px;font-weight:800;color:var(--green)}
-.lc.flash{outline:3px solid var(--gold)}
-label{display:block;font-weight:700;font-size:13px;margin:10px 0 4px}
-input{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
-#send{background:var(--green);color:#fff;width:100%;margin-top:14px}
-#send-status{margin:10px 0 0;font-size:14px}
-#wa{display:none;margin-top:10px;background:#1f8f4e;color:#fff;text-decoration:none;font-weight:800;border-radius:12px;padding:13px 16px;text-align:center}
-.notice{font-size:12px;color:var(--muted);margin-top:14px}
-.side{display:grid;gap:16px}
-.lc{cursor:pointer;font:inherit;text-align:start;padding:0}
-.lc .num{width:30px;height:30px;font-size:15px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
-.lc .badge{position:absolute;top:8px;inset-inline-end:8px;font-size:11px;font-weight:800;border-radius:999px;padding:4px 8px;background:#fff;color:var(--green);border:1px solid var(--line)}
+.ic{width:48px;height:48px;padding:0;background:#fff;color:var(--green);border:2px solid var(--green);border-radius:50%;flex:0 0 auto}
+.ic[aria-pressed="true"]{background:var(--green);color:#fff}
+#mic{display:none}
+#mic[aria-pressed="true"]{background:var(--red);border-color:var(--red)}
+#camera .lbl{display:none}
+#start{background:var(--green);color:#fff;flex:1 1 auto;min-height:48px}
+#end{background:var(--red);color:#fff;flex:1 1 auto;min-height:48px;display:none;font-size:15px}
+#app.call #end{display:inline-flex}
+#app.call.live #start{display:none}
+#app.call:not(.live) #start{flex:0 0 auto;font-size:14px;padding:12px 14px}
+#app.live #mic{display:inline-flex}
+#app:not(.call):not(.live) .controls{gap:10px}
+#app:not(.call) #camera{width:auto;border-radius:14px;padding:0 12px;font-size:13px}
+#app:not(.call) #camera .lbl{display:inline}
+/* Stream: everything Emma talks about lands here, newest in view. */
+#stream-col{grid-column:1;grid-row:1;display:none;min-height:0;flex-direction:column;gap:8px}
+#app.call #stream-col{display:flex}
+#stream{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;padding-bottom:6px;scroll-behavior:smooth}
+.type{display:none;gap:8px;flex:0 0 auto}
+#app.call .type{display:flex}
+.type input{flex:1;min-width:0}
+.type button{background:var(--green);color:#fff;font-size:14px;padding:10px 14px;border-radius:12px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.card h2{font-size:16px;margin:0 0 6px}
+.card p.help{margin:0 0 8px;color:var(--muted);font-size:13px}
+.rhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#results-status{font-size:14px;color:var(--muted);margin:0 0 8px}
+#results-status:empty{display:none}
+.grid{display:flex;flex-direction:column;gap:8px}
+.lc{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;display:flex;flex-direction:row;text-decoration:none;color:inherit;position:relative;cursor:pointer;font:inherit;text-align:start;padding:0;min-height:88px}
+.lc img,.lc .noimg{width:104px;flex:0 0 104px;object-fit:cover;background:#e4ece8;display:block;align-self:stretch}
+.lc .noimg{background:linear-gradient(160deg,#e4ece8,#cfdcd5)}
+.lc .num{position:absolute;top:6px;inset-inline-start:6px;background:var(--green);color:#fff;font-weight:800;font-size:14px;border-radius:999px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.lc .body{padding:7px 10px;display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
+.lc .kind{font-size:11px;font-weight:800;color:var(--green);text-transform:uppercase;letter-spacing:.3px}
+.lc .price{font-weight:800;font-size:15px}
+.lc .meta{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lc .meta:nth-of-type(3){display:none}
+.lc .go{display:none;margin-top:auto;padding-top:6px;font-size:13px;font-weight:800;color:var(--green)}
+.lc .badge{position:absolute;bottom:6px;inset-inline-end:6px;font-size:10px;font-weight:800;border-radius:999px;padding:2px 7px;background:#fff;color:var(--green);border:1px solid var(--line)}
 .lc .badge.fo{background:#fff4d6;color:#7a4b00;border-color:#f5c451}
-.lc .kind{font-size:12px;font-weight:800;color:var(--green);text-transform:uppercase;letter-spacing:.3px}
-#fo-note{display:none;margin:12px 0 0;font-size:13px;background:#fff8e6;border:1px solid #f5d27a;border-radius:12px;padding:10px 12px;color:#5c3d00}
-#tap-hint{font-size:12px;color:var(--muted);margin:8px 0 0}
-#detail{display:none;margin-top:14px;border:2px solid var(--green);border-radius:16px;overflow:hidden;background:#fff}
+.lc.flash{outline:3px solid var(--gold)}
+label{display:block;font-weight:700;font-size:13px;margin:8px 0 4px}
+input{width:100%;font:inherit;font-size:16px;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff}
+select{width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+#send{background:var(--green);color:#fff;width:100%;margin-top:12px}
+#send-status{margin:8px 0 0;font-size:14px}
+#wa{display:none;margin-top:8px;background:#1f8f4e;color:#fff;text-decoration:none;font-weight:800;border-radius:12px;padding:12px 16px;text-align:center}
+#saved-link{display:none;margin-top:8px;font-weight:800;color:var(--green)}
+#fo-note{display:none;margin:10px 0 0;font-size:13px;background:#fff8e6;border:1px solid #f5d27a;border-radius:12px;padding:8px 10px;color:#5c3d00}
+#tap-hint{font-size:12px;color:var(--muted);margin:6px 0 0}
+#detail{display:none;margin-top:12px;border:2px solid var(--green);border-radius:16px;overflow:hidden;background:#fff}
 #detail.open{display:block}
-#detail .dhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:var(--green);color:#fff}
+#detail .dhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:var(--green);color:#fff}
 #detail .dhead b{font-size:15px}
 #detail .dclose{background:#fff;color:var(--green);font-size:13px;padding:6px 12px;border-radius:999px}
 #detail .photos{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;background:#e4ece8}
-#detail .photos img{height:220px;width:auto;max-width:92%;object-fit:cover;scroll-snap-align:start;flex:0 0 auto}
-#detail .dbody{padding:12px 14px 14px}
-#detail h3{margin:0 0 4px;font-size:18px}
+#detail .photos img{height:190px;width:auto;max-width:92%;object-fit:cover;scroll-snap-align:start;flex:0 0 auto}
+#detail .dbody{padding:10px 14px 12px}
+#detail h3{margin:0 0 4px;font-size:17px}
 #detail .dprice{font-size:20px;font-weight:800;margin:2px 0 8px}
 #detail dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 10px;font-size:14px}
 #detail dt{color:var(--muted);font-weight:700}
 #detail dd{margin:0}
-#detail .ddesc{font-size:14px;color:#2d3b34;white-space:pre-line;margin:0 0 10px}
+#detail .ddesc{font-size:14px;color:#2d3b34;white-space:pre-line;margin:0 0 10px;max-height:9.5em;overflow:auto}
 #detail .dfo{font-size:13px;background:#fff8e6;border:1px solid #f5d27a;border-radius:10px;padding:8px 10px;color:#5c3d00;margin:0 0 10px}
-#detail .dlink{display:block;text-align:center;background:var(--green);color:#fff;font-weight:800;text-decoration:none;border-radius:12px;padding:12px}
-#saved-link{display:none;margin-top:8px;font-weight:800;color:var(--green)}
-.phonewrap{position:sticky;top:12px}
-.phonehead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
-.phonehead b{font-size:15px}
+#detail .dsee{display:flex;width:100%;background:#fff;color:var(--green);border:2px solid var(--green);margin:0 0 8px;font-size:14px;padding:10px}
+#detail .dlink{display:block;text-align:center;background:var(--green);color:#fff;font-weight:800;text-decoration:none;border-radius:12px;padding:11px}
+/* The real makaug.com page: a panel beside the stream on wide screens, a sheet over the stream (Emma stays in view) on phones. */
+.phonewrap{grid-row:1;grid-column:1;z-index:30;min-height:0;display:flex;flex-direction:column;background:#fff;border-radius:18px;box-shadow:0 -8px 30px rgba(0,0,0,.25);padding:8px 8px 0;transform:translateY(110%);visibility:hidden;transition:transform .28s ease,visibility 0s .28s}
+body.sheet-open .phonewrap{transform:none;visibility:visible;transition:transform .28s ease}
+.phonehead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px}
+.phonehead b{font-size:14px}
 .phonehead .live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;margin-inline-end:6px;box-shadow:0 0 0 3px #dcfce7}
-#phone-close{display:none;background:#fff;color:var(--green);border:1px solid var(--line);font-size:13px;padding:6px 12px;border-radius:999px}
-.phone{width:100%;max-width:372px;margin:0 auto;background:#111;border-radius:52px;padding:12px;box-shadow:0 18px 40px rgba(15,74,49,.25),inset 0 0 0 2px #333;position:relative}
-.phone .notch{position:absolute;top:20px;left:50%;transform:translateX(-50%);width:110px;height:28px;background:#000;border-radius:16px;z-index:3}
-.screen{background:#fff;border-radius:40px;overflow:hidden;height:min(740px,78vh);display:flex;flex-direction:column;position:relative}
-.urlbar{flex:0 0 auto;padding:54px 12px 8px;background:#f2f4f3;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;font-size:12px;color:#334}
+#phone-close{background:#fff;color:var(--green);border:1px solid var(--line);font-size:13px;padding:6px 12px;border-radius:999px}
+.phone{flex:1;min-height:0;display:flex}
+.phone .notch{display:none}
+.screen{background:#fff;overflow:hidden;flex:1;display:flex;flex-direction:column;position:relative;border:1px solid var(--line);border-radius:14px;margin-bottom:8px}
+.urlbar{flex:0 0 auto;padding:8px 12px;background:#f2f4f3;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;font-size:12px;color:#334}
 #phone-url{flex:1;min-width:0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:center}
 #phone-back{background:var(--green);color:#fff;font-size:12px;padding:6px 10px;border-radius:10px;white-space:nowrap}
 #phone-frame{flex:1;width:100%;border:0;background:#fff;display:block}
-.phone-empty{position:absolute;inset:96px 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:28px;color:var(--muted);background:#fff}
+.phone-empty{position:absolute;inset:44px 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:24px;color:var(--muted);background:#fff}
 .phone-empty b{font-size:30px;color:var(--green);letter-spacing:-.5px}
 .phone-empty b span{color:#c99a16}
 .phone-empty[hidden]{display:none}
-.phonehint{font-size:12px;color:var(--muted);text-align:center;margin:8px 0 0}
-#phone-pill{display:none}
-.privacy{font-size:12px;color:var(--muted);margin-top:6px}
-.fallback{margin-top:12px;border:2px solid var(--gold);background:#fffaf0;border-radius:16px;padding:14px}
+.phonehint{display:none}
+#phone-pill{display:none;background:var(--green);color:#fff;border-radius:999px;padding:7px 12px;font-size:13px;white-space:nowrap}
+#phone-pill.on{display:inline-flex}
+body.sheet-open #phone-pill{display:none}
+.fallback{border:2px solid var(--gold);background:#fffaf0;border-radius:16px;padding:12px}
 .fallback[hidden]{display:none}
-.fallback b{display:block;font-size:16px;margin-bottom:4px}
-.fallback p{margin:0 0 10px;font-size:14px;color:#3d3420}
+.fallback b{display:block;font-size:15px;margin-bottom:4px}
+.fallback p{margin:0 0 10px;font-size:13.5px;color:#3d3420}
 .fbtns{display:flex;flex-wrap:wrap;gap:8px}
 .fbtns button,.fbtns a{font-size:14px;padding:10px 14px;border-radius:12px;font-weight:800;text-decoration:none}
 #fb-retry{background:var(--green);color:#fff}
@@ -322,80 +364,120 @@ input{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-r
 #quickform{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
 #quickform label{margin:0}
 #quickform .wide{grid-column:1 / -1}
-select{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff}
 #quick-go{background:var(--green);color:#fff;grid-column:1 / -1}
-#greet-line{display:none;margin:10px 0 0;background:#ecfdf3;border:1px solid #bbf7d0;border-radius:14px;padding:10px 12px;font-size:14px}
+#greet-line{display:none;margin:0;background:#ecfdf3;border:1px solid #bbf7d0;border-radius:14px;padding:9px 12px;font-size:14px}
 #greet-line.on{display:block}
+/* Phone, in a call: header away, Emma and you in the top corner, her words beside them, the stream below. */
+#app.call #vcol{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"say tiles";gap:8px;align-items:start;overflow:visible}
+#app.call .intro-box,#app.call .notes{display:none}
+#app.call .tiles{grid-area:tiles;flex:none;min-height:0;width:auto;height:128px;display:flex;flex-direction:row-reverse;gap:6px;align-items:flex-end;position:relative}
+#app.call .tile{position:relative;inset:auto}
+#app.call .tile.emma{width:96px;height:128px;border-radius:16px;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+#app.call .tile.me{display:none;position:relative;inset:auto;width:66px;height:88px}
+#app.call .tile.me.on{display:block}
+#app.call .placeholder b{font-size:22px}
+#app.call .placeholder span{display:none}
+#app.call .say{grid-area:say;max-height:128px;overflow:hidden}
+#app.call .cap .txt{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+#app.call #main{grid-template-rows:auto minmax(0,1fr)}
+#app.call #stream-col{grid-row:2}
+#app.call .phonewrap{grid-row:2}
+#app.call header{display:none}
 @media(max-width:899px){
-  .phonewrap{position:fixed;inset:auto 0 0 0;z-index:40;background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.25);padding:10px 10px 0;height:88vh;transform:translateY(105%);transition:transform .3s ease;display:flex;flex-direction:column}
-  body.sheet-open .phonewrap{transform:none}
-  body.sheet-open{overflow:hidden}
-  .phonewrap .phone{max-width:none;flex:1;padding:0;border-radius:16px;background:none;box-shadow:none;display:flex}
-  .phonewrap .phone .notch{display:none}
-  .phonewrap .screen{height:auto;flex:1;border-radius:16px;border:1px solid var(--line)}
-  .phonewrap .urlbar{padding-top:8px}
-  .phonewrap .phone-empty{inset:44px 0 0 0}
-  .phonewrap .phonehint{display:none}
-  #phone-close{display:inline-block}
-  #phone-pill{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:30;background:var(--green);color:#fff;border-radius:999px;padding:12px 18px;font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.25);white-space:nowrap}
-  #phone-pill.on{display:block}
-  body.sheet-open #phone-pill{display:none}
+  #app:not(.call) .tiles{max-height:36dvh}
+  #app:not(.call) #main{padding-bottom:4px}
+  .controls #clock{font-size:20px}
+  .timer small{display:none}
 }
-@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.lc .price{font-size:14px}.lc .body{padding:8px 9px 10px}.lc .badge{font-size:10px;padding:3px 6px}#detail .photos img{height:180px}}
+@media(min-width:900px){
+  .bar{padding:8px 16px;min-height:50px}
+  #main{grid-template-columns:minmax(330px,400px) minmax(0,1fr);padding:12px 16px 10px;gap:14px}
+  h1{font-size:26px}
+  .intro{font-size:14.5px}
+  .tile.me{width:112px;height:148px}
+  .controls{padding:10px 16px;gap:12px}
+  .timer small{display:block}
+  #start,#end{flex:0 1 auto;min-width:200px}
+  #app.call .controls{justify-content:center}
+  .controls .timer{margin-inline-end:auto}
+  #app.call #vcol,#vcol{display:flex;flex-direction:column;align-items:stretch;overflow:hidden}
+  #app.call .intro-box{display:none}
+  #app.call .notes{display:none}
+  #app.call .tiles{grid-area:auto;flex:1 1 auto;display:block;min-height:150px;width:auto;height:auto}
+  #app.call .tile.emma{position:absolute;inset:0;width:auto;height:auto;border:0;box-shadow:none;border-radius:18px}
+  #app.call .tile.me{position:absolute;inset:auto 10px 10px auto;width:112px;height:148px;border:2px solid #fff;display:none}
+  #app.call .tile.me.on{display:block}
+  [dir="rtl"] #app.call .tile.me{inset:auto auto 10px 10px}
+  #app.call .placeholder b{font-size:44px}
+  #app.call .placeholder span{display:inline}
+  #app.call .say{max-height:none}
+  #app.call #main{grid-template-rows:minmax(0,1fr)}
+  #app.call header{display:block}
+  #stream-col{display:flex;grid-column:2}
+  #app.call #stream-col{grid-row:1}
+  #app.call .phonewrap{grid-row:1;grid-column:2}
+  .phonewrap{grid-column:2}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+  .lc{flex-direction:column;min-height:0}
+  .lc img,.lc .noimg{width:100%;flex:none;aspect-ratio:16/10;height:auto;align-self:auto}
+  .lc .body{padding:9px 11px 11px}
+  .lc .price{font-size:16px}
+  .lc .meta{font-size:13px}
+  .lc .badge{bottom:auto;top:8px}
+  #detail .photos img{height:210px}
+}
+@media(min-width:1200px){
+  #detail .dsee{display:none}
+  #main{grid-template-columns:minmax(330px,380px) minmax(0,1fr) minmax(300px,350px)}
+  .phonewrap{grid-column:3;grid-row:1;transform:none;visibility:visible;box-shadow:none;border:1px solid var(--line);background:#f2f4f3;border-radius:22px}
+  #app.call .phonewrap{grid-column:3;grid-row:1}
+  #phone-close,#phone-pill,#phone-pill.on{display:none}
+  .phonehint{display:block;font-size:12px;color:var(--muted);text-align:center;margin:0 0 8px}
+}
+@media(max-width:380px){.lc img,.lc .noimg{width:84px;flex-basis:84px}.lc .price{font-size:14px}}
+@media(max-height:620px) and (max-width:899px){
+  #app:not(.call) .intro{display:none}
+  #app:not(.call) .notes{display:none}
+}
 </style>
 </head>
 <body class="${embed ? 'embed' : ''}">
-<header><div class="bar"><a class="brand" href="/">maka<span>ug</span></a><nav class="langs" aria-label="${esc(t('language'))}">${langLinks}</nav></div></header>
-<main>
-<section>
+<div id="app">
+<header><div class="bar"><a class="brand" href="/">maka<span>ug</span></a><span class="bartitle">${esc(t('title'))}</span><nav class="langs" aria-label="${esc(t('language'))}">${langLinks}</nav><button type="button" class="leave" id="leave" aria-label="${esc(t('close'))}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+<div id="main">
+<section id="vcol">
+<div class="intro-box">
 <div class="ai">${esc(t('aiLabel'))}</div>
 <h1>${esc(t('title'))}</h1>
 <p class="intro">${esc(t('intro'))}</p>
-<div class="stage">
+</div>
+<div class="tiles" id="tiles">
+<div class="tile emma" id="emma-tile">
 <video id="avatar-video" autoplay playsinline></video>
 <div class="placeholder" id="placeholder"><b>Emma</b><span>${esc(t('aiLabel'))}</span></div>
+<span class="tag">Emma</span>
+</div>
+<div class="tile me" id="self-tile"><video id="selfview" autoplay playsinline muted></video><span class="tag">${esc(t('you'))}</span></div>
 </div>
 <audio id="avatar-audio" autoplay></audio>
-<div class="controls">
-<button type="button" id="start">${esc(t('start'))}</button>
-<button type="button" id="end" disabled>${esc(t('end'))}</button>
-<div class="timer"><small>${esc(t('timeLeft'))}</small><span id="clock">${clock0}</span></div>
-</div>
+<div class="say">
 <p id="status" role="status" aria-live="polite"></p>
+<div class="cap"><b>${esc(t('captions'))}:</b> <span class="txt" id="captions"></span></div>
+</div>
+<div class="notes">
+<p class="cam-notice">${esc(t('cameraNotice'))}</p>
+<p class="notice">${esc(t('notice'))}</p>
+<p class="privacy" id="privacy">${esc(t('privacy'))}</p>
+</div>
+</section>
+<section id="stream-col">
+<div id="stream">
 <p id="greet-line" lang="${lang}"><b>Emma:</b> ${esc(t('greeting'))}</p>
 <div class="fallback" id="fallback" hidden role="alert">
 <b id="fb-title"></b>
 <p>${esc(t('fallbackHelp'))}</p>
 <div class="fbtns"><button type="button" id="fb-retry">${esc(t('tryAgain'))}</button><a id="fb-search" href="/to-rent" target="_blank" rel="noopener">${esc(t('searchYourself'))}</a><a id="fb-wa" target="_blank" rel="noopener" hidden>${esc(t('waChat'))}</a></div>
 </div>
-<div class="cap"><b>${esc(t('captions'))}:</b> <span id="captions"></span></div>
-<label class="typelabel" for="typed">${esc(t('typeLabel'))}</label>
-<p id="type-hint" class="cap" style="min-height:0;margin:2px 0 0">${esc(t('typeHint'))}</p>
-<form class="type" id="typeform"><input id="typed" maxlength="300" autocomplete="off" disabled><button type="submit" id="typesend" disabled>${esc(t('typeSend'))}</button></form>
-<div class="cam"><button type="button" id="camera" aria-pressed="false">${esc(t('cameraOn'))}</button><p>${esc(t('cameraNotice'))}</p></div>
-<video id="selfview" autoplay playsinline muted></video>
-<p class="notice">${esc(t('notice'))}</p>
-<p class="privacy" id="privacy">${esc(t('privacy'))}</p>
-</section>
-<section class="phonewrap" id="phonewrap" aria-label="${esc(t('phoneTitle'))}">
-<div class="phonehead"><b><span class="live" aria-hidden="true"></span>${esc(t('phoneTitle'))}</b><button type="button" id="phone-close">${esc(t('close'))}</button></div>
-<div class="phone"><div class="notch" aria-hidden="true"></div><div class="screen">
-<div class="urlbar"><button type="button" id="phone-back" hidden>&lsaquo; ${esc(t('phoneBack'))}</button><span id="phone-url">makaug.com</span></div>
-<iframe id="phone-frame" title="makaug.com" src="about:blank" referrerpolicy="same-origin"></iframe>
-<div class="phone-empty" id="phone-empty"><b>maka<span>ug</span></b><span>${esc(t('phoneHint'))}</span></div>
-</div></div>
-<p class="phonehint">${esc(t('phoneHint'))}</p>
-</section>
-<button type="button" id="phone-pill">${esc(t('phoneShow'))}</button>
-<div class="side">
-<section class="card" id="results-box" aria-live="polite">
-<h2>${esc(t('results'))}</h2>
-<p id="results-status">${esc(t('resultsEmpty'))}</p>
-<div class="grid" id="cards"></div>
-<p id="tap-hint" hidden>${esc(t('tapHint'))}</p>
-<p id="fo-note">${esc(t('foundOnlineNote'))}</p>
-<section id="detail" aria-live="polite" aria-labelledby="detail-title"></section>
-</section>
 <section class="card" id="quick" hidden>
 <h2>${esc(t('quickTitle'))}</h2>
 <form id="quickform">
@@ -406,7 +488,15 @@ select{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-
 <button type="submit" id="quick-go">${esc(t('quickGo'))}</button>
 </form>
 </section>
-<section class="card">
+<section class="card" id="results-box" aria-live="polite">
+<div class="rhead"><h2>${esc(t('results'))}</h2><button type="button" id="phone-pill">${esc(t('phoneShow'))}</button></div>
+<p id="results-status">${esc(t('resultsEmpty'))}</p>
+<div class="grid" id="cards"></div>
+<p id="tap-hint" hidden>${esc(t('tapHint'))}</p>
+<p id="fo-note">${esc(t('foundOnlineNote'))}</p>
+<section id="detail" aria-live="polite" aria-labelledby="detail-title"></section>
+</section>
+<section class="card" id="send-card">
 <h2>${esc(t('sendTitle'))}</h2>
 <p class="help">${esc(t('sendHelp'))}</p>
 <form id="sendform" autocomplete="on" novalidate>
@@ -420,7 +510,26 @@ select{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-
 </form>
 </section>
 </div>
-</main>
+<form class="type" id="typeform"><input id="typed" maxlength="300" autocomplete="off" disabled placeholder="${esc(t('typeLabel'))}" aria-label="${esc(t('typeHint'))}"><button type="submit" id="typesend" disabled>${esc(t('typeSend'))}</button></form>
+</section>
+<section class="phonewrap" id="phonewrap" aria-label="${esc(t('phoneTitle'))}">
+<div class="phonehead"><b><span class="live" aria-hidden="true"></span>${esc(t('phoneTitle'))}</b><button type="button" id="phone-close">${esc(t('close'))}</button></div>
+<div class="phone"><div class="notch" aria-hidden="true"></div><div class="screen">
+<div class="urlbar"><button type="button" id="phone-back" hidden>&lsaquo; ${esc(t('phoneBack'))}</button><span id="phone-url">makaug.com</span></div>
+<iframe id="phone-frame" title="makaug.com" src="about:blank" referrerpolicy="same-origin"></iframe>
+<div class="phone-empty" id="phone-empty"><b>maka<span>ug</span></b><span>${esc(t('phoneHint'))}</span></div>
+</div></div>
+<p class="phonehint">${esc(t('phoneHint'))}</p>
+</section>
+</div>
+<div class="controls" id="controls">
+<div class="timer"><small>${esc(t('timeLeft'))}</small><span id="clock">${clock0}</span></div>
+<button type="button" class="ic" id="mic" disabled aria-pressed="false" aria-label="${esc(t('micMute'))}" title="${esc(t('micMute'))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path id="mic-slash" d="M4 4l16 16" style="display:none"/></svg></button>
+<button type="button" class="ic" id="camera" aria-pressed="false" aria-label="${esc(t('cameraOn'))}" title="${esc(t('cameraOn'))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2.5"/><path d="M15 10.5l6-3.5v10l-6-3.5"/><path id="cam-slash" d="M4 3l17 17"/></svg><span class="lbl">${esc(t('camShort'))}</span></button>
+<button type="button" id="start">${esc(t('start'))}</button>
+<button type="button" id="end" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span id="end-label">${esc(t('end'))}</span></button>
+</div>
+</div>
 <script type="module">
 import { createNuanceConversation, ActiveSessionError, ApiError, MediaAccessError } from '${SDK_PATH}';
 const S = ${stringsJson};
@@ -441,6 +550,17 @@ const AUTH = PUBLIC ? { 'x-emma-public': ${JSON.stringify(String(pageToken || ''
 // The site page that opened this one (the AI page overlay) hears when the call ends.
 const tellParent = (type) => { try { if (EMBED && window.parent !== window) window.parent.postMessage({ source: 'emma', type }, location.origin); } catch (_e) {} };
 const $ = (id) => document.getElementById(id);
+// The stream is the one scrolling area of the frame: bring the newest thing into view inside it (never scroll the page).
+function toStream(el, where) {
+  const box = document.getElementById('stream');
+  if (!el || !box) return;
+  const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+  let top = box.scrollTop;
+  if (where === 'nearest') { if (r.top < b.top + 4) top += r.top - b.top - 8; else if (r.bottom > b.bottom - 4) top += r.bottom - b.bottom + 8; else return; }
+  else top += r.top - b.top - 6;
+  box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+}
+const app = $('app'), micBtn = $('mic'), selfTile = $('self-tile'), streamEl = $('stream'), endLabel = $('end-label');
 const video = $('avatar-video'), audio = $('avatar-audio'), startBtn = $('start'), endBtn = $('end');
 const statusEl = $('status'), clock = $('clock'), captions = $('captions'), placeholder = $('placeholder');
 const cardsEl = $('cards'), resultsStatus = $('results-status'), camBtn = $('camera'), selfview = $('selfview');
@@ -499,6 +619,15 @@ window.addEventListener('message', (e) => {
   if (e.data.type === 'close') { if (running) endCall('closed').then(() => tellParent('closed')); else tellParent('closed'); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && EMBED) tellParent('escape'); });
+function setSelf(on) { selfTile.classList.toggle('on', Boolean(on)); selfview.style.display = on ? 'block' : 'none'; }
+let micMuted = false;
+function setMic(muted) {
+  micMuted = Boolean(muted);
+  micBtn.setAttribute('aria-pressed', String(micMuted));
+  const label = micMuted ? S.micUnmute : S.micMute;
+  micBtn.setAttribute('aria-label', label); micBtn.title = label;
+  $('mic-slash').style.display = micMuted ? 'block' : 'none';
+}
 function setTyping(on) { $('typed').disabled = !on; $('typesend').disabled = !on; }
 function reset(msg, bad, reason) {
   if (LOG.key && !LOG.sent) {
@@ -511,7 +640,9 @@ function reset(msg, bad, reason) {
   running = false; started = false; presented = false; greeted = false; stopTimer(); left = MAX; paint();
   emmaSpeaking = false; emmaSpoke = false; userSpoke = false;
   startBtn.disabled = false; endBtn.disabled = true; placeholder.hidden = false; setTyping(false);
-  selfview.style.display = 'none';
+  setSelf(false); setMic(false); micBtn.disabled = true; app.classList.remove('live');
+  // Inside the AI page overlay, once the call is over the end button becomes Close (the stream and the contact form stay on screen until then).
+  if (EMBED) { endBtn.disabled = false; endBtn.dataset.mode = 'close'; endLabel.textContent = S.close; }
   say(msg, bad);
 }
 
@@ -568,6 +699,7 @@ function renderCards(cards) {
   resultsStatus.textContent = cards.length ? '' : S.noResults;
   $('tap-hint').hidden = !cards.length;
   $('fo-note').style.display = cards.some((c) => c.found_online) ? 'block' : 'none';
+  if (cards.length) requestAnimationFrame(() => toStream($('results-box')));
 }
 cardsEl.addEventListener('click', (e) => {
   const el = e.target.closest('.lc');
@@ -669,7 +801,7 @@ $('phone-close').addEventListener('click', () => openSheet(false));
 
 const detailEl = $('detail');
 function closeDetail() { detailEl.classList.remove('open'); detailEl.innerHTML = ''; document.querySelectorAll('.lc.flash').forEach((el) => el.classList.remove('flash')); }
-function flash(n) { document.querySelectorAll('.lc.flash').forEach((el) => el.classList.remove('flash')); const el = $('card-' + n); if (el) el.classList.add('flash'); }
+function flash(n) { document.querySelectorAll('.lc.flash').forEach((el) => el.classList.remove('flash')); const el = $('card-' + n); if (el) { el.classList.add('flash'); toStream(el, 'nearest'); } }
 function renderDetail(d) {
   const rows = [
     [S.price, d.price_on_application ? S.poa : d.price_text],
@@ -686,10 +818,12 @@ function renderDetail(d) {
     + '<dl>' + rows.map((row) => '<dt>' + esc(row[0]) + '</dt><dd>' + esc(row[1]) + '</dd>').join('') + '</dl>'
     + (d.description ? '<p class="ddesc"><b>' + esc(S.description) + ':</b> ' + esc(d.description) + '</p>' : '')
     + (d.found_online ? '<p class="dfo">' + esc(S.foundOnlineNote) + '</p>' : '')
+    + '<button type="button" class="dsee">' + esc(S.phoneShow) + '</button>'
     + '<a class="dlink" href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(S.openFull) + ' &rarr;</a></div>';
   detailEl.classList.add('open');
   detailEl.querySelector('.dclose').addEventListener('click', closeDetail);
-  if (window.innerWidth < 900) detailEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  detailEl.querySelector('.dsee').addEventListener('click', () => openSheet(true));
+  requestAnimationFrame(() => toStream(detailEl));
 }
 let lastOpen = { n: 0, at: 0 };
 async function openCard(n, via) {
@@ -711,7 +845,6 @@ async function openCard(n, via) {
   LOG.card_opens.push({ n, id: card.id, via: via || 'tool', ok: true, t: since() }); logSoon();
   const page = j.page_url || '';
   if (page && !(again && phonePath === page)) phoneGo(page, { scroll: true });
-  if (page && via !== 'tap') openSheet(true);
   return j.tool_result;
 }
 
@@ -790,7 +923,7 @@ function greet() {
 }
 conversation.onInterfaceEvent((event) => {
   if (event.type === 'session.started') {
-    started = true; M.startedAt = performance.now(); LOG.startedAt = performance.now(); setTyping(true);
+    started = true; M.startedAt = performance.now(); LOG.startedAt = performance.now(); setTyping(true); micBtn.disabled = false;
     if (presented) greet(); else setTimeout(greet, 2500);
   }
   if (typeof event.type === 'string' && event.type.indexOf('session.input_transcript') === 0) { userSpoke = true; stopIdle(); }
@@ -868,6 +1001,8 @@ function refusalKind(error) {
 }
 startBtn.addEventListener('click', async () => {
   startBtn.disabled = true; endBtn.disabled = false; captions.textContent = ''; running = true;
+  // One frame: the page turns into the call layout at once (Emma small in the corner, the stream below, the controls fixed at the bottom).
+  app.classList.add('call', 'live'); endBtn.dataset.mode = ''; endLabel.textContent = S.end; setMic(false);
   hideFallback();
   M.clickAt = performance.now();
   say(S.connecting);
@@ -885,7 +1020,13 @@ startBtn.addEventListener('click', async () => {
     showFallback(kind, error && error.retry);
   }
 });
-endBtn.addEventListener('click', () => { endCall('closed'); });
+endBtn.addEventListener('click', () => { if (endBtn.dataset.mode === 'close') tellParent('escape'); else endCall('closed'); });
+$('leave').addEventListener('click', () => tellParent('escape'));
+micBtn.addEventListener('click', async () => {
+  if (!running || !started) return;
+  try { if (micMuted) await conversation.user.unmuteAudio(); else await conversation.user.muteAudio(); setMic(!micMuted); } catch (_e) {}
+});
+tellParent('ready');
 window.addEventListener('pagehide', () => { if (LOG.key && !LOG.sent) { LOG.endReason = ourReason || 'closed'; endEmmaTurn(); sendLog(true); } if (running) { try { conversation.disconnect(); } catch (_e) {} } });
 
 $('typeform').addEventListener('submit', (e) => {
@@ -932,16 +1073,19 @@ async function saveContact({ email, phone, name }, via) {
   return true;
 }
 function showSelf() {
-  try { const tr = conversation.user.videoTrack; if (tr) { tr.attach(selfview); selfview.style.display = 'block'; } } catch (_e) {}
+  try { const tr = conversation.user.videoTrack; if (tr) { tr.attach(selfview); setSelf(true); } } catch (_e) {}
 }
 camBtn.addEventListener('click', async () => {
   cameraWanted = !cameraWanted;
-  camBtn.textContent = cameraWanted ? S.cameraOff : S.cameraOn;
+  const camLabel = cameraWanted ? S.cameraOff : S.cameraOn;
+  camBtn.setAttribute('aria-label', camLabel); camBtn.title = camLabel;
   camBtn.setAttribute('aria-pressed', String(cameraWanted));
+  $('cam-slash').style.display = cameraWanted ? 'none' : 'block';
+  if (!cameraWanted) setSelf(false);
   if (!running || !started) return;
   try {
     if (cameraWanted) { await conversation.user.enableVideo(); showSelf(); }
-    else { await conversation.user.disableVideo(); selfview.style.display = 'none'; }
+    else { await conversation.user.disableVideo(); setSelf(false); }
   } catch (_e) {}
 });
 
