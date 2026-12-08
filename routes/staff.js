@@ -24,6 +24,7 @@ const {
 const { listingPriceQuality } = require('../utils/listingPriceQuality');
 const { positiveCanonicalPrice, priceEvidenceNote, resolveStaffPriceChoice, staffPriceExtraPatch } = require('../utils/staffPriceChoice');
 const { appendModerationNote, moderationActorLabel } = require('../utils/moderationNotes');
+const { patchAsksForShortStay, movePropertyToShortStay } = require('../services/moderationMoveToShortStay');
 const {
   applyStaffBulkPendingAgentGate,
   evaluatePendingAgentApproval,
@@ -5511,6 +5512,19 @@ router.patch('/properties/:id/review', async (req, res, next) => {
           photo_check: photos
         });
       }
+    }
+    // Short-term stay picked in the preview: move the row into the short-stay
+    // queue (st_listing) instead of saving a type the properties table cannot hold.
+    if (patchAsksForShortStay(listingPatch)) {
+      const moved = await movePropertyToShortStay(db, {
+        propertyId: req.params.id,
+        patch: listingPatch,
+        actor: moderationActorLabel(req.userAuth || req.staffAuth?.user || req.adminAuth || {})
+      });
+      mainSaveDone = true;
+      clearPublicListingCaches('staff_listing_moved_to_short_stay');
+      clearStaffFastDashboardCache();
+      return res.json({ ok: true, ...moved, data: { id: moved.property_id, status: 'hidden', moved_to_short_stay: true, short_stay: moved.short_stay } });
     }
     const saved = await updateStaffEditableListing(req, req.params.id, listingPatch, reviewPatch);
     mainSaveDone = true;

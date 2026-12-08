@@ -24,6 +24,7 @@ const { parsePagination, toPagination } = require('../utils/pagination');
 const { listingDirectLookup, listingDirectLookupClause, propertyListingSearchClause } = require('../utils/listingReferenceSearch');
 const { priceEvidenceNote, resolveStaffPriceChoice, staffPriceExtraPatch } = require('../utils/staffPriceChoice');
 const { appendModerationNote, moderationActorLabel } = require('../utils/moderationNotes');
+const { patchAsksForShortStay, movePropertyToShortStay } = require('../services/moderationMoveToShortStay');
 const { listingPriceQuality } = require('../utils/listingPriceQuality');
 const { DISTRICTS: UGANDA_DISTRICTS, LISTING_TYPES, listingTypeMatchSql } = require('../utils/constants');
 const {
@@ -6488,6 +6489,16 @@ router.patch('/properties/:id/review', async (req, res, next) => {
     }
 
     const listingPatch = adminReviewListingPatchFromBody(req.body || {});
+    // Short-term stay picked in the review editor: move the row into the
+    // short-stay queue (st_listing) rather than saving an unsupported type.
+    if (patchAsksForShortStay(listingPatch)) {
+      const moved = await movePropertyToShortStay(db, {
+        propertyId: req.params.id,
+        patch: listingPatch,
+        actor: moderationActorLabel(req.userAuth || req.adminAuth || {})
+      });
+      return res.json({ ok: true, ...moved, data: { id: moved.property_id, status: 'hidden', moved_to_short_stay: true, short_stay: moved.short_stay } });
+    }
     if (Object.keys(listingPatch).length) {
       await updatePropertyEditableFields({ propertyId: req.params.id, patch: listingPatch });
     }

@@ -22498,6 +22498,13 @@ async function saveStaffListingPreview(propertyId, options = {}) {
       ...saved,
       id: targetId
     };
+    if (response?.moved_to_short_stay === true || saved?.moved_to_short_stay === true) {
+      const stay = response?.short_stay || saved?.short_stay || {};
+      closeStaffListingPreview();
+      queueStaffDashboardRefreshAfterModeration({ refreshPublicSummary: true });
+      toast(response?.message || `Moved to short stays${stay.reference ? ` as ${stay.reference}` : ""}. It is waiting in the Short stays queue for review.`);
+      return null;
+    }
     if (!options.deferUi) {
       // Rebuilding the editor re-inits the map, and waiting here for the full
       // staff dashboard rewrote the page under the open modal. That locked the
@@ -22819,6 +22826,14 @@ async function staffApprovePreviewListing(propertyId, options = {}) {
     } catch (requestError) {
       staffRestoreDecisionQueueSnapshot(decisionSnapshot);
       throw requestError;
+    }
+    if (statusRes?.moved_to_short_stay === true || statusRes?.data?.moved_to_short_stay === true) {
+      const stay = statusRes?.short_stay || statusRes?.data?.short_stay || {};
+      staffApprovalDiagnostic("moved_to_short_stay", { propertyId: propertyIdForRequest });
+      closeStaffListingPreview();
+      queueStaffDashboardRefreshAfterModeration({ refreshPublicSummary: true });
+      toast(statusRes?.message || `Moved to short stays${stay.reference ? ` as ${stay.reference}` : ""}. It is waiting in the Short stays queue for review.`);
+      return;
     }
     staffApprovalDiagnostic("completed", { propertyId: propertyIdForRequest, status: statusRes?.data?.status || "unknown" });
     const messageOpened = openStaffOwnerStatusWhatsApp(statusRes?.data || {}, "approved");
@@ -35155,6 +35170,9 @@ function adminReviewOnListingTypeChange() {
   if (commercialPanel) commercialPanel.classList.toggle("hidden", type !== "commercial");
   const landPanel = document.getElementById("admin-review-land-fields");
   if (landPanel) landPanel.classList.toggle("hidden", type !== "land");
+  document.querySelectorAll("[data-short-stay-move-note='1']").forEach((note) => {
+    note.classList.toggle("hidden", type !== "short_term");
+  });
   adminReviewSyncPricePeriods();
   adminReviewSyncStudentAmenitiesFromText();
 }
@@ -36895,7 +36913,8 @@ function adminReviewListingEditPanel(review = {}) {
     ["rent", "To rent"],
     ["land", "Land"],
     ["commercial", "Commercial"],
-    ["student", "Student accommodation"]
+    ["student", "Student accommodation"],
+    ["short_term", "Short-term stay"]
   ].map(([value, label]) => `<option value="${value}" ${normalizeType(review.listing_type || review.type || "") === value ? "selected" : ""}>${label}</option>`).join("");
   const initialListingType = normalizeType(review.listing_type || review.type || "sale");
   const initialTransactionType = initialListingType === "commercial"
@@ -36954,6 +36973,7 @@ function adminReviewListingEditPanel(review = {}) {
         <label class="block text-xs font-bold text-gray-700">Listing type
           <select id="admin-review-listing-type-edit" onchange="adminReviewOnListingTypeChange()" class="mt-1 w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm">${typeOptions}</select>
         </label>
+        <p class="md:col-span-2 -mt-1 rounded-lg border border-sky-200 bg-sky-50 p-2 text-xs font-semibold text-sky-950 ${initialListingType === "short_term" ? "" : "hidden"}" data-short-stay-move-note="1">Short-term stay: Save preview changes or Approve moves this listing into the Short stays queue. It goes live on /short-term only after the Short stays desk approves it. Set Price period to Per night if the price is a nightly price; otherwise the stay waits as price on application.</p>
         ${adminReviewSourcePostDateFieldHtml(review)}
         <label class="block text-xs font-bold text-gray-700">WhatsApp / phone number
           <input id="admin-review-lister-phone-edit" class="mt-1 w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm" value="${adminAttr(extractedPhone || review.lister_phone || "")}" placeholder="+2567XXXXXXXX">
@@ -38220,6 +38240,11 @@ async function saveAdminListingReview() {
         warning_overrides: getAdminReviewWarningOverrides(adminActiveReview)
       }
     };
+    if (response?.moved_to_short_stay === true || response?.data?.moved_to_short_stay === true) {
+      const stay = response?.short_stay || response?.data?.short_stay || {};
+      toast(response?.message || `Moved to short stays${stay.reference ? ` as ${stay.reference}` : ""}. It is waiting in the Short stays queue for review.`);
+      return;
+    }
     toast("Listing facts and review saved.");
     await openAdminListingReview(adminActiveReview.id);
   } catch (e) {
@@ -38583,6 +38608,11 @@ async function adminSetListingStatus(localId, nextStatus, backendId = "", option
         }
       });
       statusResponse = response?.data || null;
+      if (response?.moved_to_short_stay === true || statusResponse?.moved_to_short_stay === true) {
+        const stay = response?.short_stay || statusResponse?.short_stay || {};
+        toast(response?.message || `Moved to short stays${stay.reference ? ` as ${stay.reference}` : ""}. It is waiting in the Short stays queue for review.`);
+        return true;
+      }
       if (statusResponse) {
         Object.assign(listing, statusResponse, {
           status: statusResponse.status || normalizedStatus,
@@ -68551,11 +68581,20 @@ function normalizeListingPricePeriodValue(value = "") {
   return aliases[clean] || clean;
 }
 
+// POA first: switching a rental to Short-term stay must not turn its monthly
+// price into a nightly price by default. The moderator picks Per night.
+const SHORT_STAY_PRICE_PERIOD_OPTIONS = Object.freeze([
+  { value: "poa", label: "Price on application (POA)" },
+  { value: "night", label: "Per night" }
+]);
+
 function listingPricePeriodOptions(listingType = "sale", transactionType = "") {
   const type = normalizeType(listingType) || "sale";
   const transaction = String(transactionType || "").trim().toLowerCase();
   if (type === "land") return transaction === "rent" ? LISTING_PRICE_PERIOD_OPTIONS.land_rent : LISTING_PRICE_PERIOD_OPTIONS.land_sale;
   if (type === "commercial") return transaction === "rent" ? LISTING_PRICE_PERIOD_OPTIONS.commercial_rent : LISTING_PRICE_PERIOD_OPTIONS.commercial_sale;
+  // Short-term stay (moderation preview only): the price is a nightly price.
+  if (type === "short_term") return SHORT_STAY_PRICE_PERIOD_OPTIONS;
   return LISTING_PRICE_PERIOD_OPTIONS[type] || LISTING_PRICE_PERIOD_OPTIONS.sale;
 }
 
