@@ -115,7 +115,7 @@ test('a search is one list of up to ten, each with its link, under where it came
     '    *USh 1M a month*',
     `    makaug.com/p/${codeOf(6)}`,
     '',
-    '🌐 *Found online* · not checked by us',
+    '🌐 *Found online* · found across the web by our search, not posted or checked by us',
     '*6.* 2-bed apartment, Kyanja',
     '    *USh 700K a month*',
     `    makaug.com/p/${codeOf(1)}`,
@@ -195,7 +195,7 @@ test('one is one: "1 home to rent", and a search that found one is still its car
   ].join('\n'));
   assert.strictEqual(route.whatsappReplyKind(only), 'pick');
   const online = cards.buildWhatsappPropertyPickCard(home(2, 'online'));
-  assert.match(online, /\n🌐 Found online · not checked by us\n🔗 /);
+  assert.match(online, /\n🌐 Found online by our search · not posted or checked by us\n🔗 /);
   assert.match(online, /Reply \*CONTACT\* to see who posted it\.$/);
   const owner = cards.buildWhatsappPropertyPickCard(home(3, 'owner'));
   assert.doesNotMatch(owner, /makaug agent|Found online/);
@@ -215,7 +215,7 @@ test('the close ones have a heading of their own, say how far, and are not count
   assert.strictEqual(reply, [
     '🔎 *1 home to rent in Kyanja*',
     '',
-    '🌐 *Found online* · not checked by us',
+    '🌐 *Found online* · found across the web by our search, not posted or checked by us',
     '*1.* 1-bed apartment, Kyanja',
     '    *USh 800K a month*',
     `    makaug.com/p/${codeOf(1)}`,
@@ -594,7 +594,7 @@ test('a list is remembered by all ten, and a number after it is still that prope
     const session = { ...patches[0] };
     const tenth = await route.handleResultsReply({ phone: '256700000943', step: 'main_menu', text: '10', sessionData: session });
     assert.match(tenth.message, /^🏡 \*2-bed apartment for rent in Kyanja\*\n💰 USh 1\.15M a month\n/);
-    assert.match(tenth.message, /🌐 Found online · not checked by us/);
+    assert.match(tenth.message, /🌐 Found online by our search · not posted or checked by us/);
     assert.match(tenth.message, /Reply \*CONTACT\* to see who posted it\.$/);
     const first = await route.handleResultsReply({ phone: '256700000943', step: 'main_menu', text: '1', sessionData: session });
     assert.match(first.message, /👔 makaug agent: Kato Daniel/);

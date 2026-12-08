@@ -215,7 +215,7 @@ async function activity({ period = 'day', day = kampalaDay(), personKey = '' } =
   }
   const logins = await safeRows(
     `SELECT COALESCE(NULLIF(u.profile_data->>'person_key', ''), cs.person_key) AS person_key, u.last_login_at
-       FROM users u LEFT JOIN commission_staff cs ON cs.user_id = u.id
+       FROM users u LEFT JOIN commission_staff cs ON cs.user_id = u.id::text
       WHERE u.last_login_at >= $1 AND u.last_login_at < $2 AND (u.profile_data ? 'person_key' OR cs.person_key IS NOT NULL)`, [start, end]);
   const sbKeys = who ? new Set() : await require('./callingSandbox').sandboxKeys();
   for (const l of logins) { if (l.person_key && !sbKeys.has(l.person_key) && (!who || l.person_key === who)) { const c = cell(l.person_key, kampalaDay(l.last_login_at)); c.login_at = l.last_login_at; } }

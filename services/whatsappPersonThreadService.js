@@ -106,7 +106,7 @@ function kampalaWhen(date) {
  * The number is shown by its last three digits; the reply goes from the
  * inbox, where the conversation is.
  */
-function teamNote({ name = '', company = '', phone = '', lines = [], typed = null, siteUrl = 'https://makaug.com' } = {}) {
+function teamNote({ name = '', company = '', phone = '', lines = [], typed = null, answered = false, siteUrl = 'https://makaug.com' } = {}) {
   const digits = String(phone || '').replace(/\D/g, '');
   const who = oneLine(name, 80) || 'An agent';
   const firm = oneLine(company, 80);
@@ -124,7 +124,9 @@ function teamNote({ name = '', company = '', phone = '', lines = [], typed = nul
     typedAt && !Number.isNaN(typedAt.getTime())
       ? `Our team last wrote to them ${kampalaWhen(typedAt)}, Kampala time${typedText ? `: "${typedText}"` : '.'}`
       : '',
-    typed
+    typed && answered
+      ? 'This answers a question our team asked them. The assistant has replied to it as well; anything more is yours.'
+      : typed
       ? 'The assistant has not answered: a person on our team is talking to them, so this reply is yours.'
       : 'The assistant thanked them and said it had passed this to the team. It is not a property, and not something it has an answer to.',
     typed ? `Answer from the WhatsApp inbox: ${inbox}` : `If it needs an answer, reply from the WhatsApp inbox: ${inbox}`

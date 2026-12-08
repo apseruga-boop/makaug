@@ -51380,17 +51380,19 @@ const PAGE_CONTENT = {
     <div class="hidden rounded-3xl bg-white border border-green-100 p-5" data-howto-video-grid="how-it-works"></div>`,
   terms: `
     <h2 class="text-2xl font-bold text-gray-800 mb-1">Terms & Conditions</h2>
-    <p class="text-xs text-gray-500 mb-4">Last updated: 25 July 2026</p>
+    <p class="text-xs text-gray-500 mb-4">Last updated: 8 December 2026</p>
     <p class="mb-3">
       These Terms govern your use of makaug.com. By using the platform, you agree to comply with these Terms,
       all applicable Ugandan laws, and any listing or safety standards published on the site.
     </p>
     <h3 class="font-bold text-gray-800 mb-1">1. Platform Scope</h3>
     <p class="mb-3 text-sm">
-      makaug.com operates as a property search and discovery platform. Some property results may be sourced from publicly
-      available third-party websites, social media pages, property portals, or other online sources. These third-party
-      results are provided for discovery and reference only. We are not a party to contracts between users, not a law firm,
-      and not an escrow or payment holding service.
+      makaug.com is a property marketplace and a property search engine. Owners, landlords, hosts and agents list properties
+      with us directly. Like other search engines, makaug.com also uses automated software to find property adverts that have
+      been published publicly across the web, on social media, property portals and other online sources, and shows them in
+      one place so they are easier to find. These results are labelled "Found online" and are provided for discovery and
+      reference only (see section 4). We are not a party to contracts between users, not a law firm, and not an escrow or
+      payment holding service.
     </p>
     <h3 class="font-bold text-gray-800 mb-1">2. Eligibility and Account Responsibilities</h3>
     <ul class="list-disc pl-5 space-y-1 text-sm mb-3">
@@ -51405,13 +51407,18 @@ const PAGE_CONTENT = {
       <li>Duplicate, fraudulent, or deceptive listings may be removed without notice.</li>
       <li>Broker listings may require licence verification before publication.</li>
     </ul>
-    <h3 class="font-bold text-gray-800 mb-1">4. Third-party Property Results</h3>
+    <h3 class="font-bold text-gray-800 mb-1">4. Found-online Results (Search Results from Across the Web)</h3>
     <p class="mb-2 text-sm">
-      Third-party property results are search previews. makaug.com may index limited factual property information such as
-      area, guide price, property type, land size, bedrooms, bathrooms, source platform, source name, and original source link.
-      makaug.com rewrites summaries in its own neutral language and links users back to the original source or original contact route.
+      A found-online result is a search result, not a makaug.com listing. makaug.com did not post it, is not the owner,
+      landlord, seller, host, agent or broker, and does not act for anyone in it. makaug.com may index limited factual property
+      information such as area, guide price, property type, land size, bedrooms, bathrooms, source platform, source name, and
+      original source link, rewrites summaries in its own neutral language, and links users back to the original source or
+      original contact route. makaug.com does not and cannot confirm the property, its owner, its title, its availability,
+      its price, its photos, or the person who advertised it.
     </p>
     <ul class="list-disc pl-5 space-y-1 text-sm mb-3">
+      <li>Any contact, viewing, booking, payment, or agreement is only between you and the person who advertised the property. To the fullest extent permitted by law, makaug.com is not responsible for any found-online advert, the property in it, the person who posted it, or any loss, damage, fraud, or dispute arising from it.</li>
+      <li>Never pay a deposit, viewing fee, booking fee, or any other money before you have seen the property in person and checked its documents and the identity of the person you are dealing with.</li>
       <li>makaug.com does not claim ownership of third-party images, videos, captions, descriptions, trademarks, contact details, or other source materials.</li>
       <li>All third-party content remains the property of its original rights holder.</li>
       <li>Unless a listing is marked as claimed or verified, makaug.com does not guarantee availability, price accuracy, seller authority, image rights, land title, ownership, or contact details.</li>
@@ -51446,8 +51453,9 @@ const PAGE_CONTENT = {
     </ul>
     <h3 class="font-bold text-gray-800 mb-1">7. Fees and Commercial Terms</h3>
     <p class="mb-3 text-sm">
-      Listing may be offered free under current platform policy. Advertising, featured placements, and enterprise tools
-      may be separately priced under written commercial terms.
+      Listing a property on makaug.com is a paid service. Current prices are shown on makaug.com before you list, and nothing
+      is charged automatically. makaug.com takes no commission on sales or rentals. Advertising, featured placements, and
+      enterprise tools may be separately priced under written commercial terms.
     </p>
     <h3 class="font-bold text-gray-800 mb-1">8. Legal and Regulatory Context (Uganda)</h3>
     <p class="mb-3 text-sm">
@@ -51456,8 +51464,14 @@ const PAGE_CONTENT = {
     </p>
     <h3 class="font-bold text-gray-800 mb-1">9. Limitation of Liability</h3>
     <p class="mb-3 text-sm">
-      makaug.com does not guarantee transaction completion, title validity, seller performance, tenancy performance, or freedom from third-party disputes.
-      Users must conduct independent due diligence and professional legal review before completion.
+      To the fullest extent permitted by the laws of Uganda, makaug.com and its owners, staff, and partners are not liable for
+      any loss or damage, including money paid as a deposit, fee, rent, or purchase price, that arises from relying on any
+      listing, found-online result, message, or information on makaug.com or its WhatsApp service, or from dealing with any
+      lister, agent, advertiser, host, or other user.
+    </p>
+    <p class="mb-3 text-sm">
+      makaug.com does not guarantee transaction completion, title validity, seller or landlord authority, tenancy performance, or freedom from third-party disputes.
+      Users must conduct independent due diligence and professional legal review before paying or signing anything.
     </p>
     <h3 class="font-bold text-gray-800 mb-1">10. Governing Law and Dispute Forum</h3>
     <p class="text-sm">
@@ -55519,6 +55533,7 @@ function listingOnlineSourceDisclosureHtml(p = {}) {
             <span>${translateListingLabel("Source & verification")}</span>
           </div>
           <p class="mt-2 text-slate-600">${translateListingLabel("This listing was found from a public third-party source. makaug is showing it as a discovery result and has not independently verified ownership, availability, price, land title, seller authority, image rights, or contact details.")}</p>
+          <p class="mt-2 text-slate-600" data-found-online-search-engine="1">${translateListingLabel("makaug's search finds property adverts published across the web and social media, the way a search engine does, and shows them in one place. makaug did not post this advert, is not the owner, landlord, seller or agent, and is not responsible for the advert or any deal made from it. See the property and its papers before you pay anything.")} <a href="/terms" class="font-bold underline">${translateListingLabel("Terms & Conditions")}</a></p>
         </div>
         <span class="rounded-full border border-amber-100 bg-amber-50 px-3 py-1 text-xs font-black text-amber-800">${translateListingLabel("Third-party - unverified")}</span>
       </div>

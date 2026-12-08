@@ -164,7 +164,10 @@ async function activeCallers() {
   const r = await db.query(
     `SELECT cs.person_key AS pk, t.calls_per_day AS target
        FROM commission_staff cs
-       JOIN users u ON u.id = cs.user_id
+       -- commission_staff.user_id is TEXT and users.id a UUID: compared as text,
+       -- or Postgres stops the whole top-up ("operator does not exist: uuid = text",
+       -- every 10 minutes since 7 Dec 2026, so no caller's list was topped up).
+       JOIN users u ON u.id::text = cs.user_id
        JOIN LATERAL (SELECT calls_per_day FROM call_targets ct WHERE ct.person_key = cs.person_key
                       AND ct.effective_from <= (NOW() AT TIME ZONE 'Africa/Kampala')::date
                       ORDER BY ct.effective_from DESC LIMIT 1) t ON TRUE

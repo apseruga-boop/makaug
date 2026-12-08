@@ -141,8 +141,12 @@ test('the toast sits above the agent panel, and the daily rotation leaves a staf
   const toast = page.slice(page.indexOf('    .toast {'), page.indexOf('.toast.show'));
   assert.match(toast, /z-index:\s*11000/);
   const rotation = read('services', 'featuredRotationService.js');
-  assert.equal((rotation.match(/featuredPinProtectedSql\(\)/g) || []).length, 2);
-  assert.match(rotation, /AND NOT \$\{featuredPinProtectedSql\(\)\}/);
+  // UPDATE properties has no alias "p": the helper is called with none (8 Dec
+  // 2026: with its default "p" every rotation failed with "missing FROM-clause
+  // entry for table p" from 7 Dec, and Featured stopped changing).
+  assert.equal((rotation.match(/featuredPinProtectedSql\(''\)/g) || []).length, 2);
+  assert.match(rotation, /AND NOT \$\{featuredPinProtectedSql\(''\)\}/);
+  assert.doesNotMatch(rotation, /featuredPinProtectedSql\(\)/);
 });
 
 test('Move to labels are translated in every site language', () => {

@@ -1771,6 +1771,8 @@ async function deskCsv(db, { view = 'all' } = {}) {
 }
 
 module.exports = {
+  WANT_SQL,
+  AREA_SQL,
   maskNumbersForTeam,
   withListingLinks,
   judgeDemandLead,

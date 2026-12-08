@@ -233,7 +233,7 @@ async function enrich(board = {}, { now = Date.now(), query } = {}) {
   const propertyIds = [...new Set(links.map((l) => l.property_id).filter(Boolean))];
   const listings = propertyIds.length
     ? (await runQuery(
-      `SELECT p.id, p.title, p.listed_via, p.source, p.source_platform, p.status,
+      `SELECT p.id, p.title, p.listed_via, p.source, p.extra_fields->>'source_platform' AS source_platform, p.status,
               p.created_at, p.approved_at, p.reviewed_at, p.approved_by, p.reviewed_by,
               p.lister_billing_log,
               ua.first_name AS approved_first, ua.last_name AS approved_last,
@@ -500,7 +500,7 @@ async function enrich(board = {}, { now = Date.now(), query } = {}) {
   });
 
   const overnight = (await runQuery(
-    `SELECT p.id, p.title, p.listed_via, p.source, p.source_platform, p.status,
+    `SELECT p.id, p.title, p.listed_via, p.source, p.extra_fields->>'source_platform' AS source_platform, p.status,
             p.created_at, p.approved_at, p.reviewed_at, p.lister_name,
             ua.first_name AS approved_first, ua.last_name AS approved_last
        FROM properties p

@@ -314,7 +314,8 @@
     var source = String(listing.source_url || listing.source_post_url || listing.youtube_url || listing.tiktok_url || '');
     var ask = '<a class="st-opt-wa st-opt-ask" id="st-stay-ask" target="_blank" rel="noopener noreferrer" data-whatsapp-static="true">'
       + '<i class="fab fa-whatsapp"></i> Ask makaug.com about ' + helpers.esc(listing.reference || 'this stay') + '</a>';
-    var note = '<p class="st-opt-found-note">This stay was found online. Contact the original poster to check availability and dates.</p>';
+    // makaug's search found it; makaug did not post it (8 Dec 2026, the terms' section 4).
+    var note = '<p class="st-opt-found-note">This stay was found online by makaug\'s search, the way a search engine finds pages. makaug did not post it and does not run it: check availability, dates and the place with the person who posted it before you pay anything.</p>';
     if (/^https:\/\//i.test(source) && !/^https:\/\/media\.makaug\.com\//i.test(source)) {
       return '<p class="st-opt-found">Found online</p>' + note
         + '<a class="st-opt-source" href="' + helpers.esc(source) + '" target="_blank" rel="noopener noreferrer">See original post</a>'

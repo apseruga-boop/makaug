@@ -449,7 +449,7 @@ function listingSourceTier(row = {}) {
 const SOURCE_SECTIONS = Object.freeze([
   { tier: 0, title: '👔 *From makaug agents*' },
   { tier: 1, title: '🏠 *Listed with makaug*' },
-  { tier: 2, title: '🌐 *Found online* · not checked by us' }
+  { tier: 2, title: '🌐 *Found online* · found across the web by our search, not posted or checked by us' }
 ]);
 const CLOSE_MATCHES_TITLE = '➕ *Close to what you asked for*';
 
@@ -610,7 +610,7 @@ function buildWhatsappPropertyPickCard(row = {}, { homeUrl = DEFAULT_HOME_URL } 
   // Whose it is, as the list says it (1 Dec 2026).
   const agent = listingAgentName(row);
   if (agent) lines.push(`👔 makaug agent: ${agent}`);
-  else if (listingSourceTier(row) === 2) lines.push('🌐 Found online · not checked by us');
+  else if (listingSourceTier(row) === 2) lines.push('🌐 Found online by our search · not posted or checked by us');
   lines.push(`🔗 ${shortPropertyUrl(row, homeUrl)} · photos and map`);
   lines.push('');
   lines.push(`Reply *CONTACT* ${contactPromise(row)}.`);
