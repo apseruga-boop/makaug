@@ -290,7 +290,7 @@ button svg{width:22px;height:22px;flex:0 0 auto}
 #results-status{font-size:14px;color:var(--muted);margin:0 0 8px}
 #results-status:empty{display:none}
 .grid{display:flex;flex-direction:column;gap:8px}
-.lc{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;display:flex;flex-direction:row;text-decoration:none;color:inherit;position:relative;cursor:pointer;font:inherit;text-align:start;padding:0;min-height:88px}
+.lc{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;display:flex;flex-direction:row;text-decoration:none;color:inherit;position:relative;cursor:pointer;font:inherit;text-align:start;padding:0;min-height:80px}
 .lc img,.lc .noimg{width:104px;flex:0 0 104px;object-fit:cover;background:#e4ece8;display:block;align-self:stretch}
 .lc .noimg{background:linear-gradient(160deg,#e4ece8,#cfdcd5)}
 .lc .num{position:absolute;top:6px;inset-inline-start:6px;background:var(--green);color:#fff;font-weight:800;font-size:14px;border-radius:999px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.3)}
@@ -298,7 +298,7 @@ button svg{width:22px;height:22px;flex:0 0 auto}
 .lc .kind{font-size:11px;font-weight:800;color:var(--green);text-transform:uppercase;letter-spacing:.3px}
 .lc .price{font-weight:800;font-size:15px}
 .lc .meta{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lc .meta:nth-of-type(3){display:none}
+.lc .meta:last-child{display:none}
 .lc .go{display:none;margin-top:auto;padding-top:6px;font-size:13px;font-weight:800;color:var(--green)}
 .lc .badge{position:absolute;bottom:6px;inset-inline-end:6px;font-size:10px;font-weight:800;border-radius:999px;padding:2px 7px;background:#fff;color:var(--green);border:1px solid var(--line)}
 .lc .badge.fo{background:#fff4d6;color:#7a4b00;border-color:#f5c451}
@@ -423,6 +423,7 @@ body.sheet-open #phone-pill{display:none}
   .lc .body{padding:9px 11px 11px}
   .lc .price{font-size:16px}
   .lc .meta{font-size:13px}
+  .lc .meta:last-child{display:block}
   .lc .badge{bottom:auto;top:8px}
   #detail .photos img{height:210px}
 }
