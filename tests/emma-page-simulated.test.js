@@ -264,7 +264,7 @@ async function oneFrameCheck(s, { width, height, mobile, lang = 'en', minCards }
 
 test('one frame on a phone: Emma small in the corner, the visitor camera beside her, 3+ cards, the opened listing and the controls all on one screen with no page scroll', { skip: !HAVE_CHROME && 'Chrome not installed' }, async () => {
   const s = await start();
-  try { await oneFrameCheck(s, { width: 390, height: 844, mobile: true, minCards: 3 }); } finally { await s.close(); }
+  try { await oneFrameCheck(s, { width: 390, height: 844, mobile: true, minCards: 5 }); } finally { await s.close(); }
 });
 
 test('one frame on a small phone and in Arabic (right to left)', { skip: !HAVE_CHROME && 'Chrome not installed' }, async () => {
