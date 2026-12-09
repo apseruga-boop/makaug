@@ -64,9 +64,12 @@ test('descriptions first and then all the photos stays ambiguous: nothing is pla
   const before = JSON.stringify(data);
   assert.deepStrictEqual(await t.settleHeldMediaBySenderTime({ phone: '', data }), []);
   assert.strictEqual(JSON.stringify(data), before, 'held as before, and the batch is refused as before');
-  // A run that belongs to nobody (forty minutes from any description) is not guessed either.
+  // A run that belongs to nobody (forty minutes from any description) is not
+  // guessed either. The two straight after the description are its own
+  // (9 Dec 2026: placed even though the other stays held).
   const data2 = { pending_property_caption: SSEGUKU, pending_caption_sender_ms: 1000, last_text_caption_sender_ms: 1000, employee_unassigned_media: [photo(1, 2000), photo(2, 3000), photo(9, 1000 + 40 * 60 * 1000)] };
-  assert.deepStrictEqual(await t.settleHeldMediaBySenderTime({ phone: '', data: data2 }), []);
+  assert.deepStrictEqual((await t.settleHeldMediaBySenderTime({ phone: '', data: data2 })).map((entry) => entry.count), [2]);
+  assert.deepStrictEqual(t.employeeUnassignedMedia(data2).map((m) => m.sha256), ['sha9'], 'the far-off one is still held');
   // Held photos with no send time cannot be paired.
   const data3 = { pending_property_caption: SSEGUKU, pending_caption_sender_ms: 1000, last_text_caption_sender_ms: 1000, employee_unassigned_media: [{ ...photo(1, 2000), sender_ms: 0 }] };
   assert.deepStrictEqual(await t.settleHeldMediaBySenderTime({ phone: '', data: data3 }), []);

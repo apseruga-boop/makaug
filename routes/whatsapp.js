@@ -6404,24 +6404,63 @@ async function ensurePendingEmployeeAgent(details = {}, identityDocument = {}, o
   );
   if (existing.rows[0]) {
     let existingAgent = existing.rows[0];
+    // 9 Dec 2026: a new agent Ronald had called on 24 Nov was saved as
+    // "Unnamed". He said Hello, and his Hi was held for his name, as it should
+    // be. Ronald then gave the name in Agent 007, which renamed the profile and
+    // nothing else: no approval, no welcome, the call list still "Unnamed".
+    // A name given here for a profile saved under a stand-in does what
+    // Name to fix does (callingFollowThrough.fixProfileName): the name
+    // everywhere, and approval with their welcome when their Hi was waiting.
+    let renamedFrom = '';
+    let approvedNow = false;
+    const givenName = normalizeInput(details.fullName);
+    const callingNames = require('../services/callingNames');
+    if (existingAgent.status === 'pending' && givenName
+      && callingNames.nameProblem(existingAgent.full_name) && !callingNames.nameProblem(givenName)) {
+      try {
+        const fixed = await require('../services/callingFollowThrough').fixProfileName({ agentId: existingAgent.id, name: givenName, by: 'agent007' });
+        renamedFrom = normalizeInput(existingAgent.full_name) || 'no name';
+        approvedNow = Boolean(fixed && fixed.approved);
+        const fresh = (await db.query(
+          `SELECT id, full_name, company_name, phone, whatsapp, email, status,
+                  identity_document_url, profile_photo_url, makaug_agent_number
+             FROM agents WHERE id = $1`,
+          [existingAgent.id]
+        )).rows[0];
+        if (fresh) existingAgent = fresh;
+        if (approvedNow) {
+          const agentId = existingAgent.id;
+          setImmediate(() => {
+            require('./admin').runAgentApprovalFollowUps({ agentId, wasApproved: true, actor: 'agent007_name' })
+              .catch((error) => logger.warn('Welcome after an Agent 007 name not sent:', error.message || String(error)));
+          });
+        }
+      } catch (error) {
+        logger.warn('Agent 007 could not fix a stand-in name:', error.message || String(error));
+      }
+    }
+    const renamed = Boolean(renamedFrom);
+    const outcome = (agent, extra = {}) => ({ agent, created: false, ...extra, ...(renamed ? { renamedFrom, approvedNow } : {}) });
     // The employee can correct the name, company or logo at the confirmation
     // step. A pending record that is still waiting for staff has to follow
     // those corrections, or the profile staff approve is the uncorrected one.
-    if (existingAgent.status === 'pending' && (profilePhotoUrl || normalizeInput(details.fullName))) {
+    // One just named here follows them too, approved a moment ago or not.
+    if ((existingAgent.status === 'pending' || renamed) && (profilePhotoUrl || givenName)) {
       const corrected = await db.query(
         `UPDATE agents
             SET full_name = COALESCE(NULLIF($2::text, ''), full_name),
                 company_name = COALESCE(NULLIF($3::text, ''), company_name),
                 profile_photo_url = COALESCE(NULLIF($4::text, ''), profile_photo_url),
                 updated_at = NOW()
-          WHERE id = $1 AND status = 'pending'
+          WHERE id = $1 AND (status = 'pending' OR $5::boolean)
           RETURNING id, full_name, company_name, phone, whatsapp, email, status,
-                    identity_document_url, profile_photo_url`,
+                    identity_document_url, profile_photo_url, makaug_agent_number`,
         [
           existingAgent.id,
-          normalizeInput(details.fullName) || null,
+          givenName || null,
           normalizeInput(details.company) || null,
-          profilePhotoUrl || null
+          profilePhotoUrl || null,
+          renamed
         ]
       );
       if (corrected.rows[0]) existingAgent = corrected.rows[0];
@@ -6436,7 +6475,7 @@ async function ensurePendingEmployeeAgent(details = {}, identityDocument = {}, o
       );
       if (photographed.rows[0]) existingAgent = photographed.rows[0];
     }
-    if (existingAgent.status === 'pending' && !existingAgent.identity_document_url && identityDocument.url) {
+    if ((existingAgent.status === 'pending' || renamed) && !existingAgent.identity_document_url && identityDocument.url) {
       const updated = await db.query(
         `UPDATE agents
             SET identity_document_name = $2,
@@ -6450,19 +6489,20 @@ async function ensurePendingEmployeeAgent(details = {}, identityDocument = {}, o
                 -- with one, and this is the branch that attaches it.
                 verification_reason = CONCAT_WS(' ', NULLIF(verification_reason, ''), $5::text),
                 updated_at = NOW()
-          WHERE id = $1 AND status = 'pending' AND identity_document_url IS NULL
+          WHERE id = $1 AND (status = 'pending' OR $6::boolean) AND identity_document_url IS NULL
           RETURNING id, full_name, company_name, phone, whatsapp, email, status`,
         [
           existingAgent.id,
           identityDocument.name || 'whatsapp-agent-id',
           identityDocument.url,
           identityDocument.mimeType,
-          '[WHATSAPP_EMPLOYEE_AGENT_007] Employee-supplied identity media added to the existing pending agent. Manual staff verification is required; consent is not inferred.'
+          '[WHATSAPP_EMPLOYEE_AGENT_007] Employee-supplied identity media added to the existing pending agent. Manual staff verification is required; consent is not inferred.',
+          renamed
         ]
       );
-      if (updated.rows[0]) return { agent: updated.rows[0], created: false, identityAttached: true };
+      if (updated.rows[0]) return outcome(updated.rows[0], { identityAttached: true });
     }
-    return { agent: existingAgent, created: false };
+    return outcome(existingAgent);
   }
 
   const licenceNumber = `EMPLOYEE-INTAKE-${crypto.randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`;
@@ -10594,10 +10634,17 @@ function shortAnswer(text = '') {
   return isCourtesyOnly(said) || /^(?:yes|yeah|yep|yah|ya|yea|no|nope|not|same|correct|exactly|right|true|sure|they are|it is|it's)\b/i.test(said);
 }
 
+// 9 Dec 2026: an agent's "Thank you", then "Sir" a few seconds later. "Sir" was
+// kept as the description of his video ("Got your 1 video for "Sir"") and he
+// was asked its price and district. A word of address, alone or after a thanks
+// or an ok, is courtesy.
+const ADDRESS_ONLY = /^(?:(?:ok(?:ay)?|thanks?|thank\s*(?:you|u)|thanx|thnx|tnx|thx|webale(?:\s+nnyo)?|asante(?:\s+sana)?|yes|yeah|alright|noted|sure|good|great)[\s,.!]+)?(?:(?:my|dear)\s+)?(?:sir|sirr|ser|madam|madame|maam|ma'am|mum|boss|bro|brother|sister|sis|dear|mzee|ssebo|nnyabo|maama|team|man|chief|friend)[\s.!👍🙏😊]*$/i;
+
 function isCourtesyOnly(text = '') {
   const said = normalizeInput(text);
   if (!said) return false;
   return AGENT_COURTESY.test(said)
+    || ADDRESS_ONLY.test(said)
     || SORRY_ONLY.test(said)
     || /^(?:god bless(?: you)?|stay blessed|be blessed|blessings|amen)[\s.!🙏😊]*$/i.test(said)
     || ['thanks', 'praise', 'ack'].includes(replyPlaybook.replyKind(said));
@@ -13171,7 +13218,9 @@ async function staffModeSwitchReply({ phone = '', session = {}, cleanBody = '' }
 
 function recentlyClosedEmployeeBatchReply({ phone = '', session = {}, cleanBody = '', mediaUrl = '', runtime = {} } = {}) {
   const data = session.session_data && typeof session.session_data === 'object' ? session.session_data : {};
-  const completedAtRaw = data.employee_intake_last_completed_at;
+  // A batch cancelled a moment ago is as shut as one completed (9 Dec 2026).
+  const cancelled = Date.parse(data.employee_intake_last_cancelled_at || '') > (Date.parse(data.employee_intake_last_completed_at || '') || 0);
+  const completedAtRaw = cancelled ? data.employee_intake_last_cancelled_at : data.employee_intake_last_completed_at;
   if (!completedAtRaw) return null;
   const completedAt = new Date(completedAtRaw);
   const completedMs = completedAt.getTime();
@@ -13191,8 +13240,34 @@ function recentlyClosedEmployeeBatchReply({ phone = '', session = {}, cleanBody 
     || ''
   );
   const forWhom = subject ? ` for ${subject}` : '';
+  if (cancelled) {
+    return `⚠️ That batch${forWhom} was cancelled, so this has *not* been saved and nothing is live.\n\n`
+      + 'Reply *Agent 007* to start a new batch and send it again.';
+  }
   return `⚠️ That batch${forWhom} is already closed, so this has *not* been saved and nothing is live.\n\n`
     + 'Reply *Agent 007* to start a new batch and send these again. Anything from the closed batch is still in staff review.';
+}
+
+/**
+ * 9 Dec 2026: a video Ronald sent with no batch open was answered with the
+ * customer menu ("I can help with that… 1 List a property 2 Search"). Staff
+ * sending a property with no Agent 007 batch open are told, once in ten
+ * minutes, that it has not been saved and how to load it; the rest of that
+ * burst is taken quietly ('').
+ */
+const STAFF_LOOSE_MEDIA_QUIET_MS = 10 * 60 * 1000;
+const staffLooseMediaToldAt = new Map();
+
+function staffLooseMediaReply({ phone = '', session = {}, cleanBody = '', mediaUrl = '', runtime = {}, now = Date.now() } = {}) {
+  if (isStaffCustomerMode(session) || !isStaffIntakeNumber({ phone, session })) return null;
+  if (!looksLikeForwardedProperty({ cleanBody, mediaUrl, runtime })) return null;
+  const key = normalizeBridgeInboundKey(phone || session.phone || '') || String(phone || '');
+  const toldAt = Number(staffLooseMediaToldAt.get(key) || 0);
+  if (toldAt && now - toldAt < STAFF_LOOSE_MEDIA_QUIET_MS) return '';
+  if (staffLooseMediaToldAt.size > 2000) staffLooseMediaToldAt.clear();
+  staffLooseMediaToldAt.set(key, now);
+  return '📎 This has *not* been saved: no *Agent 007* batch is open, so nothing is in staff review.\n\n'
+    + 'To load it under an agent, reply *Agent 007*, choose the agent, then send it again: its description, then its photos.';
 }
 
 
@@ -14323,9 +14398,17 @@ async function handleEmployeeWhatsappIntake({
     const requestedPhoto = await maybeAcceptRequestedProfilePhoto({ phone, cleanBody, mediaUrl, runtime, inboundMessageId });
     if (requestedPhoto) return requestedPhoto;
     if (looksLikeForwardedProperty({ cleanBody, mediaUrl, runtime })) {
-      const selfAgent = await findApprovedAgentByPhone(phone);
+      // 9 Dec 2026: a new agent Ronald had called said Hello, then sent his
+      // shops in Kiwawu with their photos and video. He was asked whether he
+      // was selling or looking to buy, and his voice note about them got the
+      // customer menu. Somebody we already know as an agent, still waiting for
+      // approval, posts as an agent: saved for staff review under their
+      // profile, the way an approved agent's property is.
+      const selfAgent = await findApprovedAgentByPhone(phone) || await findPendingAgentByPhone(phone);
       if (selfAgent) {
-        const freshData = agentSelfIntakeSessionData(selfAgent);
+        const freshData = selfAgent.status === 'approved'
+          ? agentSelfIntakeSessionData(selfAgent)
+          : { ...agentSelfIntakeSessionData(selfAgent), identity_followup_required: true, agent_profile_pending: true };
         await replaceEmployeeSession(phone, 'employee_property_media', freshData);
         // `data` is assembled from session.session_data further down, so
         // replacing the session here is what carries the new subject through.
@@ -14459,6 +14542,22 @@ async function handleEmployeeWhatsappIntake({
         const pendingAgent = await findPendingAgentByPhone(phone);
         if (pendingAgent) return { handled: true, nextStep: currentStep, message: pendingAgentHelloReply(pendingAgent) };
       }
+      // 9 Dec 2026: the same new agent's voice note about his shops was read
+      // back to him and answered with the customer menu, and nobody on the
+      // team heard it. A voice note from an agent still waiting for approval
+      // goes to a person, as an approved agent's does.
+      if (agentVoiceNote) {
+        const pendingAgent = await findPendingAgentByPhone(phone);
+        if (pendingAgent) {
+          noteAgentTalkForTeam({
+            phone,
+            agent: pendingAgent,
+            said: askedText && !agentVoiceOnly ? askedText : AGENT_VOICE_NOTE_LINE,
+            voice: true
+          });
+          return { handled: true, nextStep: currentStep, message: agentVoiceNoteReply() };
+        }
+      }
       // Not an agent, but one of ours. The customer menu is for customers.
       const staffReply = staffIntakeGreetingReply({ phone, session, cleanBody });
       if (staffReply) return { handled: true, nextStep: currentStep, message: staffReply };
@@ -14476,6 +14575,11 @@ async function handleEmployeeWhatsappIntake({
       // of the burst is taken quietly rather than answered twenty-five times.
       if (closedBatchReply !== null) {
         return { handled: true, nextStep: currentStep, message: closedBatchReply };
+      }
+      // One of ours with no batch open: told it was not saved, never sold the marketplace.
+      const looseStaffReply = staffLooseMediaReply({ phone, session, cleanBody, mediaUrl, runtime });
+      if (looseStaffReply !== null) {
+        return { handled: true, nextStep: currentStep, message: looseStaffReply };
       }
       // Not staff, not an agent — but forwarding adverts all the same.
       const forwardedByStranger = await handleUnknownForwardedAdvert({ phone, session, cleanBody, mediaUrl, runtime, currentStep });
@@ -14557,7 +14661,16 @@ async function handleEmployeeWhatsappIntake({
   if (isEmployeeIntakeCancel(cleanBody)) {
     const confirmedInReview = Array.isArray(data.property_ids) ? data.property_ids.length : 0;
     employeeBatchSummaryLastSent.delete(String(phone || ''));
-    await replaceEmployeeSession(phone, 'main_menu', {});
+    // 9 Dec 2026: Ronald cancelled a batch, and the video he sent a minute
+    // later was answered with the customer menu. A cancelled staff batch is
+    // remembered, so what follows is told plainly that it was not saved
+    // (recentlyClosedEmployeeBatchReply).
+    const cancelledBatch = data.whatsapp_agent_self_intake !== true
+      && ['agent', 'customer'].includes(String(data.employee_role || ''));
+    const cancelledFor = normalizeInput(data.agent?.full_name || data.customer_details?.fullName || '');
+    await replaceEmployeeSession(phone, 'main_menu', cancelledBatch
+      ? { employee_intake_last_cancelled_at: new Date().toISOString(), ...(cancelledFor ? { employee_intake_last_subject_name: cancelledFor } : {}) }
+      : {});
     // An agent's own chat: they never opened "Agent 007", so they are not told to.
     if (data.whatsapp_agent_self_intake === true) {
       return {
@@ -15302,10 +15415,20 @@ async function handleEmployeeWhatsappIntake({
         if (!ensured.created && ensured.agent?.id) {
           const number = ensured.agent.makaug_agent_number ? ` (${ensured.agent.makaug_agent_number})` : '';
           await replaceEmployeeSession(phone, 'employee_property_count', data);
+          // Their profile was saved under a stand-in from a call: say what the
+          // name did, so nobody goes looking for Name to fix as well.
+          const named = ensured.renamedFrom
+            ? [
+              `✅ This number already had a profile, saved as "${ensured.renamedFrom}". It now has the name *${ensured.agent.full_name}*${number} everywhere: the profile, the call list and the calls.`,
+              ensured.approvedNow
+                ? 'They had already said Hi, so they are approved now and their welcome is on its way to them.'
+                : 'No second profile was created.'
+            ].join('\n')
+            : `${ensured.agent.full_name || 'This agent'}${number} already uses this phone number. Open that agent instead. No second profile was created.`;
           return {
             handled: true,
             nextStep: 'employee_property_count',
-            message: `${ensured.agent.full_name || 'This agent'}${number} already uses this phone number. Open that agent instead. No second profile was created.\n\n${employeePropertyCountPrompt()}`
+            message: `${named}\n\n${employeePropertyCountPrompt()}`
           };
         }
       } catch (error) {
@@ -15565,12 +15688,20 @@ async function handleEmployeeWhatsappIntake({
         }
         if (pinReply) return { handled: true, nextStep: currentStep, message: pinReply };
       }
-      if (!cleanBody && !hasMediaCandidates && /audio|ogg|opus|voice/.test(String(runtime.mediaType || ''))) {
+      // A voice note, heard or not, is never a caption. The reply says it has
+      // been passed to the team, so it is (9 Dec 2026: it said so and was not).
+      if (!hasMediaCandidates && (isVoiceMediaType(runtime.mediaType) || (!cleanBody && /audio|ogg|opus|voice/.test(String(runtime.mediaType || ''))))) {
         // A voice note back to somebody on our team is theirs to listen to.
         if (await agentTalkIsForAPerson({ phone, agent: data.agent || {}, said: AGENT_VOICE_NOTE_LINE })) {
           await markTalkLeftUnanswered(phone);
           return { handled: true, nextStep: currentStep, message: '', leftUnanswered: true };
         }
+        noteAgentTalkForTeam({
+          phone,
+          agent: data.agent || {},
+          said: normalizeInput(cleanBody) || AGENT_VOICE_NOTE_LINE,
+          voice: true
+        });
         return { handled: true, nextStep: currentStep, message: agentVoiceNoteReply() };
       }
     }
@@ -15923,6 +16054,11 @@ async function handleEmployeeWhatsappIntake({
         const stillNeeded = pendingCaption ? agentMissingPhrases(employeePropertyMissing(employeePropertyFacts(pendingCaption, data))) : [];
         // Words and photos both here, only waiting to be saved: nothing to ask.
         if (pendingCaption && !stillNeeded.length) return { handled: true, nextStep: currentStep, message: '' };
+        // "Thank you", then "Sir": one thought in two messages, answered once.
+        const toldSafeAt = Date.parse(data.media_safe_told_at || '') || 0;
+        if (toldSafeAt && Date.now() - toldSafeAt < 10 * 60 * 1000) return { handled: true, nextStep: currentStep, message: '' };
+        data.media_safe_told_at = new Date().toISOString();
+        await replaceEmployeeSession(phone, currentStep, data);
         return {
           handled: true,
           nextStep: currentStep,
@@ -20668,7 +20804,7 @@ async function settleHeldMediaBySenderTime({ phone, data = {}, currentStep = 'em
     if (entry.caption && !entry.media.length) captions.push({ caption: entry.caption, ms: Number(entry.senderMs || 0), media: [], target: index });
   });
   if (!captions.length || captions.some((entry) => !(entry.ms > 0))) return [];
-  const media = held.map((item) => ({ ...item, ms: Number(item.sender_ms), caption: '' }));
+  const media = held.map((item) => ({ ...item, ms: Number(item.sender_ms), caption: '', held: item }));
   // Inside one run of messages forwarded together, the order says nothing about
   // which photo is whose (19 Nov 2026: a house tour forwarded after the next
   // property's description). A run with two descriptions in it is asked about.
@@ -20678,9 +20814,9 @@ async function settleHeldMediaBySenderTime({ phone, data = {}, currentStep = 'em
     .map(Number)
     .filter((ms) => ms > 0);
   const timeline = [
-    ...captions.map((entry) => ({ ms: entry.ms, description: true })),
+    ...captions.map((entry) => ({ ms: entry.ms, description: true, entry })),
     ...firstSent.map((ms) => ({ ms, description: false, firstSent: true })),
-    ...media.map((item) => ({ ms: item.ms, description: false, media: true }))
+    ...media.map((item) => ({ ms: item.ms, description: false, media: true, item }))
   ].sort((a, b) => a.ms - b.ms);
   let run = 0;
   let previousMs = -Infinity;
@@ -20690,18 +20826,48 @@ async function settleHeldMediaBySenderTime({ phone, data = {}, currentStep = 'em
   for (const event of timeline) {
     if (event.ms - previousMs > EMPLOYEE_FORWARD_RUN_GAP_MS) run += 1;
     previousMs = event.ms;
+    event.run = run;
     if (event.description) descriptionsPerRun.set(run, (descriptionsPerRun.get(run) || 0) + 1);
     if (event.firstSent) firstSentRuns.add(run);
     if (event.media) mediaRuns.add(run);
   }
-  if ([...descriptionsPerRun.values()].some((count) => count > 1)) return [];
-  if ([...firstSentRuns].some((where) => mediaRuns.has(where))) return [];
-  const orphans = pairForwardedAlbums(captions, media);
-  if (orphans.length || captions.some((entry) => !entry.media.length)) return [];
+  const layoutReadable = ![...descriptionsPerRun.values()].some((count) => count > 1)
+    && ![...firstSentRuns].some((where) => mediaRuns.has(where));
+  if (layoutReadable) {
+    const whole = captions.map((entry) => ({ ...entry, media: [] }));
+    const orphans = pairForwardedAlbums(whole, media.map((item) => ({ ...item })));
+    if (!orphans.length && whole.every((entry) => entry.media.length)) {
+      return placeHeldEmployeeMedia({ phone, data, currentStep, inboundMessageId, queue, pairs: whole });
+    }
+  }
+  // 9 Dec 2026, Ronald loading seven adverts for a new agent: the seven
+  // descriptions came first and the photos after, so the photos were held,
+  // rightly. Told to send them one at a time, he sent the shops and the rentals
+  // again, each description and then its photos, and they were still held:
+  // nothing was placed while five other descriptions had no photos yet. Twice
+  // refused, he cancelled, and all seven were dropped. A description that is
+  // the only one in its run, with nothing first sent there, and with its photos
+  // straight after it, is paired now, whatever else in the batch still waits.
+  // Anything else stays held and asked about.
+  const pairs = [];
+  for (const event of timeline) {
+    if (!event.description) continue;
+    if (descriptionsPerRun.get(event.run) !== 1 || firstSentRuns.has(event.run)) continue;
+    const runMedia = timeline.filter((other) => other.media && other.run === event.run);
+    if (!runMedia.length || runMedia.some((other) => other.ms < event.ms)) continue;
+    pairs.push({ ...event.entry, media: runMedia.map((other) => other.item) });
+  }
+  if (!pairs.length) return [];
+  return placeHeldEmployeeMedia({ phone, data, currentStep, inboundMessageId, queue, pairs });
+}
 
+/** Held photos given to the descriptions they were paired with; the rest stay held. */
+async function placeHeldEmployeeMedia({ phone, data = {}, currentStep = 'employee_property_media', inboundMessageId = '', queue = [], pairs = [] } = {}) {
   const placed = [];
-  for (const entry of captions) {
-    const items = entry.media.map(({ ms: _ms, caption: _caption, sender_ms: _sent, inbound_message_id: _id, ...item }) => item);
+  const used = new Set();
+  for (const entry of pairs) {
+    entry.media.forEach((item) => used.add(item.held));
+    const items = entry.media.map(({ ms: _ms, caption: _caption, sender_ms: _sent, inbound_message_id: _id, held: _held, ...item }) => item);
     if (entry.target === 'pending') {
       rememberEmployeePendingMedia(data, items, inboundMessageId);
     } else {
@@ -20717,9 +20883,14 @@ async function settleHeldMediaBySenderTime({ phone, data = {}, currentStep = 'em
     media: entry.media
   }));
   if (!data.pending_property_queue.length) delete data.pending_property_queue;
-  delete data.employee_unassigned_media;
-  delete data.employee_unassigned_notice_sent;
-  delete data.employee_resent_caption_ms;
+  const stillHeld = employeeUnassignedMedia(data).filter((item) => !used.has(item));
+  if (stillHeld.length) {
+    data.employee_unassigned_media = stillHeld;
+  } else {
+    delete data.employee_unassigned_media;
+    delete data.employee_unassigned_notice_sent;
+    delete data.employee_resent_caption_ms;
+  }
   if (phone) await replaceEmployeeSession(phone, currentStep, data);
   return placed;
 }
@@ -33898,6 +34069,10 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 9 Dec 2026, afternoon: a new agent's adverts, Ronald's batch, "Sir".
+  staffLooseMediaReply,
+  placeHeldEmployeeMedia,
+  ADDRESS_ONLY,
   // 8 Dec 2026, evening: language, agents' voice notes, one payment message, students abroad.
   clearVoiceLanguage,
   resolveVoiceDetectedLanguage,
