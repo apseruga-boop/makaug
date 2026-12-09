@@ -1093,8 +1093,9 @@ async function buildDailyReport(db) {
 }
 
 function reportRecipients() {
-  return String(process.env.LEAD_DESK_REPORT_WHATSAPP || process.env.AI_CEO_REPORT_WHATSAPP_RECIPIENTS || '')
-    .split(',').map((v) => v.trim()).filter(Boolean);
+  // And whoever is saved in King to get the owner's notices (9 Dec 2026).
+  return require('./teamNoticeCopiesService').withNoticeCopies(String(process.env.LEAD_DESK_REPORT_WHATSAPP || process.env.AI_CEO_REPORT_WHATSAPP_RECIPIENTS || '')
+    .split(',').map((v) => v.trim()).filter(Boolean));
 }
 
 async function sendDailyReport(db, { to = '', actor = 'scheduler', log = true, text: overrideText = '' } = {}) {
@@ -1144,8 +1145,9 @@ async function autoSendOverdue(db) {
 // --- Keeping on top of it: instant alerts and overdue reminders. ------------
 
 function alertRecipients() {
-  return String(process.env.LEAD_DESK_ALERT_WHATSAPP || process.env.LEAD_DESK_REPORT_WHATSAPP || process.env.AI_CEO_REPORT_WHATSAPP_RECIPIENTS || '')
-    .split(',').map((v) => v.trim()).filter(Boolean);
+  // And whoever is saved in King to get the owner's notices (9 Dec 2026).
+  return require('./teamNoticeCopiesService').withNoticeCopies(String(process.env.LEAD_DESK_ALERT_WHATSAPP || process.env.LEAD_DESK_REPORT_WHATSAPP || process.env.AI_CEO_REPORT_WHATSAPP_RECIPIENTS || '')
+    .split(',').map((v) => v.trim()).filter(Boolean));
 }
 
 function inQuietHours(date = new Date()) {
@@ -1748,7 +1750,13 @@ function startLeadDeskScheduler(db) {
   const pollMs = Math.max(2 * 60_000, Number(process.env.LEAD_DESK_POLL_MS || 5 * 60_000));
   // observeJob names the desk in the stall and memory logs.
   // Every pollMs from its own boot delay, apart from pay_link and billing (7 Dec 2026).
-  schedulerTimer = startStaggeredInterval('lead_desk', () => observeJob('lead_desk', () => tickLeadDesk(db))
+  // Who gets the owner's notices too, read before the first notice goes, and
+  // again at every tick after.
+  require('./teamNoticeCopiesService').loadNoticeCopies(db).catch(() => null);
+  schedulerTimer = startStaggeredInterval('lead_desk', () => observeJob('lead_desk', async () => {
+    await require('./teamNoticeCopiesService').loadNoticeCopies(db).catch(() => null);
+    return tickLeadDesk(db);
+  })
     .catch((error) => logger.error('Lead desk tick failed', { error: error.message })), pollMs);
   logger.info('Lead desk scheduler armed', { pollMs, slaHours: slaHours(), alertRecipients: alertRecipients().length, reportHourKampala: Number(process.env.LEAD_DESK_REPORT_HOUR || 7) });
 }
@@ -1798,6 +1806,7 @@ module.exports = {
   sendToTeam,
   teamRecipients,
   alertRecipients,
+  reportRecipients,
   slaHours,
   internalPhoneKeys,
   loadExtraInternalPhones,

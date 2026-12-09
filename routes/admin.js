@@ -16248,6 +16248,11 @@ async function queueAgentFeeLink(prepared = {}, { agent = {}, actor = 'admin', s
   const recipients = new Set();
   if (agent.registered_by_phone) recipients.add(String(agent.registered_by_phone).replace(/\D/g, ''));
   for (const owner of aiCeo.getConfiguredOwnerPhones()) recipients.add(String(owner).replace(/\D/g, ''));
+  // And whoever is saved in King to get the owner's notices (9 Dec 2026).
+  for (const copy of require('../services/teamNoticeCopiesService').noticeCopyPhones()) {
+    const digits = String(copy).replace(/\D/g, '');
+    if (![...recipients].some((kept) => kept.slice(-9) === digits.slice(-9))) recipients.add(digits);
+  }
   const team = [...recipients].filter((recipient) => recipient.length >= 9);
   await queueWhatsappWebBridgeMessage({
     recipient: agentPhone,
