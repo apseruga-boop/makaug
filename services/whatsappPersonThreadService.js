@@ -106,7 +106,7 @@ function kampalaWhen(date) {
  * The number is shown by its last three digits; the reply goes from the
  * inbox, where the conversation is.
  */
-function teamNote({ name = '', company = '', phone = '', lines = [], typed = null, answered = false, siteUrl = 'https://makaug.com' } = {}) {
+function teamNote({ name = '', company = '', phone = '', lines = [], typed = null, answered = false, voice = false, siteUrl = 'https://makaug.com' } = {}) {
   const digits = String(phone || '').replace(/\D/g, '');
   const who = oneLine(name, 80) || 'An agent';
   const firm = oneLine(company, 80);
@@ -114,6 +114,20 @@ function teamNote({ name = '', company = '', phone = '', lines = [], typed = nul
   const typedAt = typed && typed.at ? (typed.at instanceof Date ? typed.at : new Date(typed.at)) : null;
   const typedText = typed ? oneLine(typed.text, 160) : '';
   const inbox = `${String(siteUrl || '').replace(/\/+$/, '')}/admin`;
+  // An agent's voice note (8 Dec 2026): what the assistant heard is not to be
+  // trusted (Luganda came out as Swahili), so a person listens to it.
+  if (voice && !typed) {
+    return [
+      `🎙️ *${who} sent a voice note*`,
+      `${who}${firm && firm.toLowerCase() !== who.toLowerCase() ? ` (${firm})` : ''}${digits.length >= 3 ? ` · number ending ${digits.slice(-3)}` : ''}`,
+      '',
+      said.length === 1 ? 'What the assistant heard (it may be wrong):' : `What the assistant heard in ${said.length} messages (it may be wrong):`,
+      ...said.map((line) => `"${line}"`),
+      '',
+      'The assistant does not act on an agent\'s voice note. It told them a person will listen to it and reply here. It may be a property to post.',
+      `Listen and reply from the WhatsApp inbox: ${inbox}`
+    ].join('\n');
+  }
   return [
     typed ? `💬 *${who} wrote back on WhatsApp*` : `💬 *A message from ${who} the assistant could not place*`,
     `${who}${firm && firm.toLowerCase() !== who.toLowerCase() ? ` (${firm})` : ''}${digits.length >= 3 ? ` · number ending ${digits.slice(-3)}` : ''}`,

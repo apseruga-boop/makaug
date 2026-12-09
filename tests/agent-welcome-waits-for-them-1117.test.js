@@ -199,7 +199,8 @@ test('the agent taps the link: "Hi makaug" is a greeting, answered with their we
 
   const source = read('routes/whatsapp.js');
   const branch = source.slice(source.indexOf('if (AGENT_GREETING.test(askedText) && await agentWelcomeIsWaiting(phone))'));
-  assert.ok(branch.indexOf('agentWelcomeArrivingReply(askingAgent)') < branch.indexOf('agentMenuReply({ agent: askingAgent, greet: true })'), 'before the menu');
+  assert.ok(branch.indexOf('agentWelcomeArrivingReply(askingAgent') >= 0
+    && branch.indexOf('agentWelcomeArrivingReply(askingAgent') < branch.indexOf('agentMenuReply({ agent: askingAgent, greet: true'), 'before the menu');
   const waiting = source.slice(source.indexOf('async function agentWelcomeIsWaiting'), source.indexOf('function agentWelcomeArrivingReply'));
   assert.match(waiting, /status IN \('pending', 'retry'\)/);
   assert.match(waiting, /metadata->>'message_kind' = 'agent_welcome'/);

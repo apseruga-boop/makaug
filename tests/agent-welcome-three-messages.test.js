@@ -489,7 +489,7 @@ test('"How do I pay?", a minute after the welcome, is answered with how to pay',
   const source = read('routes/whatsapp.js');
   assert.match(source, /if \(!active && AGENT_PAY_LINK_QUESTION\.test\(askedText\)\) \{\s+const payingAgent = await findApprovedAgentByPhone\(phone\);/);
   const gate = source.indexOf('if (!active && AGENT_PAY_LINK_QUESTION.test(askedText))');
-  assert.ok(gate > 0 && gate < source.indexOf('if (!active && (agentVoiceOnly || AGENT_HELP.test(askedText)'), 'before the agent menu takes the message');
+  assert.ok(gate > 0 && gate < source.indexOf('if (!active && (agentVoiceNote || AGENT_HELP.test(askedText)'), 'before the agent menu takes the message');
 });
 
 // ---------------------------------------------------------------------------

@@ -104,6 +104,6 @@ test('an agent\'s question with no property in it is a question, and a person an
   assert.match(source, /AGENT_TERMS_AGREE\.isAgreeReply\(askedText\) \|\| isQuestionNotProperty\(askedText\)\)\) \{/);
   const branch = source.indexOf("alertTeamAgentNeedsHelp({ agent: askingAgent, phone, said: askedText, title: 'Agent question on WhatsApp', withLastLead: true });");
   const howTo = source.lastIndexOf('if (AGENT_HOW_TO_POST.test(askedText) || WANTS_TO_POST.test(askedText)) {', branch);
-  const menu = source.indexOf('message: agentMenuReply({ agent: askingAgent, greet: true })', branch);
+  const menu = source.indexOf('message: agentMenuReply({ agent: askingAgent, greet: true', branch);
   assert.ok(howTo > 0 && branch > howTo && menu > branch && menu - branch < 400);
 });
