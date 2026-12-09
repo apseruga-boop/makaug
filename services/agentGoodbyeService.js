@@ -504,7 +504,8 @@ function startFormerAgentDetailScheduler(dbc = db, { bootDelayMs = 10 * 60 * 100
  */
 function removalAlertRecipients(env = process.env) {
   const configured = String(env.AGENT_REMOVED_ALERT_WHATSAPP || '').split(/[,;\s]+/).filter(Boolean);
-  const list = configured.length ? configured : ['+447757773202', String(env.AGENT_HELP_CONTACT_PHONE || '+256709402189')];
+  // And whoever is saved in King to get the owner's notices (9 Dec 2026).
+  const list = require('./teamNoticeCopiesService').withNoticeCopies(configured.length ? configured : ['+447757773202', String(env.AGENT_HELP_CONTACT_PHONE || '+256709402189')]);
   const seen = new Set();
   return list.filter((value) => {
     const key = String(value).replace(/\D+/g, '').slice(-9);

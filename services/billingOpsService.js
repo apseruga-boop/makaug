@@ -32,11 +32,14 @@ async function getSettings(db, { fresh = false } = {}) {
   const rows = (await db.query('SELECT key, value FROM billing_settings')).rows;
   const value = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   settingsCache = { at: Date.now(), value };
+  // Who gets the owner's notices too, kept for the recipient lists that are
+  // read without waiting on the database (teamNoticeCopiesService).
+  try { require('./teamNoticeCopiesService').rememberNoticeCopies(value.notice_copies); } catch (_ignored) { /* kept as it was */ }
   return value;
 }
 
 async function setSetting(db, key, value, actor = 'admin') {
-  const allowed = new Set(['pay_to', 'confirmers', 'agent_fee', 'lister_fee', 'lister_views_message', 'card_payments', 'agent007_staff']);
+  const allowed = new Set(['pay_to', 'confirmers', 'agent_fee', 'lister_fee', 'lister_views_message', 'card_payments', 'agent007_staff', 'notice_copies']);
   if (!allowed.has(key)) throw revenue.httpError(400, 'Unknown setting');
   // Who else can use Agent 007 (Arthur and Ronald always can). Every line has to
   // be a name and a full WhatsApp number, or nothing is saved: a typo must not
@@ -49,6 +52,15 @@ async function setSetting(db, key, value, actor = 'admin') {
     }
     value = staff;
   }
+  // Who gets every notice the owner gets (9 Dec 2026). The same rule: a name
+  // and a full WhatsApp number each, or nothing is saved.
+  if (key === 'notice_copies') {
+    const { staff, rejected } = require('./teamNoticeCopiesService').parseNoticeCopies(value);
+    if (!Array.isArray(value) || rejected.length) {
+      throw revenue.httpError(400, `Same notices as the owner: each person needs a name and a WhatsApp number with its country code${rejected.length ? ` (check: ${rejected.join(', ')})` : ''}.`);
+    }
+    value = staff;
+  }
   await db.query(
     `INSERT INTO billing_settings (key, value, updated_by, updated_at) VALUES ($1, $2::jsonb, $3, NOW())
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
@@ -57,6 +69,7 @@ async function setSetting(db, key, value, actor = 'admin') {
   settingsCache = { at: 0, value: null };
   // Saved: they can come in from their very next message.
   if (key === 'agent007_staff') require('./whatsappEmployeeIntakeService').rememberAgent007Staff(value);
+  if (key === 'notice_copies') require('./teamNoticeCopiesService').rememberNoticeCopies(value);
 }
 
 /**

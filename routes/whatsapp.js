@@ -28048,6 +28048,11 @@ async function sendStaffPayLink({
     const digits = String(owner || '').replace(/\D/g, '');
     if (digits.length >= 9) recipients.add(digits);
   }
+  // And whoever is saved in King to get the owner's notices (9 Dec 2026).
+  for (const copy of require('../services/teamNoticeCopiesService').noticeCopyPhones()) {
+    const digits = String(copy || '').replace(/\D/g, '');
+    if (digits.length >= 9 && ![...recipients].some((kept) => kept.slice(-9) === digits.slice(-9))) recipients.add(digits);
+  }
 
   // 20 Nov 2026, 07:18: Ronald sent an agent his payment link from Agent 007.
   // The agent had last written on 26 Oct, and WhatsApp restricted the number

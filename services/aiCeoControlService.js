@@ -817,7 +817,9 @@ async function handleOwnerWhatsappCommand({ phone, commandText, contactName = ''
 }
 
 async function sendReportToFounderWhatsapp(reportText, { source = 'ai_ceo', actorId = 'ai_ceo' } = {}) {
-  const recipients = getConfiguredReportWhatsappRecipients();
+  // And whoever is saved in King to get the owner's notices (9 Dec 2026). Only
+  // the report: being on this list gives nobody the owner's commands.
+  const recipients = require('./teamNoticeCopiesService').withNoticeCopies(getConfiguredReportWhatsappRecipients());
   if (!recipients.length) return { sent: false, reason: 'no_report_whatsapp_recipient_configured' };
   const sent = [];
   for (const recipient of recipients) {
