@@ -7676,6 +7676,15 @@ function recognisedAreaInDistrict(caption = '', district = '') {
 }
 
 const AREA_CANDIDATE_STOPWORDS = new Set([
+  // 9 Dec 2026: a word said after "for sale", or an answer alone on its line,
+  // may be a place now. These never are.
+  'okay', 'okey', 'thanks', 'thank', 'sure', 'fine', 'done', 'well', 'noted', 'alright', 'right', 'correct',
+  'please', 'plz', 'kindly', 'urgently', 'asap', 'immediately', 'fast', 'soon', 'later', 'tomorrow', 'yesterday',
+  'boss', 'madam', 'dear', 'brother', 'sister', 'friend', 'hello', 'hellow', 'morning', 'afternoon', 'evening',
+  'sorry', 'wait', 'again', 'same', 'true', 'cool', 'send', 'sent', 'sending', 'photo', 'photos', 'picture',
+  'pictures', 'pics', 'image', 'images', 'video', 'videos', 'details', 'detail', 'info', 'information',
+  'location', 'area', 'where', 'what', 'which', 'when', 'why', 'none', 'nothing', 'unknown', 'anywhere',
+  'somewhere', 'around', 'town', 'city', 'centre', 'center', 'cash', 'only', 'urgent', 'sale', 'rent',
   // "deliver the apartments for occupancy in October 2027" (Vanta House,
   // 6 Nov 2026) went to review as a property in "October", and staff were
   // asked which district October is in. Months and construction talk are
@@ -7823,6 +7832,15 @@ function statedAreaWithoutDistrict(caption = '', { allowLeadingToken = true } = 
   const prepositional = /\b(?:located\s+(?:at|in|on)|situated\s+(?:at|in)|found\s+(?:at|in)|in|at)\s+([A-Za-z'’-]{4,40})\b/gi;
   let m;
   while ((m = prepositional.exec(clean)) !== null) candidates.push(m[1]);
+  // The place said straight after what is on offer: "Plot for sale masanafu
+  // 40m" (9 Dec 2026). And the agent's answer to "the area and district" when
+  // it is one word on a line of its own, which is how it reaches the caption
+  // waiting for it: a place we cannot find is asked about by name ("which
+  // district Masanafu is in"), not with the same question again.
+  const afterOffer = /\b(?:for\s+sale|for\s+rent|to\s+let|on\s+sale|for\s+lease)\s+([A-Za-z'’-]{4,40})\b/gi;
+  while ((m = afterOffer.exec(clean)) !== null) candidates.push(m[1]);
+  const answerLine = String(caption || '').match(/\n\s*([A-Za-z'’-]{4,40})\s*$/);
+  if (answerLine) candidates.push(answerLine[1]);
   // Agents also lead with the place: "NALYA 4 RENTAL UNITS …". Only trusted when
   // nothing resolved at all. Once a district HAS matched, the area must sit
   // beside it: "Bulabakulu is a lovely place and this plot is for sale in
