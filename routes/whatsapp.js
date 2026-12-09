@@ -12059,12 +12059,30 @@ async function agentAdvertBurst(phone = '') {
   return Number(result.rows[0]?.adverts || 0) >= 2;
 }
 
-/** Keep the properties this message saved, to confirm them in the summary. */
-async function holdAgentSavedConfirmations(phone = '', earlierIds = [], propertyId = '') {
+/** How many properties a reply confirms: each "✅ *Saved —" or "✅ *Also saved —". */
+function agentSavedHeadersIn(message = '') {
+  return (String(message || '').match(/✅ \*(?:Saved|Also saved) —/g) || []).length;
+}
+
+/**
+ * Keep the properties this message saved, to confirm them in the summary.
+ *
+ * 9 Dec 2026: an agent sent two houses a second apart. The first one's "Saved"
+ * waited for the photos behind it and went out inside the second one's reply;
+ * that reply was held for the summary as the second house alone, and the
+ * summary said "Saved 1 of your properties", the first never confirmed.
+ * Every property the reply confirmed is kept: `confirmed` is how many it
+ * confirmed, and they are the newest of the session's saved properties.
+ */
+async function holdAgentSavedConfirmations(phone = '', earlierIds = [], propertyId = '', { confirmed = 0 } = {}) {
   const result = await db.query('SELECT session_data FROM whatsapp_sessions WHERE phone = $1', [phone]);
   const data = result.rows[0]?.session_data || {};
   const before = new Set((Array.isArray(earlierIds) ? earlierIds : []).map(String));
-  const savedNow = (Array.isArray(data.property_ids) ? data.property_ids : []).map(String).filter((id) => !before.has(id));
+  const sessionIds = (Array.isArray(data.property_ids) ? data.property_ids : []).map(String);
+  const savedNow = [...new Set([
+    ...(Number(confirmed) > 0 ? sessionIds.slice(-Number(confirmed)) : []),
+    ...sessionIds.filter((id) => !before.has(id))
+  ])];
   if (propertyId && !savedNow.includes(String(propertyId))) savedNow.push(String(propertyId));
   if (!savedNow.length) return [];
   const held = [...new Set([...(Array.isArray(data.agent_held_saved_ids) ? data.agent_held_saved_ids.map(String) : []), ...savedNow])];
@@ -20046,14 +20064,18 @@ async function findPropertiesByNaturalFilters(filters = {}) {
  * five-bedroom house is not close to a two-bedroom flat; see withCloseMatches).
  * A list with none of the size asked is left as it was.
  */
-function sizeAskedFirst(rows = []) {
+function sizeAskedFirst(rows = [], { bedsAsked = 0 } = {}) {
   const list = (Array.isArray(rows) ? rows : []).filter(Boolean);
-  const asked = Number((list.find((row) => !row.close_match && Number(row.size_asked) > 0) || {}).size_asked || 0);
+  // The search's own size, when the finder that found these did not say it
+  // (9 Dec 2026: homes found around Namasuba for "Two bedroom").
+  const given = Number(bedsAsked) > 0 ? Math.min(20, Math.round(Number(bedsAsked))) : 0;
+  const asked = Number((list.find((row) => !row.close_match && Number(row.size_asked) > 0) || {}).size_asked || 0) || given;
   if (!asked) return list;
-  const rightSize = (row) => !row.close_match && Number(row.size_asked) === asked && Number(row.bedrooms) === asked;
+  const askedOf = (row) => (Number(row.size_asked) > 0 ? Number(row.size_asked) : given);
+  const rightSize = (row) => !row.close_match && askedOf(row) === asked && Number(row.bedrooms) === asked;
   if (!list.some(rightSize)) return list;
   const marked = list.map((row) => {
-    if (row.close_match || Number(row.size_asked) !== asked) return row;
+    if (row.close_match || askedOf(row) !== asked) return row;
     const beds = Number(row.bedrooms);
     if (beds > asked + 1) return { ...row, close_match: 'much_bigger' };
     if (beds > asked) return { ...row, close_match: 'bigger' };
@@ -24569,9 +24591,29 @@ async function findPropertiesNearWhatsappWithFilters(baseSearchType, sharedLocat
   const normalizedRadiusMiles = normalizeRadiusMiles(radiusMiles, DEFAULT_SEARCH_RADIUS_MILES);
   const radiusKm = normalizedRadiusMiles * 1.609344;
   const nearby = rowsWithDistance.filter((row) => row.distance_km <= radiusKm);
-  const matchedRows = nearby.length ? nearby : rowsWithDistance;
+  let matchedRows = nearby.length ? nearby : rowsWithDistance;
+  // 9 Dec 2026: "Two bedroom", then "Around Namasuba". The nearest ten opened
+  // with our agents' five- and three-bedroom houses under "Here is what I have
+  // for a 2-bedroom home"; the two-bedroom ones came after them. Close by, as
+  // in the place itself (sizeAskedFirst, 2 Dec 2026), the size asked comes
+  // first at every distance, then one bedroom more, then the rest; and each
+  // row says what was asked and how many of that size are within the radius.
+  const bedsAsked = Number(f.bedsMin) > 0 ? Math.min(20, Math.round(Number(f.bedsMin))) : 0;
+  let sizeStamp = {};
+  if (bedsAsked) {
+    const sizeRank = (row) => {
+      const beds = Number(row.bedrooms);
+      if (!(Number.isFinite(beds) && beds > 0)) return 2;
+      return Math.min(2, Math.abs(beds - bedsAsked));
+    };
+    matchedRows = matchedRows
+      .map((row, index) => ({ row, index }))
+      .sort((a, b) => sizeRank(a.row) - sizeRank(b.row) || a.index - b.index)
+      .map((item) => item.row);
+    sizeStamp = { size_asked: bedsAsked, size_count: matchedRows.filter((row) => Number(row.bedrooms) === bedsAsked).length };
+  }
   return {
-    rows: matchedRows.slice(0, WHATSAPP_PROPERTY_RESULT_LIMIT).map((row) => ({ ...row, total_count: matchedRows.length })),
+    rows: matchedRows.slice(0, WHATSAPP_PROPERTY_RESULT_LIMIT).map((row) => ({ ...row, total_count: matchedRows.length, ...sizeStamp })),
     usedNearestFallback: nearby.length === 0 && rowsWithDistance.length > 0,
     radiusMiles: normalizedRadiusMiles
   };
@@ -26451,7 +26493,8 @@ async function searchResultsMessage({ lang = 'en', rows = [], filters = {}, loca
     logger.warn('Close matches failed; the list goes as it was found', { error: error.message });
     return rows;
   });
-  return `${filtersLeadLine(filters, lang, fxNote ? { fxNote } : {})}${formatPropertySearchMessage(lang, filled, location, searchType, linkArea ? { linkArea } : {})}`;
+  const bedsAsked = Number(filters && filters.bedsMin) > 0 ? Number(filters.bedsMin) : 0;
+  return `${filtersLeadLine(filters, lang, fxNote ? { fxNote } : {})}${formatPropertySearchMessage(lang, filled, location, searchType, { ...(linkArea ? { linkArea } : {}), bedsAsked })}`;
 }
 
 /**
@@ -26468,11 +26511,11 @@ function searchResultsLinkType(searchType = 'any', rows = []) {
   return kinds.length === 1 ? kinds[0] : 'any';
 }
 
-function formatPropertySearchMessage(lang, rows, location, searchType, { linkArea = '' } = {}) {
+function formatPropertySearchMessage(lang, rows, location, searchType, { linkArea = '', bedsAsked = 0 } = {}) {
   void lang;
   // The order they are shown in (the size asked first, then our agents' first)
   // is the order their numbers go by.
-  rows = orderRowsForList(sizeAskedFirst(rows));
+  rows = orderRowsForList(sizeAskedFirst(rows, { bedsAsked }));
   recordResultList(rows);
   // "24 homes to rent along Gayaza Road", not "in along Gayaza Road".
   const along = /^along\s/i.test(normalizeInput(location || ''));
@@ -32084,7 +32127,7 @@ async function processInboundRuntimeUnlocked({
       } else if (/^✅ \*(?:Saved|Also saved) —/.test(String(employeeIntake.message || ''))
         && sessionForMessage.session_data?.whatsapp_agent_self_intake === true
         && await agentAdvertBurst(phone)) {
-        const held = await holdAgentSavedConfirmations(phone, sessionForMessage.session_data?.property_ids, employeeIntake.propertyId)
+        const held = await holdAgentSavedConfirmations(phone, sessionForMessage.session_data?.property_ids, employeeIntake.propertyId, { confirmed: agentSavedHeadersIn(employeeIntake.message) })
           .catch((error) => {
             logger.warn('Agent confirmation could not be held:', error.message || String(error));
             return [];
@@ -34069,6 +34112,9 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  findPropertiesNearWhatsappWithFilters,
+  agentSavedHeadersIn,
+  holdAgentSavedConfirmations,
   // 9 Dec 2026, afternoon: a new agent's adverts, Ronald's batch, "Sir".
   staffLooseMediaReply,
   placeHeldEmployeeMedia,
