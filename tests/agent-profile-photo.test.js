@@ -142,7 +142,7 @@ test('a picture sent after our own request is accepted with no session open', ()
   assert(source.includes('async function maybeAcceptRequestedProfilePhoto'));
   assert(source.includes("b.payload::text ILIKE '%your new photo is live%'"), 'a confirmed photo ends the request');
   const early = source.indexOf('await maybeAcceptRequestedProfilePhoto({ phone, cleanBody');
-  const forwarded = source.indexOf('if (looksLikeForwardedProperty({ cleanBody, mediaUrl, runtime })) {\n      const selfAgent');
+  const forwarded = source.indexOf('const selfAgent = await findApprovedAgentByPhone(phone)');
   assert(early > 0 && forwarded > early, 'it runs before a captionless image is read as a property');
 });
 

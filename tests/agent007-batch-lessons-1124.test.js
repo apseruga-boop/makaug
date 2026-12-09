@@ -64,22 +64,26 @@ test('each description sent again with its photos: the photos are its own, each 
   hold(data, 'house-1', T0 + 51608);
   hold(data, 'house-2', T0 + 51859);
   assert.strictEqual(t.employeeUnassignedMedia(data).length, 4, 'the same four photos, not seven');
-  // The storage house has not been sent again: what is left where both were
-  // first sent could still be either's.
-  assert.deepStrictEqual(await t.settleHeldMediaBySenderTime({ phone: '', data }), []);
-
-  // The storage house again, then its video.
-  assert.strictEqual(t.bringEmployeeCaptionForward(data, STORE, T0 + 78785), true);
-  hold(data, 'store-video', T0 + 79382, 'video');
-  assert.strictEqual(t.employeeUnassignedMedia(data).length, 4);
-  const placed = await t.settleHeldMediaBySenderTime({ phone: '', data });
-  assert.deepStrictEqual(placed.map((entry) => entry.count), [1, 3]);
-  assert.deepStrictEqual((data.pending_property_media || []).map((item) => item.sha256), ['sha-store-video'], 'the storage house gets its video');
+  // The house, sent again on its own with its photos straight after it, has
+  // them now (9 Dec 2026), while the storage house is still waiting. What is
+  // left where both were first sent could still be either's, and stays held.
+  const housePlaced = await t.settleHeldMediaBySenderTime({ phone: '', data });
+  assert.deepStrictEqual(housePlaced.map((entry) => entry.count), [3]);
   assert.deepStrictEqual(
     t.employeePendingSubmissionQueue(data)[0].media.map((item) => item.sha256),
     ['sha-house-video', 'sha-house-1', 'sha-house-2'],
     'the house gets its three'
   );
+  assert.deepStrictEqual(t.employeeUnassignedMedia(data).map((item) => item.sha256), ['sha-store-video'], 'the store video from the first time is not guessed');
+  assert.deepStrictEqual(data.employee_resent_caption_ms, [T0], 'where they were first sent is still remembered');
+
+  // The storage house again, then its video.
+  assert.strictEqual(t.bringEmployeeCaptionForward(data, STORE, T0 + 78785), true);
+  hold(data, 'store-video', T0 + 79382, 'video');
+  assert.strictEqual(t.employeeUnassignedMedia(data).length, 1);
+  const placed = await t.settleHeldMediaBySenderTime({ phone: '', data });
+  assert.deepStrictEqual(placed.map((entry) => entry.count), [1]);
+  assert.deepStrictEqual((data.pending_property_media || []).map((item) => item.sha256), ['sha-store-video'], 'the storage house gets its video');
   assert.strictEqual(data.employee_unassigned_media, undefined);
   assert.strictEqual(data.employee_resent_caption_ms, undefined);
 });
@@ -92,9 +96,14 @@ test('a photo from the first time that was not sent again is still not guessed',
   // house-2 was not sent again.
   t.bringEmployeeCaptionForward(data, STORE, T0 + 78785);
   hold(data, 'store-video', T0 + 79382, 'video');
-  const before = JSON.stringify(data);
-  assert.deepStrictEqual(await t.settleHeldMediaBySenderTime({ phone: '', data }), []);
-  assert.strictEqual(JSON.stringify(data), before);
+  // What was sent again with its description is placed (9 Dec 2026); the
+  // photo left where both were first sent is not.
+  const placed = await t.settleHeldMediaBySenderTime({ phone: '', data });
+  assert.deepStrictEqual(placed.map((entry) => entry.count), [2, 1]);
+  assert.deepStrictEqual(t.employeePendingSubmissionQueue(data)[0].media.map((item) => item.sha256), ['sha-house-video', 'sha-house-1']);
+  assert.deepStrictEqual((data.pending_property_media || []).map((item) => item.sha256), ['sha-store-video']);
+  assert.deepStrictEqual(t.employeeUnassignedMedia(data).map((item) => item.sha256), ['sha-house-2'], 'still held, still asked about');
+  assert.ok(Array.isArray(data.employee_resent_caption_ms) && data.employee_resent_caption_ms.length === 2);
 });
 
 test('only a description still waiting for its photos is brought forward', () => {
