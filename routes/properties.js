@@ -5356,7 +5356,7 @@ router.post('/:id/inquiries', leadFormLimiter, leadHoneypot, async (req, res, ne
       [propertyId, contactName, contactPhone || null, contactEmail || null, message || null, channel, lead?.id || null, Boolean(lead?._isRepeat)]
     );
 
-    // Contact tracking (migration 286): who this enquiry reached. Never blocks the reply.
+    // Contact tracking (migration 287): who this enquiry reached. Never blocks the reply.
     void recordContactEvent(db, eventFromRequest(req, {
       channel: 'enquiry',
       listing_id: propertyId,

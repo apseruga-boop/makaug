@@ -1,7 +1,7 @@
 'use strict';
 
 // Every time a visitor contacts a lister through makaug.com (Arthur, 9 Dec 2026).
-// One row in contact_events (migration 286) per WhatsApp tap, call tap, "Message
+// One row in contact_events (migration 287) per WhatsApp tap, call tap, "Message
 // via social" tap, enquiry form, request and Emma lead, with who it reached.
 //
 // WhatsApp taps go through GET /go/contact, which records the tap and sends the

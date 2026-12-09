@@ -1,4 +1,4 @@
--- 286: one row for every time a visitor contacts a lister through makaug.com
+-- 287: one row for every time a visitor contacts a lister through makaug.com
 -- (Arthur, 9 Dec 2026: "we need to be tracking all of this").
 --
 -- channel      whatsapp | call | source_link | enquiry | request | emma_lead
@@ -17,7 +17,7 @@
 --
 -- Backup: additive only (a new table and its indexes); no existing row or column
 -- is changed, so there is nothing to back up.
--- Rollback: scripts/rollback-286-contact-events.sql
+-- Rollback: scripts/rollback-287-contact-events.sql
 CREATE TABLE IF NOT EXISTS contact_events (
   id BIGSERIAL PRIMARY KEY,
   channel TEXT NOT NULL,

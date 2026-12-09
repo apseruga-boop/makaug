@@ -1063,6 +1063,74 @@ async function combineWaitingLiveNotices({ force = false } = {}) {
   }
 }
 
+// What asks an agent for the monthly fee: the last message of the welcome,
+// and a payment link a member of staff sent (Agent 007 option 6).
+const PAYMENT_MESSAGE_KINDS = ['agent_fee_link_on_approval', 'agent_pay_link_staff_sent'];
+
+/**
+ * One payment message at a time (8 Dec 2026). A new agent's welcome ends with
+ * how to pay; a payment link the team sent him waited with it, and when he
+ * said hello both went, four seconds apart, and the team was told twice. Once
+ * the person can be written to, the payment messages waiting for them are one:
+ * the welcome's, which its first message points at ("how to pay is in the last
+ * message below"), or else the first. The others are closed, and whoever was
+ * to hear that theirs went hears it of the one that goes.
+ */
+async function oneWaitingPaymentMessage() {
+  try {
+    const groups = await db.query(
+      `SELECT RIGHT(regexp_replace(COALESCE(user_phone, ''), '\\D', '', 'g'), 9) AS tail,
+              array_agg(id::text ORDER BY (metadata->>'message_kind' = 'agent_fee_link_on_approval') DESC, created_at ASC) AS ids,
+              array_agg(COALESCE(metadata->'tell_when_sent', '[]'::jsonb) ORDER BY (metadata->>'message_kind' = 'agent_fee_link_on_approval') DESC, created_at ASC) AS tells
+         FROM outbound_message_queue
+        WHERE channel = 'whatsapp'
+          AND status IN ('pending', 'retry')
+          AND NOT (status = 'retry' AND next_attempt_at > NOW())
+          AND COALESCE(NULLIF(metadata->>'claim_count', '')::int, 0) < $1::int
+          AND COALESCE(metadata->>'message_kind', '') = ANY($2::text[])
+          AND ${hasWrittenSql('outbound_message_queue')}
+        GROUP BY 1
+       HAVING COUNT(*) >= 2
+        LIMIT 20`,
+      [getBridgeMaxClaims(), PAYMENT_MESSAGE_KINDS]
+    );
+    let closed = 0;
+    for (const group of groups.rows || []) {
+      const ids = Array.isArray(group.ids) ? group.ids : [];
+      if (ids.length < 2) continue;
+      const [keep, ...rest] = ids;
+      const tells = [...new Set((Array.isArray(group.tells) ? group.tells : [])
+        .flatMap((list) => (Array.isArray(list) ? list : []))
+        .map((phone) => String(phone || '').replace(/\D/g, ''))
+        .filter((phone) => phone.length >= 9))];
+      const done = await db.query(
+        `UPDATE outbound_message_queue
+            SET status = 'failed',
+                last_error = 'Not sent: another payment message for the same person went instead.',
+                metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('failure_class', 'one_payment_message', 'retry_suppressed', true, 'combined_into', $2::text),
+                updated_at = NOW()
+          WHERE id = ANY($1::uuid[]) AND status IN ('pending', 'retry')
+        RETURNING id`,
+        [rest, keep]
+      );
+      closed += done.rowCount || 0;
+      if (tells.length) {
+        await db.query(
+          `UPDATE outbound_message_queue
+              SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('tell_when_sent', $2::jsonb),
+                  updated_at = NOW()
+            WHERE id = $1::uuid AND status IN ('pending', 'retry')
+              AND COALESCE(metadata->>'held_for_first_message', '') = 'true'`,
+          [keep, JSON.stringify(tells)]
+        );
+      }
+    }
+    return closed;
+  } catch (_error) {
+    return 0;
+  }
+}
+
 /**
  * A "your listing is in review" that is still waiting is dropped once the
  * listing has been decided (1 Dec 2026). An agent who had not written for a
@@ -1265,6 +1333,7 @@ async function claimWhatsappWebBridgeMessages({ clientId, limit = 10, recipient 
   await letGoOfReviewNoticesNoLongerTrue();
   await letGoOfRejoinNotesNoLongerTrue();
   await combineWaitingLiveNotices();
+  await oneWaitingPaymentMessage();
   const recipientDigits = String(recipient || '').replace(/\D/g, '');
   const normalizedAllowedSources = (Array.isArray(allowedSources) ? allowedSources : String(allowedSources || '').split(','))
     .map((value) => String(value || '').trim().toLowerCase())
@@ -1448,6 +1517,7 @@ module.exports = {
   letGoOfLiveNoticesNoLongerTrue,
   letGoOfReviewNoticesNoLongerTrue,
   combineWaitingLiveNotices,
+  oneWaitingPaymentMessage,
   combinedLiveNotice,
   wroteWithinDays,
   waitsForThem,

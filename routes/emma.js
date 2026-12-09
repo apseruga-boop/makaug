@@ -678,7 +678,7 @@ function createEmmaRouter({
       }
     }
 
-    // Contact tracking (migration 286): an Emma lead goes to makaug.
+    // Contact tracking (migration 287): an Emma lead goes to makaug.
     void recordContact(db, contactEvents.eventFromRequest(req, {
       channel: 'emma_lead',
       surface: verdict.mode === 'public' ? 'emma_public' : 'emma_test',

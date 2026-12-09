@@ -1010,7 +1010,10 @@ function firstNameFromSessionData(sessionData = {}) {
     || sessionData.profile_name
   );
   if (!name) return '';
-  return name.split(/\s+/)[0];
+  const first = name.split(/\s+/)[0];
+  // "Good afternoon, kagazi" (8 Dec 2026): a name WhatsApp shows in small
+  // letters is still a name.
+  return first === first.toLowerCase() && /^[a-z]/.test(first) ? `${first.charAt(0).toUpperCase()}${first.slice(1)}` : first;
 }
 
 function timeGreetingWithName(lang, sessionData = {}) {
@@ -1150,7 +1153,8 @@ function detectGreetingLanguage(text) {
 
   const greetingRules = [
     // "Hy", "Hii", "Helo", "Hlo", "Hallo": how hello is typed here (23 Nov 2026).
-    { code: 'en', re: /^(hi+|hie|hy|hello+|helo|hellow|hlo+|hlw|hallo|halo|hey+|hiya|yo|good morning|good afternoon|good evening|morning|afternoon|evening)$/ },
+    // ... and with a how-are-you after it: "Hlo hw a u" (8 Dec 2026).
+    { code: 'en', re: /^(hi+|hie|hy|hello+|helo|hellow|hlo+|hlw|hallo|halo|hey+|hiya|yo|good morning|good afternoon|good evening|morning|afternoon|evening)(?:[\s,.!]+(?:how\s*(?:are|r|re)\s*(?:you|u|ya)|hw\s*(?:a|r|are|re)\s*(?:u|you)|hw\s*ru|hru|how'?s\s+it\s+going|how\s+is\s+it\s+going|how\s+is\s+everything|how\s+have\s+you\s+been))?$/ },
     { code: 'sw', re: /^(habari|mambo|niaje|jambo|sasa|salama)$/ },
     { code: 'lg', re: /^(oli otya|wasuze otya|osiibye otya|gyebale|mulembe)$/ },
     { code: 'sm', re: /^(mirembe|wasuze otya|osiibye otya)$/ },
@@ -1178,7 +1182,7 @@ function resolveDetectedLanguage({ text, sessionLang = 'en', intentResult = null
   return { code: resolveLangCode(sessionLang), confidence: 0.5, source: 'session' };
 }
 
-function shouldAdoptDetectedLanguage({ sessionLang = 'en', sessionStep = 'greeting', detectedLanguage = {} }) {
+function shouldAdoptDetectedLanguage({ sessionLang = 'en', sessionStep = 'greeting', detectedLanguage = {}, languageFromVoice = false }) {
   const nextLang = resolveLangCode(detectedLanguage.code || '');
   const currentLang = resolveLangCode(sessionLang || 'en');
   const openLanguageSteps = ['greeting', 'main_menu', 'choose_language', 'missed_call_need', 'missed_call_resolved', 'submitted'];
@@ -1195,11 +1199,18 @@ function shouldAdoptDetectedLanguage({ sessionLang = 'en', sessionStep = 'greeti
     && Number(detectedLanguage.confidence || 0) < 0.92) return false;
   if (detectedLanguage.source === 'intent_entity') return true;
   if (detectedLanguage.source === 'ai_explicit_language') return true;
+  // A language that came from a voice note gives way to the next message the
+  // person types in another one, wherever they are in the chat (8 Dec 2026).
+  if (languageFromVoice && ['heuristic', 'greeting_heuristic', 'ai_language'].includes(detectedLanguage.source)
+    && Number(detectedLanguage.confidence || 0) >= 0.84) return true;
   if (detectedLanguage.source === 'ai_language') {
     return canFreelyAdoptLanguage && Number(detectedLanguage.confidence || 0) >= 0.92;
   }
-  if (detectedLanguage.source === 'voice_transcription') return true;
-  if (detectedLanguage.source === 'voice_transcript_text') return true;
+  // A voice note moves the chat only when it was clearly in another language.
+  if (detectedLanguage.source === 'voice_transcription' || detectedLanguage.source === 'voice_transcript_text') {
+    return detectedLanguage.clear === true;
+  }
+
   if (Number(detectedLanguage.confidence || 0) < 0.9) return false;
   return canFreelyAdoptLanguage;
 }
@@ -1270,7 +1281,7 @@ function fastWhatsappRuntimeHints({
   else if (['START', 'OPTIN', 'SUBSCRIBE'].includes(compact)) intent = 'marketing_opt_in';
   else if (/^[1-9]$/.test(clean)) intent = 'menu_option';
   else {
-    const explicitLanguage = parseLanguageChange(clean);
+    const explicitLanguage = parseLanguageChange(clean, { sessionLang });
     if (explicitLanguage) {
       intent = 'language_change';
       intentEntities.language = explicitLanguage;
@@ -1346,9 +1357,44 @@ function fastWhatsappRuntimeHints({
   };
 }
 
-function parseLanguageChange(text) {
+/**
+ * "I don't know swaili" (8 Dec 2026): a new agent was answered in Swahili,
+ * which he does not read, and said so; the assistant answered in Swahili
+ * again. Saying you do not know or understand a language, or asking for
+ * English, is asking for English. "I don't understand" on its own is too,
+ * when the chat is not in English.
+ */
+const LANGUAGE_NAME_WORDS = '(?:kiswahili|ki swahili|swahili|swahil|swaili|swahiri|kiswahiri|swahilli|luganda|lugandan|lunganda|lugand|acholi|runyankole|rukiga|lusoga|amharic|arabic)';
+// "No Swahili" and "not in Luganda" only for the two: Acholi and the rest are
+// places as well ("land, not in Acholi").
+const NO_SWAHILI_OR_LUGANDA = '(?:kiswahili|ki swahili|swahili|swahil|swaili|swahiri|kiswahiri|swahilli|luganda|lugandan|lunganda|lugand)';
+const REFUSES_A_LANGUAGE = new RegExp(`\\b(?:i\\s+)?(?:don'?t|dont|do not|cannot|can'?t|cant|never)\\s+(?:know|understand|speak|read|hear|get)\\s+(?:any\\s+)?${LANGUAGE_NAME_WORDS}\\b|\\b(?:no|not)\\s+(?:in\\s+)?${NO_SWAHILI_OR_LUGANDA}\\b|\\b${NO_SWAHILI_OR_LUGANDA}\\s+(?:no|not)\\b`, 'i');
+const ASKS_FOR_ENGLISH = /\b(?:in\s+)?english\s+(?:please|pls|plz|plez|only)\b|\b(?:please|pls|plz|plez)\s+(?:in\s+|use\s+|write\s+(?:in\s+)?|speak\s+)?english\b/i;
+const DOES_NOT_UNDERSTAND = /^(?:sorry,?\s+)?(?:i\s+)?(?:don'?t|dont|do not|cannot|can'?t|cant)\s+understand(?:\s+(?:this|that|you|it|what you (?:said|wrote|mean)|the message|your message))?\s*[.!?]*$/i;
+
+function languageRefusal(text = '', sessionLang = '') {
+  const clean = normalizeInput(text).toLowerCase();
+  if (!clean || clean.length > 200) return '';
+  if (REFUSES_A_LANGUAGE.test(clean) || ASKS_FOR_ENGLISH.test(clean)) return 'en';
+  if (sessionLang && resolveLangCode(sessionLang) !== 'en' && DOES_NOT_UNDERSTAND.test(clean)) return 'en';
+  return '';
+}
+
+/** Sorry for writing in a language they do not read, in the one they asked for. */
+function languageSorryLine(code = 'en') {
+  const lines = {
+    en: "Sorry about that. I'll write in English from now on.",
+    lg: 'Nsonyiwa ku ekyo. Nja kuwandiika mu Luganda okuva kati.'
+  };
+  return lines[resolveLangCode(code)] || lines.en;
+}
+
+function parseLanguageChange(text, { sessionLang = '' } = {}) {
   const clean = normalizeInput(text).toLowerCase();
   if (!clean) return '';
+  // Before the switches below: "I can't speak Luganda" is not "speak Luganda".
+  const refused = languageRefusal(clean, sessionLang);
+  if (refused) return refused;
   if (IS_SOUTH_AFRICA) {
     const aliases = {
       english: 'en', afrikaans: 'af', isizulu: 'zu', zulu: 'zu', isixhosa: 'xh', xhosa: 'xh',
@@ -1426,11 +1472,52 @@ function normalizeTranscriptionLanguage(value) {
   return map[clean] || map[clean.split(/[-_]/)[0]] || '';
 }
 
+/**
+ * Words only one of the languages people here write in uses, for telling the
+ * language of a voice note from what was heard in it. On 8 Dec 2026 a new
+ * agent's Luganda voice note came back from the transcriber as half-words with
+ * "nyumba" in them, which Swahili and Luganda share; the chat was switched to
+ * Swahili on that one word, and he wrote "I don't know swaili". A word both
+ * languages use, a number, or a borrowed English word tells nothing.
+ */
+const VOICE_LANGUAGE_MARKERS = {
+  sw: /\b(?:habari|mambo|niaje|jambo|natafuta|ninatafuta|tafuta|nitafutie|nataka|ninataka|tafadhali|asante|karibu|chumba|vyumba|kodi|kupangisha|kuuza|kiwanja|ardhi|mwezi|katika|sana|hapana|ndiyo|naomba|eneo|wilaya|nzuri|laki|elfu|shilingi|bei)\b/gi,
+  lg: /\b(?:njagala|nnoonya|noonya|nfunira|ennyumba|enju|ekisenge|ebisenge|omwezi|webale|wasuze|osiibye|otya|ssebo|nnyabo|mwattu|ttaka|okupangisa|okutunda|ssente|nnyo|kaakati|nsaba|tulina|ndowooza|ekifo|ebbeeyi)\b/gi,
+  sm: /\b(?:mirembe|noonia|amaka|ebifa|lusoga)\b/gi,
+  ac: /\b(?:itye|apwoyo|yeny|nongo|acholi)\b/gi,
+  ny: /\b(?:oraire|osiibire|webare|nyowe|runyankole|ninyenda)\b/gi,
+  rn: /\b(?:mwaramutse|mwiriwe|murakoze|rukiga)\b/gi
+};
+
+/** The language a voice note was clearly in, or '' when what was heard does not say. */
+function clearVoiceLanguage(text = '') {
+  const clean = normalizeInput(text).toLowerCase();
+  if (!clean) return '';
+  if (/[\u1200-\u137F]{2,}/u.test(clean)) return 'am';
+  if (/[\u0600-\u06FF]{2,}/u.test(clean)) return 'ar';
+  let best = '';
+  let bestCount = 0;
+  for (const [code, re] of Object.entries(VOICE_LANGUAGE_MARKERS)) {
+    const count = new Set((clean.match(re) || []).map((word) => word.toLowerCase())).size;
+    if (count > bestCount) {
+      best = code;
+      bestCount = count;
+    }
+  }
+  if (bestCount >= 2) return best;
+  if (englishTextConfidence(clean) >= 0.92) return 'en';
+  return '';
+}
+
 function resolveVoiceDetectedLanguage(transcriptRecord, transcriptText, sessionLang) {
+  // What the transcriber says the language was is not enough on its own: it
+  // has no Luganda, and hears it as Swahili. The words heard decide, and a
+  // voice note that does not clearly say leaves the chat in its language.
   const fromProvider = normalizeTranscriptionLanguage(transcriptRecord?.language);
-  if (fromProvider) return { code: fromProvider, confidence: 0.96, source: 'voice_transcription' };
-  const fromText = detectLanguageFromText(transcriptText);
-  if (fromText.code) return { ...fromText, source: 'voice_transcript_text' };
+  const clear = clearVoiceLanguage(transcriptText);
+  if (clear) {
+    return { code: clear, confidence: 0.96, source: fromProvider === clear ? 'voice_transcription' : 'voice_transcript_text', clear: true };
+  }
   return { code: resolveLangCode(sessionLang), confidence: 0.5, source: 'session' };
 }
 
@@ -10701,7 +10788,7 @@ const agentTalkNotes = new Map();
 const agentUnplacedNotedAt = new Map();
 
 /** The note itself: now, or at 7am when it is night in Kampala. */
-async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = null, customer = false, answered = false } = {}) {
+async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = null, customer = false, answered = false, voice = false } = {}) {
   const body = personThread.teamNote({
     name: agent.full_name || (customer ? 'A customer' : ''),
     company: agent.company_name || '',
@@ -10709,6 +10796,7 @@ async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = n
     lines,
     typed,
     answered,
+    voice,
     siteUrl: HOME_URL
   });
   return require('../services/leadDeskService').holdOrSendToTeam(db, {
@@ -10725,25 +10813,26 @@ async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = n
  * on our team last typed to them, when the line is an answer to a person;
  * absent, the line is one the assistant could not place.
  */
-function noteAgentTalkForTeam({ phone = '', agent = {}, said = '', typed = null, customer = false, answered = false } = {}) {
+function noteAgentTalkForTeam({ phone = '', agent = {}, said = '', typed = null, customer = false, answered = false, voice = false } = {}) {
   const key = String(phone || '').replace(/\D/g, '');
   const line = normalizeInput(said);
   if (key.length < 9 || !line) return;
-  const waiting = agentTalkNotes.get(key) || { lines: [], agent: {}, typed: null, timer: null, customer: false, answered: false };
+  const waiting = agentTalkNotes.get(key) || { lines: [], agent: {}, typed: null, timer: null, customer: false, answered: false, voice: false };
   if (waiting.timer) clearTimeout(waiting.timer);
   if (waiting.lines.length < 12) waiting.lines.push(line.slice(0, 300));
   if (agent && (agent.full_name || agent.id)) waiting.agent = agent;
   if (typed) waiting.typed = typed;
   if (customer) waiting.customer = true;
   if (answered) waiting.answered = true;
+  if (voice) waiting.voice = true;
   waiting.timer = setTimeout(() => {
     agentTalkNotes.delete(key);
     if (!waiting.typed) {
       if (agentUnplacedNotedAt.size > 2000) agentUnplacedNotedAt.clear();
       agentUnplacedNotedAt.set(key, Date.now());
     }
-    deferWhatsappWork('agent talk note to the team', () => sendAgentTalkNote({ phone: key, agent: waiting.agent, lines: waiting.lines, typed: waiting.typed, customer: waiting.customer, answered: waiting.answered }));
-  }, agentTalkNoteDelayMs({ answerToAPerson: Boolean(waiting.typed), lastNotedAt: agentUnplacedNotedAt.get(key) || 0 }));
+    deferWhatsappWork('agent talk note to the team', () => sendAgentTalkNote({ phone: key, agent: waiting.agent, lines: waiting.lines, typed: waiting.typed, customer: waiting.customer, answered: waiting.answered, voice: waiting.voice }));
+  }, agentTalkNoteDelayMs({ answerToAPerson: Boolean(waiting.typed) || waiting.voice, lastNotedAt: agentUnplacedNotedAt.get(key) || 0 }));
   if (typeof waiting.timer.unref === 'function') waiting.timer.unref();
   agentTalkNotes.set(key, waiting);
 }
@@ -10932,7 +11021,10 @@ async function agentUnplacedReply({ phone = '', data = {}, cleanBody = '' } = {}
 // language list on top of his welcome. The ways people here write hello.
 // "Good afternoon Brother" (21 Nov 2026) was not read as hello either: who a
 // hello is said to (brother, madam, a name on our team) does not change it.
-const AGENT_GREETING = /^\s*(hi|hii+|hie|hy|hey|hello+|hellow|helo|hlo+|hlw|hallo|halo|yo|good\s*(morning|afternoon|evening|day)|gu?d\s*(morning|afternoon|evening|day)|morning|afternoon|evening|greetings|start|menu|hi there|gyebale ?ko|oli otya)(?:\s+(?:makaug(?:\.com)?|team|sir|boss|brother|bro|sister|sis|madam|dear|my friend|friend|ssebo|nnyabo|nyabo|phillip|philip|ronald))?\b[\s.!,👋😊🙏]*$/i;
+// "Hlo hw a u" (8 Dec 2026, a new agent's first message) is a hello as well:
+// a how-are-you after the greeting does not make it something else.
+const HOW_ARE_YOU = /(?:how\s*(?:are|r|re)\s*(?:you|u|ya)|hw\s*(?:a|r|are|re)\s*(?:u|you)|hw\s*ru|hru|how'?s\s+it\s+going|how\s+is\s+it\s+going|how\s+is\s+everything|how\s+have\s+you\s+been|hope\s+you(?:'re|\s+are)\s+(?:well|fine|good))/i;
+const AGENT_GREETING = /^\s*(hi|hii+|hie|hy|hey|hello+|hellow|helo|hlo+|hlw|hallo|halo|yo|good\s*(morning|afternoon|evening|day)|gu?d\s*(morning|afternoon|evening|day)|morning|afternoon|evening|greetings|start|menu|hi there|gyebale ?ko|oli otya)(?:\s+(?:makaug(?:\.com)?|team|sir|boss|brother|bro|sister|sis|madam|dear|my friend|friend|ssebo|nnyabo|nyabo|phillip|philip|ronald))?(?:[\s,.!]+(?:how\s*(?:are|r|re)\s*(?:you|u|ya)|hw\s*(?:a|r|are|re)\s*(?:u|you)|hw\s*ru|hru|how'?s\s+it\s+going|how\s+is\s+it\s+going|how\s+is\s+everything|how\s+have\s+you\s+been|hope\s+you(?:'re|\s+are)\s+(?:well|fine|good)))?\b[\s.!,?👋😊🙏]*$/i;
 const AGENT_TERMS_AGREE = require('../services/agentTermsService');
 const AGENT_SHARE_REQUEST = /\b(share|my (link|card|profile|page|listings?|properties)|send me (my|the) (link|card|profile)|how do i share|agent card)\b/i;
 
@@ -11198,11 +11290,15 @@ async function handleAgentProfilePhotoReply({ phone, data = {}, candidates = [],
 async function agentWelcomeIsWaiting(phone = '') {
   const digits = String(phone || '').replace(/\D/g, '');
   if (digits.length < 9) return false;
+  // Or went a moment ago: the bridge sends what waited the instant they
+  // write, sometimes before their hello is answered (8 Dec 2026, 16:35 in
+  // Kampala: the welcome left 3 seconds after "Hlo hw a u").
   const row = (await db.query(
     `SELECT 1 FROM outbound_message_queue
       WHERE user_phone = ANY($1::text[])
         AND channel = 'whatsapp'
-        AND status IN ('pending', 'retry')
+        AND (status IN ('pending', 'retry')
+             OR (status = 'sent' AND COALESCE(sent_at, updated_at) >= NOW() - INTERVAL '10 minutes'))
         AND metadata->>'message_kind' = 'agent_welcome'
       LIMIT 1`,
     [[digits, `+${digits}`]]
@@ -11215,12 +11311,15 @@ async function agentWelcomeIsWaiting(phone = '') {
  * The welcome goes with it, in whichever order the bridge sends them, so this
  * points at it rather than coming first; at night it goes at seven.
  */
-function agentWelcomeArrivingReply(agent = {}, { now = new Date() } = {}) {
+function agentWelcomeArrivingReply(agent = {}, { now = new Date(), askedHowWeAre = false } = {}) {
   const first = agentGreetingName(agent, '');
   const when = whatsappWebBridgeService.isOutboxQuietHours(now)
     ? 'It is night in Kampala, so your welcome comes at 7 in the morning'
     : 'Your welcome is in the messages here';
-  return `👋 Hello ${first || 'there'}, and welcome to makaug! ${when}: your agent ID and page, a one-minute video on how to post, and how to pay.`;
+  const hello = askedHowWeAre
+    ? `👋 Hello ${first || 'there'}! I'm well, thank you, and welcome to makaug!`
+    : `👋 Hello ${first || 'there'}, and welcome to makaug!`;
+  return `${hello} ${when}: your agent ID and page, a one-minute video on how to post, and how to pay.`;
 }
 
 /**
@@ -11241,11 +11340,11 @@ function pendingAgentHelloReply(agent = {}) {
  * menu: list a property, search properties, find an agent. They ARE the agent.
  * Two of the three options are for somebody else.
  */
-function agentMenuReply({ agent = {}, greet = true, savedCount = 0 } = {}) {
+function agentMenuReply({ agent = {}, greet = true, savedCount = 0, askedHowWeAre = false } = {}) {
   const first = agentGreetingName(agent, '');
   const lines = [];
   if (greet) {
-    lines.push(`👋 Hello ${first || 'there'}!`);
+    lines.push(`👋 Hello ${first || 'there'}!${askedHowWeAre ? " I'm well, thank you." : ''}`);
     lines.push('');
   }
   lines.push('What would you like to do?');
@@ -12380,10 +12479,9 @@ async function sendAgentPropertySubmittedAlert({ agent = {}, propertyId = '', fa
 
 function agentVoiceNoteReply() {
   return [
-    '🎤 Sorry — I cannot listen to voice notes yet.',
+    '🎙️ Thanks for your voice note. I have passed it to our team, and a person will listen to it and reply here.',
     '',
-    'Please *type* the details of the property in one message:',
-    'what it is, rent or sale, the area and district, and the price.',
+    'To post a property faster, send its photos or a short video here, with what it is, the area and the price *typed* in one message.',
     '',
     'Like this: _"3 bedroom house for rent in Kira, Wakiso — UGX 1.2m a month"_'
   ].join('\n');
@@ -14229,6 +14327,12 @@ async function handleEmployeeWhatsappIntake({
     // listing a house OR a plot; he was asking a question.
     const askedText = normalizeInput(cleanBody);
     const agentVoiceOnly = !askedText && !mediaUrl && /audio|ogg|opus|voice/.test(String(runtime.mediaType || ''));
+    // A voice note the assistant heard is a voice note too (8 Dec 2026: a new
+    // agent's two Luganda voice notes about a flat in Ntinda were heard as
+    // Swahili, searched as a renter's request and answered in Swahili). An
+    // agent's voice note goes to a person, with what was heard.
+    const agentVoiceNote = agentVoiceOnly
+      || (isVoiceMediaType(runtime.mediaType) && !staffNameForNumber(phone) && !isAiCeoOwnerPhone(phone));
     // A question about paying, from an agent with an unpaid payment link, is
     // about that link wherever they are in the chat. "How do I pay?" a minute
     // after the welcome was being answered with the customer menu, because
@@ -14240,7 +14344,7 @@ async function handleEmployeeWhatsappIntake({
       const payAnswer = payingAgent ? await agentPayLinkAside({ agent: payingAgent, cleanBody: askedText }) : null;
       if (payAnswer) return { handled: true, nextStep: currentStep, message: payAnswer };
     }
-    if (!active && (agentVoiceOnly || AGENT_HELP.test(askedText) || AGENT_IS_IT_DONE.test(askedText) || AGENT_HOW_TO_POST.test(askedText) || WANTS_TO_POST.test(askedText) || AGENT_GREETING.test(askedText) || isAgentProfilePhotoRequest(askedText) || AGENT_SHARE_REQUEST.test(askedText) || offPlanWalkthroughs.asksAboutOffPlanWalkthroughs(askedText) || AGENT_TERMS_AGREE.isAgreeReply(askedText) || isQuestionNotProperty(askedText))) {
+    if (!active && (agentVoiceNote || AGENT_HELP.test(askedText) || AGENT_IS_IT_DONE.test(askedText) || AGENT_HOW_TO_POST.test(askedText) || WANTS_TO_POST.test(askedText) || AGENT_GREETING.test(askedText) || isAgentProfilePhotoRequest(askedText) || AGENT_SHARE_REQUEST.test(askedText) || offPlanWalkthroughs.asksAboutOffPlanWalkthroughs(askedText) || AGENT_TERMS_AGREE.isAgreeReply(askedText) || isQuestionNotProperty(askedText))) {
       const askingAgent = await findApprovedAgentByPhone(phone);
       if (askingAgent) {
         if (AGENT_TERMS_AGREE.isAgreeReply(askedText)) {
@@ -14252,11 +14356,17 @@ async function handleEmployeeWhatsappIntake({
             return { handled: true, nextStep: currentStep, message: AGENT_TERMS_AGREE.thanksMessage({ name: agentGreetingName(askingAgent, ''), repeat: !accepted.recorded }) };
           }
         }
-        if (agentVoiceOnly) {
+        if (agentVoiceNote) {
           // A voice note back to somebody on our team is theirs to listen to.
           if (await agentTalkIsForAPerson({ phone, agent: askingAgent, said: AGENT_VOICE_NOTE_LINE })) {
             return { handled: true, nextStep: currentStep, message: '', leftUnanswered: true };
           }
+          noteAgentTalkForTeam({
+            phone,
+            agent: askingAgent,
+            said: askedText && !agentVoiceOnly ? askedText : AGENT_VOICE_NOTE_LINE,
+            voice: true
+          });
           return { handled: true, nextStep: currentStep, message: agentVoiceNoteReply() };
         }
         if (AGENT_HELP.test(askedText)) {
@@ -14304,7 +14414,7 @@ async function handleEmployeeWhatsappIntake({
         // goes now, so they are greeted and pointed at it, not handed the menu
         // on top of it (17 Nov 2026).
         if (AGENT_GREETING.test(askedText) && await agentWelcomeIsWaiting(phone)) {
-          return { handled: true, nextStep: currentStep, message: agentWelcomeArrivingReply(askingAgent) };
+          return { handled: true, nextStep: currentStep, message: agentWelcomeArrivingReply(askingAgent, { askedHowWeAre: HOW_ARE_YOU.test(askedText) }) };
         }
         // Somebody on our team is talking to them: a hello or a question
         // back is for that person, not for the menu (21 Nov 2026).
@@ -14322,7 +14432,7 @@ async function handleEmployeeWhatsappIntake({
         return {
           handled: true,
           nextStep: currentStep,
-          message: agentMenuReply({ agent: askingAgent, greet: true })
+          message: agentMenuReply({ agent: askingAgent, greet: true, askedHowWeAre: HOW_ARE_YOU.test(askedText) })
         };
       }
       // A new agent saying hello before they are approved: told their welcome
@@ -17585,16 +17695,37 @@ function parseBudgetRange(lower = '') {
   if (lowSuffix && !highSuffix && low && Number(parseNumberToken(m[5], '')) < low
     && Number(parseNumberToken(m[5], lowSuffix)) >= low) highSuffix = lowSuffix;
   const high = parseNumberToken(m[5], highSuffix);
+  // "1-3km", "50x100", "3-4 bedroom": distances and counts never carry k/m.
+  const after = lower.slice((m.index || 0) + m[0].length, (m.index || 0) + m[0].length + 12);
+  if (/^\s*(?:km|kilomet|miles?|bed|bedroom|acre|decimal|sq|ft\b|feet|metres?|meters?)/i.test(after)) return null;
+  // "USD 50–70 per month" (8 Dec 2026, a student abroad) is money however
+  // small the figures: the dollars say so. It was read as USD 50 alone.
+  const currencyAfter = /^\s*(usd|us\$|\$|dollars?)\b/i.exec(after);
+  const currency = (m[1] || m[4] || (currencyAfter ? 'usd' : '')).toLowerCase();
+  const foreign = ['usd', '$', 'us$', 'dollar', 'dollars'].includes(currency);
+  if (foreign) {
+    if (!low || !high || high < low) return null;
+    return { low, high, currency: 'usd', raw: m[0] };
+  }
   if (!low || !high || high < low || low < 1_000) return null;
   // "150000-250000" (16 Nov 2026) is a range too, read until now as a budget of
   // 150,000. Figures with no k or m are money only when both are money-sized:
   // "2-3 bedroom", "50-100 ft" and "2025-2026" are not.
   if (!lowSuffix && !highSuffix && (low < 10_000 || high < 10_000)) return null;
-  // "1-3km", "50x100", "3-4 bedroom": distances and counts never carry k/m.
-  const after = lower.slice((m.index || 0) + m[0].length, (m.index || 0) + m[0].length + 12);
-  if (/^\s*(?:km|kilomet|miles?|bed|bedroom|acre|decimal|sq|ft\b|feet|metres?|meters?)/i.test(after)) return null;
-  const currency = (m[1] || m[4] || '').toLowerCase();
-  return { low, high, currency: currency === '$' ? 'usd' : (currency || ''), raw: m[0] };
+  return { low, high, currency: currency || '', raw: m[0] };
+}
+
+/**
+ * UGX for a dollar today (services/fxRateService, read daily), so a budget said
+ * in dollars is searched at the rate the site shows. Until 8 Dec 2026 it was a
+ * fixed 3,800 while the day's rate was 4,304. South Africa keeps its own.
+ */
+function whatsappUsdRate() {
+  try {
+    const rate = Number(require('../services/fxRateService').usdToUgxRate());
+    if (Number.isFinite(rate) && rate > 0) return rate;
+  } catch (_error) { /* the fixed rate below */ }
+  return Number(process.env.USD_TO_UGX_RATE || 3800);
 }
 
 /**
@@ -17620,7 +17751,7 @@ function parseBudget(text) {
   const lower = raw.toLowerCase().replace(/us dollars?/g, 'usd');
   const range = parseBudgetRange(lower);
   if (range) {
-    const rangeRate = IS_SOUTH_AFRICA ? Number(process.env.ZAR_PER_USD || 18) : Number(process.env.USD_TO_UGX_RATE || 3800);
+    const rangeRate = IS_SOUTH_AFRICA ? Number(process.env.ZAR_PER_USD || 18) : whatsappUsdRate();
     const foreign = ['usd', 'eur', 'gbp'].includes(range.currency);
     const toLocal = (amount) => Math.round(foreign ? amount * (Number.isFinite(rangeRate) && rangeRate > 0 ? rangeRate : 1) : amount);
     let rangePeriod = null;
@@ -17637,6 +17768,8 @@ function parseBudget(text) {
       convertedFromUsd: range.currency === 'usd',
       convertedFromForeign: foreign,
       fxRate: foreign ? rangeRate : null,
+      // The figures as they were said, for the team: "USD 50–70".
+      ...(foreign && !IS_SOUTH_AFRICA ? { budgetSaid: `${range.currency.toUpperCase()} ${foreignFigure(range.low)}–${foreignFigure(range.high)}` } : {}),
       canonicalCurrency: ACTIVE_CURRENCY
     };
   }
@@ -17701,7 +17834,7 @@ function parseBudget(text) {
 
   const foreignRate = IS_SOUTH_AFRICA
     ? ({ usd: Number(process.env.ZAR_PER_USD || 18), '$': Number(process.env.ZAR_PER_USD || 18), eur: Number(process.env.ZAR_PER_EUR || 21), '€': Number(process.env.ZAR_PER_EUR || 21), gbp: Number(process.env.ZAR_PER_GBP || 24), '£': Number(process.env.ZAR_PER_GBP || 24) }[best.currency] || 1)
-    : Number(process.env.USD_TO_UGX_RATE || 3800);
+    : whatsappUsdRate();
   const convertedFromForeign = IS_SOUTH_AFRICA
     ? ['usd', '$', 'eur', '€', 'gbp', '£'].includes(best.currency)
     : ['usd', '$'].includes(best.currency);
@@ -17725,8 +17858,16 @@ function parseBudget(text) {
     convertedFromUsd: best.currency === 'usd' || best.currency === '$',
     convertedFromForeign,
     fxRate: convertedFromForeign ? foreignRate : null,
+    ...(convertedFromForeign && !IS_SOUTH_AFRICA ? { budgetSaid: `USD ${foreignFigure(best.amount)}` } : {}),
     canonicalCurrency: ACTIVE_CURRENCY
   };
+}
+
+/** 70 → "70", 1500 → "1,500", 2500000 → "2.5m": a foreign figure as people write it. */
+function foreignFigure(value) {
+  const n = Number(value) || 0;
+  if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(1))}m`;
+  return Math.round(n).toLocaleString('en-US');
 }
 
 function parsePropertyType(text) {
@@ -17934,6 +18075,19 @@ function stripWhatsappNonBudgetNumbers(text) {
   }
 }
 
+/**
+ * "I am looking for a private one-bedroom house near KIU, not a hostel" (8 Dec
+ * 2026, a student joining KIU Western Campus) was searched as student rooms,
+ * the one thing the student had said no to. Said in words: no hostel, or a
+ * private house, home or flat of their own.
+ */
+const NOT_A_HOSTEL = /\b(?:not|no|nt|don'?t want|do not want|without|instead of)\s+(?:an?\s+|the\s+|in\s+an?\s+)?(?:hostels?|dorm(?:itor(?:y|ies))?s?|student\s+(?:rooms?|hostels?|accommodation))\b/i;
+const PRIVATE_HOME = /\bprivate\s+(?:(?:one|two|three|1|2|3)[-\s]?bed(?:room)?(?:ed)?\s+)?(?:houses?|homes?|apartments?|flats?|bungalows?)\b/i;
+function studentWantsAHomeNotAHostel(text = '') {
+  const clean = normalizeInput(text);
+  return NOT_A_HOSTEL.test(clean) || PRIVATE_HOME.test(clean);
+}
+
 function extractNaturalSearchFilters(text, entities = {}, fallbackType = 'any', sessionData = {}) {
   // Typos, Luganda/Swahili/French/Arabic words and "e Ntinda" style locatives
   // are turned into plain English first, so rent/sale, beds and area all parse.
@@ -17958,6 +18112,9 @@ function extractNaturalSearchFilters(text, entities = {}, fallbackType = 'any', 
   let searchType = normalizeListingType(
     categorySearchType || (saysBuying ? 'sale' : entitySearchType) || parsedSearchType || fallbackType || 'any'
   );
+  // A student who wants a house of their own, "not a hostel", is looking for
+  // a home to rent near the campus, not a student room (8 Dec 2026).
+  if (searchType === 'student' && studentWantsAHomeNotAHostel(clean)) searchType = 'rent';
   const area = sanitizeSearchAreaCandidate(e.area || e.location || e.district || parseAreaFromText(clean, sessionData), clean);
   const bedsMin = Number(e.bedrooms || e.beds || parseBedCount(clean) || 0) || 0;
   let propertyType = normalizeInput(e.property_type || e.propertyType || parsePropertyType(wanted)) || null;
@@ -18020,6 +18177,7 @@ function extractNaturalSearchFilters(text, entities = {}, fallbackType = 'any', 
     convertedFromForeign: Boolean(budgetParsed?.convertedFromForeign),
     budgetCurrency: budgetParsed?.currency || null,
     fxRate: Number(budgetParsed?.fxRate || 0) || null,
+    ...(budgetParsed?.budgetSaid ? { budgetSaid: budgetParsed.budgetSaid } : {}),
     sourceText: clean
   };
 }
@@ -18042,6 +18200,7 @@ function mergeNaturalSearchFilters(primary = {}, secondary = {}) {
     convertedFromForeign: Boolean(p.convertedFromForeign || s.convertedFromForeign),
     budgetCurrency: normalizeInput(p.budgetCurrency || s.budgetCurrency) || null,
     fxRate: Number(p.fxRate || s.fxRate || 0) || null,
+    ...((p.budgetSaid || s.budgetSaid) ? { budgetSaid: normalizeInput(p.budgetSaid || s.budgetSaid) } : {}),
     sourceText: normalizeInput(p.sourceText || s.sourceText || ''),
     aiConfidence: Number(p.confidence || 0) || 0
   };
@@ -18593,10 +18752,12 @@ function parseBudgetFromQuestion(text) {
 function whatsappBudgetFxNote(filters = {}, { parentheses = false } = {}) {
   if (!filters.convertedFromForeign && !filters.convertedFromUsd) return '';
   const currency = String(filters.budgetCurrency || 'usd').toUpperCase();
-  const rate = Number(filters.fxRate || (IS_SOUTH_AFRICA ? process.env.ZAR_PER_USD || 18 : process.env.USD_TO_UGX_RATE || 3800));
+  const rate = Number(filters.fxRate || (IS_SOUTH_AFRICA ? process.env.ZAR_PER_USD || 18 : whatsappUsdRate()));
+  // The rate the search used, not a fixed 3,800 (8 Dec 2026: the day's was 4,304).
+  const ugxRate = Math.round(Number.isFinite(rate) && rate > 0 ? rate : whatsappUsdRate()).toLocaleString('en-US');
   const body = IS_SOUTH_AFRICA
     ? `Using indicative FX for matching: 1 ${currency} = R ${Number.isFinite(rate) ? rate : 18}.`
-    : `Using approximate FX for matching: 1 USD = 3,800 UGX.`;
+    : `Using today's rate for matching: 1 USD = about ${ugxRate} UGX.`;
   return parentheses ? `\n(${body})\n` : `\n${body}\n`;
 }
 
@@ -25236,6 +25397,9 @@ function createNoMatchLead({
         search_type: searchType || 'any',
         preferred_area: preferredArea || null,
         max_budget_ugx: budget,
+        // A budget said in dollars, as it was said ("USD 50–70"): the team
+        // reads the shillings beside it (8 Dec 2026).
+        ...(normalizeInput(filters.budgetSaid || '') ? { budget_said: normalizeInput(filters.budgetSaid) } : {}),
         price_period: normalizeInput(filters.pricePeriod || '') || null,
         beds_min: bedsMin,
         property_type: propertyType,
@@ -25721,6 +25885,38 @@ function lowestPricedFallbackRow(rows = []) {
     .sort((a, b) => Number(a.price) - Number(b.price))[0] || null;
 }
 
+/**
+ * Somebody who is not in Uganda yet asking us to hold, reserve or book a home
+ * for them, or to take a deposit. makaug lists homes and puts people in touch;
+ * it holds nothing and takes no money, and the found-online terms (8 Dec 2026)
+ * say never to pay before seeing.
+ */
+const ASKS_TO_RESERVE_FROM_AWAY = [
+  /\b(?:reserve|reserving|reservation|book|booking|hold|secure)\b[^.?!\n]{0,60}\b(?:remotely|from\s+(?:abroad|outside|here|home|my\s+country|where\s+i\s+am)|before\s+(?:i|we)\s+(?:arrive|come|get\s+there|travel|land))\b/i,
+  /\b(?:remotely|from\s+abroad|before\s+(?:i|we)\s+(?:arrive|come))\b[^.?!\n]{0,40}\b(?:reserve|book|hold|secure|pay\s+(?:a\s+|the\s+)?deposit)\b/i,
+  /\bpay\s+(?:a\s+|the\s+)?(?:deposit|booking\s+fee)\b[^.?!\n]{0,60}\b(?:remotely|from\s+abroad|before\s+(?:i|we)\s+(?:arrive|come))\b/i
+];
+function asksToReserveFromAway(text = '') {
+  const clean = normalizeInput(text);
+  if (!clean || clean.length > 1500) return false;
+  // A short stay is booked through its host (shortStayGuestReply): not this.
+  if (/\b(?:short[-\s]?stays?|airbnb|nights?|nightly|hotel|guest\s*house|lodge|per\s+night)\b/i.test(clean)) return false;
+  return ASKS_TO_RESERVE_FROM_AWAY.some((re) => re.test(clean));
+}
+const REMOTE_RESERVATION_LINE = '🔒 *About reserving from abroad:* makaug.com lists homes and puts you in touch with the owner or agent. We don\'t hold houses or take any payment. Please don\'t send money until someone you trust has seen the house and checked who owns it.';
+
+/** How far "around" a place reaches when deciding whether a wider search could find anything. */
+const AROUND_A_PLACE_MILES = 25;
+
+/** True when nothing of this kind is listed within AROUND_A_PLACE_MILES of the point. */
+async function nothingListedAround(center = {}, searchType = 'any') {
+  const lat = Number(center?.lat);
+  const lng = Number(center?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  const near = await findPropertiesNearWhatsappWithFilters(searchType, { lat, lng }, { searchType }, AROUND_A_PLACE_MILES);
+  return !near || !near.rows?.length || near.usedNearestFallback === true;
+}
+
 async function formatNoMatchOrFallbackReply({
   lang,
   userPhone,
@@ -25757,9 +25953,21 @@ async function formatNoMatchOrFallbackReply({
     const p = filters.proximity;
     const miles = Number(p.radiusMiles || 2);
     const wider = Math.min(50, Math.max(5, Math.round(miles * 2.5)));
+    // Nothing of the kind anywhere around: a wider distance finds nothing
+    // either (8 Dec 2026: "try 5 miles from Kiu Teaching hospital", in a
+    // district with no listings at all), so it is not suggested.
+    const nothingAround = await nothingListedAround(p.center, normalizedSearchType).catch(() => false);
+    const kind = ({ sale: 'for-sale ', rent: 'rental ', land: 'land ', student: 'student ', commercial: 'commercial ' })[normalizedSearchType] || '';
+    if (nothingAround) {
+      return [
+        `${whatsappBrandHeader('Nothing there yet')}`,
+        `I don't have ${kind}listings near *${p.label}* yet, or anywhere around it. I've saved your request, and the team will tell you here when one comes up.`,
+        t(lang, 'menuHint')
+      ].join('\n');
+    }
     return [
       `${whatsappBrandHeader('Nothing that close yet')}`,
-      `I don't have ${({ sale: 'for-sale ', rent: 'rental ', land: 'land ', student: 'student ', commercial: 'commercial ' })[normalizedSearchType] || ''}listings within ${miles % 1 ? miles.toFixed(1) : miles} mile${miles === 1 ? '' : 's'} of *${p.label}* right now. I've saved your request and the team will tell you when one comes up.`,
+      `I don't have ${kind}listings within ${miles % 1 ? miles.toFixed(1) : miles} mile${miles === 1 ? '' : 's'} of *${p.label}* right now. I've saved your request and the team will tell you when one comes up.`,
       '',
       `Try a wider distance, e.g. *"${wider} miles from ${p.label}"*.`,
       t(lang, 'menuHint')
@@ -28606,6 +28814,17 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   const greetAgent = await findApprovedAgentByPhone(phone).catch(() => null);
   const greetData = greetAgent ? sessionData : withoutTheirName(sessionData);
   const hello = async () => {
+    // An approved agent's hello is answered as an agent, never with the
+    // customer menu (8 Dec 2026, 16:35 in Kampala: a new agent's "Hlo hw a u"
+    // got "Good afternoon, kagazi" and List my property / Search / Find an
+    // agent, straight after his welcome). Not the owner, not staff.
+    if (greetAgent && !isAiCeoOwnerPhone(phone) && !staffNameForNumber(phone)) {
+      const askedHowWeAre = HOW_ARE_YOU.test(normalizeInput(body));
+      const message = await agentWelcomeIsWaiting(phone).catch(() => false)
+        ? agentWelcomeArrivingReply(greetAgent, { askedHowWeAre })
+        : agentMenuReply({ agent: greetAgent, greet: true, askedHowWeAre });
+      return { message, nextStep: 'main_menu' };
+    }
     const said = await helloReply({ phone, lang, sessionData, agent: greetAgent, waMessageId: runtime.waMessageId });
     return { message: said.message, nextStep: 'main_menu', ...(said.film ? { welcomeFilm: true } : {}) };
   };
@@ -28888,21 +29107,31 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond(`🌍 ${languageComfortLine(lang)}\n\n${t(lang, 'chooseLanguage')}`, 'choose_language');
   }
 
-  const languageSwitch = parseLanguageChange(cleanBody);
+  // The language the chat was in when this came, before the runtime moved it.
+  const languageBefore = resolveLangCode(session.language || lang);
+  const languageSwitch = parseLanguageChange(cleanBody, { sessionLang: languageBefore });
   if (languageSwitch) {
     const continuingStep = ['greeting', 'main_menu', 'submitted'].includes(step) ? 'main_menu' : step;
     await updateSession(phone, { language: languageSwitch, current_step: continuingStep });
     await patchSessionData(phone, {
       language_changed_at: new Date().toISOString(),
-      language_changed_from: lang
+      language_changed_from: languageBefore,
+      language_from_voice: null
     });
+    // Told they wrote in a language somebody does not read: sorry first, and
+    // an agent is shown the agent's menu, not the customer's (8 Dec 2026).
+    const refused = Boolean(languageRefusal(cleanBody, languageBefore));
+    const sorry = refused ? `${languageSorryLine(languageSwitch)}\n\n` : '';
     if (continuingStep !== 'main_menu') {
       const reminder = continuingStep === 'photos'
         ? photoNextPrompt(languageSwitch, (draft.photos || []).length)
         : stepReminderMessage(languageSwitch, continuingStep);
-      return respond(`${t(languageSwitch, 'languageUpdated')}\n\n${reminder}`, continuingStep);
+      return respond(`${sorry || `${t(languageSwitch, 'languageUpdated')}\n\n`}${reminder}`, continuingStep);
     }
-    return respond(welcomeMessage(languageSwitch, greetData), 'main_menu');
+    if (refused && greetAgent && !isAiCeoOwnerPhone(phone) && !staffNameForNumber(phone)) {
+      return respond(`${sorry}${agentMenuReply({ agent: greetAgent, greet: false })}`, 'main_menu');
+    }
+    return respond(`${sorry}${welcomeMessage(languageSwitch, greetData)}`, 'main_menu');
   }
 
   if (['STOP', 'UNSUBSCRIBE', 'OPTOUT', 'OPT-OUT'].includes(compactUpper)) {
@@ -31900,10 +32129,17 @@ async function processInboundRuntimeUnlocked({
     ? baseDetectedLanguage
     : mergeAiLanguageDetection(baseDetectedLanguage, aiLanguage);
   const runtimeLang = detectedLanguage.code || sessionLang;
-  const adoptDetectedLanguage = shouldAdoptDetectedLanguage({ sessionLang, sessionStep, detectedLanguage });
+  const languageFromVoice = sessionForMessage?.session_data?.language_from_voice === true;
+  const adoptDetectedLanguage = shouldAdoptDetectedLanguage({ sessionLang, sessionStep, detectedLanguage, languageFromVoice });
   const activeLang = adoptDetectedLanguage ? runtimeLang : sessionLang;
   if (adoptDetectedLanguage) {
     await updateSession(phone, { language: runtimeLang });
+    // Remember whether a voice note chose it, so the next typed message can
+    // put it right (shouldAdoptDetectedLanguage).
+    const fromVoice = /^voice_/.test(String(detectedLanguage.source || ''));
+    if (fromVoice !== languageFromVoice) {
+      await patchSessionData(phone, { language_from_voice: fromVoice ? true : null }).catch(() => null);
+    }
   }
 
   deferWhatsappWork('WhatsApp intent log', () => logIntent({
@@ -32121,6 +32357,13 @@ async function processInboundRuntimeUnlocked({
 
   // The first hello: the welcome film goes ahead of the menu that answers it.
   if (message && processed.welcomeFilm) await queueWelcomeFilm({ phone, lang: activeLang });
+
+  // "Can you help me find and reserve a house remotely?" (8 Dec 2026, a
+  // student in Somalia) went unanswered under the search reply. What makaug
+  // does, and does not do, is said plainly, once in a reply.
+  if (message && !isTeamNumber(phone) && asksToReserveFromAway(effectiveBody) && !message.includes(REMOTE_RESERVATION_LINE)) {
+    message = `${message}\n\n${REMOTE_RESERVATION_LINE}`;
+  }
 
   if (transcriptRecord?.text) {
     const transcriptEcho = formatVoiceTranscriptEcho(activeLang, transcriptRecord.text);
@@ -33632,6 +33875,21 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 8 Dec 2026, evening: language, agents' voice notes, one payment message, students abroad.
+  clearVoiceLanguage,
+  resolveVoiceDetectedLanguage,
+  languageRefusal,
+  languageSorryLine,
+  HOW_ARE_YOU,
+  agentVoiceNoteReply,
+  agentWelcomeIsWaiting,
+  whatsappBudgetFxNote,
+  firstNameFromSessionData,
+  studentWantsAHomeNotAHostel,
+  asksToReserveFromAway,
+  REMOTE_RESERVATION_LINE,
+  nothingListedAround,
+  foreignFigure,
   distanceLabelFor,
   courtesyNeedsNobody,
   agentLineIsANameOnly,

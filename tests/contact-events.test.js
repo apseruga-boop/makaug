@@ -1,5 +1,5 @@
 'use strict';
-// Contact tracking (9 Dec 2026, migration 286): every WhatsApp, call, social,
+// Contact tracking (9 Dec 2026, migration 287): every WhatsApp, call, social,
 // enquiry, request and Emma contact is one contact_events row with the lister,
 // the country and the visitor; /go/contact still lands on the same wa.me / tel:.
 // No database, no network. Run: node --test tests/contact-events.test.js
@@ -212,11 +212,11 @@ test('the page: WhatsApp taps go through /go/contact, calls and social taps are 
   assert.ok(bundle.includes('/go/contact'), 'the public bundle is rebuilt');
 });
 
-test('migration 286 is additive with a rollback, and the router is mounted', () => {
-  const sql = fs.readFileSync(path.join(root, 'db/migrations/286_contact_events.sql'), 'utf8');
+test('migration 287 is additive with a rollback, and the router is mounted', () => {
+  const sql = fs.readFileSync(path.join(root, 'db/migrations/287_contact_events.sql'), 'utf8');
   assert.match(sql, /CREATE TABLE IF NOT EXISTS contact_events/);
   assert.ok(!/\b(DROP|DELETE|UPDATE|TRUNCATE|ALTER TABLE (?!contact_events))\b/i.test(sql.replace(/^--.*$/gm, '')));
   assert.ok(!/contact_phone|message/i.test(sql.replace(/^--.*$/gm, '')), 'no visitor phone or message column');
-  assert.match(fs.readFileSync(path.join(root, 'scripts/rollback-286-contact-events.sql'), 'utf8'), /DROP TABLE IF EXISTS contact_events/);
+  assert.match(fs.readFileSync(path.join(root, 'scripts/rollback-287-contact-events.sql'), 'utf8'), /DROP TABLE IF EXISTS contact_events/);
   assert.match(fs.readFileSync(path.join(root, 'server.js'), 'utf8'), /createContactEventsRouter\(\{ db \}\)/);
 });
