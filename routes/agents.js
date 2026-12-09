@@ -1,3 +1,4 @@
+const { recordContactEvent, eventFromRequest } = require('../services/contactEventService');
 const { toPrivateIdentityRef } = require('../services/agentIdentityStorageService');
 const express = require('express');
 const { cleanListingTitle, buildThirdPartyPublicTitle, isFoundOnlinePublicRow } = require('../services/publicListingCopy');
@@ -1304,6 +1305,14 @@ router.post('/:id/bookings', agentProfileEnquiryLimiter, leadHoneypot, async (re
       offerAmount: body.offer_amount,
       language: body.language || 'en'
     });
+    void recordContactEvent(db, eventFromRequest(req, {
+      channel: 'request',
+      agent_id: agent.id,
+      listing_id: body.listing_id || null,
+      surface: 'agent_profile_booking',
+      language: body.language,
+      visitor_id: body.visitor_id
+    }));
     return res.status(201).json({
       ok: true,
       source: 'agent_profile',

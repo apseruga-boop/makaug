@@ -1,3 +1,4 @@
+const { recordContactEvent, eventFromRequest } = require('../services/contactEventService');
 const { acknowledgeTeamLead } = require('../services/leadHandoffService');
 const { createLeadClickLimiter, createLeadFormLimiter, leadHoneypot } = require('../middleware/leadGuard');
 const leadFormLimiter = createLeadFormLimiter();
@@ -384,6 +385,13 @@ async function handleLookingForProperty(req, res, next) {
       ].join('\n')
     });
 
+    void recordContactEvent(db, eventFromRequest(req, {
+      channel: 'request',
+      surface: cleanText(req.body.source) || 'looking_for_property',
+      language: req.body.language,
+      visitor_id: req.body.visitor_id,
+      listerType: 'makaug'
+    }));
     return res.status(201).json({ ok: true, data: request });
   } catch (error) {
     return next(error);
