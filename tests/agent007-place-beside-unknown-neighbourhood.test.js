@@ -26,6 +26,10 @@ test('a recognised place beside an unknown neighbourhood is the location', () =>
 });
 
 test('a caption with no recognisable place still asks for one', () => {
-  const facts = employeePropertyFacts('3 bedroom house for sale Makenke UGX 170m', {});
+  // 9 Dec 2026: a place named straight after "for sale" is asked about by
+  // name, the way a place after "in" already was.
+  const named = employeePropertyFacts('3 bedroom house for sale Makenke UGX 170m', {});
+  assert.deepStrictEqual(employeePropertyMissing(named), ['which district Makenke is in']);
+  const facts = employeePropertyFacts('3 bedroom house for sale UGX 170m', {});
   assert.deepStrictEqual(employeePropertyMissing(facts), ['exact area and district']);
 });

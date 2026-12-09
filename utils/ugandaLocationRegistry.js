@@ -41,6 +41,10 @@ const DETAILED_LOCATIONS = [
   { name: 'Munyonyo', district: 'Kampala', lat: 0.236, lng: 32.623, aliases: ['Munyonyo', 'Munyonjo'] },
   { name: 'Rubaga', district: 'Kampala', lat: 0.298, lng: 32.545, aliases: ['Rubaga', 'Lubaga'] },
   { name: 'Nateete', district: 'Kampala', lat: 0.318, lng: 32.536 },
+  // Approximate area pin at Masanafu Senior School (Rubaga, Kampala). 9 Dec
+  // 2026: "Plot for sale masanafu 40m" was not placed, the agent was asked for
+  // the area twice, and the plot went live as "Land for sale in Rubaga".
+  { name: 'Masanafu', district: 'Kampala', town: 'Rubaga', level: 'neighborhood', lat: 0.33, lng: 32.532, aliases: ['Masanafu', 'Masanaafu', 'Masanafu Rubaga', 'Masanafu Lubaga'] },
   { name: 'Mengo', district: 'Kampala', lat: 0.306, lng: 32.557, aliases: ['Mengo', 'Mmengo'] },
   { name: 'Lungujja', district: 'Kampala', lat: 0.302, lng: 32.548 },
   { name: 'Kasubi', district: 'Kampala', lat: 0.333, lng: 32.555 },
