@@ -472,6 +472,7 @@ app.use('/api/money-sms', require('./routes/moneySms'));
 app.use('/api/pay', require('./routes/pay').api);
 // Emma, the AI property consultant: hidden test page and its API. Off unless EMMA_TEST_ENABLED=true.
 app.use(require('./routes/emma').createEmmaRouter({ db }));
+app.use(require('./routes/contactEvents').createContactEventsRouter({ db }));
 app.use('/legal', require('./routes/legalDocs'));
 function withStaffDb(req, res, next) {
   const db = require('./config/database');

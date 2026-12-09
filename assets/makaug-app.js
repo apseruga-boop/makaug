@@ -10744,11 +10744,109 @@ function gaHandleContactClick(event) {
   if (!context) return null;
   const name = isWhatsapp ? "whatsapp_click" : "call_click";
   trackEvent(name, { ...context.params, contact_for: context.kind });
+  try { logContactTap(link, isWhatsapp ? "whatsapp" : "call", context); } catch (_) {}
   return name;
 }
 
+// Contact tracking (9 Dec 2026, migration 286). Every WhatsApp, call and
+// "Message via social" tap to a lister is recorded on makaug's own server, so
+// ad blockers can't lose it. A WhatsApp tap goes through /go/contact, which
+// records it and sends the visitor straight on to the same wa.me link; a call
+// or social tap keeps its own link and is posted with sendBeacon. Taps on
+// makaug's own WhatsApp number are support, not a lister contact, so they
+// are left out here.
+const CONTACT_SESSION_KEY = "makaug_contact_sid";
+
+function contactSessionId() {
+  try {
+    let value = sessionStorage.getItem(CONTACT_SESSION_KEY);
+    if (!value) {
+      value = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      sessionStorage.setItem(CONTACT_SESSION_KEY, value);
+    }
+    return value;
+  } catch (_) {
+    return "";
+  }
+}
+
+function contactSurfaceForElement(link) {
+  const explicit = link?.getAttribute?.("data-contact-surface") || "";
+  if (explicit) return explicit;
+  if (link?.closest?.("#property-detail-mobile-contact-bar")) return "listing_detail_mobile_bar";
+  if (link?.closest?.(".agent-profile-btn") || link?.classList?.contains?.("agent-profile-btn")) return "agent_profile";
+  if (link?.closest?.(".broker-card-actions,[aria-label^='Contact and profile actions']")) return "broker_card";
+  const page = String(currentPage || "").toLowerCase();
+  if (page === "detail") return "listing_detail";
+  if (page === "broker-profile") return "agent_profile";
+  return page || "page";
+}
+
+function whatsappTargetFromHref(href = "") {
+  try {
+    const url = new URL(href, window.location.origin);
+    const host = url.hostname.toLowerCase();
+    const to = host === "wa.me" ? url.pathname.replace(/\D/g, "") : String(url.searchParams.get("phone") || "").replace(/\D/g, "");
+    return { to, text: url.searchParams.get("text") || "" };
+  } catch (_) {
+    return { to: "", text: "" };
+  }
+}
+
+function contactTapFields(link, channel, context) {
+  let tz = "";
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (_) {}
+  const fields = {
+    c: channel,
+    l: context?.params?.listing_id || "",
+    a: context?.params?.agent_id || "",
+    s: contactSurfaceForElement(link),
+    lang: currentLang || "en",
+    v: getAnalyticsClientId(),
+    sid: contactSessionId(),
+    p: String(window.location?.pathname || "/"),
+    tz,
+    i: gaInternalTraffic() ? "1" : ""
+  };
+  Object.keys(fields).forEach((key) => { if (!fields[key]) delete fields[key]; });
+  return fields;
+}
+
+function sendContactBeacon(fields) {
+  const body = new URLSearchParams(fields);
+  const url = `${API_BASE}/go/contact`;
+  if (navigator?.sendBeacon && navigator.sendBeacon(url, body)) return true;
+  fetch(url, { method: "POST", body, keepalive: true, credentials: "same-origin" }).catch(() => {});
+  return true;
+}
+
+function logContactTap(link, channel, context) {
+  if (!link || !context?.params) return null;
+  if (!context.params.listing_id && !context.params.agent_id) return null;
+  const href = String(link.getAttribute("href") || "");
+  if (channel === "whatsapp") {
+    const target = whatsappTargetFromHref(href);
+    if (target.to === MAKAUG_SUPPORT_WHATSAPP || link.hasAttribute("data-public-whatsapp-link")) return null;
+    const query = new URLSearchParams({ ...contactTapFields(link, channel, context), ...(target.to ? { to: target.to } : {}), ...(target.text ? { text: target.text } : {}) });
+    // The browser follows the link after this handler; the real wa.me link is put back straight after.
+    link.setAttribute("href", `${API_BASE}/go/contact?${query.toString()}`);
+    setTimeout(() => { try { link.setAttribute("href", href); } catch (_) {} }, 0);
+    return "redirect";
+  }
+  sendContactBeacon(contactTapFields(link, channel, context));
+  return "beacon";
+}
+
+function handleSourceContactClick(event) {
+  const link = event?.target?.closest ? event.target.closest("a[data-contact-channel='source']") : null;
+  if (!link) return null;
+  const context = gaContactContextForElement(link);
+  if (!context) return null;
+  return logContactTap(link, "source_link", context);
+}
+
 if (typeof document !== "undefined" && document.addEventListener) {
-  document.addEventListener("click", (event) => { try { gaHandleContactClick(event); } catch (_) {} }, true);
+  document.addEventListener("click", (event) => { try { gaHandleContactClick(event); } catch (_) {} try { handleSourceContactClick(event); } catch (_) {} }, true);
 }
 
 function loadGaScriptOnce(id) {
@@ -58214,10 +58312,10 @@ function brokerIconActionsHtml(b, options = {}) {
   return `
     <div class="${wrapClass}" aria-label="Contact and profile actions for ${name}">
       ${phone
-        ? `<a href="tel:${adminAttr(phone)}" onclick="event.stopPropagation()" class="${baseClass} ${labeled ? "is-call" : "border-green-200 bg-white text-green-800 hover:bg-green-50"}" aria-label="Call ${name}" title="Call ${name}"><i class="fas fa-phone" aria-hidden="true"></i>${callLabel}<span class="sr-only">Call ${name}</span></a>`
+        ? `<a href="tel:${adminAttr(phone)}" data-agent-id="${adminAttr(b?.id || "")}" onclick="event.stopPropagation()" class="${baseClass} ${labeled ? "is-call" : "border-green-200 bg-white text-green-800 hover:bg-green-50"}" aria-label="Call ${name}" title="Call ${name}"><i class="fas fa-phone" aria-hidden="true"></i>${callLabel}<span class="sr-only">Call ${name}</span></a>`
         : `<span class="${baseClass} ${labeled ? "is-call is-disabled" : "border-gray-200 bg-gray-50 text-gray-300 cursor-not-allowed"}" aria-label="Phone unavailable" title="Phone unavailable"><i class="fas fa-phone" aria-hidden="true"></i>${callLabel}</span>`}
       ${whatsapp
-        ? `<a href="${adminAttr(buildWhatsAppUrl(whatsapp, buildBrokerContactWhatsappMessage(b)))}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="${baseClass} ${labeled ? "is-wa" : "border-green-500 bg-green-500 text-white hover:bg-green-600"}" aria-label="WhatsApp ${name}" title="WhatsApp ${name}"><i class="fab fa-whatsapp" aria-hidden="true"></i>${whatsappLabel}<span class="sr-only">WhatsApp ${name}</span></a>`
+        ? `<a href="${adminAttr(buildWhatsAppUrl(whatsapp, buildBrokerContactWhatsappMessage(b)))}" data-agent-id="${adminAttr(b?.id || "")}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="${baseClass} ${labeled ? "is-wa" : "border-green-500 bg-green-500 text-white hover:bg-green-600"}" aria-label="WhatsApp ${name}" title="WhatsApp ${name}"><i class="fab fa-whatsapp" aria-hidden="true"></i>${whatsappLabel}<span class="sr-only">WhatsApp ${name}</span></a>`
         : `<span class="${baseClass} ${labeled ? "is-wa is-disabled" : "border-gray-200 bg-gray-50 text-gray-300 cursor-not-allowed"}" aria-label="WhatsApp unavailable" title="WhatsApp unavailable"><i class="fab fa-whatsapp" aria-hidden="true"></i>${whatsappLabel}</span>`}
       <button type="button" onclick="event.stopPropagation(); shareBrokerBusinessCard(${adminListingIdArg(b.id)}, 'native')" class="${baseClass} ${labeled ? "is-icon" : "border-green-200 bg-white text-green-800 hover:bg-green-50"}" aria-label="Share ${name}'s broker card" title="Share broker card"><i class="fas fa-share-nodes" aria-hidden="true"></i><span class="sr-only">Share broker card</span></button>
       ${options.profile === true
@@ -71263,7 +71361,7 @@ function detailContactActionButtonsHtml({
     rows.push(`<a href="${adminAttr(buildWhatsAppUrl(normalizedWhatsappPhone, contactMessage))}" target="_blank" rel="noopener noreferrer" onclick="recordListingWhatsappClick(${detailIdArg}, ${messageArg}, ${whatsappPhoneArg}, '${adminAttr(whatsappSource)}')" class="block text-center w-full bg-green-500 text-white py-2.5 rounded-xl font-semibold mb-2"><i class="fab fa-whatsapp mr-1.5"></i><span class="sr-only">${translatePropertyUi("WhatsApp")}</span><span class="whitespace-nowrap" dir="ltr">${adminEscape(formatPublicPhoneDisplay(normalizedWhatsappPhone))}</span></a>`);
   }
   if (sourceHref) {
-    rows.push(`<a href="${adminAttr(sourceHref)}" target="_blank" rel="noopener noreferrer" class="block text-center w-full border border-green-700 text-green-700 py-2.5 rounded-xl font-semibold mb-2 hover:bg-green-50" aria-label="${adminAttr(sourceButtonTitle)}" title="${adminAttr(sourceButtonTitle)}"><i class="fas fa-up-right-from-square mr-1"></i>${translatePropertyUi("Message via social")}</a>`);
+    rows.push(`<a href="${adminAttr(sourceHref)}" target="_blank" rel="noopener noreferrer" data-contact-channel="source" class="block text-center w-full border border-green-700 text-green-700 py-2.5 rounded-xl font-semibold mb-2 hover:bg-green-50" aria-label="${adminAttr(sourceButtonTitle)}" title="${adminAttr(sourceButtonTitle)}"><i class="fas fa-up-right-from-square mr-1"></i>${translatePropertyUi("Message via social")}</a>`);
   }
   if (!rows.length) {
     rows.push(`<button type="button" class="w-full bg-gray-200 text-gray-500 py-2.5 rounded-xl font-semibold mb-2 cursor-not-allowed">${adminEscape(emptyLabel || translatePropertyUi("Contact unavailable"))}</button>`);
@@ -71309,7 +71407,7 @@ function detailMobileContactBarHtml({
   if (sourceHref) {
     // Next to Call/WhatsApp the social button is icon-only so the phone numbers get the room.
     const sourceButtonClass = `${common} ${theme.primary}${(normalizedCallPhone || normalizedWhatsappPhone) ? " px-3" : ""}`;
-    actions.push(`<a href="${adminAttr(sourceHref)}" target="_blank" rel="noopener noreferrer" class="${sourceButtonClass}" aria-label="${adminAttr(sourceButtonTitle)}" title="${adminAttr(sourceButtonTitle)}"><i class="fas fa-envelope"></i>${(normalizedCallPhone || normalizedWhatsappPhone) ? "" : `<span class="truncate">${translatePropertyUi("Social")}</span>`}</a>`);
+    actions.push(`<a href="${adminAttr(sourceHref)}" target="_blank" rel="noopener noreferrer" data-contact-channel="source" class="${sourceButtonClass}" aria-label="${adminAttr(sourceButtonTitle)}" title="${adminAttr(sourceButtonTitle)}"><i class="fas fa-envelope"></i>${(normalizedCallPhone || normalizedWhatsappPhone) ? "" : `<span class="truncate">${translatePropertyUi("Social")}</span>`}</a>`);
   }
   if (!actions.length) {
     actions.push(`<a href="${adminAttr(buildWhatsAppUrl(MAKAUG_SUPPORT_WHATSAPP, `Hi makaug, I need help with ${property.title || "this property"}. ${getPropertyShareUrl(property)}`))}" target="_blank" rel="noopener noreferrer" class="${common} ${theme.primary} w-full"><i class="fab fa-whatsapp"></i>${translatePropertyUi("Ask makaug")}</a>`);
@@ -71734,7 +71832,7 @@ async function openDetail(id, options = {}) {
           <div class="mt-4 pt-4 border-t border-gray-100">
             <h4 class="font-bold text-gray-800 text-sm mb-2">${translatePropertyUi("Contact through source")}</h4>
             <p class="text-xs text-gray-500 mb-3">${translatePropertyUi("This is a third-party property result. Makaug is not the seller, broker, agent, land owner, or payment collector. Contact is handled through the original source.")}</p>
-            ${sourceContactUrl ? `<a href="${adminAttr(sourceContactUrl)}" target="_blank" rel="noopener noreferrer" class="block text-center w-full border border-green-700 text-green-700 py-2.5 rounded-xl font-semibold text-sm hover:bg-green-50" aria-label="${adminAttr(sourceContactButtonLabel || translatePropertyUi("Message Agent"))}" title="${adminAttr(sourceContactButtonLabel || translatePropertyUi("Message Agent"))}">${translatePropertyUi("Message Agent")}</a>` : `<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">${translatePropertyUi("Source contact is being confirmed by King review.")}</div>`}
+            ${sourceContactUrl ? `<a href="${adminAttr(sourceContactUrl)}" target="_blank" rel="noopener noreferrer" data-contact-channel="source" class="block text-center w-full border border-green-700 text-green-700 py-2.5 rounded-xl font-semibold text-sm hover:bg-green-50" aria-label="${adminAttr(sourceContactButtonLabel || translatePropertyUi("Message Agent"))}" title="${adminAttr(sourceContactButtonLabel || translatePropertyUi("Message Agent"))}">${translatePropertyUi("Message Agent")}</a>` : `<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">${translatePropertyUi("Source contact is being confirmed by King review.")}</div>`}
           </div>
   ` : "";
   const internalInquiryFormHtml = !isFoundOnlineContact ? `
@@ -72363,10 +72461,10 @@ function agentProfileContactButtons(broker, { mobile = false } = {}) {
   const whatsapp = String(broker?.whatsapp || "").replace(/\D/g, "");
   const idArg = adminListingIdArg(broker?.id);
   const call = tel
-    ? `<a class="agent-profile-btn" href="tel:${adminAttr(tel)}" aria-label="Call ${name}" title="Call"><i class="fas fa-phone" aria-hidden="true"></i><span>Call</span></a>`
+    ? `<a class="agent-profile-btn" href="tel:${adminAttr(tel)}" data-agent-id="${adminAttr(broker?.id || "")}" aria-label="Call ${name}" title="Call"><i class="fas fa-phone" aria-hidden="true"></i><span>Call</span></a>`
     : `<span class="agent-profile-btn is-disabled" aria-label="Phone unavailable" title="Call"><i class="fas fa-phone" aria-hidden="true"></i><span>Call</span></span>`;
   const wa = whatsapp
-    ? `<a class="agent-profile-btn is-wa" href="${adminAttr(buildWhatsAppUrl(whatsapp, buildBrokerContactWhatsappMessage(broker)))}" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp ${name}" title="WhatsApp"><i class="fab fa-whatsapp" aria-hidden="true"></i><span>WhatsApp</span></a>`
+    ? `<a class="agent-profile-btn is-wa" href="${adminAttr(buildWhatsAppUrl(whatsapp, buildBrokerContactWhatsappMessage(broker)))}" data-agent-id="${adminAttr(broker?.id || "")}" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp ${name}" title="WhatsApp"><i class="fab fa-whatsapp" aria-hidden="true"></i><span>WhatsApp</span></a>`
     : `<span class="agent-profile-btn is-wa is-disabled" aria-label="WhatsApp unavailable" title="WhatsApp"><i class="fab fa-whatsapp" aria-hidden="true"></i><span>WhatsApp</span></span>`;
   const share = `<button type="button" class="agent-profile-btn" onclick="shareBrokerBusinessCard(${idArg}, 'native')" aria-label="Share profile" title="Share"><i class="fas fa-share-nodes" aria-hidden="true"></i><span>Share</span></button>`;
   const request = `<button type="button" class="agent-profile-btn is-primary" onclick="openAgentBookingSheet()" aria-label="Book"><span>Book</span></button>`;

@@ -1,3 +1,4 @@
+const { recordContactEvent, eventFromRequest } = require('../services/contactEventService');
 const { keepPendingModerationFields, keepPendingBlockedReason } = require('../utils/keepPendingModeration');
 const {
   evaluatePendingAgentApproval,
@@ -5354,6 +5355,16 @@ router.post('/:id/inquiries', leadFormLimiter, leadHoneypot, async (req, res, ne
       RETURNING id, created_at`,
       [propertyId, contactName, contactPhone || null, contactEmail || null, message || null, channel, lead?.id || null, Boolean(lead?._isRepeat)]
     );
+
+    // Contact tracking (migration 286): who this enquiry reached. Never blocks the reply.
+    void recordContactEvent(db, eventFromRequest(req, {
+      channel: 'enquiry',
+      listing_id: propertyId,
+      surface: cleanText(req.body.source) || 'listing_detail_form',
+      language: req.body.language,
+      visitor_id: visitorId,
+      page_path: req.body.page_path
+    }));
 
     // A form enquiry after an earlier WhatsApp click (or with a new message)
     // still reaches the lister; handOffListingLead decides from the repeat flags.

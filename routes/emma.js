@@ -29,6 +29,7 @@
  * No WhatsApp message is ever sent from here: a visitor must send Hi first.
  */
 
+const contactEvents = require('../services/contactEventService');
 const crypto = require('crypto');
 const express = require('express');
 
@@ -133,6 +134,7 @@ function createEmmaRouter({
   createLead = (...args) => require('../services/leadService').createLead(...args),
   convoLog = conversationLog,
   requireAdmin = (req, res, next) => require('../middleware/auth').requireAdminApiKey(req, res, next),
+  recordContact = (...args) => contactEvents.recordContactEvent(...args),
   logger = require('../config/logger')
 } = {}) {
   const router = express.Router();
@@ -676,6 +678,14 @@ function createEmmaRouter({
       }
     }
 
+    // Contact tracking (migration 286): an Emma lead goes to makaug.
+    void recordContact(db, contactEvents.eventFromRequest(req, {
+      channel: 'emma_lead',
+      surface: verdict.mode === 'public' ? 'emma_public' : 'emma_test',
+      language: body.lang || body.language,
+      listerType: 'makaug',
+      internal: verdict.mode !== 'public'
+    }), { logger });
     let whatsappHello = '';
     try { whatsappHello = phoneOk ? helloLink() : ''; } catch (_error) { whatsappHello = ''; }
     return res.status(201).json({ ok: true, emailed, email_requested: emailOk, whatsapp_saved: phoneOk, whatsapp_hello: whatsappHello || null, refs, saved_search_url: savedSearch });
