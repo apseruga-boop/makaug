@@ -15,6 +15,12 @@ const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
 
 const CHANNELS = Object.freeze(['whatsapp', 'call', 'source_link', 'enquiry', 'request', 'emma_lead']);
 const LANGUAGES = Object.freeze(['en', 'lg', 'sw', 'ac', 'ny', 'rn', 'sm', 'am', 'ar']);
+// Surfaces whose views are counted (contact_impressions, migration 288), so the
+// contact-stats report can show a conversion rate for them.
+const IMPRESSION_SURFACES = Object.freeze(['no_results_rescue', 'sticky_bar']);
+// Surfaces that contact makaug itself (not a lister). A tap there is logged with
+// no listing or agent, as lister 'makaug'.
+const MAKAUG_SURFACES = Object.freeze(['no_results_rescue']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function clean(value, max = 80) {
@@ -136,6 +142,53 @@ async function recordContactEvent(db, event = {}, { logger = null } = {}) {
   }
 }
 
+// One row per time a tracked surface is shown. Never throws; returns the row or null.
+async function recordImpression(db, event = {}, { logger = null } = {}) {
+  try {
+    if (!db || !IMPRESSION_SURFACES.includes(event.surface)) return null;
+    const result = await db.query(
+      `INSERT INTO contact_impressions (surface, listing_id, language, country_code, device_type, visitor_id, session_id, page_path, is_internal)
+       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING id, surface, listing_id, country_code, created_at`,
+      [event.surface, event.listingId || null, event.language || null, event.countryCode || null, event.deviceType || null,
+        event.visitorId || null, event.sessionId || null, event.pagePath || null, Boolean(event.isInternal)]
+    );
+    return result.rows[0] || null;
+  } catch (error) {
+    if (logger && typeof logger.warn === 'function') logger.warn('Contact impression not recorded', { message: error && error.message });
+    return null;
+  }
+}
+
+// Taps and views per surface. Conversion = visitors who tapped / visitors who
+// saw it, only where views are counted (IMPRESSION_SURFACES).
+function surfaceBreakdown(contactRows = [], impressionRows = []) {
+  const bySurface = new Map();
+  const blank = (surface) => ({ surface, contacts: 0, unique_visitors: 0, whatsapp: 0, calls: 0, impressions: null, impression_visitors: null, conversion: null });
+  for (const row of contactRows) {
+    const key = row.surface || 'unknown';
+    bySurface.set(key, { ...blank(key), contacts: row.contacts || 0, unique_visitors: row.unique_visitors || 0, whatsapp: row.whatsapp || 0, calls: row.calls || 0 });
+  }
+  for (const row of impressionRows) {
+    const key = row.surface || 'unknown';
+    const entry = bySurface.get(key) || blank(key);
+    entry.impressions = row.impressions || 0;
+    entry.impression_visitors = row.unique_visitors || 0;
+    bySurface.set(key, entry);
+  }
+  for (const surface of IMPRESSION_SURFACES) {
+    const entry = bySurface.get(surface) || blank(surface);
+    if (entry.impressions == null) Object.assign(entry, { impressions: 0, impression_visitors: 0 });
+    bySurface.set(surface, entry);
+  }
+  for (const entry of bySurface.values()) {
+    if (entry.impressions == null) continue;
+    const seen = entry.impression_visitors || entry.impressions;
+    entry.conversion = seen > 0 ? Math.round((entry.unique_visitors / seen) * 10000) / 10000 : null;
+  }
+  return [...bySurface.values()].sort((a, b) => b.contacts - a.contacts || (b.impressions || 0) - (a.impressions || 0));
+}
+
 function clampDays(value) {
   const days = Math.round(Number(value) || 90);
   return Math.max(1, Math.min(400, days));
@@ -179,9 +232,19 @@ async function contactStats(db, { days: rawDays = 90 } = {}) {
               FROM contact_events WHERE ${where} GROUP BY 1 ORDER BY 1`, params),
     () => db.query(`SELECT COALESCE(device_type, 'unknown') AS device, COUNT(*)::int AS contacts
               FROM contact_events WHERE ${where} GROUP BY 1 ORDER BY contacts DESC`, params),
-    () => db.query(`SELECT COALESCE(surface, 'unknown') AS surface, COUNT(*)::int AS contacts
-              FROM contact_events WHERE ${where} GROUP BY 1 ORDER BY contacts DESC LIMIT 20`, params)
+    () => db.query(`SELECT COALESCE(surface, 'unknown') AS surface, COUNT(*)::int AS contacts,
+                     COUNT(DISTINCT COALESCE(visitor_id, session_id))::int AS unique_visitors,
+                     COUNT(*) FILTER (WHERE channel = 'whatsapp')::int AS whatsapp,
+                     COUNT(*) FILTER (WHERE channel = 'call')::int AS calls
+              FROM contact_events WHERE ${where} GROUP BY 1 ORDER BY contacts DESC LIMIT 40`, params)
   ]);
+  // Views per surface (migration 288). Missing table (not migrated yet) is not an error.
+  let impressions = { rows: [] };
+  try {
+    impressions = await db.query(`SELECT surface, COUNT(*)::int AS impressions,
+                     COUNT(DISTINCT COALESCE(visitor_id, session_id))::int AS unique_visitors
+              FROM contact_impressions WHERE ${where} GROUP BY 1 ORDER BY impressions DESC`, params);
+  } catch (_) { impressions = { rows: [] }; }
   const t = totals.rows[0] || {};
   const split = splitRes.rows || [];
   const pick = (type) => split.find((row) => row.lister_type === type) || { contacts: 0, unique_visitors: 0 };
@@ -201,12 +264,17 @@ async function contactStats(db, { days: rawDays = 90 } = {}) {
     countries: countries.rows || [],
     monthly: monthly.rows || [],
     devices: devices.rows || [],
-    surfaces: surfaces.rows || []
+    surfaces: surfaces.rows || [],
+    by_surface: surfaceBreakdown(surfaces.rows || [], impressions.rows || [])
   };
 }
 
 module.exports = {
   CHANNELS,
+  IMPRESSION_SURFACES,
+  MAKAUG_SURFACES,
+  recordImpression,
+  surfaceBreakdown,
   normalizeChannel,
   deviceType,
   contactTarget,

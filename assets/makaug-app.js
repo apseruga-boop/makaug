@@ -10820,6 +10820,29 @@ function sendContactBeacon(fields) {
   return true;
 }
 
+// A tracked surface (no_results_rescue, sticky_bar) was shown: one view per
+// page and surface (POST /go/impression, migration 288), so the weekly report
+// can turn its taps into a conversion rate.
+const contactImpressionsSent = new Set();
+
+function logContactImpression(surface, listingId = "") {
+  try {
+    const key = `${surface}|${String(window.location?.pathname || "/")}${String(window.location?.search || "")}|${listingId || ""}`;
+    if (!surface || contactImpressionsSent.has(key)) return false;
+    contactImpressionsSent.add(key);
+    const fields = contactTapFields(null, "", { params: { listing_id: listingId || "" } });
+    delete fields.c;
+    fields.s = surface;
+    const body = new URLSearchParams(fields);
+    const url = `${API_BASE}/go/impression`;
+    if (navigator?.sendBeacon && navigator.sendBeacon(url, body)) return true;
+    fetch(url, { method: "POST", body, keepalive: true, credentials: "same-origin" }).catch(() => {});
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function logContactTap(link, channel, context) {
   if (!link || !context?.params) return null;
   if (!context.params.listing_id && !context.params.agent_id) return null;
