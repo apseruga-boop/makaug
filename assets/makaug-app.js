@@ -58010,7 +58010,7 @@ function noResultsRescueHtml(id) {
           <h2 class="font-black text-lg">${adminEscape(noResultsRescueTr("title"))}</h2>
           <p class="text-sm mt-1 text-green-900">${adminEscape(noResultsRescueTr("sub"))}</p>
         </div>
-        <a href="${adminAttr(noResultsRescueWhatsappHref(category, searchPath))}" target="_blank" rel="noopener" data-no-results-rescue-whatsapp data-contact-surface="${NO_RESULTS_RESCUE_SURFACE}" class="shrink-0 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 text-[15px] font-black text-[#063b1b] shadow-sm hover:brightness-95"><i class="fab fa-whatsapp text-lg" aria-hidden="true"></i><span>${adminEscape(noResultsRescueTr("button"))}</span></a>
+        <a href="${adminAttr(noResultsRescueWhatsappHref(category, searchPath))}" target="_blank" rel="noopener" data-no-results-rescue-whatsapp data-contact-surface="${NO_RESULTS_RESCUE_SURFACE}" class="shrink-0 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-5 font-black shadow-sm" style="background:#25D366;color:#063b1b;font-size:15px;text-decoration:none"><i class="fab fa-whatsapp text-lg" aria-hidden="true"></i><span>${adminEscape(noResultsRescueTr("button"))}</span></a>
       </div>
       <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-4" data-no-results-rescue-grid aria-live="polite">
         <p class="col-span-full text-sm text-green-800">${adminEscape(noResultsRescueTr("loading"))}</p>
@@ -58020,6 +58020,7 @@ function noResultsRescueHtml(id) {
 
 const noResultsRescueRequests = new Map();
 const noResultsRescueViews = new Set();
+const noResultsRescueViewTimers = new Map();
 
 async function loadNoResultsRescue(id) {
   const category = NO_RESULTS_RESCUE_GRIDS[id];
@@ -58027,12 +58028,6 @@ async function loadNoResultsRescue(id) {
   const grid = box?.querySelector("[data-no-results-rescue-grid]");
   if (!category || !grid) return [];
   const searchPath = noResultsRescueSearchPath(category);
-  // One view per search shown (the address bar is rewritten while a search settles).
-  const viewKey = `${category}|${noResultsRescueSearchText(category, searchPath)}`;
-  if (!noResultsRescueViews.has(viewKey)) {
-    noResultsRescueViews.add(viewKey);
-    sendContactImpressionBeacon(NO_RESULTS_RESCUE_SURFACE, "");
-  }
   const query = String(searchPath || "").split("?")[1] || `status=approved&public_only=1&listing_type=${category}`;
   const path = `/api/properties/closest?${query}`;
   if (!noResultsRescueRequests.has(path)) {
@@ -58043,6 +58038,15 @@ async function loadNoResultsRescue(id) {
     .map((row) => upsertPropertyForUi(row) || mapRemotePropertyForUi(row))
     .filter(Boolean);
   if (!grid.isConnected) return rows;
+  // One view per search the visitor actually sees: counted once the box has
+  // stayed on the page for 1.5 s, not for each re-render while a search loads.
+  clearTimeout(noResultsRescueViewTimers.get(category));
+  noResultsRescueViewTimers.set(category, setTimeout(() => {
+    const viewKey = `${category}|${path}`;
+    if (noResultsRescueViews.has(viewKey) || !document.getElementById(id)?.querySelector?.("[data-no-results-rescue]")) return;
+    noResultsRescueViews.add(viewKey);
+    sendContactImpressionBeacon(NO_RESULTS_RESCUE_SURFACE, "");
+  }, 1500));
   const cards = rows.map((p, index) => propCard(p, { categoryPage: category, imageLoading: index < 3 ? "eager" : "lazy" })).filter(Boolean);
   grid.innerHTML = cards.length
     ? cards.join("")
