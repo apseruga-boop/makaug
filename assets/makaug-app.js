@@ -10830,6 +10830,15 @@ function logContactImpression(surface, listingId = "") {
     const key = `${surface}|${String(window.location?.pathname || "/")}${String(window.location?.search || "")}|${listingId || ""}`;
     if (!surface || contactImpressionsSent.has(key)) return false;
     contactImpressionsSent.add(key);
+    return sendContactImpressionBeacon(surface, listingId);
+  } catch (_) {
+    return false;
+  }
+}
+
+function sendContactImpressionBeacon(surface, listingId = "") {
+  try {
+    if (!surface) return false;
     const fields = contactTapFields(null, "", { params: { listing_id: listingId || "" } });
     delete fields.c;
     fields.s = surface;
@@ -57851,6 +57860,200 @@ function noResultsCardForGrid(id) {
     </div>`;
 }
 
+// No-results rescue (Arthur, 9 Dec 2026). When a rent, sale, land or commercial
+// search finds nothing, the grid shows the closest listings we have
+// (GET /api/properties/closest) and a "Send me matches on WhatsApp" button that
+// opens WhatsApp to makaug's own number with the visitor's search already
+// written, so the visitor writes first. The tap goes through /go/contact
+// (surface no_results_rescue) and each time the box is shown it is counted
+// (POST /go/impression), so the weekly report has a conversion rate.
+const NO_RESULTS_RESCUE_GRIDS = { "rent-grid": "rent", "sale-grid": "sale", "land-grid": "land", "commercial-grid": "commercial" };
+const NO_RESULTS_RESCUE_SURFACE = "no_results_rescue";
+const NO_RESULTS_RESCUE_I18N = {
+  en: {
+    title: "No exact matches, here are the closest",
+    sub: "Nothing matched every filter, so these are the nearest listings we have. Or send us your search and we'll find matches for you on WhatsApp.",
+    button: "Send me matches on WhatsApp",
+    loading: "Finding the closest listings…",
+    empty: "We have no close listings yet. Send us your search and we'll look for you.",
+    message: "Hello makaug, I searched makaug.com and found no exact matches. Please send me matches on WhatsApp. My search: {search}. Link: {url}",
+    rent: "To rent", sale: "For sale", land: "Land", commercial: "Commercial"
+  },
+  lg: {
+    title: "Tewali bituufu ddala, bino bye bisinga okukwatagana",
+    sub: "Tewali kyakwatagana na buli ky'osabye, kale bino bye bisinga okuba okumpi bye tulina. Oba tuweereze by'onoonya tukunoonyeze ku WhatsApp.",
+    button: "Mpeereza ebikwatagana ku WhatsApp",
+    loading: "Tunoonya ebisinga okuba okumpi…",
+    empty: "Tetunnafuna bisinga kumpi. Tuweereze by'onoonya tukunoonyeze.",
+    message: "Gyendi makaug, nnoonyezza ku makaug.com ne siraba kituufu ddala. Nsaba mumpeereze ebikwatagana ku WhatsApp. Bye nnoonya: {search}. Link: {url}",
+    rent: "Okupangisa", sale: "Ebitundibwa", land: "Ettaka", commercial: "Bya bizinensi"
+  },
+  sw: {
+    title: "Hakuna zinazolingana kabisa, hizi ndizo zilizo karibu zaidi",
+    sub: "Hakuna iliyolingana na kila kichujio, kwa hiyo haya ndiyo matangazo yaliyo karibu zaidi tuliyonayo. Au tutumie utafutaji wako tukutafutie kwenye WhatsApp.",
+    button: "Nitumie zinazolingana kwenye WhatsApp",
+    loading: "Tunatafuta zilizo karibu zaidi…",
+    empty: "Bado hatuna matangazo yaliyo karibu. Tutumie utafutaji wako tukutafutie.",
+    message: "Habari makaug, nimetafuta kwenye makaug.com na sikupata zinazolingana kabisa. Tafadhali nitumie zinazolingana kwenye WhatsApp. Utafutaji wangu: {search}. Kiungo: {url}",
+    rent: "Kupangisha", sale: "Inauzwa", land: "Ardhi", commercial: "Biashara"
+  },
+  ac: {
+    title: "Pe ma rwatte atir, magi aye ma cok loyo",
+    sub: "Pe tye mo ma rwatte ki gin weng ma iyero, pi meno magi aye ma cok loyo ma watye kwede. Onyo cwal wa gin ma iyenyo ci wayeny piri i WhatsApp.",
+    button: "Cwal ira ma rwatte i WhatsApp",
+    loading: "Wayenyo ma cok loyo…",
+    empty: "Pud pe wanongo ma cok. Cwal wa gin ma iyenyo ci wayeny piri.",
+    message: "Itye nining makaug, ayenyo i makaug.com ento pe anongo ma rwatte atir. Tim ber icwal ira ma rwatte i WhatsApp. Gin ma ayenyo: {search}. Link: {url}",
+    rent: "Me apanga", sale: "Ma kiwilo", land: "Ngom", commercial: "Me biashara"
+  },
+  ny: {
+    title: "Tihariho ebirikukwatana kimwe, ebi nibyo ebiri haihi kukira",
+    sub: "Tihariho ekirikukwatana na buri ekiwasabire, n'ahabw'ekyo ebi nibyo ebiri haihi kukira ebi twine. Nari tutweerereze eki orikuseeka tukuseekere aha WhatsApp.",
+    button: "Ntweerereza ebirikukwatana aha WhatsApp",
+    loading: "Nitukuseekera ebiri haihi kukira…",
+    empty: "Tituraabona ebiri haihi. Tutweerereze eki orikuseeka tukuseekere.",
+    message: "Agandi makaug, naseeka aha makaug.com kandi timbonire ebirikukwatana kimwe. Ninkushaba ontweerereze ebirikukwatana aha WhatsApp. Eki ndikuseeka: {search}. Link: {url}",
+    rent: "Okupangisa", sale: "Ebirikugurizibwa", land: "Ettaka", commercial: "Eby'obushuubuzi"
+  },
+  rn: {
+    title: "Tihariho ebirikukwatana kimwe, ebi nibyo ebiri haihi kukira",
+    sub: "Tihariho ekirikukwatana na buri ekiwasabire, n'ahabw'ekyo ebi nibyo ebiri haihi kukira ebi twine. Nari tutweerereze eki orikusherura tukusherurire aha WhatsApp.",
+    button: "Ntweerereza ebirikukwatana aha WhatsApp",
+    loading: "Nitusherura ebiri haihi kukira…",
+    empty: "Tituraabona ebiri haihi. Tutweerereze eki orikusherura tukusherurire.",
+    message: "Agandi makaug, nasherura aha makaug.com kandi timbonire ebirikukwatana kimwe. Ninkushaba ontweerereze ebirikukwatana aha WhatsApp. Eki ndikusherura: {search}. Link: {url}",
+    rent: "Okupangisa", sale: "Ebirikugurizibwa", land: "Ettaka", commercial: "Eby'obushuubuzi"
+  },
+  sm: {
+    title: "Tewali bituufu ddala, bino nibyo ebisinga okukwatagana",
+    sub: "Tewali kyakwatagana na buli kyosabye, kale bino nibyo ebisinga okuba okumpi bye tulina. Oba otuweereze byonoonya tukunoonyere ku WhatsApp.",
+    button: "Mpeereza ebikwatagana ku WhatsApp",
+    loading: "Tunoonya ebisinga okuba okumpi…",
+    empty: "Tetunafuna bisinga kumpi. Otuweereze byonoonya tukunoonyere.",
+    message: "Wasuze otya makaug, nnoonyezza ku makaug.com ni siraba kituufu ddala. Nsaba mumpeereze ebikwatagana ku WhatsApp. Bye nnoonya: {search}. Link: {url}",
+    rent: "Okupangisa", sale: "Ebitundibwa", land: "Ettaka", commercial: "Bya bizinensi"
+  },
+  am: {
+    title: "ትክክለኛ ተዛማጅ የለም፣ እነዚህ በጣም ቅርብ የሆኑት ናቸው",
+    sub: "ሁሉንም ማጣሪያዎች የሚያሟላ አልተገኘም፣ ስለዚህ እነዚህ ያሉን በጣም ቅርብ ማስታወቂያዎች ናቸው። ወይም ፍለጋዎን ይላኩልን እና በWhatsApp ተዛማጆችን እናገኝልዎታለን።",
+    button: "ተዛማጆችን በWhatsApp ላኩልኝ",
+    loading: "በጣም ቅርብ የሆኑትን በመፈለግ ላይ…",
+    empty: "እስካሁን ቅርብ ማስታወቂያ የለንም። ፍለጋዎን ይላኩልን፣ እንፈልግልዎታለን።",
+    message: "ሰላም makaug፣ makaug.com ላይ ፈልጌ ትክክለኛ ተዛማጅ አላገኘሁም። እባክዎ ተዛማጆችን በWhatsApp ይላኩልኝ። ፍለጋዬ፦ {search}። ሊንክ፦ {url}",
+    rent: "ለኪራይ", sale: "ለሽያጭ", land: "መሬት", commercial: "ንግድ"
+  },
+  ar: {
+    title: "لا توجد نتائج مطابقة تماماً، إليك الأقرب",
+    sub: "لم يطابق أي إعلان كل الفلاتر، لذلك هذه أقرب الإعلانات لدينا. أو أرسل لنا بحثك وسنجد لك ما يناسبك عبر WhatsApp.",
+    button: "أرسل لي النتائج المطابقة عبر WhatsApp",
+    loading: "جارٍ البحث عن أقرب الإعلانات…",
+    empty: "لا توجد إعلانات قريبة بعد. أرسل لنا بحثك وسنبحث لك.",
+    message: "مرحباً makaug، بحثت في makaug.com ولم أجد نتائج مطابقة تماماً. أرجو أن ترسلوا لي النتائج المطابقة عبر WhatsApp. بحثي: {search}. الرابط: {url}",
+    rent: "للإيجار", sale: "للبيع", land: "أراضٍ", commercial: "تجاري"
+  }
+};
+
+function noResultsRescueTr(key) {
+  const lang = typeof currentLang === "string" && NO_RESULTS_RESCUE_I18N[currentLang] ? currentLang : "en";
+  return NO_RESULTS_RESCUE_I18N[lang][key] || NO_RESULTS_RESCUE_I18N.en[key] || "";
+}
+
+function noResultsRescueSearchPath(category) {
+  try {
+    return publicCategoryApiPathForPagination(category) || "";
+  } catch (_) {
+    return "";
+  }
+}
+
+// "To rent · Bugolobi · USh 300,000 max · 4 beds" from the search that found nothing.
+function noResultsRescueSearchText(category, searchPath = "") {
+  const qs = new URLSearchParams(String(searchPath || "").split("?")[1] || "");
+  const parts = [noResultsRescueTr(category)];
+  let places = [];
+  try { places = (canonicalLocationStateFor(category)?.selected || []).map((item) => item?.name || item?.label).filter(Boolean); } catch (_) {}
+  const typed = normalizeInput(qs.get("area") || qs.get("query") || "");
+  if (places.length) parts.push(places.join(", "));
+  else if (typed) parts.push(typed);
+  const propertyType = normalizeInput(qs.get("property_type") || qs.get("commercial_type") || "");
+  if (propertyType) parts.push(propertyType.replace(/_/g, " "));
+  const money = (v) => `USh ${Number(v).toLocaleString("en-US")}`;
+  const min = Number(qs.get("min_price")) || 0;
+  const max = Number(qs.get("max_price")) || 0;
+  if (min && max) parts.push(`${money(min)} – ${money(max)}`);
+  else if (max) parts.push(`≤ ${money(max)}`);
+  else if (min) parts.push(`≥ ${money(min)}`);
+  const beds = Number(qs.get("bedrooms") || qs.get("min_beds")) || 0;
+  if (beds) parts.push(`${beds} ${countLabel(beds, "bed", "beds")}`);
+  return parts.filter(Boolean).join(" · ");
+}
+
+function noResultsRescueWhatsappHref(category, searchPath = "") {
+  const pageUrl = `https://makaug.com${String(window.location?.pathname || "/")}${String(window.location?.search || "")}`;
+  const text = noResultsRescueTr("message")
+    .replace("{search}", noResultsRescueSearchText(category, searchPath))
+    .replace("{url}", pageUrl);
+  const fields = contactTapFields(null, "whatsapp", { params: {} });
+  fields.s = NO_RESULTS_RESCUE_SURFACE;
+  fields.to = MAKAUG_SUPPORT_WHATSAPP;
+  fields.text = text;
+  return `${API_BASE}/go/contact?${new URLSearchParams(fields).toString()}`;
+}
+
+function noResultsRescueHtml(id) {
+  const category = NO_RESULTS_RESCUE_GRIDS[id];
+  const searchPath = noResultsRescueSearchPath(category);
+  return `
+    <div class="col-span-full rounded-2xl border border-green-200 bg-green-50 p-5 text-green-950" data-no-results-rescue="${adminAttr(category)}">
+      <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div class="min-w-0">
+          <h2 class="font-black text-lg">${adminEscape(noResultsRescueTr("title"))}</h2>
+          <p class="text-sm mt-1 text-green-900">${adminEscape(noResultsRescueTr("sub"))}</p>
+        </div>
+        <a href="${adminAttr(noResultsRescueWhatsappHref(category, searchPath))}" target="_blank" rel="noopener" data-no-results-rescue-whatsapp data-contact-surface="${NO_RESULTS_RESCUE_SURFACE}" class="shrink-0 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-5 font-black shadow-sm" style="background:#25D366;color:#063b1b;font-size:15px;text-decoration:none"><i class="fab fa-whatsapp text-lg" aria-hidden="true"></i><span>${adminEscape(noResultsRescueTr("button"))}</span></a>
+      </div>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-4" data-no-results-rescue-grid aria-live="polite">
+        <p class="col-span-full text-sm text-green-800">${adminEscape(noResultsRescueTr("loading"))}</p>
+      </div>
+    </div>`;
+}
+
+const noResultsRescueRequests = new Map();
+const noResultsRescueViews = new Set();
+const noResultsRescueViewTimers = new Map();
+
+async function loadNoResultsRescue(id) {
+  const category = NO_RESULTS_RESCUE_GRIDS[id];
+  const box = document.getElementById(id)?.querySelector?.("[data-no-results-rescue]");
+  const grid = box?.querySelector("[data-no-results-rescue-grid]");
+  if (!category || !grid) return [];
+  const searchPath = noResultsRescueSearchPath(category);
+  const query = String(searchPath || "").split("?")[1] || `status=approved&public_only=1&listing_type=${category}`;
+  const path = `/api/properties/closest?${query}`;
+  if (!noResultsRescueRequests.has(path)) {
+    noResultsRescueRequests.set(path, apiRequest(path, { skipAuth: true }).catch(() => null));
+  }
+  const response = await noResultsRescueRequests.get(path);
+  const rows = (Array.isArray(response?.data) ? response.data : [])
+    .map((row) => upsertPropertyForUi(row) || mapRemotePropertyForUi(row))
+    .filter(Boolean);
+  if (!grid.isConnected) return rows;
+  // One view per search the visitor actually sees: counted once the box has
+  // stayed on the page for 1.5 s, not for each re-render while a search loads.
+  clearTimeout(noResultsRescueViewTimers.get(category));
+  noResultsRescueViewTimers.set(category, setTimeout(() => {
+    const viewKey = `${category}|${path}`;
+    if (noResultsRescueViews.has(viewKey) || !document.getElementById(id)?.querySelector?.("[data-no-results-rescue]")) return;
+    noResultsRescueViews.add(viewKey);
+    sendContactImpressionBeacon(NO_RESULTS_RESCUE_SURFACE, "");
+  }, 1500));
+  const cards = rows.map((p, index) => propCard(p, { categoryPage: category, imageLoading: index < 3 ? "eager" : "lazy" })).filter(Boolean);
+  grid.innerHTML = cards.length
+    ? cards.join("")
+    : `<p class="col-span-full text-sm text-green-800">${adminEscape(noResultsRescueTr("empty"))}</p>`;
+  return rows;
+}
+
 function loadingPropertyGridHtml(count = 3) {
   return Array.from({ length: count }).map(() => `
     <div class="bg-white rounded-xl border border-gray-100 overflow-hidden property-card animate-pulse" aria-hidden="true">
@@ -57931,6 +58134,11 @@ function renderGrid(id, list, options = {}) {
       if ((id === "featured-grid") && !publicFeaturedRequestSettled) return;
       setHtmlIfChanged(el, "");
       syncFeaturedSectionVisibility(id, list);
+      return;
+    }
+    if (NO_RESULTS_RESCUE_GRIDS[id]) {
+      setHtmlIfChanged(el, noResultsRescueHtml(id));
+      loadNoResultsRescue(id).catch(() => {});
       return;
     }
     setHtmlIfChanged(el, noResultsCardForGrid(id));
