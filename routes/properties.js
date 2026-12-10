@@ -3987,6 +3987,19 @@ async function buildMapPins(type) {
     return pins;
 }
 
+// No-results rescue: the closest listings to a search that found nothing
+// (services/closestMatchesService.js). Registered before '/:id'.
+const closestMatches = require('../services/closestMatchesService').createClosestMatches({ runSearch: captureListPage, logger });
+router.get('/closest', async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  try {
+    const result = await closestMatches(req.query || {});
+    return res.json({ ok: true, data: result.rows, meta: { step: result.step, center: result.center } });
+  } catch (error) {
+    logger.warn('Closest matches failed', { message: error && error.message });
+    return res.json({ ok: true, data: [], meta: { step: null, center: null } });
+  }
+});
 router.get('/search', listPropertiesHandler);
 router.get('/', listPropertiesHandler);
 
