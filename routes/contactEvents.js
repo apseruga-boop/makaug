@@ -5,7 +5,9 @@
 //        records the tap, then 302s to wa.me (or tel:) at once. The prefilled
 //        text is passed on to WhatsApp and never stored.
 //   POST /go/contact   same fields, from navigator.sendBeacon (call and social taps); 204.
+//   POST /go/impression  s=<surface> (no_results_rescue | sticky_bar): the surface was shown; 204.
 //   GET  /api/admin/contact-stats?days=90   admin login, like /api/admin/emma/usage.
+//        by_surface: taps, visitors, views and conversion for each surface.
 
 const express = require('express');
 const service = require('../services/contactEventService');
@@ -29,6 +31,7 @@ function createHourlyLimiter(limit, now) {
 function createContactEventsRouter({
   db,
   record = service.recordContactEvent,
+  recordView = service.recordImpression,
   stats = service.contactStats,
   requireAdmin = (req, res, next) => require('../middleware/auth').requireAdminApiKey(req, res, next),
   logger = require('../config/logger'),
@@ -40,9 +43,14 @@ function createContactEventsRouter({
   const allow = createHourlyLimiter(perIpPerHour, now);
 
   const log = (req, input, via) => {
-    const event = service.eventFromRequest(req, { ...input, via });
+    // The lister type is worked out on the server, never taken from the page.
+    const event = service.eventFromRequest(req, { ...input, via, listerType: null });
     if (!BEACON_CHANNELS.has(event.channel)) return Promise.resolve(null);
-    if (!event.listingId && !event.agentId) return Promise.resolve(null);
+    if (!event.listingId && !event.agentId) {
+      // A tap that contacts makaug itself (the no-results rescue) has no lister.
+      if (!service.MAKAUG_SURFACES.includes(event.surface)) return Promise.resolve(null);
+      event.listerType = 'makaug';
+    }
     if (!allow(req.clientIp || req.ip || 'unknown')) return Promise.resolve(null);
     const pending = Promise.resolve(record(db, event, { logger })).catch(() => null);
     if (typeof onRecorded === 'function') onRecorded(pending);
@@ -65,6 +73,18 @@ function createContactEventsRouter({
     res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     log(req, body, 'beacon');
+    return res.status(204).end();
+  });
+
+  router.post('/go/impression', (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const event = service.eventFromRequest(req, { ...body, listerType: null });
+    if (service.IMPRESSION_SURFACES.includes(event.surface) && event.deviceType !== 'bot'
+        && allow(`view:${req.clientIp || req.ip || 'unknown'}`)) {
+      const pending = Promise.resolve(recordView(db, event, { logger })).catch(() => null);
+      if (typeof onRecorded === 'function') onRecorded(pending);
+    }
     return res.status(204).end();
   });
 
