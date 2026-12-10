@@ -38,7 +38,8 @@ const DETAILED_LOCATIONS = [
   { name: 'Buziga', district: 'Kampala', lat: 0.277, lng: 32.596 },
   { name: 'Bunga', district: 'Kampala', lat: 0.262, lng: 32.623 },
   { name: 'Kabalagala', district: 'Kampala', lat: 0.298, lng: 32.603 },
-  { name: 'Munyonyo', district: 'Kampala', lat: 0.236, lng: 32.623, aliases: ['Munyonyo', 'Munyonjo'] },
+  // "This one in Munyoyo 7 bedrooms" (10 Dec 2026) was asked which district Munyoyo is in.
+  { name: 'Munyonyo', district: 'Kampala', lat: 0.236, lng: 32.623, aliases: ['Munyonyo', 'Munyonjo', 'Munyoyo'] },
   { name: 'Rubaga', district: 'Kampala', lat: 0.298, lng: 32.545, aliases: ['Rubaga', 'Lubaga'] },
   { name: 'Nateete', district: 'Kampala', lat: 0.318, lng: 32.536 },
   // Approximate area pin at Masanafu Senior School (Rubaga, Kampala). 9 Dec

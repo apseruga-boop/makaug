@@ -83,7 +83,8 @@ test('a description of another property is never taken as the waiting one\'s mis
   }
   // Wired into the reply-merging step.
   const source = read('routes/whatsapp.js');
-  assert.match(source, /if \(pendingStoredMedia\.length && pendingCaption && textOnlyMissing\.length\n\s+&& !employeeTextDescribesAnotherProperty\(pendingCaption, textOnlyFacts, data\)\) \{/);
+  // 10 Dec 2026: an answer is merged with photos waiting, or when it gives only what the description lacks.
+  assert.match(source, /if \(\(pendingStoredMedia\.length \|\| replyAnswersWaitingCaption\(pendingCaption, cleanBody, textOnlyFacts, data\)\)\n\s+&& pendingCaption && textOnlyMissing\.length\n\s+&& !employeeTextDescribesAnotherProperty\(pendingCaption, textOnlyFacts, data\)\) \{/);
 });
 
 test('what to type matches what is missing', () => {

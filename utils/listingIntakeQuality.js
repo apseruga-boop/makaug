@@ -152,7 +152,13 @@ function captionsDescribeDifferentListings(left = '', right = '') {
 
 /** The land a caption states, in decimals ("50 decimals", "1 acre" = 100, "1 hectare" = 247). */
 function captionLandDecimals(caption = '') {
-  const match = String(caption || '').toLowerCase().match(/\b(\d+(?:\.\d+)?)\s*(decimals?|dec\b|acres?|hectares?|ha\b)/);
+  const lower = String(caption || '').toLowerCase();
+  let match = lower.match(/\b(\d+(?:\.\d+)?)\s*(decimals?|dec\b|acres?|hectares?|ha\b)/);
+  // "land of decimal 17" (10 Dec 2026): the unit before the figure.
+  if (!match) {
+    const before = lower.match(/\b(decimals?|acres?|hectares?)\s*(?:of\s*)?[:=-]?\s*(\d+(?:\.\d+)?)\b/);
+    if (before) match = [before[0], before[2], before[1]];
+  }
   if (!match) return 0;
   const value = Number(match[1]);
   if (!(value > 0)) return 0;
@@ -251,10 +257,24 @@ function decideIntakeRepeat(incoming = {}, rows = []) {
     const differentDescription = Boolean(incoming.caption && row.source_caption)
       && (captionsDescribeDifferentListings(incoming.caption, row.source_caption)
         || captionsStateDifferentFacts(incoming.caption, row.source_caption));
+    // 10 Dec 2026: one agent's shops in Nateete, on 17 decimals, went live
+    // three times in five days (550M, then 460M, then 460M as "commercial
+    // land"), each time in other words. The same agent, place and amount of
+    // land within a month is the same property; a lower price is its new price.
+    const incomingLand = captionLandDecimals(incoming.caption || '');
+    const rowLand = captionLandDecimals(row.source_caption || '');
+    const rowAgeMs = Date.now() - (Date.parse(row.created_at || '') || 0);
+    const sameLand = incomingLand > 0 && rowLand > 0
+      && Math.abs(incomingLand - rowLand) <= 0.02 * Math.max(incomingLand, rowLand)
+      && rowAgeMs >= 0 && rowAgeMs <= 31 * 24 * 60 * 60 * 1000;
+    const samePlot = samePhone && sameArea && sameLand
+      && !captionsStateDifferentFacts(incoming.caption || '', row.source_caption || '')
+      && (samePrice || modestPriceDrop(incomingPrice, rowPrice));
     const sameListing = sameVideo
       || sameHash
       || (samePhone && sameArea && samePrice && !differentDescription)
-      || (samePhone && sameArea && sameCaptionIdentity);
+      || (samePhone && sameArea && sameCaptionIdentity)
+      || samePlot;
     if (!sameListing) continue;
     const priceUpdate = modestPriceDrop(incomingPrice, rowPrice)
       && (sameVideo || sameCaptionIdentity || (samePhone && sameArea));

@@ -175,7 +175,9 @@ function propertyPriceMetadata(value, options = {}) {
     };
   }
   const originalAmount = parsed ? parsed.amount : null;
-  if (currency === 'USD' && CANONICAL_PROPERTY_CURRENCY === 'UGX' && Number(originalAmount) > MAX_PLAUSIBLE_USD_ORIGINAL) {
+  // A dollar figure written with its million ("$20M", "USD 20 million") is
+  // dollars, however large: the caller says so (10 Dec 2026).
+  if (currency === 'USD' && CANONICAL_PROPERTY_CURRENCY === 'UGX' && Number(originalAmount) > MAX_PLAUSIBLE_USD_ORIGINAL && options.usdMagnitudeWritten !== true) {
     return {
       price: null,
       price_currency: CANONICAL_PROPERTY_CURRENCY,
