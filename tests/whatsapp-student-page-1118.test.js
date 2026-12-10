@@ -113,7 +113,8 @@ test('stray keys in the middle of a conversation get no menu', async () => {
   }
   // Wired in where the menu would otherwise go, after every real reading of the message.
   const source = read('routes/whatsapp.js');
-  const guard = source.indexOf("if (isStrayKeys(cleanBody) && await talkingWithThemJustNow(phone, { waMessageId: runtime.waMessageId })) {");
+  // 10 Dec 2026: a word of courtesy mid-conversation is let be the same way.
+  const guard = source.indexOf("if ((isStrayKeys(cleanBody) || isCourtesyOnly(cleanBody)) && await talkingWithThemJustNow(phone, { waMessageId: runtime.waMessageId })) {");
   const fallback = source.indexOf('await conversationalAssistantFallback({', guard);
   const routed = source.lastIndexOf('const next = await routeReply(lang, inferredRoute, { phone, text: cleanBody });', guard);
   // Between them since 18 Nov: the answers for somebody who has asked to join.

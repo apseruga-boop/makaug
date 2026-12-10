@@ -205,7 +205,8 @@ test('staff can set aside everything an agent has waiting, and nothing is lost',
 
 test('sent after the property was saved, they are a note for the team on it', () => {
   const fix = source.slice(source.indexOf('async function applyAgentCorrection('));
-  assert.match(fix, /const titleDetails = isTitleDetailsOnly\(text\);\s+\/\/ A full new caption[^\n]*\n\s+if \(facts\.listingType && !looksLikeFix && !titleDetails\) return null;/);
+  // 10 Dec 2026: a bare type and price just after a save restates that property (restatesSaved).
+  assert.match(fix, /const titleDetails = isTitleDetailsOnly\(text\);[\s\S]*?\/\/ A full new caption[^\n]*\n\s+if \(facts\.listingType && !looksLikeFix && !titleDetails && !restatesSaved\) return null;/);
   // "Kyadondo Block 244" names the county on the title, not a new place.
   assert.match(fix, /const newPrice = !titleDetails && /);
   assert.match(fix, /const newPlace = !titleDetails && /);
