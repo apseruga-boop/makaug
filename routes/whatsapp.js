@@ -7871,6 +7871,8 @@ function statedAreaBesideDistrict(caption = '', districtMatch = {}) {
     if (word.length < 4 || word.length > 40) return '';
     const lower = word.toLowerCase();
     if (districtNames.includes(lower) || AREA_CANDIDATE_STOPWORDS.has(lower)) return '';
+    // "Wakiso land-title 50x100ft" (11 Dec 2026) went live as a plot "in Land-title".
+    if (lower.split(/[-–—]/).every((part) => !part || AREA_CANDIDATE_STOPWORDS.has(part))) return '';
     if (/\d/.test(word)) return '';
     // A place we already know resolves on its own, so it would not have got here.
     if (resolveWhatsappLocation(word, { allowText: true })?.status === 'matched') return '';
@@ -7969,6 +7971,7 @@ function statedAreaWithoutDistrict(caption = '', { allowLeadingToken = true } = 
     // "It's Block number …" (28 Nov 2026): the agent was asked "which
     // district It's is in". A word cut short with an apostrophe is the word.
     if (AREA_CANDIDATE_STOPWORDS.has(lower.replace(/['’](?:s|re|ll|ve|d|m|t)$/, ''))) continue;
+    if (lower.split(/[-–—]/).every((part) => !part || AREA_CANDIDATE_STOPWORDS.has(part))) continue;
     if (/\d/.test(word)) continue;
     // Anything we can already place would never have reached this fallback.
     if (resolveWhatsappLocation(word, { allowText: true })?.status === 'matched') continue;
@@ -10117,6 +10120,104 @@ function employeeMediaElsewhereLines(data = {}) {
   ].join('\n');
 }
 
+/**
+ * Photos sent on their own after a property was saved (11 Dec 2026, 10:09 in
+ * Kampala): four photos of a Masanafu plot, two minutes after a Wakiso plot was
+ * saved, went onto the Wakiso plot, and the Masanafu description that followed
+ * 46 seconds later was asked for its photos. Photos a few seconds after a save
+ * are more of it ("send more and I will add them"). An album started a while
+ * after it, followed at once by another property's words, is that property's.
+ */
+const AGENT_ADDON_NEW_ALBUM_AFTER_MS = 45 * 1000;
+const AGENT_ADDON_WORDS_WITHIN_MS = 3 * 60 * 1000;
+
+function noteAgentAddOnMedia(data = {}, { propertyId = '', storedMedia = [], senderMs = 0 } = {}) {
+  if (data.whatsapp_agent_self_intake !== true || !propertyId || !Array.isArray(storedMedia) || !storedMedia.length) return;
+  const sentMs = Number(senderMs || 0) || Date.now();
+  const previous = data.agent_last_addon && String(data.agent_last_addon.property_id) === String(propertyId) ? data.agent_last_addon : null;
+  const sameAlbum = previous && sentMs - Number(previous.last_ms || 0) <= 30 * 1000;
+  data.agent_last_addon = {
+    property_id: String(propertyId),
+    saved_at: Number(data.property_media_meta?.[String(propertyId)]?.at || 0),
+    first_ms: sameAlbum ? Number(previous.first_ms || sentMs) : sentMs,
+    last_ms: sentMs,
+    media: [...(sameAlbum ? previous.media || [] : []), ...storedMedia].slice(0, 30)
+  };
+}
+
+/** Those photos taken off the property before and kept for these words; how many. */
+async function takeBackAgentAddOnPhotos({ data = {}, cleanBody = '', inboundMessageId = '' } = {}) {
+  const addon = data.agent_last_addon && typeof data.agent_last_addon === 'object' ? data.agent_last_addon : null;
+  if (!addon || data.whatsapp_agent_self_intake !== true || !Array.isArray(addon.media) || !addon.media.length) return 0;
+  const nowMs = Number(data.current_sender_ms || 0) || Date.now();
+  const sinceLast = nowMs - Number(addon.last_ms || 0);
+  if (sinceLast < 0 || sinceLast > AGENT_ADDON_WORDS_WITHIN_MS) {
+    if (sinceLast > AGENT_ADDON_WORDS_WITHIN_MS) delete data.agent_last_addon;
+    return 0;
+  }
+  if (normalizeInput(data.pending_property_caption || '') || employeePendingStoredMedia(data).length) return 0;
+  if (!(Number(addon.first_ms || 0) - Number(addon.saved_at || 0) > AGENT_ADDON_NEW_ALBUM_AFTER_MS)) return 0;
+  const facts = employeePropertyFacts(normalizeInput(cleanBody), data);
+  const place = normalizeInput(facts.locationPatch?.area || '').toLowerCase();
+  const price = Number(facts.price) || 0;
+  if (!place && !price) return 0;
+  const saved = (await db.query(
+    `SELECT id, area, price, status FROM properties WHERE id = $1::uuid`,
+    [addon.property_id]
+  )).rows[0];
+  if (!saved || String(saved.status) !== 'pending') return 0;
+  const savedPlace = normalizeInput(saved.area || '').toLowerCase();
+  const differentPlace = Boolean(place && savedPlace && place !== savedPlace);
+  const differentPrice = Boolean(price && Number(saved.price) > 0 && price !== Number(saved.price));
+  if (!differentPlace && !differentPrice) return 0;
+  const urls = addon.media.map((item) => normalizeInput(item?.url || '')).filter(Boolean);
+  const hashes = addon.media.map((item) => normalizeInput(item?.sha256 || '')).filter(Boolean);
+  if (!urls.length) return 0;
+  const client = await db.getClient();
+  try {
+    await client.query('BEGIN');
+    const locked = (await client.query(
+      `SELECT id, extra_fields FROM properties WHERE id = $1::uuid AND status = 'pending' FOR UPDATE`,
+      [addon.property_id]
+    )).rows[0];
+    if (!locked) {
+      await client.query('ROLLBACK');
+      return 0;
+    }
+    await client.query(`DELETE FROM property_images WHERE property_id = $1::uuid AND url = ANY($2::text[])`, [addon.property_id, urls]);
+    const extra = locked.extra_fields && typeof locked.extra_fields === 'object' ? locked.extra_fields : {};
+    const left = (await client.query(
+      `SELECT COUNT(*)::int AS count,
+              (ARRAY_AGG(url ORDER BY is_primary DESC, sort_order ASC, created_at ASC))[1] AS primary_url
+         FROM property_images WHERE property_id = $1::uuid`,
+      [addon.property_id]
+    )).rows[0] || {};
+    await client.query(
+      `UPDATE properties SET extra_fields = COALESCE(extra_fields, '{}'::jsonb) || $2::jsonb, updated_at = NOW() WHERE id = $1::uuid`,
+      [addon.property_id, JSON.stringify({
+        media_sha256: (Array.isArray(extra.media_sha256) ? extra.media_sha256 : []).filter((hash) => !hashes.includes(hash)),
+        video_urls: (Array.isArray(extra.video_urls) ? extra.video_urls : []).filter((url) => !urls.includes(url)),
+        public_image_count: Number(left.count || 0),
+        primary_image_url: left.primary_url || null,
+        agent_photos_taken_back: [
+          ...(Array.isArray(extra.agent_photos_taken_back) ? extra.agent_photos_taken_back : []),
+          { at: new Date().toISOString(), count: urls.length, for_words: normalizeInput(cleanBody).slice(0, 120) }
+        ].slice(-5)
+      })]
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => null);
+    throw error;
+  } finally {
+    client.release();
+  }
+  rememberEmployeePendingMedia(data, addon.media, inboundMessageId);
+  data.pending_orphan_sender_ms = Number(addon.first_ms || 0) || nowMs;
+  delete data.agent_last_addon;
+  return addon.media.length;
+}
+
 async function attachEmployeeReviewMedia({ propertyId, storedMedia, phone, inboundMessageId } = {}) {
   const propertyResult = await db.query(
     `SELECT id, extra_fields
@@ -11166,8 +11267,27 @@ const agentUnplacedThankedAt = new Map();
  * join the same note, unanswered). Anything that is not words gets how to
  * post, in one line. Returns { message, leftUnanswered }.
  */
+// "Is 50k for every advert, daily, weekly or monthly?" (11 Dec 2026, a new agent
+// an hour after his welcome) was passed to the team and waited four hours.
+// What the plan costs is ours to answer.
+const AGENT_FEE_SUBJECT = /\b(?:50\s*k|50,?000|fees?|subscription|plan|package)\b/i;
+const AGENT_FEE_TERM = /\b(?:every|each|per)\s+(?:advert|ad|ads|listing|property|post|upload)\b|\b(?:daily|weekly|monthly|yearly)\b|\b(?:a|per)\s+(?:day|week|month|year)\b|\bhow\s+much\b|\bonce\b/i;
+
+function agentFeeQuestionReply(agent = {}, text = '') {
+  const said = normalizeInput(text);
+  if (!said || said.length > 200 || !AGENT_FEE_SUBJECT.test(said) || !AGENT_FEE_TERM.test(said)) return '';
+  let trial = null;
+  try { trial = require('../services/agentWelcomeService').trialTerms(agent || {}); } catch (_) { trial = null; }
+  return [
+    `💳 It is ${agentMonthlyFeeLabel()} a month in total, not per advert. One payment a month covers all the properties you post, short stays included, and makaug takes no commission.`,
+    ...(trial && trial.ends && trial.first_due ? ['', `Your plan is free until ${trial.ends}, so the first payment is from ${trial.first_due}, and we will remind you before then.`] : [])
+  ].join('\n');
+}
+
 async function agentUnplacedReply({ phone = '', data = {}, cleanBody = '' } = {}) {
   const agent = data.agent || {};
+  const feeAnswer = agentFeeQuestionReply(agent, cleanBody);
+  if (feeAnswer && !isTeamNumber(phone)) return { message: feeAnswer, leftUnanswered: false };
   if (agentTalkKind(cleanBody) !== 'other' || isTeamNumber(phone)) {
     return { message: `To post a property, ${AGENT_HOW_TO_SEND_A_PROPERTY}\n\nReply *MENU* for everything else I can do.`, leftUnanswered: false };
   }
@@ -16258,6 +16378,12 @@ async function handleEmployeeWhatsappIntake({
         const oneProperty = await agentOnePropertyLine({ phone, currentStep, data, cleanBody, inboundMessageId });
         if (oneProperty) return oneProperty;
       }
+      if (data.whatsapp_agent_self_intake === true) {
+        await takeBackAgentAddOnPhotos({ data, cleanBody, inboundMessageId }).catch((error) => {
+          logger.warn('Agent photos could not be taken back from the property before:', error.message || String(error));
+          return 0;
+        });
+      }
       const pendingStoredMedia = employeePendingStoredMedia(data);
       const pendingCaption = normalizeInput(data.pending_property_caption || '');
       // 26 Nov 2026, 13:21 in Kampala: a new agent sent a video, was asked what
@@ -17179,6 +17305,7 @@ async function handleEmployeeWhatsappIntake({
         if (parked.length) rememberEmployeePendingMedia(data, parked, parkedMessageId);
         promoteEmployeeQueuedSubmission(data);
         countAgentSavedMedia(data, data.current_property_id, storedMedia, attachment.attached);
+        if (!caption) noteAgentAddOnMedia(data, { propertyId: data.current_property_id, storedMedia, senderMs: mediaSenderMs });
       }
       const savedNow = releaseAgentSavedReply(data, { mediaWaiting: runtime.mediaWaiting });
       // Staff, one property: one reply once the photos in line are all in (24 Nov 2026).
@@ -29103,9 +29230,38 @@ function isActionableStepReply(step, value = '') {
   if (currentStep === 'ask_id_number') return isValidWhatsappUgNin(normalizeWhatsappNin(clean));
   if (currentStep === 'ask_terms') return /^(?:i\s+)?(?:agree|agreed|accept|no)\b/.test(clean) || isAffirmativeReply(clean) || isNegativeReply(clean);
   if (currentStep === 'photos') return clean === 'done';
+  if (currentStep === 'ask_contact_value') return clean.replace(/\D/g, '').length >= 7 || /@/.test(clean);
+  if (currentStep === 'ask_distance') return /\d/.test(clean);
 
   return false;
 }
+
+/**
+ * Words typed in answer to the listing question just asked (11 Dec 2026): a
+ * title typed a few minutes after "Give it a short title" was met with "carry
+ * on or start again?", twice, and the name to show on a listing, "IGUANA
+ * REALTORS", was taken as a search for agents, twice. Within the hour, an
+ * answer to a question that takes free words is that answer. After longer,
+ * the words may be something new, and they are asked (30 Nov 2026). A
+ * question or a request for a person is never an answer.
+ */
+const LISTING_ANSWER_WINDOW_MS = 60 * 60 * 1000;
+const FREE_WORDS_LISTING_STEPS = new Set(['title', 'description', 'ask_public_name', 'ask_university']);
+
+function answeredWithinTheHour(step = '', text = '', session = {}) {
+  if (!FREE_WORDS_LISTING_STEPS.has(String(step || ''))) return false;
+  const last = session?.last_message_at ? new Date(session.last_message_at).getTime() : 0;
+  if (!Number.isFinite(last) || last <= 0 || Date.now() - last > LISTING_ANSWER_WINDOW_MS) return false;
+  const clean = normalizeInput(text);
+  return clean.length >= 2 && isListingAnswer(step, clean) && !LISTING_ANSWER_IS_NOT.test(clean);
+}
+
+const LISTING_ANSWER_IS_NOT = /\?\s*$|^(?:what|how|why|when|where|who|which|can|could|is|are|do|does|did|will|would|should|may|shall)\b|\b(?:talk|speak|chat)\s+(?:to|with)\s+(?:a\s+|the\s+|your\s+)?(?:person|human|someone|somebody|team)\b|\bstart\s+(?:again|afresh|over)\b/i;
+// "CARRY ON" (11 Dec 2026) to "carry on or start again?" was taken as a new request.
+const LISTING_CARRY_ON = /^(?:yes[\s,!.]*)?(?:carry\s*on|continue|go\s*on|proceed|keep\s+going|resume|let'?s\s+(?:continue|go\s*on|carry\s*on))\b(?:\s+(?:please|pls|plz))?[\s.!]*$/i;
+// "can we start afresh" (11 Dec 2026), in the middle of the listing questions,
+// was asked whether to carry on.
+const LISTING_START_AGAIN = /^(?:(?:can|could|shall|may)\s+(?:we|i)\s+|let'?s\s+|i\s+want\s+to\s+|i\s+would\s+like\s+to\s+|please\s+)?(?:start|begin)\s+(?:afresh|again|over|a\s*fresh|from\s+(?:scratch|the\s+beginning))\b[\s\S]{0,30}$|^(?:afresh|from\s+scratch)[\s.!?]*$/i;
 
 function intentMenuRoute(intent) {
   const key = normalizeInput(intent).toLowerCase();
@@ -29452,9 +29608,13 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   }
 
   const listingStartSteps = ['greeting', 'main_menu', 'search_type', 'search_area', 'agent_area', 'submitted'];
-  const explicitListingStart = listingStartSteps.includes(step)
+  // The website's "list my property" button (11 Dec 2026): pressed with a
+  // listing left half-done the day before, it was asked "carry on or start
+  // again?". It starts a listing with its details, whatever step the chat was on.
+  const websiteListingButton = Boolean(parseWebsiteListingRequest(cleanBody)) && !mediaUrl;
+  const explicitListingStart = (listingStartSteps.includes(step) || websiteListingButton)
     && contextualPageRouteFromMessage(cleanBody) !== 'agent_registration'
-    && isListingStartRequest(cleanBody, intentResult);
+    && (websiteListingButton || isListingStartRequest(cleanBody, intentResult));
   const contextualRoute = contextualPageRouteFromMessage(cleanBody);
   const globalRoute = contextualRoute || intentMenuRoute(intentResult?.intent);
   const globalIntentConfidence = contextualRoute ? 1 : Number(intentResult?.confidence || 0);
@@ -29804,13 +29964,20 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond(reply, step);
   }
 
-  let actionableStepReply = isActionableStepReply(step, cleanBody);
+  if (LISTING_START_AGAIN.test(normalizeInput(cleanBody)) && !['greeting', 'main_menu', 'choose_language'].includes(step) && !mediaUrl) {
+    await dropListingDraft(phone);
+    await patchSessionData(phone, { idle_resume_prompt: null, interrupted_step: null, idle_resume_resolved_as: 'start_again', idle_resume_resolved_at: new Date().toISOString() });
+    await updateSession(phone, { current_step: 'main_menu' });
+    return respond(`Got it, let's start again.\n\n${friendlyGreetingReply(lang, greetData)}`, 'main_menu');
+  }
+
+  let actionableStepReply = isActionableStepReply(step, cleanBody) || answeredWithinTheHour(step, cleanBody, session);
   const idlePrompt = sessionData.idle_resume_prompt && typeof sessionData.idle_resume_prompt === 'object'
     ? sessionData.idle_resume_prompt
     : null;
   if (idlePrompt) {
     const idlePromptStep = STEPS.includes(idlePrompt.step) ? idlePrompt.step : step;
-    if (isActionableStepReply(idlePromptStep, cleanBody)) {
+    if (isActionableStepReply(idlePromptStep, cleanBody) || answeredWithinTheHour(idlePromptStep, cleanBody, session)) {
       step = idlePromptStep;
       actionableStepReply = true;
       await patchSessionData(phone, {
@@ -29819,7 +29986,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
         idle_resume_resolved_at: new Date().toISOString(),
         idle_resume_reply_step: idlePromptStep
       });
-    } else if (isAffirmativeReply(cleanBody) || compactUpper === 'CONTINUE') {
+    } else if (isAffirmativeReply(cleanBody) || compactUpper === 'CONTINUE' || LISTING_CARRY_ON.test(normalizeInput(cleanBody))) {
       await patchSessionData(phone, { idle_resume_prompt: null });
       return respond(stepReminderMessage(lang, idlePromptStep), idlePromptStep);
     } else {
@@ -31321,6 +31488,10 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
       return respond(t(lang, 'needExactlyFivePhotos') + '\n\n' + photoNextPrompt(lang, photoCount, draft.listing_type), 'photos');
     }
 
+    // "what if i hv a video" (11 Dec 2026) got the photo list again, and no answer.
+    if (/\b(?:videos?|clips?)\b/i.test(cleanBody) && resolveLangCode(lang) === 'en') {
+      return respond(`🎥 I can't add a video to the listing from here yet: it needs photos, at least 2.\n\n${photoChecklistPrompt(lang, (draft.photos || []).length, draft.listing_type)}`, 'photos');
+    }
     // An active listing never changes into property search because a caption,
     // screenshot label, or unrelated sentence arrived during photo collection.
     return respond(photoChecklistPrompt(lang, (draft.photos || []).length, draft.listing_type), 'photos');
@@ -34368,6 +34539,17 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 11 Dec 2026 chat review
+  LISTING_ANSWER_IS_NOT,
+  LISTING_CARRY_ON,
+  LISTING_START_AGAIN,
+  isActionableStepReply,
+  answeredWithinTheHour,
+  noteAgentAddOnMedia,
+  takeBackAgentAddOnPhotos,
+  agentFeeQuestionReply,
+  agentUnplacedReply,
+  statedAreaBesideDistrict,
   // 10 Dec 2026 chat review
   captionForFacts,
   maskPlotSizeFigures,
