@@ -7786,6 +7786,11 @@ const AREA_CANDIDATE_STOPWORDS = new Set([
   // in". Words that join adverts, and the price misspelt, are never places.
   'also', 'aprica', 'aprice', 'prica', 'another', 'other', 'others', 'next', 'second', 'third', 'last', 'first',
   'similar', 'both', 'then', 'dollar', 'dollars', 'usd', 'commercial', 'building', 'buildings', 'revenue', 'asking',
+  // 11 Dec 2026: "Costing 85M with private mailo land title" was read as a
+  // plot in a place called Costing, and "Name of the company is …
+  // realtors" as one called Name. What it costs, and whose it is, are never
+  // places.
+  'costing', 'cost', 'costs', 'priced', 'pricing', 'valued', 'worth', 'name', 'names', 'named', 'company', 'called',
   // 9 Dec 2026: a word said after "for sale", or an answer alone on its line,
   // may be a place now. These never are.
   'okay', 'okey', 'thanks', 'thank', 'sure', 'fine', 'done', 'well', 'noted', 'alright', 'right', 'correct',
@@ -11988,6 +11993,75 @@ function employeeOnePropertyStaffBatch(data = {}) {
   return data.whatsapp_agent_self_intake !== true && (data.property_batch_mode || 'multiple') === 'single';
 }
 
+/** A staff batch of one property whose property is not saved yet. */
+function oneStaffPropertyOpen(data = {}) {
+  return employeeOnePropertyStaffBatch(data)
+    && !(Array.isArray(data.property_ids) && data.property_ids.length)
+    && !data.employee_after_duplicate;
+}
+
+/** The words waiting and the new ones, each line once, in the order they came. */
+function oneStaffPropertyWords(kept = '', added = '') {
+  const lines = [];
+  for (const text of [kept, added]) {
+    for (const raw of String(text || '').split('\n')) {
+      const line = normalizeInput(raw);
+      if (line && !lines.some((seen) => seen.toLowerCase() === line.toLowerCase())) lines.push(line);
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * 11 Dec 2026, 16:39 in Kampala: Ronald, for a new agent, in a batch he had
+ * said was *one property*, sent "Name of the company is … realtors", "The
+ * property location is In Sekiwunga near … 50x100ft plot size",
+ * a photo, "2km off Entebbe road", "Costing 85M with private mailo land
+ * title" and a photo, all inside three seconds. Each line was judged on its
+ * own: the first was refused as not a property, "Costing" was taken for a
+ * place so the price became a second property, and with two descriptions
+ * waiting the photos were held as "on their own". COMPLETE was refused. He
+ * sent it all again, twice, and nothing was saved. In a staff batch of one
+ * property, until it is saved, every line and photo is that property's: the
+ * descriptions waiting in line and the photos held apart are put back
+ * together here, the words in the order they came, each line once.
+ */
+function gatherOneStaffProperty(data = {}) {
+  if (!oneStaffPropertyOpen(data)) return false;
+  const queue = employeePendingSubmissionQueue(data);
+  const loose = employeeUnassignedMedia(data);
+  if (!queue.length && !loose.length) return false;
+  let words = '';
+  for (const entry of queue) words = oneStaffPropertyWords(words, entry.caption);
+  words = oneStaffPropertyWords(words, data.pending_property_caption);
+  const media = [
+    ...queue.flatMap((entry) => entry.media),
+    ...employeePendingStoredMedia(data),
+    ...employeePendingStoredMedia({ pending_property_media: loose })
+  ];
+  const messageId = normalizeInput(data.pending_property_media_message_id || '')
+    || normalizeInput((queue.find((entry) => entry.inboundMessageId) || {}).inboundMessageId || '');
+  const lastAt = Math.max(Number(data.pending_caption_sender_ms || 0) || 0, ...queue.map((entry) => Number(entry.senderMs || 0) || 0));
+  delete data.pending_property_queue;
+  delete data.employee_unassigned_media;
+  delete data.employee_unassigned_notice_sent;
+  clearEmployeePendingMedia(data);
+  if (words) data.pending_property_caption = words;
+  else delete data.pending_property_caption;
+  if (media.length) rememberEmployeePendingMedia(data, media, messageId);
+  if (lastAt) data.pending_caption_sender_ms = lastAt;
+  return true;
+}
+
+/** What staff hear while the one property of their batch is being described. */
+function oneStaffPropertyProgress({ caption = '', missing = [], photos = 0, data = {} } = {}) {
+  const label = agentAdvertLabel(caption, data, { article: 'the' });
+  if (missing.length) {
+    return `📝 Added to ${label}. Still needed: ${missing.join(', ')}.${photos ? ` Its ${photos === 1 ? 'photo is' : `${photos} photos are`} kept with it.` : ''}\n\nEverything you send in this batch goes on this one property.`;
+  }
+  return `📝 That is everything for ${label}. Now send its photos or a video; they go on this property.`;
+}
+
 /**
  * 24 Nov 2026, Ronald for an agent, one property: its description and first
  * photo showed it was already on makaug ("Duplicate property found … Nothing
@@ -16048,6 +16122,9 @@ async function handleEmployeeWhatsappIntake({
     }
     const employeeBurstSize = noteEmployeeSenderTime(data, Number(runtime.senderMs || 0) || Date.now());
     if (isEmployeeIntakeComplete(cleanBody)) {
+      // One property, still being described: its words and photos are put
+      // together before anything is decided (gatherOneStaffProperty).
+      if (data.whatsapp_agent_self_intake !== true) gatherOneStaffProperty(data);
       // Save anything that is already finished before deciding the batch cannot
       // be closed. Without this, a property needing nothing still counted as an
       // obstacle and COMPLETE refused itself in a loop.
@@ -16384,6 +16461,12 @@ async function handleEmployeeWhatsappIntake({
           return 0;
         });
       }
+      // A staff batch of one property, before it is saved: every line and
+      // photo so far is that property's (gatherOneStaffProperty, 11 Dec 2026).
+      const oneStaffProperty = data.whatsapp_agent_self_intake !== true && oneStaffPropertyOpen(data);
+      const gatheredOne = oneStaffProperty && gatherOneStaffProperty(data);
+      if (gatheredOne) await replaceEmployeeSession(phone, currentStep, data);
+      if (oneStaffProperty && isCourtesyOnly(cleanBody)) return { handled: true, nextStep: currentStep, message: '' };
       const pendingStoredMedia = employeePendingStoredMedia(data);
       const pendingCaption = normalizeInput(data.pending_property_caption || '');
       // 26 Nov 2026, 13:21 in Kampala: a new agent sent a video, was asked what
@@ -16506,6 +16589,14 @@ async function handleEmployeeWhatsappIntake({
           textOnlyMissing = mergedMissing;
           mergedWithPendingCaption = true;
         }
+      }
+      // One property, still being described: this line is more of it,
+      // whatever it says, and the words so far are read together.
+      if (oneStaffProperty && pendingCaption && !mergedWithPendingCaption) {
+        textCaption = oneStaffPropertyWords(pendingCaption, cleanBody);
+        textOnlyFacts = employeePropertyFacts(textCaption, data);
+        textOnlyMissing = employeePropertyMissing(textOnlyFacts);
+        mergedWithPendingCaption = true;
       }
       if (
         (data.property_batch_mode || 'multiple') === 'single'
@@ -16705,7 +16796,7 @@ async function handleEmployeeWhatsappIntake({
         });
         if (corrected) return { handled: true, nextStep: currentStep, message: corrected };
       }
-      if (!pendingStoredMedia.length && !looksLikePropertyCaption(cleanBody)) {
+      if (!pendingStoredMedia.length && !looksLikePropertyCaption(cleanBody) && !oneStaffProperty) {
         if (data.whatsapp_agent_self_intake === true) {
           const said = normalizeInput(cleanBody);
           if (AGENT_HELP.test(said)) {
@@ -16784,6 +16875,8 @@ async function handleEmployeeWhatsappIntake({
         nextStep: currentStep,
         message: data.whatsapp_agent_self_intake === true
           ? [heldSaved, photosOnTheirWay ? '' : agentPendingNotice(data)].filter(Boolean).join('\n\n')
+          : oneStaffProperty
+          ? (photosOnTheirWay ? '' : oneStaffPropertyProgress({ caption: textCaption, missing: textOnlyMissing, photos: employeePendingStoredMedia(data).length, data }))
           : employeePendingStoredMedia(data).length
           ? employeeIncompletePropertyMessage(textCaption, textOnlyMissing, data)
           // Its photos already in line behind it: they answer for it (24 Nov 2026).
@@ -16806,6 +16899,15 @@ async function handleEmployeeWhatsappIntake({
           : 'This batch has reached the 100-media safety limit. Type *COMPLETE*, then start another batch with *Agent 007*.'
       };
     }
+    // A staff batch of one property, before it is saved: these photos, and
+    // any words on them, are that property's (gatherOneStaffProperty).
+    const oneStaffPropertyMedia = data.whatsapp_agent_self_intake !== true && oneStaffPropertyOpen(data);
+    if (oneStaffPropertyMedia) {
+      gatherOneStaffProperty(data);
+      const onPhoto = placeholderBody ? '' : normalizeInput(cleanBody);
+      const waiting = normalizeInput(data.pending_property_caption || '');
+      if (onPhoto && waiting && !isCourtesyOnly(onPhoto)) data.pending_property_caption = oneStaffPropertyWords(waiting, onPhoto);
+    }
     const pendingCaptionBeforeMessage = normalizeInput(data.pending_property_caption || '');
     let pendingStoredMediaBeforeMessage = employeePendingStoredMedia(data);
     // Photos with no caption of their own belong to the caption that is WAITING
@@ -16816,7 +16918,7 @@ async function handleEmployeeWhatsappIntake({
     // every later photo was attached to it and the captions that arrived in
     // between were left with nothing.
     const caption = employeeMediaMessageCaption({
-      cleanBody,
+      cleanBody: oneStaffPropertyMedia && pendingCaptionBeforeMessage ? '' : cleanBody,
       placeholderBody,
       pendingCaption: pendingCaptionBeforeMessage,
       agentSelfIntake: data.whatsapp_agent_self_intake === true,
@@ -34539,6 +34641,12 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 11 Dec 2026, evening: one property in a staff batch.
+  oneStaffPropertyOpen,
+  oneStaffPropertyWords,
+  gatherOneStaffProperty,
+  oneStaffPropertyProgress,
+  AREA_CANDIDATE_STOPWORDS,
   // 11 Dec 2026 chat review
   LISTING_ANSWER_IS_NOT,
   LISTING_CARRY_ON,
