@@ -46,6 +46,37 @@ async function recallDueFor(personKey, { now = new Date() } = {}) {
   recallCache.set(personKey, { at: now.getTime(), due });
   return due;
 }
+
+// A booked callback stays with the caller who booked it (Arthur, 11 Dec 2026, after Ronald's
+// callbacks reached Zamu's screen and people were rung by two callers). It only passes to
+// someone else when the person who booked it is no longer calling: removed by King, or no
+// calling session in the last CALLBACK_OWNER_ACTIVE_DAYS days. Cached for a minute.
+const CALLBACK_OWNER_ACTIVE_DAYS = 14;
+let callbackOwnersCache = { at: 0, keys: new Set() };
+async function activeCallbackOwners({ now = new Date() } = {}) {
+  if (callbackOwnersCache.at && Math.abs(now.getTime() - callbackOwnersCache.at) < 60000) return callbackOwnersCache.keys;
+  const recent = await safeRows(
+    `SELECT DISTINCT person_key FROM call_sessions WHERE started_at > $1::timestamptz - INTERVAL '${CALLBACK_OWNER_ACTIVE_DAYS} days'`, [now]);
+  const removed = new Set((await safeRows(
+    "SELECT profile_data->>'person_key' AS person_key FROM users WHERE role = 'moderator' AND status <> 'active' AND profile_data ? 'removed_at'"
+  )).map((r) => cleanKey(r.person_key)));
+  const keys = new Set(recent.map((r) => cleanKey(r.person_key)).filter((k) => k && !removed.has(k)));
+  callbackOwnersCache = { at: now.getTime(), keys };
+  return keys;
+}
+function resetCallbackOwnersCache() { callbackOwnersCache = { at: 0, keys: new Set() }; }
+
+/**
+ * Pure: the other caller this number's callback belongs to, or ''. The latest finished call
+ * carries the callback; if another caller who is still calling booked it, nobody else is
+ * offered the number, from any list (callbacks, leads, listings, outreach).
+ */
+function callbackHeldBy(history = [], personKey = '', activeOwners = new Set()) {
+  const last = history.find((a) => a.status === 'done');
+  if (!last || !last.callback_at) return '';
+  const owner = cleanKey(last.person_key);
+  return owner && owner !== cleanKey(personKey) && activeOwners.has(owner) ? owner : '';
+}
 const DEFAULT_TARGETS = Object.freeze({ calls_per_day: 40, closes_per_day: 2 });
 // "No answer" is not a call (Arthur, 17 Nov 2026): it is kept in the number's history and in
 // Evidence, but never counts toward calls, targets, streaks, leaderboards or King's totals.
@@ -734,10 +765,11 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
               AND r.outcome IN ('rejected', 'do_not_contact', 'wrong_number') AND COALESCE(r.wrapped_at, r.shown_at) > COALESCE(a.wrapped_at, a.shown_at))
       ORDER BY a.phone_key, COALESCE(a.wrapped_at, a.shown_at) DESC`
   );
-  // A callback goes back to the person who booked it, at the time they booked.
-  // Someone else only gets it once it is 2 hours overdue, so none is lost.
+  // A callback goes back to the person who booked it, at the time they booked, and stays theirs.
+  // Someone else only gets it when the booker is no longer calling and it is 2 hours overdue, so none is lost.
   const late = Date.now() - 2 * 3600000;
-  for (const c of callbacks.filter((c) => c.task_key === task.key && (c.person_key === personKey || new Date(c.callback_at).getTime() < late)).sort((a, b) => (a.person_key === personKey ? 0 : 1) - (b.person_key === personKey ? 0 : 1) || new Date(a.callback_at) - new Date(b.callback_at))) {
+  const owners = await activeCallbackOwners();
+  for (const c of callbacks.filter((c) => c.task_key === task.key && (c.person_key === personKey || (!owners.has(cleanKey(c.person_key)) && new Date(c.callback_at).getTime() < late))).sort((a, b) => (a.person_key === personKey ? 0 : 1) - (b.person_key === personKey ? 0 : 1) || new Date(a.callback_at) - new Date(b.callback_at))) {
     out.push({ phone: c.phone, phone_key: c.phone_key, full_name: c.full_name, source_kind: 'callback', source_label: `Callback set ${c.person_key === personKey ? 'by you' : `by ${c.person_key}`} (${c.outcome.replace(/_/g, ' ')})${c.next_step ? `: ${c.next_step}` : ''}`, reason: c.tx_summary || c.note || c.source_label || '', prospect_id: c.prospect_id, list_number_id: c.list_number_id, agent_id: c.agent_id, callback: true });
   }
   // "Ask to say Hi" tab (Arthur, 1 Dec 2026): everyone who said yes 24+ hours ago and has not said Hi
@@ -863,7 +895,7 @@ async function eligibleQueue(task, personKey, { now = new Date(), tasks = null, 
   const seen = new Set();
   const unique = cands.filter((c) => (seen.has(c.phone_key) ? false : (seen.add(c.phone_key), true)));
   const keys = unique.map((c) => c.phone_key);
-  const [hist, dnc, agentSet] = await Promise.all([attemptsFor(keys), blockedKeys(keys), task.queue_kind === 'new_agents' ? agentKeys(keys) : Promise.resolve(new Set())]);
+  const [hist, dnc, agentSet, owners] = await Promise.all([attemptsFor(keys), blockedKeys(keys), task.queue_kind === 'new_agents' ? agentKeys(keys) : Promise.resolve(new Set()), activeCallbackOwners()]);
   const queue = [];
   for (const c of unique) {
     if (dnc.has(c.phone_key)) continue;
@@ -875,6 +907,8 @@ async function eligibleQueue(task, personKey, { now = new Date(), tasks = null, 
       && !h.some((x) => new Date(x.wrapped_at || x.shown_at).getTime() > now.getTime() - 10 * 60000)) e = { ok: true, kind: 'fresh' };
     if (!e.ok) continue;
     if (c.callback && e.kind !== 'callback') continue;
+    // Another caller's callback never comes through a shared list (lead, listing, outreach) either.
+    if (e.kind === 'callback' && callbackHeldBy(h, personKey, owners)) continue;
     queue.push({ ...c, kind: e.kind, history: h });
   }
   const rank = { callback: 0, retry: 2, fresh: 1 };
@@ -2217,6 +2251,10 @@ module.exports = {
   noAnswer,
   callbackBanner,
   callbackDueMs,
+  callbackHeldBy,
+  activeCallbackOwners,
+  resetCallbackOwnersCache,
+  CALLBACK_OWNER_ACTIVE_DAYS,
   RELEASE_REASONS,
   releaseReasonFor,
   noteTooThin,
