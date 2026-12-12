@@ -48,5 +48,18 @@ test('lead line: staff route allowed, bound to the caller session, counts only',
 
 test('King panel shows the 48-hour line; calling screen cache version bumped', () => {
   assert.match(read('assets/calling-screen.js'), /48 hours after the call/);
-  assert.match(read('index.html'), /calling-screen\.js\?v=20261212-checkin2/);
+  assert.match(read('index.html'), /calling-screen\.js\?v=20261212-checkin3/);
+});
+
+test('check-in route: every end is a check-in outcome; Luganda and Swahili nodes; ROUTES entry wins later', () => {
+  const r = ret.CHECKIN_ROUTE;
+  const keys = ['has_new_properties', 'wants_listings_removed', 'leads_not_reaching', 'no_change', 'no_answer', 'wants_to_leave', 'do_not_contact', 'wrong_number'];
+  for (const [id, n] of Object.entries(r.nodes)) {
+    if (n.end) assert.ok(keys.includes(n.end.outcome), id);
+    else for (const [, to] of n.replies) assert.ok(r.nodes[to], id + ' -> ' + to);
+  }
+  assert.equal(r.nodes.luganda.lang, 'lg');
+  assert.equal(r.nodes.swahili.lang, 'sw');
+  assert.match(read('services/callingScreen.js'), /checkin_route: require\('\.\/callingRetention'\)\.CHECKIN_ROUTE/);
+  assert.match(read('assets/calling-screen.js'), /var r = retRouteForCore\.apply\(null, arguments\); if \(r\) return r;/);
 });

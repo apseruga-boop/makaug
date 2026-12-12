@@ -3425,6 +3425,13 @@
   }
   var retRenderNumCore = renderNum;
   renderNum = function () { retRenderNumCore.apply(null, arguments); try { retDecorateCard(); } catch (e) { /* the card still works */ } };
+  // The check-in "If they say…" route: ROUTES wins once it has an 'agent_checkin' entry.
+  var retRouteForCore = routeFor;
+  routeFor = function () {
+    var r = retRouteForCore.apply(null, arguments); if (r) return r;
+    var t = S && taskOf(S.task);
+    return t && t.key === 'agent_checkin' && boot && boot.checkin_route ? boot.checkin_route : null;
+  };
   var retDrawKingCore = drawKing;
   drawKing = function (host) { retDrawKingCore(host); try { drawKRetention(host); } catch (e) { /* the rest of the King page still works */ } };
 
