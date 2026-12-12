@@ -61,6 +61,6 @@ test('charts open large, show a day tooltip, and new strings exist in all 9 lang
   for (const lang of ['en', 'lg', 'sw', 'ac', 'ny', 'rn', 'sm', 'am', 'ar']) {
     assert.match(block, new RegExp(`\\b${lang}:`));
   }
-  assert.match(read('index.html'), /calling-screen\.js\?v=20261207-chartpop/);
+  assert.match(read('index.html'), /calling-screen\.js\?v=2026\d{4}-[a-z0-9-]+/); // the version bumps with each calling-screen change
   assert.ok(!/\b(?:\+?256)?7\d{8}\b/.test(js), 'no phone numbers in the chart script');
 });

@@ -3310,6 +3310,105 @@
       qa('[data-k-cper]', box).forEach(function (b) { b.onclick = function () { K.cashPeriod = b.getAttribute('data-k-cper'); drawKCash(host); }; });
     }).catch(function (e) { panelFailed(box, e); });
   }
+  // ---------------------------------------------- weekly agent check-in --
+  // Arthur, 12 Dec 2026. Kept in one block that wraps renderWrap / saveWrap / op / drawKing
+  // instead of editing them, so other calling-screen changes merge cleanly.
+  // "Wants listings removed" needs the listings ticked; "Leads not reaching them" needs what they said.
+  // Nothing here sends a message or changes a listing: King approves removals first.
+  function retDef(task) { var w = S && S.wrap; return w && task && task.key === 'agent_checkin' ? (task.outcomes.filter(function (x) { return x.key === w.outcome; })[0] || null) : null; }
+  function retDecorateWrap(task, a) {
+    var o = retDef(task); if (!o || !o.detail) return;
+    var card = q('[data-mkc-wrapcard]'); if (!card) return;
+    var w = S.wrap; var box = document.createElement('div'); box.className = 'mkc-retbox'; box.setAttribute('data-mkc-retbox', o.detail);
+    box.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa';
+    if (o.detail === 'leads_note') {
+      box.innerHTML = '<label style="font-weight:800;display:block;margin-bottom:4px">' + esc(T('ret_leads_label')) + '</label><textarea class="mkc-input" rows="2" style="width:100%;box-sizing:border-box" data-mkc-retnote placeholder="' + esc(T('ret_leads_ph')) + '">' + esc(w.retNote || '') + '</textarea>';
+      var ta = q('[data-mkc-retnote]', box); ta.oninput = function () { w.retNote = ta.value; };
+    } else {
+      w.retIds = w.retIds || {};
+      var draw = function (items) {
+        box.innerHTML = '<b>' + esc(T('ret_pick_listings')) + '</b><div class="mkc-muted" style="font-size:12px;margin:2px 0 6px">' + esc(T('ret_pick_hint')) + '</div>'
+          + (items.length ? items.map(function (p) { return '<label style="display:flex;gap:8px;align-items:flex-start;margin:3px 0"><input type="checkbox" data-mkc-retl="' + esc(p.id) + '"' + (w.retIds[p.id] ? ' checked' : '') + '><span>' + esc(p.title) + (p.area ? ' <span class="mkc-muted">· ' + esc(p.area) + '</span>' : '') + (p.ref ? ' <span class="mkc-muted">· ' + esc(p.ref) + '</span>' : '') + '</span></label>'; }).join('') : '<div class="mkc-muted">' + esc(T('ret_none_live')) + '</div>');
+        qa('[data-mkc-retl]', box).forEach(function (c) { c.onchange = function () { w.retIds[c.getAttribute('data-mkc-retl')] = c.checked; }; });
+      };
+      S.retListings = S.retListings || {};
+      if (S.retListings[a.id]) draw(S.retListings[a.id]);
+      else {
+        box.innerHTML = '<span class="mkc-muted">' + esc(T('ret_loading')) + '</span>';
+        api('/retention/attempts/' + encodeURIComponent(a.id) + '/listings?session_id=' + encodeURIComponent(S.id || '')).then(function (d) { S.retListings[a.id] = (d && d.items) || []; if (box.isConnected) draw(S.retListings[a.id]); }, function (e) { box.innerHTML = '<div class="mkc-err">' + esc(e.message) + '</div>'; });
+      }
+    }
+    var err = q('[data-mkc-wraperr]', card);
+    if (err) card.insertBefore(box, err); else card.appendChild(box);
+  }
+  function retDetailFor(task) {
+    var o = retDef(task); var w = S.wrap; if (!o || !o.detail) return null;
+    if (o.detail === 'leads_note') return { leads_note: String(w.retNote || '').trim() };
+    return { listing_ids: Object.keys(w.retIds || {}).filter(function (k) { return w.retIds[k]; }) };
+  }
+  var retRenderWrapCore = renderWrap;
+  renderWrap = function (task, a) {
+    var w = S && S.wrap; if (w && w.retFor !== (a && a.id)) { w.retFor = a && a.id; w.retIds = {}; w.retNote = ''; }
+    retRenderWrapCore(task, a);
+    try { retDecorateWrap(task, a || (S.cur && S.cur.attempt) || {}); } catch (e) { /* the wrap-up still works without the extra box */ }
+  };
+  var retSaveWrapCore = saveWrap;
+  saveWrap = function (task, a) {
+    var d = retDetailFor(task); var box = q('[data-mkc-wraperr]');
+    if (d && d.listing_ids && !d.listing_ids.length) { if (box) box.innerHTML = '<div class="mkc-err">' + esc(T('ret_err_listings')) + '</div>'; return; }
+    if (d && d.leads_note != null && d.leads_note.length < 5) { if (box) box.innerHTML = '<div class="mkc-err">' + esc(T('ret_err_leads')) + '</div>'; return; }
+    S.retPending = d;
+    return retSaveWrapCore(task, a);
+  };
+  var retOpCore = op;
+  op = function (path, body) {
+    if (S && S.retPending && /^\/attempts\/[^/]+\/wrapup$/.test(path)) { body = Object.assign({}, body, { checklist: Object.assign({}, (body && body.checklist) || {}, { _detail: S.retPending }) }); S.retPending = null; }
+    return retOpCore(path, body);
+  };
+  // King: Team & calls → Weekly agent check-in (today's list per caller, removal requests to approve, the check-in call log).
+  var RET_OUT = { has_new_properties: 'Has new properties', wants_listings_removed: 'Wants listings removed', leads_not_reaching: 'Leads not reaching them', no_change: 'No change', no_answer: 'Not reachable', wants_to_leave: 'Wants to leave', do_not_contact: "Don't contact again", wrong_number: 'Wrong number' };
+  function drawKRetention(host) {
+    var anchor = q('[data-k-calls]', host); if (!anchor || q('[data-k-retention]', host)) return;
+    var box = document.createElement('div'); box.className = 'mkc-panel'; box.style.marginTop = '14px';
+    box.setAttribute('data-k-retention', ''); box.setAttribute('data-kpart', 'team');
+    anchor.parentNode.insertBefore(box, anchor.nextSibling);
+    box.innerHTML = '<h4 style="margin:0">📋 Weekly agent check-in</h4><p class="mkc-muted">Loading…</p>';
+    Promise.all([api('/retention/today'), api('/retention/removals?status=pending'), api('/retention/log'), api('/retention/weekly')]).then(function (r) {
+      var today = r[0] || {}; var rem = (r[1] && r[1].items) || []; var log = (r[2] && r[2].items) || []; var wk = r[3] || { callers: [], totals: { outcomes: {} } };
+      var todayHtml = (today.callers || []).map(function (c) { return '<span class="mkc-pill">' + esc(personName(c.person_key)) + ': ' + c.called + '/' + c.assigned + ' called' + (c.exempt ? ' · ' + c.exempt + ' fee-exempt' : '') + '</span>'; }).join(' ') || '<span class="mkc-muted">No list yet today (it is built when Ronald or Zamu opens the Weekly agent check-in tab).</span>';
+      var remHtml = rem.length ? rem.map(function (x) {
+        return '<div class="mkc-kit" style="margin:6px 0"><div><b>' + esc(x.agent_name || 'Agent') + '</b> <span class="mkc-muted">· asked ' + esc(kDayTime(x.called_at)) + ' · ' + esc(personName(x.caller)) + '</span><div style="font-size:13px">' + x.listings.map(function (l) { return esc(l.title) + (l.area ? ' (' + esc(l.area) + ')' : '') + (l.status !== 'approved' ? ' <span class="mkc-muted">[' + esc(l.status) + ']</span>' : ''); }).join('<br>') + '</div>' + (x.note ? '<div class="mkc-muted" style="font-size:12px">' + esc(x.note) + '</div>' : '') + '</div>'
+          + '<div class="mkc-row" style="gap:6px"><button type="button" class="mkc-btn sm go" data-k-retok="' + esc(x.attempt_id) + '">Approve removal</button><button type="button" class="mkc-btn sm ghost" data-k-retno="' + esc(x.attempt_id) + '">Decline</button></div></div>';
+      }).join('') : '<p class="mkc-muted" style="margin:4px 0">No removal requests waiting.</p>';
+      var t = wk.totals || { outcomes: {} };
+      var cols = ['has_new_properties', 'wants_listings_removed', 'leads_not_reaching', 'no_change', 'not_reachable', 'wants_to_leave'];
+      var wkHtml = '<table class="mkc-table"><tr><th>Caller</th><th>Calls</th>' + cols.map(function (k) { return '<th>' + esc(RET_OUT[k === 'not_reachable' ? 'no_answer' : k]) + '</th>'; }).join('') + '</tr>'
+        + (wk.callers || []).concat([Object.assign({ name: 'Total' }, t)]).map(function (c) { return '<tr><td>' + esc(c.name || personName(c.person_key)) + '</td><td>' + (c.calls_connected || 0) + '</td>' + cols.map(function (k) { return '<td>' + ((c.outcomes || {})[k] || 0) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+      var logHtml = log.length ? '<div class="mkc-scroll"><table class="mkc-table"><tr><th>When (Kampala)</th><th>Caller</th><th>Agent</th><th>Outcome</th><th>Note</th><th data-k-ret48>48h after</th></tr>' + log.map(function (x) {
+        return '<tr><td>' + esc(kDayTime(x.at)) + '</td><td>' + esc(personName(x.caller)) + '</td><td>' + esc(x.agent_name) + ' ' + esc(x.phone) + '</td><td>' + esc(RET_OUT[x.outcome] || x.outcome) + (x.removal_count ? ' (' + x.removal_count + ', ' + esc(x.removal_status || '') + ')' : '') + (x.detail_missing ? ' <span class="mkc-bad">detail missing</span>' : '') + '</td><td>' + esc(x.leads_note || x.note || '') + '</td><td>' + retFollowText(x) + '</td></tr>';
+      }).join('') + '</table></div>' : '<p class="mkc-muted">No check-in calls this week yet.</p>';
+      box.innerHTML = '<h4 style="margin:0">📋 Weekly agent check-in</h4><p class="mkc-muted" style="margin:2px 0 6px">Active agents with no new listing in 7 days, split between the callers each morning. Phone calls only.</p>'
+        + '<div style="margin:4px 0"><b>Today:</b> ' + todayHtml + '</div>'
+        + '<h5 style="margin:10px 0 2px">Removal requests (King approves first)</h5>' + remHtml
+        + '<h5 style="margin:10px 0 2px">This week (' + esc(wk.week_start || '') + ' → ' + esc(wk.week_end || '') + ')</h5>' + wkHtml
+        + '<h5 style="margin:10px 0 2px">Check-in call log</h5>' + logHtml;
+      qa('[data-k-retok],[data-k-retno]', box).forEach(function (b) {
+        b.onclick = function () {
+          var ok = b.hasAttribute('data-k-retok'); var id = b.getAttribute(ok ? 'data-k-retok' : 'data-k-retno');
+          api('/retention/removals/' + encodeURIComponent(id) + '/decision', { method: 'POST', body: { decision: ok ? 'approve' : 'decline' } })
+            .then(function () { toast(ok ? 'Approved: it is on the staff Housekeeping list to take down' : 'Declined'); box.remove(); drawKRetention(host); }, function (e) { toast(e.message, 'bad'); });
+        };
+      });
+    }, function (e) { panelFailed(box, e); });
+  }
+  function retFollowText(x) {
+    var f = x.followup; if (!f) return '<span class="mkc-muted">' + (x.followup_due_at ? 'Checking until ' + esc(kDayTime(x.followup_due_at)) : '–') + '</span>';
+    var bits = []; if (f.added) bits.push('Added ' + f.added); if (f.removed) bits.push('Removed ' + f.removed);
+    return (bits.join(' · ') || 'No change') + (x.followup_final ? '' : ' <span class="mkc-muted">(so far)</span>');
+  }
+  var retDrawKingCore = drawKing;
+  drawKing = function (host) { retDrawKingCore(host); try { drawKRetention(host); } catch (e) { /* the rest of the King page still works */ } };
+
   function renderKing(host) {
     host.innerHTML = '<div class="mkc-panel" style="margin-top:16px"><p class="mkc-muted">Loading Calling…</p></div>';
     Promise.all([loadBoot(), api('/performance'), api('/numbers?status=pending'), api('/logins').catch(function () { return []; }), api('/summaries').catch(function () { return []; })]).then(function (r) {
