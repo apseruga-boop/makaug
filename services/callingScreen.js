@@ -24,6 +24,7 @@ const db = require('../config/database');
 const scripts = require('./callingScripts');
 const callRoutes = require('./callingRoutes');
 const CALLBACK_MIN_HOURS = 24;
+const LATER_TODAY_MIN_HOURS = 2;
 const perf = require('./staffPerformance');
 const { staffSenderChoices, maskPhoneLast3 } = require('./outreachSenderName');
 const sandbox = require('./callingSandbox');
@@ -1239,7 +1240,10 @@ async function wrapUp(attemptId, { sessionId, outcome = '', note = '', callbackA
   }
   if (def.date === 'required' && !cb) throw httpError(400, 'Pick the date and time to call back.');
   // Call backs are at least 24 hours away (Arthur, 16 Nov 2026). Ten minutes of slack for slow saves.
-  if (cb && cb.getTime() < now.getTime() + CALLBACK_MIN_HOURS * 3600000 - 10 * 60000) throw httpError(400, `Call backs are at least ${CALLBACK_MIN_HOURS} hours away. Pick tomorrow or later.`);
+  // Script v2 (12 Dec 2026): "Later today" is the one exception, only when they asked (checklist.cb_today), at least 2 hours away.
+  const laterToday = Boolean(checklist && checklist.cb_today === true);
+  if (cb && laterToday && cb.getTime() < now.getTime() + LATER_TODAY_MIN_HOURS * 3600000 - 10 * 60000) throw httpError(400, `Later today is at least ${LATER_TODAY_MIN_HOURS} hours away.`);
+  if (cb && !laterToday && cb.getTime() < now.getTime() + CALLBACK_MIN_HOURS * 3600000 - 10 * 60000) throw httpError(400, `Call backs are at least ${CALLBACK_MIN_HOURS} hours away. Pick tomorrow or later.`);
   // Every call ends with a close, a final no, or a next step.
   let next = String(nextStep || '').trim().slice(0, 300);
   // An open follow-up that did not answer comes back by itself: next day, then every 2 days.
@@ -1256,7 +1260,7 @@ async function wrapUp(attemptId, { sessionId, outcome = '', note = '', callbackA
   const ticks = {};
   for (const step of Array.isArray(task.checklist) ? task.checklist : []) ticks[step.key] = Boolean(checklist && checklist[step.key]);
   // Coach answers are kept with the call too: did they answer, did they agree to WhatsApp "hi".
-  for (const extra of ['answered', 'wa_hi', 'asked_hello', 'recorded']) if (checklist && Object.prototype.hasOwnProperty.call(checklist, extra)) ticks[extra] = checklist[extra] === true ? true : (checklist[extra] === false ? false : String(checklist[extra]).slice(0, 20));
+  for (const extra of ['answered', 'wa_hi', 'asked_hello', 'recorded', 'hi_arrived', 'cb_today', 'text_sent', 'text_skipped']) if (checklist && Object.prototype.hasOwnProperty.call(checklist, extra)) ticks[extra] = checklist[extra] === true ? true : (checklist[extra] === false ? false : String(checklist[extra]).slice(0, 20));
   // Steps are only enforced for a close; every other outcome is one tap + a quick note.
   if (def.close) {
     const missing = (task.checklist || []).filter((s) => s.required && !ticks[s.key]).map((s) => s.label);

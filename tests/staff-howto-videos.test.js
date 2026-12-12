@@ -90,7 +90,7 @@ test('callers can use the one-tap No answer button (#979), like every other call
   const screen = fs.readFileSync(path.join(ROOT, 'assets', 'calling-screen.js'), 'utf8');
   const used = new Set([...screen.matchAll(/'\/attempts\/' \+ [a-zA-Z.]+ \+ '(\/[a-z-]+)'/g)].map((m) => m[1]));
   for (const suffix of used) {
-    const method = suffix === '/contact' || suffix === '/payment' ? 'GET' : 'POST';
+    const method = suffix === '/contact' || suffix === '/payment' || suffix === '/hi-check' ? 'GET' : 'POST';
     assert.equal(isStaffSharedKingTool(`/calling/attempts/abc-123${suffix}`, method), true, suffix);
   }
 });

@@ -32,6 +32,12 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
     }
   };
   const sid = (req) => String(req.body?.session_id || req.query?.session_id || '');
+  // Save failures with a reason (week review 7-11 Dec: retry bursts had no error logged). No phone numbers.
+  const logSaveFailure = (req, error) => {
+    try {
+      require('../config/logger').warn('calling_save_failed', { attempt_id: String(req.params?.id || ''), session_id: sid(req), status: error?.status || 500, code: error?.code || '', reason: String(error?.message || error || '').slice(0, 200), outcome: String(req.body?.outcome || '').slice(0, 40) });
+    } catch (_) { /* logging never breaks a save */ }
+  };
 
   const isKing = (req) => Boolean(req.adminAuth && req.adminAuth.type !== 'moderator');
   const scope = (req) => extras.scopeOf(req.userAuth || {});
@@ -103,7 +109,7 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
       ...opts(req), outcome: req.body?.outcome, note: req.body?.note, callbackAt: req.body?.callback_at, checklist: req.body?.checklist,
       transcript: req.body?.transcript, nextStep: req.body?.next_step,
       contactName: req.body?.contact_name, phoneConfirmed: req.body?.phone_confirmed === true
-    });
+    }).catch((error) => { logSaveFailure(req, error); throw error; });
     await audit(req, 'calling_call_wrapped_up', { attempt_id: out.id, person: out.person_key, task: out.task_key, outcome: out.outcome, flags: out.flags });
     return res.json({ ok: true, data: out });
   }));
@@ -157,6 +163,7 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
   // SMS from the company SIM (sms: link) and the agent-video unlock.
   const contact = require('../services/callingContact');
   router.get('/calling/attempts/:id/contact', wrap(async (req, res) => res.json({ ok: true, data: await contact.videoState(req.params.id) })));
+  router.get('/calling/attempts/:id/hi-check', wrap(async (req, res) => res.json({ ok: true, data: await contact.hiArrived(req.params.id, { minutes: 15 }) })));
   router.post('/calling/attempts/:id/sms', wrap(async (req, res) => res.json({ ok: true, data: await contact.logSms(req.params.id, { personKey: req.body?.person_key, lang: req.body?.lang, template: req.body?.template }) })));
   // Seeker branch: log what they are looking for as a home-seeker lead and get the search-link text.
   router.post('/calling/attempts/:id/seeker', wrap(async (req, res) => res.status(201).json({ ok: true, data: await contact.seekerLead(req.params.id, {

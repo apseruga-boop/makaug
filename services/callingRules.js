@@ -17,7 +17,13 @@
 /** Outcomes that mean "interested": need a follow-up date, and a text to count. */
 const INTERESTED_OUTCOMES = Object.freeze(['interested', 'will_list']);
 /** Outcomes that keep a number open for follow-up (until Paid or a final no). */
-const FOLLOW_UP_OUTCOMES = Object.freeze(new Set(['interested', 'will_list', 'promised', 'signed_up', 'call_back', 'needs_help']));
+const FOLLOW_UP_OUTCOMES = Object.freeze(new Set(['interested', 'will_list', 'promised', 'signed_up', 'call_back', 'needs_help', 'will_say_hi', 'hi_arrived']));
+/** Script v2 (12 Dec 2026): 'promised' means "Promised to pay" and lives on Payments only. */
+const PAYMENT_PROMISE = 'promised';
+/** Said yes to sending a Hi, but it has not arrived yet (was 'promised' on Say Hi). */
+const WILL_SAY_HI = 'will_say_hi';
+/** The Hi reached our WhatsApp while they were on the call (checked on screen). */
+const HI_ARRIVED = 'hi_arrived';
 /** Final answers: the number leaves the pipeline. */
 const FINAL_NO = Object.freeze(new Set(['rejected', 'do_not_contact', 'wrong_number', 'not_renewing', 'seeker_texted']));
 /** Looking for a place, not listing (Arthur, 22 Nov 2026): a home-seeker lead and a search-link text. Ends the call for agents. */
@@ -62,4 +68,4 @@ function removeFlag({ paid_until: paidUntil = null, since = null } = {}, now = n
   return { unpaid_days: Math.max(0, d), remove: d >= REMOVE_AFTER_DAYS };
 }
 
-module.exports = { SEEKER_OUTCOME, INTERESTED_OUTCOMES, FOLLOW_UP_OUTCOMES, FINAL_NO, NO_DIAL_OK, LOW_LIST_AT, REMOVE_AFTER_DAYS, textSentSql, kampalaNineAm, autoRetryAt, removeFlag };
+module.exports = { PAYMENT_PROMISE, WILL_SAY_HI, HI_ARRIVED, SEEKER_OUTCOME, INTERESTED_OUTCOMES, FOLLOW_UP_OUTCOMES, FINAL_NO, NO_DIAL_OK, LOW_LIST_AT, REMOVE_AFTER_DAYS, textSentSql, kampalaNineAm, autoRetryAt, removeFlag };

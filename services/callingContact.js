@@ -59,6 +59,20 @@ async function helloOf(phoneKey) {
   return r && r.n ? { at: r.first, messages: r.n } : null;
 }
 
+/**
+ * "Hi arrived?" on the call (script v2, 12 Dec 2026): an inbound WhatsApp from this number in the
+ * last `minutes` minutes, from the messages we already store. Read-only: nothing is sent.
+ */
+async function hiArrived(attemptId, { minutes = 15 } = {}) {
+  const a = await attemptOf(attemptId);
+  const m = Math.min(60, Math.max(1, Number(minutes) || 15));
+  const r = (await safeRows(
+    `SELECT MAX(created_at) AS at FROM whatsapp_messages
+      WHERE direction = 'inbound' AND created_at >= NOW() - ($2::int * INTERVAL '1 minute')
+        AND RIGHT(regexp_replace(user_phone, '\\D', '', 'g'), 9) = $1`, [a.phone_key, m]))[0];
+  return { arrived: Boolean(r && r.at), at: r && r.at ? r.at : null, minutes: m };
+}
+
 async function videoState(attemptId) {
   const a = await attemptOf(attemptId);
   const [hello, reqs, sms] = await Promise.all([
@@ -242,3 +256,4 @@ async function seekerLead(attemptId, { personKey = '', area = '', budget = '', t
 
 module.exports.seekerLead = seekerLead;
 module.exports.seekerLink = seekerLink;
+module.exports.hiArrived = hiArrived;

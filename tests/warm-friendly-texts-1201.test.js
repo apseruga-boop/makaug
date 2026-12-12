@@ -29,7 +29,9 @@ test('call scripts open warmly in English and Luganda', () => {
     assert.match(v.lg[0][1], /oli otya\? Nsuubira oli bulungi!/, `${k} lg`);
   }
   const src = require('node:fs').readFileSync(require.resolve('../services/callingRoutes'), 'utf8');
-  assert.equal((src.match(/say: '\{greeting\} \{name\}, how are you doing\? I hope you\\'re well!/g) || []).length, 3);
+  // Payments and Retention keep this opener; New agents opens with script v2's (12 Dec 2026) warmer "good moment?" line.
+  assert.equal((src.match(/say: '\{greeting\} \{name\}, how are you doing\? I hope you\\'re well!/g) || []).length, 2);
+  assert.match(routes.ROUTES.new_agents.nodes.open.say, /How are you doing today\? I hope you and the family are well\./);
   assert.ok(routes);
 });
 
