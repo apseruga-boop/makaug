@@ -103,3 +103,16 @@ test('King desk opens without queueing behind other reads', () => {
   assert.ok(kingDesk.includes('loadBadges();'), 'badges read follows the Overview');
   assert.ok(html.includes('data-kd-overview-loading'), 'Overview shows a loading frame at once');
 });
+
+test('a failed Overview read says the data may be incomplete instead of a fake 0', async () => {
+  const db = require('../config/database');
+  const orig = db.query;
+  db.query = async () => { throw new Error('timeout exceeded when trying to connect (staff share)'); };
+  try {
+    const king = require('../services/kingDesk');
+    const o = await king.buildOverview({ now: new Date('2026-12-12T09:00:00Z') });
+    assert.equal(o.partial, true);
+    assert.ok(o.failed_reads >= 5);
+  } finally { db.query = orig; }
+  assert.ok(kingDesk.includes('data-kd-partial'), 'the page shows the note');
+});
