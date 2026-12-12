@@ -7310,7 +7310,9 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   )
     // "2.5Km From Namuseera Town And Approximately 14Km (8.5 Miles) From Kampala
     // CBD" says where the property is NOT. It resolved to an area called "From".
-    .replace(/\b\d+(?:[.,]\d+)?\s*(?:km|kms|kilomet(?:er|re)s?|miles?|mi|minutes?|mins?|hrs?|hours?)\b(?:\s*\([^)]*\))?\s*(?:away\s+)?(?:drive\s+)?from\s+(?:the\s+)?[A-Za-z][A-Za-z'-]*(?:\s+(?:town|cbd|city|centre|center|road|rd))?/gi, ' ')
+    // "( 17km off kampala city center)" (12 Dec 2026) went in as Kampala
+    // Central: off a place is not at it either.
+    .replace(/\b\d+(?:[.,]\d+)?\s*(?:km|kms|kilomet(?:er|re)s?|miles?|mi|minutes?|mins?|hrs?|hours?)\b(?:\s*\([^)]*\))?\s*(?:away\s+)?(?:drive\s+)?(?:from|off)\s+(?:the\s+)?[A-Za-z][A-Za-z'-]*(?:\s+(?:town|cbd|city|centre|center|road|rd))*/gi, ' ')
     // "near Pastor <name> home" (17 Nov 2026) is a person's home, not the town
     // in another district that shares the pastor's name. A name after a title
     // is a person.
@@ -11993,6 +11995,65 @@ function employeeOnePropertyStaffBatch(data = {}) {
   return data.whatsapp_agent_self_intake !== true && (data.property_batch_mode || 'multiple') === 'single';
 }
 
+// How long after we tell a new broker the name on their page a "use X" is about it.
+const PAGE_NAME_CORRECTION_MS = 30 * 60 * 1000;
+
+/**
+ * 12 Dec 2026, 09:49 in Kampala: "No use Testa Bay property", a minute after
+ * "You now have a makaug agent profile under *TESTA JUNIOR SCHOOL*", was kept
+ * as a property, and its photos were asked for. Soon after the name is said,
+ * "use X", "the name is X" or "no, X Properties" is the name they want. ''
+ * when it is not that.
+ */
+function pageNameCorrection(data = {}, text = '', now = Date.now()) {
+  const toldAt = Date.parse(data.forwarded_adverts?.confirmed_at || '') || 0;
+  if (!toldAt || now - toldAt > PAGE_NAME_CORRECTION_MS) return '';
+  const clean = normalizeInput(text).replace(/[.!]+$/, '').replace(/\s+/g, ' ').trim();
+  if (!clean || clean.length > 80 || /[?\d@]/.test(clean)) return '';
+  const asked = clean.match(/^(?:(?:no+|nope|not\s+that(?:\s+one)?|wrong(?:\s+name)?)[,.!\s]+)?(?:please\s+)?(?:use|put|change\s+(?:it\s+|the\s+name\s+)?to|call\s+(?:me|us)|name\s+it|the\s+name\s+is|our\s+name\s+is|my\s+name\s+is)\s+(.{3,60})$/i);
+  const plain = asked ? '' : clean.match(/^(?:no+|nope)[,.!\s]+(?:it'?s\s+|its\s+|we\s+are\s+)?(.{3,60})$/i);
+  const name = normalizeInput((asked || plain || [])[1] || '').replace(/^(?:the\s+name\s+)/i, '');
+  if (!name || name.split(/\s+/).length > 5) return '';
+  // "Use the second photo as the cover", "put the price at 80m": not a name.
+  if (/\b(?:photos?|pictures?|pics?|videos?|images?|cover|price|bedrooms?|house|plot|land|number|phone|location|area|title|first|second|third|last|as|for|with|in|at|on|to|it|this|that)\b/i.test(name.replace(PROPERTY_BUSINESS_KIND, ' '))) return '';
+  // "No, it's in Najjera" is a place ("Kira Homes" is a business); a bare
+  // "no, X" needs a business's name.
+  if (!PROPERTY_BUSINESS_KIND.test(name) && parseAreaFromText(name, {})) return '';
+  if (plain && !PROPERTY_BUSINESS_KIND.test(name)) return '';
+  try {
+    if (require('../services/callingNames').nameProblem(name)) return '';
+  } catch (_error) { /* the name stands */ }
+  return name;
+}
+
+/** Puts the name they asked for on their page and on their properties. '' when nothing changed. */
+async function renameForwarderPage({ data = {}, phone = '', name = '' } = {}) {
+  const agentId = normalizeInput(data.agent?.id || data.forwarded_adverts?.agent_id || '');
+  if (!agentId) return '';
+  const agent = (await db.query('SELECT * FROM agents WHERE id = $1 AND removed_at IS NULL', [agentId])).rows[0];
+  if (!agent) return '';
+  const followThrough = require('../services/callingFollowThrough');
+  const shown = followThrough.cleanShownName(businessTheyIntroduced(`this is ${name}`) || name);
+  if (!shown || shown.toLowerCase() === normalizeInput(agent.full_name).toLowerCase()) return '';
+  const key = String(agent.whatsapp || agent.phone || phone || '').replace(/\D+/g, '').slice(-9);
+  await followThrough.renameProfile({ agent, key, name: shown, by: 'whatsapp_name' });
+  await db.query('UPDATE properties SET lister_name = $2, updated_at = NOW() WHERE agent_id = $1 AND lister_name = $3', [agent.id, shown, agent.full_name])
+    .catch(() => null);
+  if (data.agent && typeof data.agent === 'object') data.agent = { ...data.agent, full_name: shown, greeting_name: shown };
+  try { agentByPhoneCache.delete(agentPhoneKey(phone)); } catch (_error) { /* best effort */ }
+  return `✅ Done: your page is now under *${shown}*, and your properties show that name.`;
+}
+
+/**
+ * Saved from this chat moments ago (12 Dec 2026): a broker's "LAKE VIEW 25
+ * DECIMALS …" came twice in the same second, and the one reply said
+ * "Saved" and "already with us — no need to send it again" together.
+ */
+function savedHereJustNow(data = {}, propertyId = '', { now = Date.now(), withinMs = 2 * 60 * 1000 } = {}) {
+  const at = Number(data.property_media_meta?.[String(propertyId || '')]?.at || 0);
+  return at > 0 && now - at < withinMs;
+}
+
 /** A staff batch of one property whose property is not saved yet. */
 function oneStaffPropertyOpen(data = {}) {
   return employeeOnePropertyStaffBatch(data)
@@ -12051,6 +12112,78 @@ function gatherOneStaffProperty(data = {}) {
   if (media.length) rememberEmployeePendingMedia(data, media, messageId);
   if (lastAt) data.pending_caption_sender_ms = lastAt;
   return true;
+}
+
+/** The words of the property a one-property staff batch saved, read from the listing. */
+async function savedOneStaffPropertyWords(data = {}) {
+  const ids = Array.isArray(data.property_ids) ? data.property_ids.map(String) : [];
+  const id = String(data.current_property_id || ids[ids.length - 1] || '');
+  if (!id) return '';
+  if (data.one_staff_property_saved?.id === id && data.one_staff_property_saved.words) return data.one_staff_property_saved.words;
+  const row = (await db.query(
+    `SELECT COALESCE(NULLIF(extra_fields->>'source_caption', ''), description, '') AS words FROM properties WHERE id = $1`,
+    [id]
+  ).catch(() => ({ rows: [] }))).rows[0];
+  const words = normalizeInput(row?.words || '').slice(0, 2000);
+  if (words) data.one_staff_property_saved = { id, words };
+  return words;
+}
+
+function plainWordsOf(text = '') {
+  return String(text || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) || [];
+}
+
+/** Every word of the line is already in what was saved: it was sent again. */
+function wordsAlreadySaved(saved = '', text = '') {
+  const have = new Set(plainWordsOf(saved));
+  const said = plainWordsOf(text);
+  return have.size > 0 && said.length >= 2 && said.every((word) => have.has(word));
+}
+
+/** Said when a line comes after the one property of the batch is saved. */
+function oneStaffPropertySavedNote(savedWords = '', data = {}) {
+  const label = savedWords ? agentAdvertLabel(savedWords, data, { article: 'the' }) : 'its property';
+  return `📌 This batch is for one property, and ${label} is already saved for review. Photos sent here now go on it. To change a detail, edit it on the review screen. Type *COMPLETE* to finish.`;
+}
+
+/**
+ * 12 Dec 2026, 12:03 in Kampala: Ronald, for an agent, one property: its two
+ * lines, six photos and COMPLETE. The property was saved with three photos;
+ * the other three were held "in the middle of several adverts", his price
+ * line sent again was kept as a second property, and COMPLETE was refused
+ * twice. Once the one property is saved, photos held back go on it and
+ * lines that only repeat it are let go. Null when there is nothing to do,
+ * or something that is not a repeat is waiting (COMPLETE names it).
+ */
+async function settleSavedOneStaffProperty({ phone = '', data = {}, inboundMessageId = '' } = {}) {
+  if (!employeeOnePropertyStaffBatch(data)) return null;
+  const ids = Array.isArray(data.property_ids) ? data.property_ids.map(String) : [];
+  const propertyId = String(data.current_property_id || ids[ids.length - 1] || '');
+  if (!ids.length || !propertyId) return null;
+  const queue = employeePendingSubmissionQueue(data);
+  const pendingCaption = normalizeInput(data.pending_property_caption || '');
+  const media = [
+    ...employeePendingStoredMedia(data),
+    ...queue.flatMap((entry) => entry.media),
+    ...employeePendingStoredMedia({ pending_property_media: employeeUnassignedMedia(data) })
+  ];
+  if (!media.length && !pendingCaption && !queue.length) return null;
+  const savedWords = await savedOneStaffPropertyWords(data);
+  const repeat = (text) => !normalizeInput(text) || wordsAlreadySaved(savedWords, text);
+  if (!repeat(pendingCaption) || queue.some((entry) => !repeat(entry.caption))) return null;
+  let attached = 0;
+  if (media.length) {
+    const attachment = await attachEmployeeReviewMedia({ propertyId, storedMedia: media, phone, inboundMessageId });
+    noteEmployeeMediaElsewhere(data, attachment.elsewhere);
+    attached = Number(attachment.attached || 0);
+    if (!attachment.duplicate) data.total_media_count = Number(data.total_media_count || 0) + attached;
+  }
+  delete data.pending_property_caption;
+  delete data.pending_property_queue;
+  delete data.employee_unassigned_media;
+  delete data.employee_unassigned_notice_sent;
+  clearEmployeePendingMedia(data);
+  return { propertyId, attached, label: savedWords ? agentAdvertLabel(savedWords, data, { article: 'the' }) : 'the property' };
 }
 
 /** What staff hear while the one property of their batch is being described. */
@@ -13211,7 +13344,8 @@ const FORWARDED_ADVERT_PROMPT_EVERY_MS = 15 * 60 * 1000;
 const FORWARDED_ADVERT_DECLINE_FOR_MS = 24 * 60 * 60 * 1000;
 // How long a burst of forwarded photos, or the question about them, stays open.
 const FORWARDED_ADVERT_BURST_MS = 60 * 60 * 1000;
-const FORWARDED_ADVERT_YES = /^(?:1|list(?: it| them)?|yes|yeah|yep|ok(?:ay)?|ye|yee|wangi|ndio|sawa|list my propert(?:y|ies))[\s.!]*$/i;
+// "Yes a selling" (12 Dec 2026), to "Reply 1 to list it", was sent the menu.
+const FORWARDED_ADVERT_YES = /^(?:1|list(?: it| them)?|yes|yeah|yep|ok(?:ay)?|ye|yee|wangi|ndio|sawa|list my propert(?:y|ies)|(?:(?:yes|yeah|yep|ok(?:ay)?)[,.!\s]+)?(?:(?:i\s+am|i'?m|am|a|we\s+are|we'?re)\s+)?(?:selling|the\s+seller)(?:\s+(?:it|them))?|(?:yes|yeah|ok(?:ay)?)[,.!\s]+(?:please|list\s+(?:it|them)|go\s+ahead))[\s.!]*$/i;
 const FORWARDED_ADVERT_NO = /^(?:2|no|nope|nedda|hapana|search|buy|rent|looking)[\s.!]*$/i;
 const FORWARDED_ADVERT_FREE_STEPS = new Set(['', 'greeting', 'main_menu', 'search_type', 'search_area', 'choose_language', 'agent_area']);
 
@@ -13231,6 +13365,28 @@ function forwardedAdvertPrompt(lang, summary) {
     sw: `📥 Hii inaonekana kama mali unayouza: *${summary}*.\n\nJibu *1* kuiweka kwenye makaug — inaenda kwa timu yetu kukaguliwa na tutakujulisha ikiwa hewani. Jibu *2* kama unatafuta kununua au kupanga.\n\nUnaweza kuendelea kutuma picha.`
   };
   return messages[code] || messages.en;
+}
+
+/**
+ * The name a new broker's page takes (12 Dec 2026, 09:46 in Kampala). A
+ * broker who had told us "This is Testa bay property" the evening before
+ * forwarded an advert, said yes to listing it, and was given a page under
+ * the name on the WhatsApp they wrote from, "TESTA JUNIOR SCHOOL". The
+ * welcome then greeted them "MM". The name they gave comes first; a
+ * WhatsApp name only when it is a name, and not a school's, a church's or
+ * the like. With neither, they are asked.
+ */
+const NOT_A_BROKERS_NAME = /\b(?:school|schools|academy|college|university|institute|nursery|kindergarten|primary|secondary|church|cathedral|parish|ministry|ministries|mosque|fellowship|choir|hospital|clinic|pharmacy|drugshop|hotel|restaurant|salon|saloon|bar|garage|sacco|bank)\b/i;
+
+function forwarderPageName(data = {}, contactName = '') {
+  const stated = normalizeInput(data.business_name || '');
+  if (stated.length >= 3) return stated;
+  const raw = normalizeInput(contactName || '');
+  if (raw.length < 3 || NOT_A_BROKERS_NAME.test(raw)) return '';
+  try {
+    if (require('../services/callingNames').nameProblem(raw)) return '';
+  } catch (_error) { /* the name stands */ }
+  return raw;
 }
 
 function forwardedAdvertNamePrompt(lang) {
@@ -13400,7 +13556,9 @@ async function handleUnknownForwardedAdvert({ phone = '', session = {}, cleanBod
       return confirm(fullName);
     }
     if (FORWARDED_ADVERT_YES.test(text)) {
-      const pushName = normalizeInput(runtime.contactName || '');
+      // The name they gave us comes first, then a WhatsApp name that is one
+      // (forwarderPageName); otherwise they are asked.
+      const pushName = forwarderPageName(data, runtime.contactName);
       if (pushName.length >= 3) return confirm(pushName.slice(0, 120));
       await patchSessionData(phone, { forwarded_adverts: { ...state, awaiting_name: true } });
       return { handled: true, nextStep: currentStep, message: forwardedAdvertNamePrompt(lang) };
@@ -16125,6 +16283,23 @@ async function handleEmployeeWhatsappIntake({
       // One property, still being described: its words and photos are put
       // together before anything is decided (gatherOneStaffProperty).
       if (data.whatsapp_agent_self_intake !== true) gatherOneStaffProperty(data);
+      // …and once it is saved, the photos held back go on it and the lines
+      // that only repeat it are let go (settleSavedOneStaffProperty).
+      const addedToTheOne = data.whatsapp_agent_self_intake !== true
+        ? await settleSavedOneStaffProperty({ phone, data, inboundMessageId }).catch((error) => {
+          logger.warn('The one property of a batch could not take its held photos:', error.message || String(error));
+          return null;
+        })
+        : null;
+      if (addedToTheOne && addedToTheOne.attached) {
+        queueWhatsappWebBridgeAutoReply({
+          phone,
+          message: `📎 ${addedToTheOne.attached} photo${addedToTheOne.attached === 1 ? '' : 's'} held back ${addedToTheOne.attached === 1 ? 'was' : 'were'} added to ${addedToTheOne.label}.`,
+          nextStep: currentStep,
+          source: 'whatsapp_runtime',
+          actorId: 'employee_one_property_media'
+        }).catch(() => {});
+      }
       // Save anything that is already finished before deciding the batch cannot
       // be closed. Without this, a property needing nothing still counted as an
       // obstacle and COMPLETE refused itself in a loop.
@@ -16415,6 +16590,21 @@ async function handleEmployeeWhatsappIntake({
           };
         }
       }
+      // "No use Testa Bay property" (12 Dec 2026), a minute after we said the
+      // name on their page, is that name (pageNameCorrection).
+      if (data.whatsapp_agent_self_intake === true) {
+        const wantedName = pageNameCorrection(data, cleanBody);
+        if (wantedName) {
+          const renamed = await renameForwarderPage({ data, phone, name: wantedName }).catch((error) => {
+            logger.warn('A broker page could not be renamed:', error.message || String(error));
+            return '';
+          });
+          if (renamed) {
+            await replaceEmployeeSession(phone, currentStep, data);
+            return { handled: true, nextStep: currentStep, message: renamed };
+          }
+        }
+      }
       // An agent's question to us is not a property (23 Nov 2026): "Is it a
       // mistake or they really want something of 150k", about a renter's
       // request we had sent him, was kept as a description, and he was asked
@@ -16598,6 +16788,14 @@ async function handleEmployeeWhatsappIntake({
         textOnlyMissing = employeePropertyMissing(textOnlyFacts);
         mergedWithPendingCaption = true;
       }
+      // The one property of this batch is saved (settleSavedOneStaffProperty):
+      // a line that repeats it gets no reply, and one short of a whole new
+      // description is answered, never kept as a second property.
+      if (employeeOnePropertyStaffBatch(data) && existingBatchProperties >= 1 && !pendingStoredMedia.length) {
+        const savedWords = await savedOneStaffPropertyWords(data);
+        if (wordsAlreadySaved(savedWords, cleanBody)) return { handled: true, nextStep: currentStep, message: '' };
+        if (textOnlyMissing.length) return { handled: true, nextStep: currentStep, message: oneStaffPropertySavedNote(savedWords, data) };
+      }
       if (
         (data.property_batch_mode || 'multiple') === 'single'
         && existingBatchProperties >= 1
@@ -16724,7 +16922,9 @@ async function handleEmployeeWhatsappIntake({
             propertyId: existingProperty.id,
             duplicate: true,
             message: data.whatsapp_agent_self_intake === true
-              ? `👍 That property is already with us${String(existingProperty.status) === 'pending' ? ' and with our team for review' : ''}${existingProperty.match_type === 'price_update' ? ' I updated its price.' : ''} — no need to send it again.${promotedPrompt ? `\n\n${agentPendingNotice(data)}` : ''}`
+              ? (savedHereJustNow(data, existingProperty.id) && existingProperty.match_type !== 'price_update'
+                ? (promotedPrompt ? agentPendingNotice(data) : '')
+                : `👍 That property is already with us${String(existingProperty.status) === 'pending' ? ' and with our team for review' : ''}${existingProperty.match_type === 'price_update' ? ' I updated its price.' : ''} — no need to send it again.${promotedPrompt ? `\n\n${agentPendingNotice(data)}` : ''}`)
               : (data.property_batch_mode || 'multiple') === 'multiple'
               ? promotedPrompt
               : employeeOnePropertyDuplicateMessage(existingProperty)
@@ -17047,8 +17247,11 @@ async function handleEmployeeWhatsappIntake({
     // another description from this phone is already waiting in line
     // (whatsappSendOrder.describedWaiting). A Kira house's first photo came
     // between a Kasangati plot and the Kira caption, and went on the plot.
+    // In a batch of one property there is no other property for a photo to be
+    // (12 Dec 2026: three of six were held "in the middle of several adverts").
     const heldFromBurst = !caption
       && Boolean(data.current_property_id)
+      && !employeeOnePropertyStaffBatch(data)
       && Number(runtime.mediaCount || 0) <= 1
       && (employeeInForwardedBurst(data)
         || Number(runtime.describedWaiting || 0) > 0
@@ -17210,7 +17413,9 @@ async function handleEmployeeWhatsappIntake({
           propertyId: existingProperty.id,
           duplicate: true,
           message: data.whatsapp_agent_self_intake === true
-            ? `👍 That property is already with us${String(existingProperty.status) === 'pending' ? ' and with our team for review' : ''}${existingProperty.match_type === 'price_update' ? ' I updated its price.' : ''} — no need to send it again.`
+            ? (savedHereJustNow(data, existingProperty.id) && existingProperty.match_type !== 'price_update'
+              ? ''
+              : `👍 That property is already with us${String(existingProperty.status) === 'pending' ? ' and with our team for review' : ''}${existingProperty.match_type === 'price_update' ? ' I updated its price.' : ''} — no need to send it again.`)
             : (data.property_batch_mode || 'multiple') === 'multiple'
             ? ''
             : employeeOnePropertyDuplicateMessage(existingProperty)
@@ -23229,6 +23434,39 @@ function nameTheyGave(text = '') {
   // A place is not a name: "this is Kira".
   if (parseAreaFromText(name, {})) return '';
   return name;
+}
+
+// What a business's name ends in when it deals in property.
+const PROPERTY_BUSINESS_KIND = /\b(?:property|properties|real\s*estate|realtors?|realty|estates?|homes|housing|agency|agencies|brokers?|investments?|developers?|land\s+(?:dealers?|agents?))\b/i;
+const NOT_A_BUSINESS_NAME_WORD = /^(?:the|and|&|of|ltd|limited|co|company|uganda|ug|smc|u)$/i;
+
+/** The business someone says they are ("This is Testa bay property"), or ''. */
+function businessTheyIntroduced(text = '') {
+  const clean = normalizeInput(text).replace(/[.!]+$/, '').replace(/\s+/g, ' ').trim();
+  if (!clean || clean.length > 70 || /[?@]/.test(clean) || /\d{5,}/.test(clean)) return '';
+  const m = clean.match(/^(?:(?:hi|hello|hallo|hey|good\s+(?:morning|afternoon|evening))[,!\s]+)?(?:this\s+is|we\s+are|we'?re|i\s+am\s+from|i'?m\s+from|am\s+from|i\s+am|i'?m|am|it'?s|my\s+company\s+is|our\s+company\s+is)\s+(.{3,50})$/i);
+  if (!m) return '';
+  const name = m[1].trim();
+  if (!PROPERTY_BUSINESS_KIND.test(name)) return '';
+  // A name as people type one: "Testa bay property", not "a nice property" or "my property".
+  if (!/^[A-Z]/.test(name) || /^(?:a|an|the|my|our|your|his|her|their|this|that|these|those|nice|good|big|new|some|any|one)\b/i.test(name)) return '';
+  // "I am looking for property", "this is for sale": a want, not a name.
+  if (/\b(?:looking|searching|interested|need|want|selling|buying|renting|for\s+(?:sale|rent)|to\s+(?:buy|rent|sell|let)|an?\s+agent|a\s+broker)\b/i.test(name)) return '';
+  const words = name.split(' ');
+  // A word of its own besides what it does: "Properties" alone is no name.
+  if (!words.some((word) => !PROPERTY_BUSINESS_KIND.test(word) && !NOT_A_BUSINESS_NAME_WORD.test(word))) return '';
+  return words.map((word) => (word === word.toUpperCase() || word === word.toLowerCase()
+    ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+    : word)).join(' ');
+}
+
+function businessIntroductionReply(name = '') {
+  return [
+    `Welcome to makaug, ${name} 🙏`,
+    'Do you have properties to list? Send each one here: photos or a short video, with what it is, the area and the price. Our team checks each one before it goes live, and I send you the link.',
+    '',
+    'Or tell me what you are looking for.'
+  ].join('\n');
 }
 
 /** "Nice to meet you, Tusiime 🙏", with where we were if a search was just made. */
@@ -29647,6 +29885,16 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   });
   if (photos) return respond(photos.message, photos.nextStep);
 
+  // "This is Testa bay property" (11 Dec 2026, 17:57 in Kampala) was sent into
+  // a property search, and asked "which area?" again the next morning. A
+  // business that says who it is is asked whether it has properties to list,
+  // and its name is kept for its page (forwarderPageName).
+  const businessName = ['main_menu', 'greeting', ''].includes(String(step || '')) ? businessTheyIntroduced(cleanBody) : '';
+  if (businessName) {
+    await patchSessionData(phone, { business_name: businessName.slice(0, 80) }).catch(() => null);
+    return respond(businessIntroductionReply(businessName), 'main_menu');
+  }
+
   // "Am Tusiime …": greeted by name, not sent the menu (27 Nov 2026).
   // Mid-conversation only: a first "Hi, I'm Grace" still gets the welcome.
   const introducedAs = String(step || '') === 'main_menu' ? nameTheyGave(cleanBody) : '';
@@ -34641,6 +34889,17 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 12 Dec 2026 chat review
+  FORWARDED_ADVERT_YES,
+  forwarderPageName,
+  businessTheyIntroduced,
+  businessIntroductionReply,
+  pageNameCorrection,
+  renameForwarderPage,
+  savedHereJustNow,
+  wordsAlreadySaved,
+  oneStaffPropertySavedNote,
+  settleSavedOneStaffProperty,
   // 11 Dec 2026, evening: one property in a staff batch.
   oneStaffPropertyOpen,
   oneStaffPropertyWords,
