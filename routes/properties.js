@@ -374,15 +374,58 @@ function isPublicCacheRefreshRequest(req) {
   return String(req.get('user-agent') || '').includes(PUBLIC_PROPERTIES_CACHE_REFRESH_AGENT);
 }
 
+// Stampede guard (12 Dec 2026 outage): a cache miss costs the database about 1.8 s of CPU
+// (list 1.25 s + count 0.5 s for "kampala" on a 0.5-CPU database). Identical requests that
+// arrive while one is already building share that build instead of each running it, and an
+// entry up to 5 minutes past its TTL is served while that one rebuild runs.
+const PUBLIC_PROPERTIES_STALE_SERVE_MS = 5 * 60 * 1000;
+const PUBLIC_PROPERTIES_BUILD_WAIT_MS = 8000;
+const publicPropertiesBuilds = new Map();
+
 function getPublicPropertiesCache(req) {
   const key = publicPropertiesCacheKey(req);
   const cached = publicPropertiesResponseCache.get(key);
-  if (!cached) return { key, payload: null };
-  if ((Date.now() - cached.createdAt) > PUBLIC_PROPERTIES_CACHE_TTL_MS) {
-    publicPropertiesResponseCache.delete(key);
-    return { key, payload: null };
+  if (!cached) return { key, payload: null, stalePayload: null };
+  const age = Date.now() - cached.createdAt;
+  if (age > PUBLIC_PROPERTIES_CACHE_TTL_MS) {
+    if (age > PUBLIC_PROPERTIES_CACHE_TTL_MS + PUBLIC_PROPERTIES_STALE_SERVE_MS) {
+      publicPropertiesResponseCache.delete(key);
+      return { key, payload: null, stalePayload: null };
+    }
+    return { key, payload: null, stalePayload: cached.payload };
   }
-  return { key, payload: cached.payload };
+  return { key, payload: cached.payload, stalePayload: null };
+}
+
+// The build in flight for this key, if any.
+function publicPropertiesBuildFor(key) {
+  return key ? publicPropertiesBuilds.get(key) || null : null;
+}
+
+// Mark this request as the one building key; ends when the response is sent.
+function startPublicPropertiesBuild(key, res) {
+  if (!key || publicPropertiesBuilds.has(key)) return;
+  let done;
+  const promise = new Promise((resolve) => { done = resolve; });
+  const entry = { promise, done };
+  publicPropertiesBuilds.set(key, entry);
+  const finish = () => {
+    if (publicPropertiesBuilds.get(key) === entry) publicPropertiesBuilds.delete(key);
+    done();
+  };
+  res.once('finish', finish);
+  res.once('close', finish);
+}
+
+async function waitForPublicPropertiesBuild(key) {
+  const build = publicPropertiesBuildFor(key);
+  if (!build) return null;
+  let timer;
+  await Promise.race([build.promise, new Promise((resolve) => { timer = setTimeout(resolve, PUBLIC_PROPERTIES_BUILD_WAIT_MS); })]);
+  clearTimeout(timer);
+  const cached = publicPropertiesResponseCache.get(key);
+  if (cached && (Date.now() - cached.createdAt) <= PUBLIC_PROPERTIES_CACHE_TTL_MS) return cached.payload;
+  return null;
 }
 
 function setPublicPropertiesCache(key, payload) {
@@ -3038,6 +3081,20 @@ async function listPropertiesHandler(req, res, next) {
       setPublicPropertiesCacheHeaders(res, true);
       res.set('X-Makaug-Properties-Cache', 'HIT');
       return res.json(publicCache.payload);
+    }
+    if (canUsePublicResponseCache && publicCache.key && !forcePublicCacheRefresh) {
+      if (publicCache.stalePayload && publicPropertiesBuildFor(publicCache.key)) {
+        setPublicPropertiesCacheHeaders(res, true);
+        res.set('X-Makaug-Properties-Cache', 'STALE');
+        return res.json(publicCache.stalePayload);
+      }
+      const shared = await waitForPublicPropertiesBuild(publicCache.key);
+      if (shared) {
+        setPublicPropertiesCacheHeaders(res, true);
+        res.set('X-Makaug-Properties-Cache', 'SHARED');
+        return res.json(shared);
+      }
+      startPublicPropertiesBuild(publicCache.key, res);
     }
 
     // Anonymous list callers only need public card data. Keep moderation fields
@@ -6779,6 +6836,7 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
 
 module.exports = router;
 module.exports.clearPublicPropertiesCache = clearPublicPropertiesCache;
+module.exports.__publicPropertiesBuilds = publicPropertiesBuilds;
 module.exports.mainPublicOpportunityCountQueries = mainPublicOpportunityCountQueries;
 module.exports.publicCategoryOpportunityQuery = publicCategoryOpportunityQuery;
 // The public search exactly as GET /api/properties/search answers an anonymous
