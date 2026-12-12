@@ -313,6 +313,25 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
     await audit(req, 'calling_number_reviewed', { submission_id: req.params.id, status: out.status });
     return res.json({ ok: true, data: out });
   }));
+
+  // Weekly agent check-in (Arthur, 12 Dec 2026). Staff: the listings picker for the call on their screen.
+  // King-only (not in utils/staffSharedKingTools.js): today's list, removal requests, the call log and the weekly counts.
+  const retention = require('../services/callingRetention');
+  router.get('/calling/retention/attempts/:id/listings', wrap(async (req, res) => res.json({ ok: true, data: await retention.listingsForAttempt(req.params.id, { sessionId: sid(req), isKing: isKing(req) }) })));
+  router.get('/calling/retention/today', wrap(async (req, res) => res.json({ ok: true, data: await retention.today() })));
+  router.get('/calling/retention/log', wrap(async (req, res) => res.json({ ok: true, data: await retention.callLog({ weekStart: req.query?.week_start || '' }) })));
+  router.get('/calling/retention/removals', wrap(async (req, res) => res.json({ ok: true, data: await retention.removalRequests({ status: req.query?.status || 'pending' }) })));
+  router.post('/calling/retention/removals/:id/decision', wrap(async (req, res) => {
+    const out = await retention.decideRemoval(req.params.id, { decision: req.body?.decision, note: req.body?.note, by: actorOf(req) });
+    await audit(req, 'calling_retention_removal_decided', { attempt_id: req.params.id, status: out.removal_status });
+    return res.json({ ok: true, data: out });
+  }));
+  router.get('/calling/retention/weekly', wrap(async (req, res) => {
+    const names = Object.fromEntries((await calling.loadCallers()).map((p) => [p.key, p.name]));
+    const rep = await retention.weekly({ weekStart: req.query?.week_start || '', names });
+    if (String(req.query?.format || '') === 'csv') return res.type('text/csv').send(retention.weeklyCsv(rep));
+    return res.json({ ok: true, data: rep });
+  }));
 }
 
 module.exports = { registerCallingRoutes };
