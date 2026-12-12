@@ -12,12 +12,6 @@ const ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'script' })
 const functions = new Map(ast.body.filter((node) => node.type === 'FunctionDeclaration').map((node) => [node.id.name, source.slice(node.start, node.end)]));
 
 const FN_NAMES = [
-  'adminAgentManagerReadUrl',
-  'adminAgentManagerWriteUrl',
-  'adminAgentManagerSearchInput',
-  'adminAgentManagerBucketChipsHtml',
-  'adminAgentManagerBucketLabel',
-  'adminDeskPriorityDone',
   'deskPageIsStaff',
   'adminDeskEl',
   'adminAgentManagerRoot',
@@ -334,9 +328,6 @@ function context(html, extra = {}) {
     ...extra
   };
   vm.createContext(sandbox);
-  // The bucket list is a top-level const (12 Dec 2026 chips).
-  const buckets = ast.body.find((node) => node.type === 'VariableDeclaration' && node.declarations[0]?.id?.name === 'ADMIN_AGENT_MANAGER_BUCKETS');
-  vm.runInContext(source.slice(buckets.start, buckets.end).replace(/^const /, 'var '), sandbox);
   for (const name of FN_NAMES) {
     const body = functions.get(name);
     assert.ok(body, name);

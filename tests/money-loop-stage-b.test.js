@@ -121,7 +121,7 @@ test('King has an Owes us money sidebar item and a staff desk shortcut', () => {
   assert.match(desk, /The system never sends WhatsApp/);
   assert.match(app, /"k-owes"/);
   assert.match(html, /data-admin-tab-panel="k-owes"/);
-  assert.match(html, /king-desk\.js\?v=20261212-fastopen1/);
+  assert.match(html, /king-desk\.js\?v=20261206-momoparse1/);
   assert.match(html, /staff-desk\.js\?v=2026\d{4}-[a-z0-9]+/);
   assert.match(sd, /data-sd-copy-text/);
   assert.match(sd, /data-sd-call-first/);
