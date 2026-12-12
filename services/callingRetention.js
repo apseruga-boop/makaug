@@ -482,10 +482,53 @@ async function leadContext(attemptId, { sessionId = '', isKing = false, now = ne
   return { days: 30, tracked_since: tracked, whatsapp_taps: by.whatsapp || 0, call_taps: by.call || 0, enquiries: l.enquiries || 0, passed_on: l.passed_on || 0 };
 }
 
+// ------------------------------------------- "If they say…" route (PR 2) --
+// Same shape as services/callingRoutes.js ROUTES (and #1024's design). Served as boot.checkin_route
+// and used only while ROUTES has no 'agent_checkin' entry, so it can move into ROUTES later without a clash.
+const CHECKIN_ROUTE = Object.freeze({
+  start: 'open',
+  nodes: {
+    open: {
+      say: "{greeting} {name}, it is {caller} from makaug.com. A quick weekly check-in: do you have any new properties for us to put up, or any listings that are sold or let and should come down?",
+      replies: [['New properties to list', 'new_props'], ['Some listings should come down', 'remove'], ['No clients are reaching me', 'leads'], ['All fine, no change', 'fine'], ['Busy / call me later', 'later'], ['Something else…', 'other']]
+    },
+    other: {
+      say: 'Of course. What is it?',
+      replies: [['Wants to leave makaug', 'leave'], ['Do not call me again', 'dnc'], ['Wrong number', 'wrong'], ['Speak Luganda, please', 'luganda'], ['Speak Swahili, please', 'swahili']]
+    },
+    luganda: {
+      lang: 'lg',
+      say: '(Switch to Luganda.) Kale, twogere Luganda. Olina ebifo ebipya bye tuyinza okuteeka ku makaug, oba waliwo ebyatundiddwa oba ebyapangisiddwa bye tusaanye okuggyako?',
+      replies: [['New properties', 'new_props'], ['Take some down', 'remove'], ['No clients', 'leads'], ['No change', 'fine']]
+    },
+    swahili: {
+      lang: 'sw',
+      say: '(Switch to Swahili.) Sawa, tuongee Kiswahili. Una nyumba mpya za kuweka kwenye makaug, au kuna zilizouzwa au kupangishwa ambazo tuziondoe?',
+      replies: [['New properties', 'new_props'], ['Take some down', 'remove'], ['No clients', 'leads'], ['No change', 'fine']]
+    },
+    remove: {
+      say: 'No problem. Which ones? I will tick them now. The team checks before anything comes down.',
+      replies: [['Tick the listings in the wrap-up', 'remove_end']]
+    },
+    leads: {
+      say: 'Sorry to hear that. Tell me what happens: do clients say they could not reach you, or is nobody calling? I will write it down for the team.',
+      replies: [['Write the note in the wrap-up', 'leads_end']]
+    },
+    new_props: { end: { outcome: 'has_new_properties', note: 'Has new properties to list', next: 'Help them list the new places', when: '24h' } },
+    remove_end: { end: { outcome: 'wants_listings_removed', note: 'Wants some listings taken down (King approves first)', next: 'King to approve the removal' } },
+    leads_end: { end: { outcome: 'leads_not_reaching', note: 'Says leads are not reaching them', next: 'Check their lead hand-offs' } },
+    fine: { end: { outcome: 'no_change', note: 'All fine, no change this week', next: 'Next weekly check-in' } },
+    later: { end: { outcome: 'no_answer', note: 'Busy: try again later', next: 'Try again tomorrow' } },
+    leave: { end: { outcome: 'wants_to_leave', note: 'Wants to leave makaug', next: 'King to decide' } },
+    dnc: { end: { outcome: 'do_not_contact', note: 'Asked not to be called again', next: 'Stop calling' } },
+    wrong: { end: { outcome: 'wrong_number', note: 'Wrong number', next: 'Fix the number' } }
+  }
+});
+
 module.exports = {
   TASK_KEY, QUEUE_KIND, REPORT_OUTCOMES, RETENTION_TEXT, FOLLOWUP_HOURS, DEFAULTS,
   settings, withCoachText, priorityOf, reasonFor, assignAgents, mondayOf, weeklyFrom, weekRange, weeklyCsv,
   activeCallers, quietAgents, ensureDailyList, candidatesFor, listingsForAttempt, validateDetail, recordCall,
   removalRequests, decideRemoval, removalHousekeepingItems, weekly, today, callLog,
-  followupResult, finalizeFollowups, followupTotals, leadContext
+  followupResult, finalizeFollowups, followupTotals, leadContext, CHECKIN_ROUTE
 };
