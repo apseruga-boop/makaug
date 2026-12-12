@@ -3391,6 +3391,7 @@
         + '<div style="margin:4px 0"><b>Today:</b> ' + todayHtml + '</div>'
         + '<h5 style="margin:10px 0 2px">Removal requests (King approves first)</h5>' + remHtml
         + '<h5 style="margin:10px 0 2px">This week (' + esc(wk.week_start || '') + ' → ' + esc(wk.week_end || '') + ')</h5>' + wkHtml
+        + (t.followups ? '<p class="mkc-muted" style="margin:4px 0">48 hours after the call: ' + t.followups.added_48h + ' agents added listings · ' + t.followups.removed_48h + ' removed listings · ' + t.followups.no_change_48h + ' no change · ' + t.followups.pending + ' still in the 48 hours</p>' : '')
         + '<h5 style="margin:10px 0 2px">Check-in call log</h5>' + logHtml;
       qa('[data-k-retok],[data-k-retno]', box).forEach(function (b) {
         b.onclick = function () {
@@ -3406,6 +3407,24 @@
     var bits = []; if (f.added) bits.push('Added ' + f.added); if (f.removed) bits.push('Removed ' + f.removed);
     return (bits.join(' · ') || 'No change') + (x.followup_final ? '' : ' <span class="mkc-muted">(so far)</span>');
   }
+  // The call card: last 30 days of client contact on this agent's listings (counts only).
+  function retDecorateCard() {
+    var task = S && taskOf(S.task); var a = S && S.cur && S.cur.attempt;
+    if (!task || task.key !== 'agent_checkin' || !a || !a.id || S.phase === 'wrapup') return;
+    var el = q('[data-mkc-num]'); if (!el || q('[data-mkc-retctx]', el)) return;
+    var line = document.createElement('div'); line.setAttribute('data-mkc-retctx', '');
+    line.style.cssText = 'margin:6px 0;padding:6px 8px;border-radius:8px;background:#eff6ff;font-size:13px';
+    el.appendChild(line);
+    S.retCtx = S.retCtx || {};
+    var draw = function (c) {
+      if (!c) { line.remove(); return; }
+      line.innerHTML = '📈 <b>' + esc(T('ret_ctx')) + (c.tracked_since ? ' (since ' + esc(c.tracked_since) + ')' : '') + ':</b> ' + c.whatsapp_taps + ' WhatsApp taps · ' + c.call_taps + ' call taps · ' + c.enquiries + ' enquiries (' + c.passed_on + ' passed on by makaug)';
+    };
+    if (S.retCtx[a.id] !== undefined) return draw(S.retCtx[a.id]);
+    api('/retention/attempts/' + encodeURIComponent(a.id) + '/context?session_id=' + encodeURIComponent(S.id || '')).then(function (c) { S.retCtx[a.id] = c; if (line.isConnected) draw(c); }, function () { line.remove(); });
+  }
+  var retRenderNumCore = renderNum;
+  renderNum = function () { retRenderNumCore.apply(null, arguments); try { retDecorateCard(); } catch (e) { /* the card still works */ } };
   var retDrawKingCore = drawKing;
   drawKing = function (host) { retDrawKingCore(host); try { drawKRetention(host); } catch (e) { /* the rest of the King page still works */ } };
 
