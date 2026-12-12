@@ -60,6 +60,8 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (p === '/calling/sessions' && m === 'POST') return true;
   if (/^\/calling\/sessions\/[^/]+\/(heartbeat|task|next|end|claim|inbound|callback)$/.test(p) && m === 'POST') return true;
   if (/^\/calling\/attempts\/[^/]+\/contact$/.test(p) && m === 'GET') return true;
+  // "Hi arrived?" on the call (script v2): reads stored inbound WhatsApp only, sends nothing.
+  if (/^\/calling\/attempts\/[^/]+\/hi-check$/.test(p) && m === 'GET') return true;
   if (/^\/calling\/attempts\/[^/]+\/(sms|video-request|seeker)$/.test(p) && m === 'POST') return true;
   if (['/calling/sms-proof/parse', '/calling/sms-proof'].includes(p) && m === 'POST') return true;
   if (['/calling/meeting', '/calling/meeting/report'].includes(p) && m === 'GET') return true;
