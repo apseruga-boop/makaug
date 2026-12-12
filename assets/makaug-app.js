@@ -10773,7 +10773,7 @@ function contactSessionId() {
 function contactSurfaceForElement(link) {
   const explicit = link?.getAttribute?.("data-contact-surface") || "";
   if (explicit) return explicit;
-  if (link?.closest?.("#property-detail-mobile-contact-bar")) return "listing_detail_mobile_bar";
+  if (link?.closest?.("#property-detail-mobile-contact-bar")) return "sticky_bar";
   if (link?.closest?.(".agent-profile-btn") || link?.classList?.contains?.("agent-profile-btn")) return "agent_profile";
   if (link?.closest?.(".broker-card-actions,[aria-label^='Contact and profile actions']")) return "broker_card";
   const page = String(currentPage || "").toLowerCase();
@@ -71629,17 +71629,20 @@ function detailMobileContactBarHtml({
   };
   const actions = [];
   if (normalizedCallPhone) {
-    actions.push(`<a href="${adminAttr(`tel:${String(normalizedCallPhone).replace(/\s+/g, "")}`)}" class="${common} ${theme.secondary}" aria-label="${adminAttr(translatePropertyUi("Call"))}"><i class="fas fa-phone ${theme.icon} shrink-0"></i>${mobileLabelWithNumber(translatePropertyUi("Call"), normalizedCallPhone)}</a>`);
+    actions.push(`<a href="${adminAttr(`tel:${String(normalizedCallPhone).replace(/\s+/g, "")}`)}" data-contact-surface="sticky_bar" class="${common} ${theme.secondary}" aria-label="${adminAttr(translatePropertyUi("Call"))}"><i class="fas fa-phone ${theme.icon} shrink-0"></i>${mobileLabelWithNumber(translatePropertyUi("Call"), normalizedCallPhone)}</a>`);
   }
   if (normalizedWhatsappPhone) {
     const whatsappClass = sourceHref ? theme.secondary : theme.primary;
-    actions.push(`<a href="${adminAttr(buildWhatsAppUrl(normalizedWhatsappPhone, contactMessage))}" target="_blank" rel="noopener noreferrer" onclick="recordListingWhatsappClick(${detailIdArg}, ${messageArg}, ${whatsappPhoneArg}, 'listing_detail_mobile_sticky_whatsapp')" class="${common} ${whatsappClass}" aria-label="${adminAttr(translatePropertyUi("WhatsApp"))}"><i class="fab fa-whatsapp shrink-0"></i>${mobileLabelWithNumber(translatePropertyUi("WhatsApp"), normalizedWhatsappPhone)}</a>`);
+    actions.push(`<a href="${adminAttr(buildWhatsAppUrl(normalizedWhatsappPhone, contactMessage))}" target="_blank" rel="noopener noreferrer" data-contact-surface="sticky_bar" onclick="recordListingWhatsappClick(${detailIdArg}, ${messageArg}, ${whatsappPhoneArg}, 'listing_detail_mobile_sticky_whatsapp')" class="${common} ${whatsappClass}" aria-label="${adminAttr(translatePropertyUi("WhatsApp"))}"><i class="fab fa-whatsapp shrink-0"></i>${mobileLabelWithNumber(translatePropertyUi("WhatsApp"), normalizedWhatsappPhone)}</a>`);
   }
   if (sourceHref) {
     // Next to Call/WhatsApp the social button is icon-only so the phone numbers get the room.
     const sourceButtonClass = `${common} ${theme.primary}${(normalizedCallPhone || normalizedWhatsappPhone) ? " px-3" : ""}`;
-    actions.push(`<a href="${adminAttr(sourceHref)}" target="_blank" rel="noopener noreferrer" data-contact-channel="source" class="${sourceButtonClass}" aria-label="${adminAttr(sourceButtonTitle)}" title="${adminAttr(sourceButtonTitle)}"><i class="fas fa-envelope"></i>${(normalizedCallPhone || normalizedWhatsappPhone) ? "" : `<span class="truncate">${translatePropertyUi("Social")}</span>`}</a>`);
+    actions.push(`<a href="${adminAttr(sourceHref)}" target="_blank" rel="noopener noreferrer" data-contact-channel="source" data-contact-surface="sticky_bar" class="${sourceButtonClass}" aria-label="${adminAttr(sourceButtonTitle)}" title="${adminAttr(sourceButtonTitle)}"><i class="fas fa-envelope"></i>${(normalizedCallPhone || normalizedWhatsappPhone) ? "" : `<span class="truncate">${translatePropertyUi("Social")}</span>`}</a>`);
   }
+  // Lead boost change 3 (Arthur, 9 Dec): the bar is the "sticky_bar" surface. Its
+  // views are counted only when it can reach the lister (not the makaug fallback).
+  const listerContactable = actions.length > 0;
   if (!actions.length) {
     actions.push(`<a href="${adminAttr(buildWhatsAppUrl(MAKAUG_SUPPORT_WHATSAPP, `Hi makaug, I need help with ${property.title || "this property"}. ${getPropertyShareUrl(property)}`))}" target="_blank" rel="noopener noreferrer" class="${common} ${theme.primary} w-full"><i class="fab fa-whatsapp"></i>${translatePropertyUi("Ask makaug")}</a>`);
   }
@@ -71647,11 +71650,25 @@ function detailMobileContactBarHtml({
   // With three buttons, keep "Social" compact so Call and WhatsApp have room for the full number.
   const gridStyle = actions.length >= 3 ? ` style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto"` : "";
   return `
-    <div id="property-detail-mobile-contact-bar" class="lg:hidden fixed inset-x-0 bottom-0 z-[70] border-t ${theme.bar} px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-[0_-12px_30px_rgba(15,23,42,0.14)] backdrop-blur">
+    <div id="property-detail-mobile-contact-bar" data-sticky-contactable="${listerContactable ? "1" : "0"}" class="lg:hidden fixed inset-x-0 bottom-0 z-[70] border-t ${theme.bar} px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-[0_-12px_30px_rgba(15,23,42,0.14)] backdrop-blur">
       <div class="grid ${gridCols} gap-2"${gridStyle}>
         ${actions.join("")}
       </div>
     </div>`;
+}
+
+// One "sticky_bar" view per listing page, on phones only (the bar is lg:hidden),
+// and only when the bar can reach the lister: POST /go/impression (migration 288).
+function logStickyContactBarImpression(property = {}) {
+  try {
+    const bar = document.getElementById("property-detail-mobile-contact-bar");
+    if (!bar || bar.getAttribute("data-sticky-contactable") !== "1") return false;
+    if (typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches) return false;
+    const listingId = String(property?.backend_id || property?.id || "");
+    return logContactImpression("sticky_bar", listingId);
+  } catch (_) {
+    return false;
+  }
 }
 
 function similarPropertyCategoryApiPath(property = {}) {
@@ -72275,6 +72292,7 @@ async function openDetail(id, options = {}) {
     openValuationForProperty(p.id);
   });
   showPage("detail");
+  logStickyContactBarImpression(p);
   if (bookingAgentId && !isFoundOnlineContact) mountPropertyBookingPanel(bookingAgentId, propertyBookingListingId(p), renderSerial);
   else releaseDeferredBrokerDirectory();
   setLang(currentLang, true, false);
