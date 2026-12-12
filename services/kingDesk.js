@@ -65,7 +65,7 @@ async function targetsUnset(day) {
 
 async function buildOverview({ now = new Date() } = {}) {
   const r = ranges(now);
-  const [moneyNow, moneyPrev, paidNow, paidPrev, callRows, notesRow, pipe, unmatched, noTx, perf, openReq, reqCount] = await Promise.all([
+  const [moneyNow, moneyPrev, paidNow, paidPrev, callRows, notesRow, pipe, unmatched, noTx, perf, openReq, reqCount, callerToday] = await Promise.all([
     rows(`SELECT COALESCE(SUM(amount_ugx),0)::bigint AS v FROM revenue_entries WHERE direction='in' AND voided_at IS NULL AND paid_at >= $1 AND paid_at < $2`, [startOf(r.monthStart), startOf(r.tomorrow)]),
     rows(`SELECT COALESCE(SUM(amount_ugx),0)::bigint AS v FROM revenue_entries WHERE direction='in' AND voided_at IS NULL AND paid_at >= $1 AND paid_at < $2`, [startOf(r.lastMonthStart), startOf(r.sameDayLastMonth)]),
     rows(`SELECT COUNT(DISTINCT COALESCE(agent_id::text, payer_phone, id::text))::int AS v FROM revenue_entries WHERE direction='in' AND kind='agent_subscription' AND voided_at IS NULL AND paid_at >= $1`, [startOf(r.monthStart)]),
@@ -77,11 +77,17 @@ async function buildOverview({ now = new Date() } = {}) {
             FROM call_attempts WHERE tapped_at >= $1 AND status='done'`, [startOf(r.weekStart)]),
     // A true funnel (Arthur, 21 Nov 2026): every step counts only the people who passed the step before it,
     // so no step can be bigger than the one above. Sign-ups that did not come from a call are counted apart.
+    // "Said Hi" is an actual inbound WhatsApp from the number after the call (week review 7-11 Dec:
+    // 124 were asked, about 9 sent one). "Asked for a Hi" (checklist.asked_hello) is its own count.
     rows(`WITH called AS (
-            SELECT phone_key,
-                   BOOL_OR(outcome IN ('signed_up','promised') OR (outcome IN ('interested','will_list') AND ${rules.textSentSql('call_attempts')})) AS interested,
-                   BOOL_OR((checklist->>'asked_hello') IN ('true','auto','manual')) AS said_hi
-              FROM call_attempts WHERE tapped_at >= $1 AND status='done' AND phone_key IS NOT NULL GROUP BY phone_key),
+            SELECT call_attempts.phone_key,
+                   BOOL_OR(call_attempts.outcome IN ('signed_up','hi_arrived') OR (call_attempts.outcome = 'promised' AND call_attempts.task_key = 'payments') OR (call_attempts.outcome IN ('interested','will_list','will_say_hi') AND ${rules.textSentSql('call_attempts')})) AS interested,
+                   BOOL_OR((call_attempts.checklist->>'asked_hello') IN ('true','auto','manual')) AS asked_hi,
+                   BOOL_OR(h.last_in >= call_attempts.tapped_at OR (call_attempts.checklist->>'hi_arrived') = 'true') AS said_hi
+              FROM call_attempts
+              LEFT JOIN (SELECT RIGHT(regexp_replace(user_phone, '\\D', '', 'g'), 9) AS k, MAX(created_at) AS last_in
+                           FROM whatsapp_messages WHERE direction = 'inbound' AND created_at >= $1 GROUP BY 1) h ON h.k = call_attempts.phone_key
+             WHERE call_attempts.tapped_at >= $1 AND call_attempts.status='done' AND call_attempts.phone_key IS NOT NULL GROUP BY call_attempts.phone_key),
           ag AS (
             SELECT a.id, right(regexp_replace(COALESCE(a.phone,''), '\\D', '', 'g'), 9) AS k, a.approved_at,
                    EXISTS (SELECT 1 FROM revenue_entries e WHERE e.agent_id = a.id AND e.direction='in' AND e.kind='agent_subscription' AND e.voided_at IS NULL AND e.paid_at >= $1) AS paid
@@ -95,12 +101,40 @@ async function buildOverview({ now = new Date() } = {}) {
                  (SELECT COUNT(*) FROM j WHERE from_call AND approved_at IS NOT NULL AND paid)::int AS paid_funnel,
                  (SELECT COUNT(*) FROM j WHERE NOT from_call)::int AS other_submitted,
                  (SELECT COUNT(*) FROM j WHERE NOT from_call AND approved_at IS NOT NULL)::int AS other_approved,
-                 (SELECT COUNT(*) FROM called WHERE said_hi AND NOT interested)::int AS said_hi_not_interested`, [startOf(r.monthStart)]),
+                 (SELECT COUNT(*) FROM called WHERE said_hi AND NOT interested)::int AS said_hi_not_interested,
+                 (SELECT COUNT(*) FROM called WHERE interested AND asked_hi)::int AS asked_hi`, [startOf(r.monthStart)]),
     rows(`SELECT id, received_at, amount_ugx, counterparty FROM money_sms_inbox WHERE direction='in' AND matched_entry_id IS NULL AND received_at > NOW() - INTERVAL '14 days' ORDER BY received_at DESC LIMIT 5`),
     rows(`SELECT COUNT(*)::int AS v FROM call_attempts WHERE 'no_transcript' = ANY(flags) AND tapped_at >= $1 AND tapped_at < $2`, [startOf(r.yesterday), startOf(r.today)]),
     calling.performance({ now }).catch(() => ({ people: [] })),
     removals.listRequests({ status: 'open', limit: 5 }).catch(() => []),
-    removals.countOpen().catch(() => 0)
+    removals.countOpen().catch(() => 0),
+    // Per caller today: dials vs conversations, results, call backs, released numbers, texts, pay links, notice acks.
+    rows(`WITH b AS (SELECT ($1::timestamptz) AS t0, ($2::timestamptz) AS t1),
+  att AS (SELECT a.person_key, a.outcome, a.task_key, a.status, a.spoke, a.tapped_at, a.release_reason FROM call_attempts a, b WHERE a.shown_at >= b.t0 AND a.shown_at < b.t1),
+  done AS (SELECT person_key,
+      COUNT(*) FILTER (WHERE status='done' AND tapped_at IS NOT NULL)::int AS dials,
+      COUNT(*) FILTER (WHERE status='done' AND spoke)::int AS conversations,
+      COUNT(*) FILTER (WHERE status='done' AND outcome IN ('interested','will_list','will_say_hi','hi_arrived'))::int AS interested,
+      COUNT(*) FILTER (WHERE status='done' AND outcome = 'hi_arrived')::int AS hi_arrived,
+      COUNT(*) FILTER (WHERE status='done' AND outcome = 'will_say_hi')::int AS will_say_hi,
+      COUNT(*) FILTER (WHERE status='done' AND outcome = 'signed_up')::int AS sign_ups,
+      COUNT(*) FILTER (WHERE status='done' AND outcome = 'promised' AND task_key = 'payments')::int AS payment_promises
+    FROM att GROUP BY person_key),
+  rel AS (SELECT person_key, jsonb_object_agg(reason, n) AS released FROM (SELECT person_key, COALESCE(release_reason,'other') AS reason, COUNT(*)::int AS n FROM att WHERE status='released' GROUP BY 1,2) x GROUP BY person_key),
+  lastcb AS (SELECT DISTINCT ON (a.phone_key) a.phone_key, a.person_key, a.callback_at FROM call_attempts a, b
+              WHERE a.status='done' AND a.wrapped_at >= b.t0 - INTERVAL '30 days' ORDER BY a.phone_key, a.wrapped_at DESC),
+  cb AS (SELECT person_key, COUNT(*) FILTER (WHERE callback_at >= b.t0 AND callback_at < b.t1)::int AS callbacks_due,
+                COUNT(*) FILTER (WHERE callback_at < b.t0)::int AS callbacks_overdue FROM lastcb, b WHERE callback_at IS NOT NULL GROUP BY person_key),
+  sms AS (SELECT s.person_key, COUNT(*)::int AS texts_sent FROM call_sms_log s, b WHERE s.at >= b.t0 AND s.at < b.t1 GROUP BY 1),
+  pay AS (SELECT p.person_key, COUNT(*)::int AS pay_links FROM call_payment_actions p, b WHERE p.at >= b.t0 AND p.at < b.t1 AND p.pay_link_code IS NOT NULL GROUP BY 1),
+  ack AS (SELECT u.profile_data->>'person_key' AS person_key, COUNT(*)::int AS notices, COUNT(n.acknowledged_at)::int AS notice_acks, MAX(n.acknowledged_at) AS last_ack
+            FROM staff_notices n JOIN users u ON u.id::text = n.staff_user_id::text, b WHERE n.created_at >= b.t0 AND n.created_at < b.t1 GROUP BY 1)
+  SELECT k.person_key, d.dials, d.conversations, d.interested, d.hi_arrived, d.will_say_hi, d.sign_ups, d.payment_promises, r.released,
+         c.callbacks_due, c.callbacks_overdue, s.texts_sent, p.pay_links, a.notices, a.notice_acks, a.last_ack
+    FROM (SELECT person_key FROM done UNION SELECT person_key FROM rel UNION SELECT person_key FROM cb UNION SELECT person_key FROM sms UNION SELECT person_key FROM ack) k
+    LEFT JOIN done d USING (person_key) LEFT JOIN rel r USING (person_key) LEFT JOIN cb c USING (person_key)
+    LEFT JOIN sms s USING (person_key) LEFT JOIN pay p USING (person_key) LEFT JOIN ack a USING (person_key)
+   WHERE k.person_key IS NOT NULL`, [startOf(r.today), startOf(r.tomorrow)])
   ]);
   const thisWeek = weekSeries(callRows, r.weekStart);
   const lastWeek = weekSeries(callRows, r.lastWeekStart);
@@ -157,13 +191,18 @@ async function buildOverview({ now = new Date() } = {}) {
     paid_agents_month: { n: num(paidNow[0]?.v), prev: num(paidPrev[0]?.v) },
     calls_week: { n: callsWeek, last_week_same_days: callsLastWeekSoFar, change_pct: pctChange(callsWeek, callsLastWeekSoFar), this_week: thisWeek, last_week: lastWeek },
     live_notes: { spoke: num(n.spoke), with_notes: num(n.with_notes), pct: n.spoke ? Math.round((100 * num(n.with_notes)) / num(n.spoke)) : null, flagged: num(n.flagged) },
-    pipeline: { contacted: num(p.contacted), interested: num(p.interested), said_hi: num(p.said_hi), submitted: num(p.submitted), approved: num(p.approved), paid: num(p.paid_funnel), paid_all: num(paidNow[0]?.v), other_submitted: num(p.other_submitted), other_approved: num(p.other_approved), said_hi_not_interested: num(p.said_hi_not_interested) },
+    pipeline: { contacted: num(p.contacted), interested: num(p.interested), said_hi: num(p.said_hi), submitted: num(p.submitted), approved: num(p.approved), paid: num(p.paid_funnel), paid_all: num(paidNow[0]?.v), other_submitted: num(p.other_submitted), other_approved: num(p.other_approved), said_hi_not_interested: num(p.said_hi_not_interested), asked_hi: num(p.asked_hi) },
     needs_you: needs,
     counts: { removal_requests: num(reqCount), momo_unmatched: unmatched.length, money_flags: moneyFlags.total, money_in: unmatched.length + moneyFlags.total, behind: behind.length, targets_unset: targetsUnsetN, lessons_waiting: lessonsWaiting, ...reviewCounts },
     staff_today: (perf.people || []).map((x) => {
       const spoke = num(x.connected); const noTxP = num((x.flags || {}).no_transcript);
+      const t = callerToday.find((c) => c.person_key === x.person_key) || {};
       return { person_key: x.person_key, name: x.name, calls: num(x.calls), target_calls: num(x.targets?.calls_per_day), paid: num(x.closes), target_paid: num(x.targets?.closes_per_day), notes_pct: spoke ? Math.round((100 * (spoke - noTxP)) / spoke) : null, live: x.live || null,
-        away_min: x.work ? Math.round(num(x.work.away_ms) / 60000) : 0, away_on_call_min: x.work ? Math.round(num(x.work.oncall_hidden_ms) / 60000) : 0, exits: x.work ? num(x.work.exits) : 0 };
+        away_min: x.work ? Math.round(num(x.work.away_ms) / 60000) : 0, away_on_call_min: x.work ? Math.round(num(x.work.oncall_hidden_ms) / 60000) : 0, exits: x.work ? num(x.work.exits) : 0,
+        // Per caller today (week review 7-11 Dec, section 3).
+        dials: num(t.dials), conversations: num(t.conversations), interested: num(t.interested), hi_arrived: num(t.hi_arrived), will_say_hi: num(t.will_say_hi),
+        sign_ups: num(t.sign_ups), payment_promises: num(t.payment_promises), callbacks_due: num(t.callbacks_due), callbacks_overdue: num(t.callbacks_overdue),
+        released: t.released || {}, texts_sent: num(t.texts_sent), pay_links: num(t.pay_links), notices: num(t.notices), notice_acks: num(t.notice_acks), last_ack: t.last_ack || null };
     })
   };
 }

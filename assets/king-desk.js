@@ -276,12 +276,24 @@
       + '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Team calls this week vs last week" data-kd-weekchart>' + defs + bars + stamp + '</svg>';
   }
   function funnel(p) {
-    var steps = [['Contacted', p.contacted, '#15603f'], ['Interested', p.interested, '#1f8a5c'], ['Said Hi on WhatsApp', p.said_hi, '#2f9e6b'], ['Agent submitted', p.submitted, '#d97706'], ['Approved', p.approved, '#c2410c'], ['Paid = Closed', p.paid, '#be123c']];
+    var steps = [['Contacted', p.contacted, '#15603f'], ['Interested', p.interested, '#1f8a5c'], ['Said Hi (arrived on WhatsApp)', p.said_hi, '#2f9e6b'], ['Agent submitted', p.submitted, '#d97706'], ['Approved', p.approved, '#c2410c'], ['Paid = Closed', p.paid, '#be123c']];
     var max = Math.max.apply(null, steps.map(function (s) { return s[1]; }).concat([1]));
     return '<div class="kd-funnel" data-kd-funnel>' + steps.map(function (s) { return '<div><label>' + esc(s[0]) + '</label><span class="n" style="background:' + s[2] + ';width:' + Math.max(28, Math.round(160 * s[1] / max)) + 'px">' + s[1] + '</span></div>'; }).join('') + '<p class="kd-muted" style="font-size:12px;margin:6px 0 0" data-kd-funnel-note>Each step counts only the people who passed the step above, from calls this month.' + (p.other_submitted ? ' Plus ' + p.other_submitted + ' agent' + (p.other_submitted === 1 ? '' : 's') + ' signed up without a call (' + (p.other_approved || 0) + ' approved).' : '') + (p.paid_all != null && p.paid_all !== p.paid ? ' All paid agents this month: ' + p.paid_all + '.' : '') + ' Only “Paid” counts as closed, for commission and reports.</p></div>';
   }
   function dayShort(d) { var p = String(d || '').split('-'); var M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return p.length === 3 ? Number(p[2]) + ' ' + M[Number(p[1]) - 1] : ''; }
   function greet() { var h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Africa/Kampala' }).format(new Date())); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
+  // Per caller today (week review 7-11 Dec): dials vs conversations, results, call backs, released numbers, texts, pay links, notices.
+  function callerDetail(list, askedHi) {
+    var REL = { task_switch: 'tab switch', expired: 'expired', callback_search: 'call-back search', exited: 'exit', other_task: 'other task' };
+    var rows = list.filter(function (s) { return s.dials != null; }).map(function (s) {
+      var rel = Object.keys(s.released || {}).map(function (k) { return (REL[k] || k.replace(/_/g, ' ')) + ' ' + s.released[k]; }).join(', ');
+      return '<li data-kd-callerday="' + esc(s.person_key) + '"><b>' + esc(s.name) + '</b>: ' + s.dials + ' dials / ' + s.conversations + ' conversations · ' + s.interested + ' interested · ' + s.hi_arrived + ' Hi arrived · ' + s.sign_ups + ' sign-ups · ' + s.payment_promises + ' promised to pay'
+        + ' · call backs ' + s.callbacks_due + ' due' + (s.callbacks_overdue ? ', <span class="kd-down">' + s.callbacks_overdue + ' overdue</span>' : '')
+        + ' · texts ' + s.texts_sent + ' · pay links ' + s.pay_links + ' · notices ' + s.notice_acks + '/' + s.notices + ' acked'
+        + (rel ? ' · released: ' + esc(rel) : '') + '</li>';
+    }).join('');
+    return rows ? '<ul class="kd-muted" style="font-size:12px;margin:8px 0 0;padding-left:18px" data-kd-callerdetail>' + rows + '</ul>' + (askedHi != null ? '<p class="kd-muted" style="font-size:11px;margin:4px 0 0">Asked for a Hi this month: ' + askedHi + ' (Said Hi counts only Hi messages that arrived).</p>' : '') : '';
+  }
   function drawOverview(o) {
     var el = q('#king-overview'); if (!el) return;
     var who = kingName();
@@ -305,7 +317,7 @@
       + '</div>'
       + '<div class="kd-grid2"><div class="kd-card"><h3>Team calls · this week vs last week</h3>' + weekChart(cw.this_week || [0, 0, 0, 0, 0, 0, 0], cw.last_week || [0, 0, 0, 0, 0, 0, 0], !!(o.tracking_since && !o.last_week_tracked)) + (o.tracking_since && !o.last_week_tracked ? '<p class="kd-muted" style="font-size:12px;margin:6px 0 0" data-kd-week-note>Last week shows “not tracked” because the calling screen only started recording calls on ' + esc(dayShort(o.tracking_since)) + '. They appear from next week.</p>' : '') + '</div><div class="kd-card"><h3>Pipeline this month</h3>' + funnel(o.pipeline || {}) + '</div></div>'
       + '<div class="kd-grid2b"><div class="kd-card" data-kd-needs><h3>Needs you</h3>' + needs + '</div>'
-      + '<div class="kd-card"><h3>Staff today</h3><div class="kd-scroll"><table class="kd-table" data-kd-staff><tr><th>Who</th><th>Calls</th><th>Target</th><th>Paid</th><th>Notes on</th><th title="Time the calling screen was hidden or switched away today">Away</th></tr>' + staff + '</table></div></div></div>'
+      + '<div class="kd-card"><h3>Staff today</h3><div class="kd-scroll"><table class="kd-table" data-kd-staff><tr><th>Who</th><th>Calls</th><th>Target</th><th>Paid</th><th>Notes on</th><th title="Time the calling screen was hidden or switched away today">Away</th></tr>' + staff + '</table>' + callerDetail(o.staff_today || [], (o.pipeline || {}).asked_hi) + '</div></div></div>'
       + '<p class="kd-muted" style="font-size:11px;margin-top:8px" data-kd-updated>Updated ' + esc(when(new Date())) + ' Kampala · refreshes every minute</p></div>';
     bindOpen(el);
     qa('[data-kd-person]', el).forEach(function (b) { b.onclick = function () { if (window.kingTeam) window.kingTeam.openPerson(b.getAttribute('data-kd-person')); }; });
