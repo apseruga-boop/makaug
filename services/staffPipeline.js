@@ -75,12 +75,16 @@ async function lateOutcome(personKey, attemptId, body = {}) {
   if (cb && cb.getTime() < Date.now() + DAY_MS - 10 * 60000) throw httpError(400, 'Call backs are at least 24 hours away. Pick tomorrow or later.');
   if (!next && cb) next = 'Call back';
   if (!next && !calling.closesLoop(def)) throw httpError(400, 'Pick the next step (call back, chase payment, text them the link…).');
+  // Weekly agent check-in: a late outcome keeps the call even without the listings; it is flagged for King.
+  const retention = a.task_key === 'agent_checkin' ? require('./callingRetention') : null;
+  const retDetail = retention ? await retention.validateDetail(def, a, body.detail || null, { late: true }) : null;
   const out = (await db.query(
     `UPDATE call_attempts SET status = 'done', outcome = $2, spoke = $3, is_close = false, note = $4, next_step = NULLIF($5, ''), callback_at = $6,
         wrapped_at = NOW(), flags = array_append(array_remove(COALESCE(flags, '{}'), 'late_outcome'), 'late_outcome')
       WHERE id = $1 AND person_key = $7 AND outcome IS NULL AND status IN ('calling', 'abandoned') RETURNING id, outcome, status`,
     [a.id, def.key, Boolean(def.spoke), note, next, cb, personKey])).rows[0];
   if (!out) throw httpError(409, 'This call already has an outcome.');
+  if (retention) await retention.recordCall({ ...a, ...out, wrapped_at: new Date() }, def, retDetail || {});
   return out;
 }
 

@@ -148,6 +148,31 @@ const VARIANTS = Object.freeze({
       ['Okuzza obuggya', 'Okuzza obuggya UGX 50,000 ku MoMo merchant code 27248497.'],
       ['Okumaliriza', 'Waliwo kye tuyinza okukola obulungi okusinga?']
     ]
+  },
+  // Weekly agent check-in (Arthur, 12 Dec 2026). No payment pitch: it is about listing and leads. lg: Ronald to check.
+  agent_checkin: {
+    label: 'Weekly agent check-in',
+    en: [
+      ['Greeting', '{greeting} {name}, how are you doing? I hope you\'re well! It is {caller} from makaug.com. Just a quick check-in.'],
+      ['How is it going', 'How is makaug working for you this week?'],
+      ['New places', 'Do you have any new properties we can put up for you? Send the photos, price and area on WhatsApp and the team will list them.'],
+      ['Leads', 'Are clients reaching you, by WhatsApp or by phone? Have you had any enquiries from makaug lately?'],
+      ['Close', 'Thank you so much for your time! Anything else we can do better for you?']
+    ],
+    lg: [
+      ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com. Nkukebera bukebezi.'],
+      ['Bigenda bitya', 'makaug ekukolera etya wiiki eno?'],
+      ['Ebifo ebipya', 'Olina ebifo ebipya bye tuyinza okukuteerako? Weereza ebifaananyi, ebbeeyi n’ekitundu ku WhatsApp, ttiimu ejja kubiteeka.'],
+      ['Bakasitoma', 'Bakasitoma bakutuukako, ku WhatsApp oba ku ssimu?'],
+      ['Okumaliriza', 'Webale nnyo okumpa obudde! Waliwo kye tuyinza okukola obulungi okusinga?']
+    ],
+    sw: [
+      ['Salamu', '{greeting} {name}, habari yako? Natumaini uko salama! Ni {caller} kutoka makaug.com. Ni ukaguzi mfupi tu.'],
+      ['Inaendeleaje', 'makaug inakufanyia kazi vipi wiki hii?'],
+      ['Mali mpya', 'Una mali mpya tunazoweza kukuwekea? Tuma picha, bei na eneo kwenye WhatsApp na timu itaziweka.'],
+      ['Wateja', 'Wateja wanakufikia, kwa WhatsApp au kwa simu?'],
+      ['Kumaliza', 'Asante sana kwa muda wako! Kuna kitu tunachoweza kufanya vizuri zaidi?']
+    ]
   }
 });
 
@@ -173,6 +198,12 @@ const OBJECTIONS = Object.freeze({
     ['I have no new places', 'No problem. Any place you hear about, send it to me and we will put it up under your name.'],
     ['It is too expensive', 'Tell me what would make it worth it for you. I will pass it on to the team.'],
     ['I will renew later', 'Which day? I will note it so your places do not go down.']
+  ],
+  agent_checkin: [
+    ['No clients are calling', 'Let me note that for the team (pick "Leads not reaching them" and write what they said). Good photos and a clear price get more calls.'],
+    ['I have no new places', 'No problem at all. Any place you hear about, send it on WhatsApp and we will put it up under your name.'],
+    ['Please remove my listings', 'Of course. Which ones? (pick "Wants listings removed" and tick them; King approves, then the team takes them down.)'],
+    ['I want to leave', 'I am sorry to hear that. May I kindly ask why, so the team can look at it? (pick "Wants to leave"; King decides.)']
   ]
 });
 
@@ -337,7 +368,9 @@ const CLOSE_CHECKS = Object.freeze({
     'Asked them to send the MoMo reference on WhatsApp to ' + WHATSAPP_DISPLAY,
     'Asked for new places or photos to put up',
     'Told them when their paid time runs to'
-  ]
+  ],
+  // Weekly agent check-in has no payment close.
+  agent_checkin: []
 });
 
 // The coach: the steps on screen for every call. en and lg (lg: Ronald to check).

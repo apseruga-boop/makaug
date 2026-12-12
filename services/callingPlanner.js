@@ -18,7 +18,7 @@ const { maskPhoneLast3 } = require('./outreachSenderName');
 
 const TZ = 'Africa/Kampala';
 const KINDS = Object.freeze({
-  existing: { label: 'Existing customers', tasks: ['payments', 'retention'] },
+  existing: { label: 'Existing customers', tasks: ['payments', 'retention', 'agent_checkin'] },
   new: { label: 'New agents', tasks: ['new_agents', 'say_hi'] }, // Ask to say Hi calls are new-agent follow-ups
   housekeeping: { label: 'Housekeeping', tasks: [] },
   lunch: { label: 'Lunch', tasks: [] }
@@ -155,6 +155,8 @@ async function housekeeping(personKey, { limit = 12 } = {}) {
       ORDER BY x.callback_at ASC LIMIT $1`, [lim]).catch(() => []);
   // Profiles opened on a call under a name that isn't theirs (24 Nov 2026): first on the list.
   const names = await require('./callingNames').profilesToFix().catch(() => []);
+  // King-approved removal requests from check-in calls (Arthur, 12 Dec 2026): staff hide them with the moderation tool.
+  const removals = await require('./callingRetention').removalHousekeepingItems({ limit: lim }).catch(() => []);
   const items = [
     ...names.map((r) => ({
       key: `name:${r.id}`,
@@ -168,7 +170,7 @@ async function housekeeping(personKey, { limit = 12 } = {}) {
     ...ids.map((r) => ({ key: `id:${r.id}`, kind: 'id', title: `${r.full_name || 'Agent'}: no ID document`, detail: 'Ask for a clear photo of their national ID on WhatsApp so they can be verified.', phone: maskPhoneLast3(r.phone) })),
     ...listings.map((r) => ({ key: `listing:${r.id}`, kind: 'listing', title: `${r.title || 'Listing'}${r.area ? ` (${r.area})` : ''}: ${[r.photos < 2 ? `${r.photos} photo${r.photos === 1 ? '' : 's'}` : '', r.price == null ? 'no price' : '', r.dlen < 40 ? 'short description' : ''].filter(Boolean).join(', ')}`, detail: `Ask ${r.full_name || 'the agent'} for what is missing.`, phone: maskPhoneLast3(r.phone) }))
   ];
-  return { items: keep(items).slice(0, lim * 2 + names.length), practice: false };
+  return { items: keep([...removals, ...items]).slice(0, lim * 2 + names.length + removals.length), practice: false };
 }
 
 /** Housekeeping → Name to fix: the real name, saved. A practice login never changes a real profile. */
@@ -183,7 +185,7 @@ async function fixName(personKey, { key = '', name = '', by = '' } = {}) {
 async function markHousekeeping(personKey, { key, note = '', status = 'done' } = {}) {
   const pk = cleanKey(personKey);
   const k = String(key || '').trim().slice(0, 120);
-  if (!pk || !/^(id|listing|promise|practice|name):[\w-]+$/.test(k)) throw httpError(400, 'Pick a housekeeping item.');
+  if (!pk || !/^(id|listing|promise|practice|name|removal):[\w-]+$/.test(k)) throw httpError(400, 'Pick a housekeeping item.');
   const st = status === 'note' ? 'note' : 'done';
   const text = String(note || '').trim().slice(0, 500);
   if (st === 'note' && text.length < 2) throw httpError(400, 'Write a short note.');
