@@ -3594,8 +3594,26 @@ async function listPropertiesHandler(req, res, next) {
         ) img ON true
         ${consentedStaffPrimaryImageLateralSql('p')}
         ORDER BY public_page.__page_order`
-      : `WITH public_page_source AS (
+      // Signed-in staff and King: choose the page of ids from cheap columns
+      // first, then read the wide moderation row (full extra_fields, agent
+      // join) for those ids only. Building every matching row before the
+      // LIMIT read each listing's large extra_fields a dozen times, 3-4 s a
+      // page for anyone signed in (12 Dec 2026). Same rows, same order.
+      : `WITH public_page_source AS MATERIALIZED (
         SELECT
+          p.id,
+          ${distanceSql} AS distance_km
+        FROM properties p
+        ${where}
+        ORDER BY ${orderBy}
+        LIMIT $${values.length + 1}
+        OFFSET $${values.length + 2}
+      ),
+      public_page AS (
+        SELECT public_page_source.*, ROW_NUMBER() OVER () AS __page_order
+        FROM public_page_source
+      )
+      SELECT
           p.id,
           p.listing_type,
           p.title,
@@ -3650,7 +3668,7 @@ async function listPropertiesHandler(req, res, next) {
           p.extra_fields->>'region' AS region,
           p.extra_fields->>'resolved_location_label' AS resolved_location_label,
           p.extra_fields->>'canonical_location_id' AS canonical_location_id,
-          ${distanceSql} AS distance_km,
+          public_page.distance_km,
           (COALESCE(p.extra_fields->>'featured', 'false') IN ('true', '1', 'yes')) AS featured,
           p.extra_fields->>'featured_at' AS featured_at,
           CASE
@@ -3664,23 +3682,13 @@ async function listPropertiesHandler(req, res, next) {
             ELSE COALESCE(p.extra_fields->>'lister_registration_status', 'not_registered')
           END AS registration_status,
           a.full_name AS agent_name,
-          a.company_name AS agent_company
-        FROM properties p
-        LEFT JOIN agents a ON a.id = p.agent_id
-        ${where}
-        ORDER BY ${orderBy}
-        LIMIT $${values.length + 1}
-        OFFSET $${values.length + 2}
-      ),
-      public_page AS (
-        SELECT public_page_source.*, ROW_NUMBER() OVER () AS __page_order
-        FROM public_page_source
-      )
-      SELECT
-        public_page.*,
-        img.url AS primary_image_url,
-        staff_img.url AS staff_primary_image_url
+          a.company_name AS agent_company,
+          public_page.__page_order,
+          img.url AS primary_image_url,
+          staff_img.url AS staff_primary_image_url
       FROM public_page
+      JOIN properties p ON p.id = public_page.id
+      LEFT JOIN agents a ON a.id = p.agent_id
       LEFT JOIN LATERAL (
         SELECT i.url
         FROM property_images i
