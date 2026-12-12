@@ -60,7 +60,7 @@ test('route passes ?fresh=1 through; the page draws without waiting for the badg
   assert.match(read('routes/kingDesk.js'), /king\.overview\(\{ fresh: req\.query\.fresh === '1' \}\)/);
   const kd = read('assets/king-desk.js');
   const fn = kd.slice(kd.indexOf('function refreshCounts'), kd.indexOf('function onTab'));
-  assert.ok(fn.indexOf('drawOverview(o)') < fn.indexOf('return badges.then'), 'Overview draws before the badge call is awaited');
+  assert.ok(fn.indexOf('drawOverview(o)') < fn.indexOf('return loadBadges().then'), 'Overview draws before the badge call is awaited');
   assert.match(fn, /\/king\/overview' \+ \(fresh \? '\?fresh=1' : ''\)/);
 });
 
