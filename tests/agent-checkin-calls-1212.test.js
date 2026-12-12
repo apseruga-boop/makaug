@@ -14,9 +14,9 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const ret = require('../services/callingRetention');
 const calling = require('../services/callingScreen');
 
-test('migration 290 adds two tables and one task row, changes nothing else, and has a rollback', () => {
-  const sql = read('db/migrations/290_agent_checkin_calls.sql');
-  const rb = read('scripts/rollback-290-agent-checkin-calls.sql');
+test('migration 292 adds two tables and one task row, changes nothing else, and has a rollback', () => {
+  const sql = read('db/migrations/292_agent_checkin_calls.sql');
+  const rb = read('scripts/rollback-292-agent-checkin-calls.sql');
   assert.match(sql, /CREATE TABLE IF NOT EXISTS retention_daily_list/);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS retention_call_details/);
   const inserts = [...sql.matchAll(/^\s*INSERT INTO\s+(\S+)/gim)].map((m) => m[1]);

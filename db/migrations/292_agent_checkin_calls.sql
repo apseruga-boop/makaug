@@ -1,4 +1,4 @@
--- 290: Weekly agent check-in calls (Arthur, 12 Dec 2026).
+-- 292: Weekly agent check-in calls (Arthur, 12 Dec 2026).
 -- Active agents who have not added a property in 7 days, a daily list split
 -- between the callers, six outcomes, and proof of what the agent did in the
 -- 48 hours after the call. New tables and one new call_tasks row only:
@@ -6,7 +6,7 @@
 -- Phone calls only: nothing here sends a WhatsApp or an SMS. Listings are
 -- never hidden or removed by this feature; King approves removal requests
 -- and staff then use the normal moderation tool.
--- Rollback: scripts/rollback-290-agent-checkin-calls.sql
+-- Rollback: scripts/rollback-292-agent-checkin-calls.sql
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '30s';
 
@@ -70,6 +70,6 @@ VALUES (
     {"key":"do_not_contact","label":"Don''t contact again","spoke":true,"close":false,"date":null,"terminal":true},
     {"key":"wrong_number","label":"Wrong number","spoke":false,"close":false,"date":null,"terminal":true}]'::jsonb,
   '{"cooldown_days":7,"max_no_answer":3,"park_days":7,"quiet_days":7,"leave_park_days":30,"skip_if_called_days":3,"callers":["ronald","zamu"]}'::jsonb,
-  'migration_290'
+  'migration_292'
 )
 ON CONFLICT (key) DO NOTHING;
