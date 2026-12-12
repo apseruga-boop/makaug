@@ -18,7 +18,6 @@ const {
   publicFeaturedOrderSql
 } = require('../utils/featuredAgentSelection');
 const { agentFirstOrderSql } = require('../utils/agentFirstRank');
-const { completeListingOrderSql } = require('../utils/completeListingRank');
 const { publicListingPayload, hideImplausiblePrice } = require('../utils/publicListingPayload');
 const { publicSourceAccountName } = require('../utils/sourceAccountName');
 const { handOffListingLead, loadListingContact } = require('../services/leadHandoffService');
@@ -3383,15 +3382,10 @@ async function listPropertiesHandler(req, res, next) {
       price_desc: `${priceSortRankSql} ASC, ${priceSortValueSql} DESC NULLS LAST, p.created_at DESC, p.id DESC`,
       // The money pages' server-rendered order (utils/agentFirstRank), so hydration keeps it.
       agent_first: agentFirstOrderSql('p'),
-      agent_first_homes: agentFirstOrderSql('p', { homesBeforeLand: true }),
-      // Lead boost change 4: complete, contactable listings get a gentle lift
-      // (utils/completeListingRank). Used when no sort is chosen.
-      recommended: completeListingOrderSql('p')
+      agent_first_homes: agentFirstOrderSql('p', { homesBeforeLand: true })
     };
 
-    // No sort chosen (the page's "Newest" default sends none) means recommended;
-    // an explicit ?sort=newest or a price sort is left exactly as it was.
-    const defaultSort = featuredFilterRequested && featuredOnly ? 'featured' : 'recommended';
+    const defaultSort = featuredFilterRequested && featuredOnly ? 'featured' : 'newest';
     const sortBy = cleanText(req.query.sort || defaultSort).toLowerCase();
     // Recently sold listings keep their place on the site for a week, but
     // behind everything still for sale.
@@ -3434,7 +3428,7 @@ async function listPropertiesHandler(req, res, next) {
         inArea,
         nearbyLocations: canonicalLocationScope.nearby,
         soldLastSql,
-        newestSql: sortBy === 'recommended' ? sortMap.recommended : sortMap.newest
+        newestSql: sortMap.newest
       })
       : `${soldLastSql}, ${hasRadiusSearch
         ? `${distanceSql} ASC NULLS LAST, p.created_at DESC, p.id DESC`
