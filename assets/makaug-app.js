@@ -19152,11 +19152,11 @@ const ADMIN_AGENT_MANAGER_BUCKETS = [
   { key: "no_live", group: "Status", label: "No live listings", count: "no_live" },
   { key: "found_online", group: "Status", label: "Found online, not claimed", count: "found_online" },
   { key: "removed", group: "Status", label: "Removed", count: "removed" },
-  { key: "id_needed", group: "ID", label: "Approved but no NIN number", count: "approved_missing_id" },
+  { key: "id_needed", group: "ID", label: "Approved, still missing ID (no NIN)", count: "approved_missing_id" },
   { key: "no_nin", group: "ID", label: "No NIN number", count: "missing_id" },
   { key: "id_doc_missing", group: "ID", label: "No ID photo", count: "id_document_missing" },
   { key: "owes", group: "Money", label: "Owes us money", count: "owes" },
-  { key: "overdue", group: "Money", label: "Payment late", count: null },
+  { key: "overdue", group: "Money", label: "Payment overdue", count: null },
   { key: "due_soon", group: "Money", label: "Payment due within 7 days", count: null },
   { key: "paid_month", group: "Money", label: "Paid this month", count: "paid_month" },
   { key: "due_date_set", group: "Money", label: "Payment due date set", count: "due_date_set" }
@@ -19175,7 +19175,7 @@ function adminAgentManagerBucketChipsHtml(c = {}, active = "") {
       const cls = on ? "bg-gray-900 text-white ring-2 ring-offset-1 ring-gray-900" : (g === "Money" ? "bg-emerald-50 text-emerald-900 hover:bg-emerald-100" : g === "ID" ? "bg-orange-50 text-orange-900 hover:bg-orange-100" : "bg-gray-100 text-gray-800 hover:bg-gray-200");
       return `<button type="button" data-agent-bucket="${b.key}" aria-pressed="${on ? "true" : "false"}" class="rounded-xl px-3 py-1.5 font-bold ${cls}" onclick="adminAgentManagerShowOnly('${b.key}')">${adminEscape(b.label)}${n ? ` <span class="font-black">${n}</span>` : ""}</button>`;
     }).join("");
-    return `<div class="flex flex-wrap items-center gap-1.5" data-agent-bucket-group="${g}"><span class="text-[10px] font-black uppercase tracking-wide text-gray-400 w-12">${g}</span>${chips}</div>`;
+    return `<div class="w-full flex flex-wrap items-center gap-1.5" data-agent-bucket-group="${g}"><span class="text-[10px] font-black uppercase tracking-wide text-gray-400 w-12">${g}</span>${chips}</div>`;
   }).join("");
 }
 
