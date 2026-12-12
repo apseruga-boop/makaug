@@ -238,7 +238,7 @@ test('public featured property feed only returns featured backend listings', () 
   assert.match(propertiesRouteSource, /const featuredFilterRequested = featuredRaw !== undefined/);
   assert.match(propertiesRouteSource, /if \(featuredFilterRequested\) \{/);
   assert.match(propertiesRouteSource, /COALESCE\(p\.extra_fields->>'featured', 'false'\) IN \('true', '1', 'yes'\)/);
-  assert.match(propertiesRouteSource, /const defaultSort = featuredFilterRequested && featuredOnly \? 'featured' : 'newest'/);
+  assert.match(propertiesRouteSource, /const defaultSort = featuredFilterRequested && featuredOnly \? 'featured' : 'recommended'/);
   assert.match(appSource, /let publicFeaturedListingsFromApi = \[\]/);
   assert.match(appSource, /function getHomepageFeaturedListings\(publicListings = \[\]\)/);
   assert.match(appSource, /function loadingPropertyGridHtml\(count = 3\)/);
