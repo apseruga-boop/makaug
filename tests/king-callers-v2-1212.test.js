@@ -10,7 +10,7 @@ const ui = fs.readFileSync(path.join(__dirname, '..', 'assets/king-desk.js'), 'u
 
 test('said_hi is an inbound WhatsApp after the call; asked_hello is counted apart', () => {
   assert.match(src, /direction = 'inbound'/);
-  assert.match(src, /h\.last_in >= c\.tapped_at/);
+  assert.match(src, /h\.last_in >= call_attempts\.tapped_at/);
   assert.match(src, /AS asked_hi/);
   assert.doesNotMatch(src, /asked_hello'\) IN \('true','auto','manual'\)\) AS said_hi/);
 });

@@ -80,14 +80,14 @@ async function buildOverview({ now = new Date() } = {}) {
     // "Said Hi" is an actual inbound WhatsApp from the number after the call (week review 7-11 Dec:
     // 124 were asked, about 9 sent one). "Asked for a Hi" (checklist.asked_hello) is its own count.
     rows(`WITH called AS (
-            SELECT c.phone_key,
-                   BOOL_OR(c.outcome IN ('signed_up','hi_arrived') OR (c.outcome = 'promised' AND c.task_key = 'payments') OR (c.outcome IN ('interested','will_list','will_say_hi') AND ${rules.textSentSql('c')})) AS interested,
-                   BOOL_OR((c.checklist->>'asked_hello') IN ('true','auto','manual')) AS asked_hi,
-                   BOOL_OR(h.last_in >= c.tapped_at OR (c.checklist->>'hi_arrived') = 'true') AS said_hi
-              FROM call_attempts c
+            SELECT call_attempts.phone_key,
+                   BOOL_OR(call_attempts.outcome IN ('signed_up','hi_arrived') OR (call_attempts.outcome = 'promised' AND call_attempts.task_key = 'payments') OR (call_attempts.outcome IN ('interested','will_list','will_say_hi') AND ${rules.textSentSql('call_attempts')})) AS interested,
+                   BOOL_OR((call_attempts.checklist->>'asked_hello') IN ('true','auto','manual')) AS asked_hi,
+                   BOOL_OR(h.last_in >= call_attempts.tapped_at OR (call_attempts.checklist->>'hi_arrived') = 'true') AS said_hi
+              FROM call_attempts
               LEFT JOIN (SELECT RIGHT(regexp_replace(user_phone, '\\D', '', 'g'), 9) AS k, MAX(created_at) AS last_in
-                           FROM whatsapp_messages WHERE direction = 'inbound' AND created_at >= $1 GROUP BY 1) h ON h.k = c.phone_key
-             WHERE c.tapped_at >= $1 AND c.status='done' AND c.phone_key IS NOT NULL GROUP BY c.phone_key),
+                           FROM whatsapp_messages WHERE direction = 'inbound' AND created_at >= $1 GROUP BY 1) h ON h.k = call_attempts.phone_key
+             WHERE call_attempts.tapped_at >= $1 AND call_attempts.status='done' AND call_attempts.phone_key IS NOT NULL GROUP BY call_attempts.phone_key),
           ag AS (
             SELECT a.id, right(regexp_replace(COALESCE(a.phone,''), '\\D', '', 'g'), 9) AS k, a.approved_at,
                    EXISTS (SELECT 1 FROM revenue_entries e WHERE e.agent_id = a.id AND e.direction='in' AND e.kind='agent_subscription' AND e.voided_at IS NULL AND e.paid_at >= $1) AS paid
