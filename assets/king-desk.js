@@ -221,17 +221,23 @@
   }
   // The Overview draws as soon as its numbers arrive; the owes badge follows on its own
   // (5 Dec 2026: the page used to wait for both, one after the other).
+  // 12 Dec 2026: the badges read waits for the Overview. Both read who owes (the same heavy
+  // query), and fired together they queued each other on the 2-connection staff share.
+  function priorityDone() { try { if (typeof window.adminDeskPriorityDone === 'function') window.adminDeskPriorityDone(); } catch (x) { /* optional */ } }
   function refreshCounts(fresh) {
-    var badges = api('/desk/badges').then(function (b) { return b; }, function () { return null; });
+    var badges = null;
+    var loadBadges = function () { if (!badges) badges = api('/desk/badges').then(function (b) { return b; }, function () { return null; }); return badges; };
     return api('/king/overview' + (fresh ? '?fresh=1' : '')).then(function (o) {
+      priorityDone();
+      loadBadges();
       var owes = S.counts && S.counts.owes;
       S.counts = o.counts || {};
       if (owes != null) S.counts.owes = owes;
       if (window.kingReview) window.kingReview.counts(S.counts);
       S.overview = o;
       drawSide(); if (currentTab() === 'k-overview') drawOverview(o);
-      return badges.then(function (b) { if (b && b.owes != null) { S.counts.owes = b.owes; drawSide(); } });
-    }, function () { drawSide(); });
+      return loadBadges().then(function (b) { if (b && b.owes != null) { S.counts.owes = b.owes; drawSide(); } });
+    }, function () { priorityDone(); loadBadges(); drawSide(); });
   }
   function onTab(tab, force) {
     syncView(tab);
