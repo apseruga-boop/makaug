@@ -146,6 +146,7 @@ test('seeded rows and later image or video writes keep the flag equal to the old
         inquiry_reference text,
         extra_fields jsonb NOT NULL DEFAULT '{}'::jsonb,
         created_at timestamptz NOT NULL DEFAULT '2020-01-01T00:00:00Z',
+        sold_at timestamptz,
         updated_at timestamptz NOT NULL DEFAULT '2020-01-01T00:00:00Z'
       );
       CREATE TABLE property_images (
@@ -172,6 +173,10 @@ test('seeded rows and later image or video writes keep the flag equal to the old
     `);
     await client.query('BEGIN');
     await client.query(migrationSql);
+    await client.query('COMMIT');
+    // Public SQL also reads the found-online and test-listing answers 290 stores.
+    await client.query('BEGIN');
+    await client.query(fs.readFileSync(path.join(root, 'db/migrations/290_public_listing_flags.sql'), 'utf8'));
     await client.query('COMMIT');
 
     async function flagOf(id) {

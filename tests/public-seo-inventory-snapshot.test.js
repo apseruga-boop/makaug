@@ -157,6 +157,7 @@ test('refreshPublicSeoInventorySnapshot runs on Postgres and keeps property ids'
         lister_name text,
         lister_email text,
         inquiry_reference text,
+        sold_at timestamptz,
         updated_at timestamptz,
         created_at timestamptz
       );
@@ -173,6 +174,10 @@ test('refreshPublicSeoInventorySnapshot runs on Postgres and keeps property ids'
     const mediaMigration = fs.readFileSync(path.join(__dirname, '../db/migrations/180_property_has_public_media.sql'), 'utf8');
     await client.query('BEGIN');
     await client.query(mediaMigration);
+    await client.query('COMMIT');
+    // It also reads the found-online and test-listing answers 290 stores.
+    await client.query('BEGIN');
+    await client.query(fs.readFileSync(path.join(__dirname, '../db/migrations/290_public_listing_flags.sql'), 'utf8'));
     await client.query('COMMIT');
     await client.query(
       `INSERT INTO agents (id, full_name, licence_number, email, status, user_id, verification_reason)

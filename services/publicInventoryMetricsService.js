@@ -87,7 +87,10 @@ function column(alias = 'p', name = '') {
   return alias ? `${alias}.${name}` : name;
 }
 
-function publicLaunchTestListingFastCondition(alias = 'p') {
+// What properties.is_launch_test stores (migration 290 keeps it with the
+// properties_set_public_flags trigger, as `(this) IS NOT FALSE`). Change it
+// only with a migration that recomputes the column.
+function launchTestListingSql(alias = 'p') {
   const col = (name) => column(alias, name);
   // Title is short and stored inline, so one ILIKE per marker is cheap.
   const titleMarkerSql = LAUNCH_SEED_LISTING_MARKERS
@@ -122,6 +125,13 @@ function publicLaunchTestListingFastCondition(alias = 'p') {
       )
     )
   )`;
+}
+
+// Hot path for public lists and counts. The expression above read the
+// description and extra_fields of every live row on every search (12 Dec
+// 2026: the public list kept makaug-postgres at full CPU), so it is stored.
+function publicLaunchTestListingFastCondition(alias = 'p') {
+  return column(alias, 'is_launch_test');
 }
 
 function publicVisibleInventoryWhere(alias = 'p') {
@@ -582,6 +592,7 @@ module.exports = {
   invalidatePublicInventoryMetricsCache,
   loadPublicOpportunitySummary,
   normalizePublicOpportunitySummary,
+  launchTestListingSql,
   publicInventoryMetricsCacheSizeForTests,
   publicLaunchTestListingFastCondition,
   publicOpportunityBucketSql,

@@ -347,7 +347,8 @@ async function run() {
   });
   assert.equal(loadedCategory.length, 1);
   assert(queries[0].sql.includes("LOWER(COALESCE(p.status, '')) IN ('approved', 'live', 'published')"), 'SSR cards must use the public live-status predicate');
-  assert(queries[0].sql.includes('qa_test_delete'), 'SSR cards must exclude launch/test inventory');
+  // The stored test-listing answer (migration 290), not the rule re-read from extra_fields.
+  assert(queries[0].sql.includes('NOT p.is_launch_test'), 'SSR cards must exclude launch/test inventory');
   assert(queries[0].sql.includes("LOWER(COALESCE(p.listing_type, '')) = 'rent'"), 'SSR category rows must be type-scoped');
   assert(queries[0].sql.includes("extra_fields->>'canonical_location_id'"), 'SSR area rows must use canonical location fields');
 
@@ -377,7 +378,7 @@ async function run() {
 
   const loadedDetail = await loadPublicSeoListing(db, listing.id);
   assert.equal(loadedDetail.id, listing.id);
-  assert(queries[3].sql.includes('qa_test_delete'), 'SSR detail routes must use the same public/test exclusion predicate');
+  assert(queries[3].sql.includes('NOT p.is_launch_test'), 'SSR detail routes must use the same public/test exclusion predicate');
 
   assert(seoFacetMigration.includes('idx_properties_public_live_title_trgm'), 'facet title regexes must have a matching trigram index');
   assert(seoFacetMigration.includes('idx_properties_public_live_nearest_university_trgm'), 'university regexes must have a matching trigram index');

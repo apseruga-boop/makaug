@@ -81,6 +81,8 @@ test('migration 184 hides 67E51F, cancels the queue row, is idempotent and rolls
         source TEXT, listed_via TEXT, lister_name TEXT, lister_email TEXT,
         has_public_media BOOLEAN NOT NULL DEFAULT TRUE,
         extra_fields JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        sold_at TIMESTAMPTZ,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       CREATE TRIGGER trg_properties_updated_at BEFORE UPDATE ON properties FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -101,6 +103,10 @@ test('migration 184 hides 67E51F, cancels the queue row, is idempotent and rolls
         selected_ids JSONB NOT NULL DEFAULT '[]'::jsonb
       );
     `);
+    // Public SQL reads the found-online and test-listing answers 290 stores.
+    await client.query('BEGIN');
+    await client.query(fs.readFileSync(path.join(__dirname, '../db/migrations/290_public_listing_flags.sql'), 'utf8'));
+    await client.query('COMMIT');
     await client.query(`
       INSERT INTO properties (id, inquiry_reference, title, listing_type, status, moderation_stage, moderation_notes, extra_fields) VALUES
         ('${DUP}', 'MK-20261024-67E51F', 'Land in Kira-Nsasa', 'land', 'approved', 'approved', 'Staff preview completed before approval',
