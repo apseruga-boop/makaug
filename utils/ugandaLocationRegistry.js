@@ -100,7 +100,13 @@ const DETAILED_LOCATIONS = [
   { name: 'Sonde', district: 'Wakiso', lat: 0.378, lng: 32.698 },
   { name: 'Kira-Mulawa', district: 'Wakiso', town: 'Kira', lat: 0.412, lng: 32.65, aliases: ['Kira-Mulawa', 'Kira Mulawa', 'Mulawa'] },
   { name: 'Kira-Nsasa', district: 'Wakiso', town: 'Kira', lat: 0.428, lng: 32.665, aliases: ['Kira-Nsasa', 'Kira Nsasa', 'Nsasa'] },
-  { name: 'Nansana', district: 'Wakiso', level: 'city', lat: 0.364, lng: 32.52, aliases: ['Nansana', 'Nansana Town', 'Nansana Municipality'] },
+  // "Nansna" (12 Dec 2026, an agent's 3-bedroom) was not placed, and staff
+  // could not change anything on the listing until its area was one we know.
+  { name: 'Nansana', district: 'Wakiso', level: 'city', lat: 0.364, lng: 32.52, aliases: ['Nansana', 'Nansana Town', 'Nansana Municipality', 'Nansna'] },
+  // OpenStreetMap's Mabombwe (Nominatim osm:43213304), the pin King confirmed
+  // for "a brand new house for sale in wakiso mabombwe" on 12 Dec 2026. Until
+  // then the area was not one we knew, and the listing could not be edited.
+  { name: 'Mabombwe', district: 'Wakiso', level: 'neighborhood', lat: 0.376, lng: 32.456, aliases: ['Mabombwe', 'Wakiso Mabombwe', 'Mabombwe Wakiso', 'Mabombwe Town Council'] },
   { name: 'Nabweru', district: 'Wakiso', lat: 0.378, lng: 32.525 },
   { name: 'Wamala', district: 'Wakiso', lat: 0.373, lng: 32.506 },
   { name: 'Gganda', district: 'Wakiso', town: 'Nansana', lat: 0.352, lng: 32.536 },
