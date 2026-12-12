@@ -3335,7 +3335,7 @@
       if (S.retListings[a.id]) draw(S.retListings[a.id]);
       else {
         box.innerHTML = '<span class="mkc-muted">' + esc(T('ret_loading')) + '</span>';
-        api('/retention/attempts/' + encodeURIComponent(a.id) + '/listings?session_id=' + encodeURIComponent(S.id || '')).then(function (d) { S.retListings[a.id] = (d && d.items) || []; if (box.isConnected) draw(S.retListings[a.id]); }, function (e) { box.innerHTML = '<div class="mkc-err">' + esc(e.message) + '</div>'; });
+        api('/retention/attempts/' + encodeURIComponent(a.id) + '/listings?session_id=' + encodeURIComponent(S.id || '')).then(function (d) { S.retListings[a.id] = (d && d.items) || []; if (box.isConnected) draw(S.retListings[a.id]); }, function (err) { box.innerHTML = '<div class="mkc-err">' + esc((err && err.message) || 'Could not load the listings.') + '</div>'; });
       }
     }
     var err = q('[data-mkc-wraperr]', card);
