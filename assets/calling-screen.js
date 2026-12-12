@@ -1076,6 +1076,12 @@
   }
   function switchTask(key, auto) {
     if (S.phase === 'calling' || S.phase === 'wrapup') { toast('Finish the wrap-up for this call first.', 'bad'); renderTop(); return; }
+    // Keep the number on screen (task_switch was 45 of 81 releases): the new tab starts after this number.
+    if (!auto && S.phase === 'shown' && S.cur && key !== S.task) { S.pendingTask = key; toast(T('v2_keep_num', { tab: taskLabel(key) })); renderTop(); renderNum(); return; }
+    doSwitchTask(key, auto);
+  }
+  function doSwitchTask(key, auto) {
+    S.pendingTask = null;
     if (!auto) { var cb0 = S.split && S.split.current; S.manual = cb0 ? cb0.id : 'manual'; }
     api('/sessions/' + S.id + '/task', { method: 'POST', body: { task_key: key } }).then(function () {
       S.task = key; S.variant = null; S.lastDone = null; S.fellBack = null; next(); refreshSide(); renderTop(); if (key === 'say_hi') loadSayHi();
@@ -1087,7 +1093,9 @@
     if (!S) return;
     S.phase = 'loading'; S.cur = null; S.wrap = { outcome: '', checklist: {}, note: '', callback: '' }; S.callStart = null; S.callEnd = null; S.error = '';
     S.coach = { answered: null, step: 0, hi: null }; S.stageManual = null; S.tx = null; TX = null; S.suggest = null;
-    S.route = { node: null, path: [], end: null }; S.seeker = null; S.seekerDraft = null; S.fullScript = false; S.endedAt = Date.now();
+    S.route = { node: null, path: [], end: null }; S.seeker = null; S.seekerDraft = null; S.fullScript = false; S.endedAt = Date.now(); S.hiArrived = null; S.meet = null;
+    // Script v2 item 10: a tab picked while a number was on screen switches now, after that number.
+    if (S.pendingTask) { var pt = S.pendingTask; S.pendingTask = null; if (pt !== S.task) { doSwitchTask(pt, false); return; } }
     var cbk = S.split && S.split.current; if (cbk && S.manual && S.manual !== cbk.id && S.manual !== 'manual') S.manual = null;
     if (balance()) { setFocus(); renderSplit(); return; }
     if (outbox().length) { S.phase = 'offline_wait'; renderNum(); flush(); return; }
@@ -1158,6 +1166,7 @@
     }
     var d = S.cur; var a = d.attempt;
     var head = (S.phase === 'shown' ? lastDoneHtml() : '')
+      + (S.pendingTask ? '<div class="mkc-fellback" data-mkc-pendingtask>⏭️ ' + esc(T('v2_keep_num', { tab: taskLabel(S.pendingTask) })) + ' <button type="button" class="mkc-btn sm ghost" data-mkc-switchnow>' + esc(T('v2_switch_now')) + '</button></div>' : '')
       + (S.fellBack ? '<div class="mkc-fellback" data-mkc-fellback>📭 <b>' + esc(S.fellBack.from) + '</b> ran out, so these are <b>' + esc(S.fellBack.to) + '</b> numbers.</div>' : '')
       + '<h4>' + esc(modeName(task.key, task.name)) + (d.resumed ? ' · picked up where you left off' : '') + '</h4>'
       + '<div class="name">' + esc(a.name || 'Name not known') + '</div>'
@@ -1210,6 +1219,7 @@
     var stepEl = q('[data-mkc-step]', el); if (stepEl) stepEl.onclick = function () { S.coach.step += 1; renderNum(); renderScript(); };
     var prevEl = q('[data-mkc-prev]', el); if (prevEl) prevEl.onclick = function () { S.coach.step = Math.max(0, S.coach.step - 1); renderNum(); renderScript(); };
     qa('[data-mkc-hi]', el).forEach(function (b3) { b3.onclick = function () { S.coach.hi = b3.getAttribute('data-mkc-hi') === 'yes'; S.wrap.checklist.wa_hi = S.coach.hi; S.wrap.checklist.asked_hello = S.coach.hi; renderNum(); }; });
+    var swn = q('[data-mkc-switchnow]', el); if (swn) swn.onclick = function () { var k = S.pendingTask; if (k) doSwitchTask(k, false); };
     var skipEl = q('[data-mkc-skip]', el);
     if (skipEl) skipEl.onclick = function () { openSkip(a); };
     var treeEl = q('[data-mkc-tree]', el);
@@ -1592,19 +1602,20 @@
     if (e && has(e.outcome)) {
       var path = routePath();
       var heard = TX && TX.text && sg && sg.summary && !sg.auto ? ' · From the notes: ' + sg.summary : '';
-      sg = { outcome: e.outcome, next: e.next || '', summary: e.note + (path ? ' (' + path + ')' : '') + heard, auto: true, route: true, when: e.when ? { quick: e.when, at: quickDate(e.when) } : null };
+      sg = { outcome: e.outcome, next: e.next || '', summary: e.note + (path ? ' (' + path + ')' : '') + (S.meet && (S.meet.area || S.meet.day) ? ' · Meet: ' + [S.meet.area, S.meet.day].filter(Boolean).join(', ') : '') + heard, auto: true, route: true, when: e.when ? { quick: e.when, at: quickDate(e.when) } : null };
       w.note = sg.summary.slice(0, 900);
+      if (S.hiArrived) { w.checklist.hi_arrived = true; w.checklist.asked_hello = true; w.checklist.wa_hi = true; }
       if (e.checks) { (boot.close_checks[task.key] || []).forEach(function (_c, i) { w.checklist['close_' + i] = true; }); task.checklist.forEach(function (c) { if (c.required) w.checklist[c.key] = true; }); }
       if (e.hello) { w.checklist.asked_hello = true; w.checklist.wa_hi = true; }
     }
     S.suggest = sg;
     if (sg.outcome) w.outcome = sg.outcome;
     if (sg.next) w.next = sg.next;
-    if (sg.when) { w.callback = sg.when.at; w.quick = sg.when.quick; }
+    if (sg.when) { w.callback = sg.when.at; w.quick = sg.when.quick; w.checklist.cb_today = sg.when.quick === 'today'; }
     if (sg.summary && !w.note) w.note = sg.summary;
     if (!sg.route && routePath() && !w.note) w.note = 'Said: ' + routePath();
     var o = task.outcomes.filter(function (x) { return x.key === w.outcome; })[0];
-    if (o && o.date === 'required' && !w.callback) { w.quick = '24h'; w.callback = quickDate('24h'); }
+    if (o && o.date === 'required' && !w.callback && w.quick !== 'pick') { w.quick = '24h'; w.callback = quickDate('24h'); }
     if (o && !w.next) w.next = defaultNext(task, o);
   }
   function txPayload() {
@@ -1654,7 +1665,39 @@
     said_hi: ['Sent Hi while we talked', 'Sent Hi, will send photos today'],
     _: ['Spoke, will follow up', 'Will say Hi on WhatsApp for details', 'Will send new places']
   };
-  var CB_CHIPS = [['24h', 'Tomorrow, this time'], ['2d', 'In 2 days'], ['3d', 'In 3 days'], ['mon', 'Next Monday 10:00']];
+  var CB_CHIPS = [['24h', 'Tomorrow, this time'], ['today', 'Later today (+3h)'], ['tom9', 'Tomorrow morning 9–10'], ['2d', 'In 2 days'], ['3d', 'In 3 days'], ['mon', 'Next Monday 10:00'], ['pick', 'Pick a date']];
+  // "Later today" is the one call back under 24 hours, and only when they asked for it (script v2, 12 Dec 2026).
+  function minCallbackMs(w) { return w && w.quick === 'today' ? 2 * 3600000 : 24 * 3600000; }
+  // Script v2: the end's next step says "Text them…", so the wrap-up offers Send text now.
+  function needsText(w) { var e = S.route && S.route.end; return Boolean((e && e.text) || /^text them/i.test(String((w && w.next) || ''))); }
+  function textKey() {
+    var kind = (S.route && S.route.path || []).some(function (x) { return x.to === 'pitch_owner'; }) ? 'owner' : 'agent';
+    var ft = firstTextFor({ outcome: 'interested', kind: kind, lang: S.lang });
+    var t = ft ? ft : ((boot.sms_texts || [])[0] ? { key: boot.sms_texts[0].key, text: textOfLang(boot.sms_texts[0]) } : null);
+    if (!t) return null;
+    var a = S.cur && S.cur.attempt || {};
+    return { key: t.key, text: fillTemplate(t.text, { name: firstName(a.name), caller: personName(S.person), callback: 'soon', area: '', link: 'makaug.com' }) };
+  }
+  function sendTextNow(a) {
+    var t = textKey(); var w = S.wrap;
+    if (!t || !a) { toast(T('v2_text_none'), 'bad'); return; }
+    var href = smsHref(a.phone, t.text);
+    if (href) { var l = document.createElement('a'); l.href = href; l.style.display = 'none'; document.body.appendChild(l); l.click(); l.remove(); } else copy(t.text);
+    w.checklist.text_sent = true; w.checklist.text_skipped = false;
+    if (boot.sandbox) { toast(T('v2_text_logged')); return; } // practice: nothing is logged
+    op('/attempts/' + a.id + '/sms', { person_key: S.person, lang: S.lang === 'lg' ? 'lg' : 'en', template: t.key })
+      .then(function () { ev('action', 'sms_sent_wrap'); toast(T('v2_text_logged')); }, function (e) { w.checklist.text_sent = false; ev('save_failed', 'sms: ' + String(e && e.message || 'error').slice(0, 80)); toast(e.message || 'Could not log the text', 'bad'); });
+  }
+  // "Hi arrived?": reads the WhatsApp messages we already store (inbound from this number, last 15 minutes). Sends nothing.
+  function checkHi(a, done) {
+    if (!a) return;
+    api('/attempts/' + a.id + '/hi-check').then(function (d) {
+      if (!S) return;
+      if (d && d.arrived) { S.wrap.checklist.hi_arrived = true; S.wrap.checklist.asked_hello = true; S.wrap.checklist.wa_hi = true; S.hiArrived = true; toast(T('v2_hi_yes')); }
+      else { S.hiArrived = false; toast(T('v2_hi_no'), 'bad'); }
+      if (done) done();
+    }, function (e) { toast(e.message || 'Could not check WhatsApp', 'bad'); });
+  }
   function routePath() { return (S.route && S.route.path || []).map(function (x) { return x.label; }).join(' → '); }
   function defaultNext(task, o) {
     if (!o || o.close || o.terminal || o.key === 'no_answer') return '';
@@ -1684,9 +1727,9 @@
     }
     var f = '';
     if (o.date) {
-      f += '<div class="f wide"><label>' + (o.date === 'required' ? 'Call back' : 'Follow-up') + ' <small>(at least 24 hours away)</small></label><div class="mkc-chips">'
+      f += '<div class="f wide"><label>' + (o.date === 'required' ? 'Call back' : 'Follow-up') + ' <small>(' + (w.quick === 'today' ? 'later today: only when they asked' : 'at least 24 hours away') + ')</small></label><div class="mkc-chips">'
         + CB_CHIPS.concat(bestChip()).map(function (x) { return '<button type="button" class="mkc-chip' + (w.quick === x[0] ? ' on' : '') + '" data-mkc-quick="' + x[0] + '">' + x[1] + '</button>'; }).join('')
-        + '<input type="datetime-local" class="mkc-input" data-mkc-when min="' + esc(localInput(new Date(Date.now() + 24 * 3600000))) + '" value="' + esc(w.callback) + '"></div></div>';
+        + '<input type="datetime-local" class="mkc-input" data-mkc-when min="' + esc(localInput(new Date(Date.now() + minCallbackMs(w)))) + '" value="' + esc(w.callback) + '"></div></div>';
     }
     if (needsName(task, o) || nameRequired(task, o)) {
       // Never pre-filled with "tiktok.com" or "Unnamed" (24 Nov 2026).
@@ -1708,6 +1751,8 @@
       f += '<div class="f"><label>Next step</label><input class="mkc-input" data-mkc-next list="mkc-nextlist" value="' + esc(w.next || '') + '"><datalist id="mkc-nextlist">' + nx.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>';
     }
     html += '<div class="mkc-wrapgrid">' + f + '</div>';
+    if (o.spoke && needsText(w)) html += '<div class="mkc-tpl" data-mkc-sendtext style="background:' + (w.checklist.text_sent ? '#f0fdf4;border-color:#bbf7d0' : '#fff7ed;border-color:#fed7aa') + '"><b>' + esc(w.checklist.text_sent ? T('v2_text_logged') : T('v2_text_warn')) + '</b><div class="mkc-row" style="margin-top:6px"><button type="button" class="mkc-btn sm go" data-mkc-textnow>✉️ ' + esc(T('v2_send_text')) + '</button></div></div>';
+    if (o.spoke && !o.close) html += '<button type="button" class="mkc-hello sm' + (w.checklist.hi_arrived ? ' on' : '') + '" data-mkc-hicheck>' + (w.checklist.hi_arrived ? '✓ ' : '👋 ') + esc(T('v2_hi_check')) + '</button>';
     if (o.spoke && !o.close) html += '<button type="button" class="mkc-hello sm' + (w.checklist.asked_hello ? ' on' : '') + '" data-mkc-hello>' + (w.checklist.asked_hello ? '✓' : '☐') + ' Asked them to say “Hello” on WhatsApp to ' + esc(boot.whatsapp_display) + '</button>';
     if (TX && TX.text) html += '<details class="mkc-muted" style="font-size:12px"><summary>Live notes (' + TX.text.split(/\s+/).length + ' words, no audio kept)</summary>' + esc(TX.text.slice(0, 1200)) + '</details>';
     return html + '<div data-mkc-wraperr></div><div class="mkc-row" style="flex-wrap:nowrap;gap:6px"><button type="button" class="mkc-btn go mkc-call mkc-save" style="flex:1" data-mkc-save>✓ Save &amp; call next ›</button></div></div>';
@@ -1727,6 +1772,10 @@
   function localInput(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function quickDate(k) {
     var min = Date.now() + 24 * 3600000; var d;
+    if (k === 'pick') return ''; // script v2: the caller picks the day in the wrap-up
+    if (k === 'today') { d = new Date(Date.now() + 3 * 3600000); d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0); return localInput(d); } // later today, only when they asked
+    if (k === 'tom9') { d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return localInput(d); }
+    if (k === '2w') { d = new Date(); d.setDate(d.getDate() + 14); d.setHours(10, 0, 0, 0); return localInput(d); }
     if (k === '2d' || k === '3d') { d = new Date(); d.setDate(d.getDate() + (k === '2d' ? 2 : 3)); d.setHours(10, 0, 0, 0); }
     else if (k === 'best') { var bt = S.cur && S.cur.context && S.cur.context.best_time; d = new Date(); d.setDate(d.getDate() + 1); d.setHours(bt && bt.hour != null ? bt.hour : 10, 0, 0, 0); }
     else if (k === 'mon') { d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); d.setHours(10, 0, 0, 0); }
@@ -1749,7 +1798,9 @@
         renderWrap(task, a);
       };
     });
-    qa('[data-mkc-quick]', el).forEach(function (b) { b.onclick = function () { saveWrapInputs(el); w.quick = b.getAttribute('data-mkc-quick'); w.callback = quickDate(w.quick); renderWrap(task, a); }; });
+    qa('[data-mkc-quick]', el).forEach(function (b) { b.onclick = function () { saveWrapInputs(el); w.quick = b.getAttribute('data-mkc-quick'); w.callback = quickDate(w.quick); w.checklist.cb_today = w.quick === 'today'; renderWrap(task, a); if (w.quick === 'pick') { var wi = q('[data-mkc-when]', el.ownerDocument || document); if (wi) { try { wi.showPicker(); } catch (x) { wi.focus(); } } } }; });
+    var tn = q('[data-mkc-textnow]', el); if (tn) tn.onclick = function () { saveWrapInputs(el); sendTextNow(a); renderWrap(task, a); };
+    var hc = q('[data-mkc-hicheck]', el); if (hc) hc.onclick = function () { saveWrapInputs(el); checkHi(a, function () { renderWrap(task, a); }); };
     var hb = q('[data-mkc-hello]', el); if (hb) hb.onclick = function () { saveWrapInputs(el); w.checklist.asked_hello = !w.checklist.asked_hello; w.checklist.wa_hi = w.checklist.asked_hello; renderWrap(task, a); };
     var sb = q('[data-mkc-save]', el); if (sb) sb.onclick = function () { saveWrap(task, a); };
     var nt = q('[data-mkc-note]', el); if (nt) nt.oninput = function () { w.autoNote = false; w.typed = true; };
@@ -1778,8 +1829,12 @@
     var o = task.outcomes.filter(function (x) { return x.key === w.outcome; })[0];
     if (o && o.spoke && !noteMustBeTyped(o) && (w.note || '').trim().length < 3) w.note = o.label + (routePath() ? ' (' + routePath() + ')' : ''); // never ask again for what we know
     if (o && !(w.next || '').trim()) w.next = defaultNext(task, o);
-    var minCb = Date.now() + 24 * 3600000 - 5 * 60000;
-    var err = !o ? 'Tap what happened.' : (o.date === 'required' && !w.callback ? 'Pick when to call back.' : (w.callback && new Date(w.callback).getTime() < minCb ? 'Call backs are at least 24 hours away. Pick tomorrow or later.' : ''));
+    var minCb = Date.now() + minCallbackMs(w) - 5 * 60000;
+    if (w.quick !== 'today') w.checklist.cb_today = false;
+    var err = !o ? 'Tap what happened.' : (o.date === 'required' && !w.callback ? 'Pick when to call back.' : (w.callback && new Date(w.callback).getTime() < minCb ? (w.quick === 'today' ? 'Later today is at least 2 hours away.' : 'Call backs are at least 24 hours away. Pick tomorrow or later.') : ''));
+    // Script v2: a "Text them…" ending warns once when the text was not sent; Save again skips it.
+    if (!err && o && o.spoke && needsText(w) && !w.checklist.text_sent && !w.textWarned) { w.textWarned = true; err = T('v2_text_warn') + ' ' + T('v2_text_skip'); }
+    if (!err && o && needsText(w) && !w.checklist.text_sent) w.checklist.text_skipped = true;
     if (!err && noteMustBeTyped(o) && (!w.typed || noteIsShort(w.note))) err = 'Live notes are off, so type a few words about what they said (e.g. “has 3 rentals, will say Hi tonight”).';
     if (!err && (needsName(task, o) || nameRequired(task, o))) {
       var givenName = String(w.shownName || '').trim();
@@ -1808,7 +1863,7 @@
         if (done.queued) toast(T('offline'));
         if (o.close) celebrate();
         next(); refreshSide();
-      }, function (e) { if (btn) { btn.disabled = false; btn.textContent = '✓ Save & call next ›'; } if (box) box.innerHTML = '<div class="mkc-err">' + esc(e.message) + '</div>'; });
+      }, function (e) { ev('save_failed', String((e && (e.status || '')) + ' ' + (e && e.message || 'error')).trim().slice(0, 120)); if (btn) { btn.disabled = false; btn.textContent = '✓ Save & call next ›'; } if (box) box.innerHTML = '<div class="mkc-err">' + esc(e.message) + '</div>'; });
   }
   function saveWrapInputs(el) {
     var w = S.wrap;
@@ -1947,15 +2002,32 @@
     return 'pitch';
   }
   function routeFor() { var t = taskOf(S.task); return boot.scripts && boot.scripts.routes ? boot.scripts.routes[t.key] : null; }
-  var WHEN_LABEL = { '24h': 'tomorrow, this time', '2d': 'in 2 days', '3d': 'in 3 days', mon: 'next Monday', best: 'their best time' };
+  var WHEN_LABEL = { '24h': 'tomorrow, this time', '2d': 'in 2 days', '3d': 'in 3 days', mon: 'next Monday', best: 'their best time', '2w': 'in 2 weeks', tom9: 'tomorrow 09:00', today: 'later today', pick: 'on the day they pick' };
+  // Script v2 section 0: the pre-call card. Last note, area and last outcome, above the opener.
+  function preCallHtml() {
+    var d = S.cur || {}; var c = d.context || {}; var a = d.attempt || {}; var L = c.last_call;
+    var area = /\s·\s/.test(String(a.reason || '')) ? String(a.reason).split(' · ').pop() : '';
+    if (!L && !area) return '';
+    return '<div class="mkc-tpl" data-mkc-precall style="background:#f8fafc;border-color:#cbd5e1;margin-bottom:8px"><b>🗂️ ' + esc(T('v2_precall')) + '</b>'
+      + '<div style="font-size:13px">' + (area ? '📍 ' + esc(area) : '') + (L ? (area ? ' · ' : '') + '<b>' + esc(String(L.outcome || '').replace(/_/g, ' ')) + '</b> ' + esc(kDayTime(L.at)) : '') + '</div>'
+      + (L && L.note ? '<div style="font-size:13px">“' + esc(String(L.note).slice(0, 160)) + '”</div>' : '') + '</div>';
+  }
+  function meetFormHtml() {
+    var m = S.meet || {};
+    return '<div class="mkc-tpl" data-mkc-meet style="background:#f0f9ff;border-color:#bae6fd"><div class="mkc-wrapgrid"><div class="f"><label>' + esc(T('v2_meet_area')) + '</label><input class="mkc-input" data-mt-area value="' + esc(m.area || '') + '"></div>'
+      + '<div class="f"><label>' + esc(T('v2_meet_day')) + '</label><input class="mkc-input" data-mt-day value="' + esc(m.day || '') + '"></div></div></div>';
+  }
   function routeHtml(task) {
     var R = routeFor(); var r = S.route; var ctx = scriptCtx(); ctx.wa = boot.whatsapp_display;
+    var lc = S.cur && S.cur.context && S.cur.context.last_call;
+    try { ctx.last_call_day = lc ? new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Kampala' }).format(new Date(lc.at)) : 'the phone'; } catch (x) { ctx.last_call_day = 'the phone'; }
+    var sayN = function (n0, lead) { return S.lang === 'lg' && n0 && n0.lg ? say(n0.lg, lead) + '<div class="mkc-muted" style="font-size:12px">' + esc(String(n0.say || '').replace(/^\(Switch to Luganda\.\)\s*/, '').slice(0, 200)) + '</div>' : say(n0 && n0.say, lead); };
     var say = function (t, lead) { return '<div class="mkc-say"><span>' + (lead || 'Say') + '</span><p>' + esc(String(t || '').replace(/\{(\w+)\}/g, function (m, k) { return ctx[k] != null ? ctx[k] : ''; }).replace(/\s+/g, ' ').replace(/\s+([?.,!])/g, '$1').trim()) + '</p></div>'; };
     var crumbs = r.path.length ? '<div class="mkc-crumbs">' + r.path.map(function (x) { return '<span>' + esc(x.label) + '</span>'; }).join('<i>›</i>') + '</div>' : '';
     var tools = '<div class="mkc-row mkc-routetools">' + (r.path.length && S.phase === 'calling' ? '<button type="button" class="mkc-btn sm ghost" data-mkc-rback>‹ Back</button>' : '') + '<button type="button" class="mkc-btn sm ghost" data-mkc-fullscript>📄 Full script &amp; objections</button></div>';
     if (S.phase === 'wrapup') return '<div class="mkc-routehead">Call ended</div>' + (crumbs || '<p class="mkc-muted">Wrap up in the box.</p>');
     if (!r.node) {
-      return '<div class="mkc-routehead">📞 Ringing… when they pick up</div>' + say(R.nodes[R.start].say)
+      return preCallHtml() + '<div class="mkc-routehead">📞 Ringing… when they pick up</div>' + sayN(R.nodes[R.start])
         + '<div class="mkc-replies pick">' + (boot.scripts.pickup || []).map(function (p, i) { return '<button type="button" class="mkc-reply' + (p[1] === 'answered' ? ' go' : ' grey') + '" data-mkc-pick="' + i + '">' + esc(p[0]) + '</button>'; }).join('') + '</div>' + tools;
     }
     var n = R.nodes[r.node];
@@ -1964,7 +2036,10 @@
       return crumbs + '<div class="mkc-routeend"><span>Suggested wrap-up</span><b>' + esc(o.label) + '</b><div>' + esc(n.end.note) + '</div>' + (n.end.next ? '<div>Next: ' + esc(n.end.next) + (n.end.when ? ' · ' + esc(WHEN_LABEL[n.end.when] || n.end.when) : '') + '</div>' : '') + '</div>'
         + '<div class="mkc-replies"><button type="button" class="mkc-reply go big" data-mkc-endroute>End call &amp; wrap up ›</button></div>' + tools;
     }
-    return crumbs + say(n.say) + (n.form === 'seeker' ? seekerFormHtml() : '') + '<div class="mkc-routehead">If they say…</div><div class="mkc-replies">'
+    var extra = (n.pin ? '<div class="mkc-err" data-mkc-pin style="margin:6px 0">🔒 ' + esc(T('v2_pin')) + '</div>' : '')
+      + (n.hi_check ? '<div class="mkc-row" style="margin:6px 0"><button type="button" class="mkc-btn sm go" data-mkc-rhi>' + (S.hiArrived ? '✓ ' : '👋 ') + esc(T('v2_hi_check')) + '</button></div>' : '')
+      + (n.form === 'meet' ? meetFormHtml() : '');
+    return crumbs + (r.path.length ? '' : preCallHtml()) + sayN(n) + extra + (n.form === 'seeker' ? seekerFormHtml() : '') + '<div class="mkc-routehead">If they say…</div><div class="mkc-replies">'
       + n.replies.map(function (x, i) { var to = R.nodes[x[1]]; return '<button type="button" class="mkc-reply' + (to && to.end ? ' fin' : '') + '" data-mkc-reply="' + i + '">' + esc(x[0]) + '</button>'; }).join('') + '</div>' + tools;
   }
   // Looking for a property (Arthur, 22 Nov 2026): what they want becomes a home-seeker lead and a search-link text.
@@ -2023,6 +2098,8 @@
     });
     var bk = q('[data-mkc-rback]', el); if (bk) bk.onclick = function () { var last = r.path.pop(); if (last) { r.node = last.from; r.end = null; } renderScript(); };
     var er = q('[data-mkc-endroute]', el); if (er) er.onclick = function () { endCallNow(); };
+    var rh = q('[data-mkc-rhi]', el); if (rh) rh.onclick = function () { checkHi(S.cur && S.cur.attempt, function () { renderScript(); }); };
+    qa('[data-mt-area],[data-mt-day]', el).forEach(function (x) { x.oninput = function () { S.meet = { area: (q('[data-mt-area]', el) || {}).value || '', day: (q('[data-mt-day]', el) || {}).value || '' }; }; });
     var fs = q('[data-mkc-fullscript]', el); if (fs) fs.onclick = function () { S.fullScript = !S.fullScript; renderScript(); };
   }
   // ---- Texts tab: ready SMS texts. The link opens the texting app (Phone Link on the laptop)

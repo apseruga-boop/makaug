@@ -10,7 +10,8 @@ const path = require('path');
 const { ROUTES, PICKUP } = require('../services/callingRoutes');
 const planner = require('../services/callingPlanner');
 
-const WHEN = new Set(['24h', '2d', '3d', 'mon']);
+// Script v2 (12 Dec 2026) added 2 weeks, tomorrow 09:00, pick a date, and "later today" (only when they asked).
+const WHEN = new Set(['24h', '2d', '3d', 'mon', '2w', 'tom9', 'pick', 'today']);
 
 for (const task of ['new_agents', 'payments', 'retention']) {
   test(`${task}: every reply leads somewhere, every branch is reachable and ends in an outcome`, () => {

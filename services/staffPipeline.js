@@ -32,7 +32,7 @@ async function rows(sql, params = []) {
 const httpError = calling.httpError;
 const key9 = (phone) => String(phone || '').replace(/\D/g, '').slice(-9);
 const last3 = (v) => { const d = String(v || '').replace(/\D/g, ''); return d ? `•••${d.slice(-3)}` : ''; };
-const INTERESTED = ['interested', 'promised', 'will_list', 'signed_up'];
+const INTERESTED = ['interested', 'promised', 'will_list', 'signed_up', 'will_say_hi', 'hi_arrived'];
 const TO_CLOSE = ['promised', 'signed_up'];
 const DAY_MS = 86400000;
 

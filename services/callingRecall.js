@@ -16,7 +16,7 @@
 const db = require('../config/database');
 const { isFortune } = require('../utils/leaveFortuneAlone');
 
-const RECALL_OUTCOMES = Object.freeze(new Set(['interested', 'will_list', 'promised', 'signed_up']));
+const RECALL_OUTCOMES = Object.freeze(new Set(['interested', 'will_list', 'promised', 'signed_up', 'will_say_hi']));
 const RECALL_AFTER_MS = 24 * 3600 * 1000;
 const RECALL_WINDOW_DAYS = 14;
 // "Ask to say Hi" tab (Arthur, 1 Dec 2026 14:41 UK): everyone due is listed there, oldest yes
