@@ -18976,7 +18976,7 @@ async function staffPeopleExportCsv(scope) {
 // every listing, and to correct details (ID/NIN included), take listings down,
 // mark them sold/let, move them, or remove/restore the agent. Nothing here
 // hard-deletes and the server logs every change with who made it.
-const ADMIN_AGENT_MANAGER_STATE = { rows: [], counts: {}, show: "active", search: "", missingOnly: false, only: "", sort: "joined", loading: false, loadedAt: 0, openId: null, detail: null, detailRequest: 0 };
+const ADMIN_AGENT_MANAGER_STATE = { rows: [], counts: {}, show: "active", search: "", missingOnly: false, only: "", sort: "joined", loading: false, loadedAt: 0, openId: null, detail: null, detailRequest: 0, urlRead: false, searchTimer: null };
 
 function adminAgentManagerRoot() {
   if (typeof deskPageIsStaff === "function" && deskPageIsStaff()) {
@@ -19017,14 +19017,14 @@ function adminAgentManagerPaymentChip(payment = {}) {
 function adminAgentManagerIdChip(agent = {}) {
   return agent.has_nin || agent.nin
     ? adminAgentManagerChip("ID on file", "bg-green-50 text-green-800 border border-green-200")
-    : adminAgentManagerChip("ID missing", "bg-red-50 text-red-700 border border-red-200");
+    : adminAgentManagerChip("No NIN number", "bg-red-50 text-red-700 border border-red-200");
 }
 
 // The ID document itself (a photo or PDF), from sign-up or uploaded by staff.
 function adminAgentManagerIdDocChip(agent = {}) {
   return agent.has_id_document
     ? `<span data-id-doc-chip="on">${adminAgentManagerChip("ID document: on file", "bg-green-50 text-green-800 border border-green-200")}</span>`
-    : `<span data-id-doc-chip="missing">${adminAgentManagerChip("ID document: missing", "bg-orange-50 text-orange-800 border border-orange-200")}</span>`;
+    : `<span data-id-doc-chip="missing">${adminAgentManagerChip("No ID photo", "bg-orange-50 text-orange-800 border border-orange-200")}</span>`;
 }
 
 // Approved, but the ID (NIN) was never filled in — clears once it is saved.
@@ -19142,6 +19142,81 @@ function adminAgentManagerLicencePlaceholder(value) {
   return /^(STAFF-|WA-|AUTO-|PENDING|EMPLOYEE-INTAKE-|DIRECT-)/i.test(String(value || ""));
 }
 
+// Chips on Agents & owners (12 Dec 2026): every count is a bucket. Click to filter the
+// table, click the highlighted chip again to clear. The URL keeps the view (?agents_bucket=).
+const ADMIN_AGENT_MANAGER_BUCKETS = [
+  { key: "current", group: "Status", label: "Current agents", count: "active" },
+  { key: "pending", group: "Status", label: "Pending approval", count: "pending" },
+  { key: "posting_not_approved", group: "Status", label: "Posting but not approved", count: "posting_not_approved" },
+  { key: "recent", group: "Status", label: "Joined in the last 7 days", count: "recent" },
+  { key: "no_live", group: "Status", label: "No live listings", count: "no_live" },
+  { key: "found_online", group: "Status", label: "Found online, not claimed", count: "found_online" },
+  { key: "removed", group: "Status", label: "Removed", count: "removed" },
+  { key: "id_needed", group: "ID", label: "Approved, still missing ID (no NIN)", count: "approved_missing_id" },
+  { key: "no_nin", group: "ID", label: "No NIN number", count: "missing_id" },
+  { key: "id_doc_missing", group: "ID", label: "No ID photo", count: "id_document_missing" },
+  { key: "owes", group: "Money", label: "Owes us money", count: "owes" },
+  { key: "overdue", group: "Money", label: "Payment overdue", count: null },
+  { key: "due_soon", group: "Money", label: "Payment due within 7 days", count: null },
+  { key: "paid_month", group: "Money", label: "Paid this month", count: "paid_month" },
+  { key: "due_date_set", group: "Money", label: "Payment due date set", count: "due_date_set" }
+];
+
+function adminAgentManagerBucketLabel(key) {
+  return (ADMIN_AGENT_MANAGER_BUCKETS.find((b) => b.key === key) || {}).label || key;
+}
+
+function adminAgentManagerBucketChipsHtml(c = {}, active = "") {
+  const groups = ["Status", "ID", "Money"];
+  return groups.map((g) => {
+    const chips = ADMIN_AGENT_MANAGER_BUCKETS.filter((b) => b.group === g).map((b) => {
+      const on = active === b.key;
+      const n = b.count ? Number(c[b.count] || 0).toLocaleString("en-GB") : "";
+      const cls = on ? "bg-gray-900 text-white ring-2 ring-offset-1 ring-gray-900" : (g === "Money" ? "bg-emerald-50 text-emerald-900 hover:bg-emerald-100" : g === "ID" ? "bg-orange-50 text-orange-900 hover:bg-orange-100" : "bg-gray-100 text-gray-800 hover:bg-gray-200");
+      return `<button type="button" data-agent-bucket="${b.key}" aria-pressed="${on ? "true" : "false"}" class="rounded-xl px-3 py-1.5 font-bold ${cls}" onclick="adminAgentManagerShowOnly('${b.key}')">${adminEscape(b.label)}${n ? ` <span class="font-black">${n}</span>` : ""}</button>`;
+    }).join("");
+    return `<div class="w-full flex flex-wrap items-center gap-1.5" data-agent-bucket-group="${g}"><span class="text-[10px] font-black uppercase tracking-wide text-gray-400 w-12">${g}</span>${chips}</div>`;
+  }).join("");
+}
+
+function adminAgentManagerReadUrl() {
+  const s = ADMIN_AGENT_MANAGER_STATE;
+  s.urlRead = true;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const bucket = params.get("agents_bucket") || "";
+    if (ADMIN_AGENT_MANAGER_BUCKETS.some((b) => b.key === bucket)) {
+      s.only = bucket;
+      if (bucket === "removed") s.show = "removed";
+    }
+    const q = (params.get("agents_q") || "").trim().slice(0, 120);
+    if (q) s.search = q;
+  } catch (_) { /* no URL access */ }
+}
+
+function adminAgentManagerWriteUrl() {
+  const s = ADMIN_AGENT_MANAGER_STATE;
+  try {
+    const url = new URL(window.location.href);
+    if (s.only) url.searchParams.set("agents_bucket", s.only); else url.searchParams.delete("agents_bucket");
+    if (s.search) url.searchParams.set("agents_q", s.search); else url.searchParams.delete("agents_q");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  } catch (_) { /* no history access */ }
+}
+
+// As-you-type search: the server looks after 300 ms without a key press.
+function adminAgentManagerSearchInput(input) {
+  const s = ADMIN_AGENT_MANAGER_STATE;
+  clearTimeout(s.searchTimer);
+  s.searchTimer = setTimeout(() => {
+    const search = String(input?.value || "").trim().slice(0, 120);
+    if (search === s.search) return;
+    s.search = search;
+    adminAgentManagerWriteUrl();
+    adminAgentManagerLoad();
+  }, 300);
+}
+
 function adminAgentManagerShellHtml() {
   const s = ADMIN_AGENT_MANAGER_STATE;
   const input = "mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm";
@@ -19153,14 +19228,14 @@ function adminAgentManagerShellHtml() {
       </div>
       <div class="flex items-center gap-2">
         <button type="button" onclick="adminAgentManagerOpenAdd()" class="bg-green-700 text-white hover:bg-green-800 px-3 py-1.5 rounded-lg text-xs font-bold">Add agent</button>
-        <button type="button" onclick="adminAgentManagerLoad({ force: true })" class="border border-gray-300 text-gray-700 hover:bg-gray-50 px-3 py-1.5 rounded-lg text-xs font-semibold">Refresh</button>
+        <button type="button" onclick="adminAgentManagerLoad({ force: true, fresh: true })" class="border border-gray-300 text-gray-700 hover:bg-gray-50 px-3 py-1.5 rounded-lg text-xs font-semibold">Refresh</button>
       </div>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3" data-agent-manager-money></div>
     <div class="flex flex-wrap gap-2 mb-3 text-xs" data-agent-manager-counts></div>
     <form class="grid grid-cols-2 md:grid-cols-6 gap-2 mb-3" onsubmit="adminAgentManagerApplyFilters(event)" onchange="adminAgentManagerApplyFilters(event)">
       <label class="col-span-2 text-xs font-semibold text-gray-700">Search
-        <input name="search" type="search" value="${adminAttr(s.search)}" placeholder="Name, phone, email or agent number" autocomplete="off" class="${input}">
+        <input name="search" type="search" value="${adminAttr(s.search)}" placeholder="Name, business, phone, email, MKA-AG number, or a listing title / MK ref" autocomplete="off" class="${input}" oninput="adminAgentManagerSearchInput(this)" data-agent-manager-search>
       </label>
       <label class="text-xs font-semibold text-gray-700">Show
         <select name="show" class="${input}">
@@ -19171,12 +19246,8 @@ function adminAgentManagerShellHtml() {
       </label>
       <label class="text-xs font-semibold text-gray-700">Only
         <select name="only" class="${input}" data-agent-manager-only>
-          <option value=""${!s.only ? " selected" : ""}>Everyone shown</option>
-          <option value="id_needed"${s.only === "id_needed" ? " selected" : ""}>Approved – ID still needed</option>
-          <option value="id_doc_missing"${s.only === "id_doc_missing" ? " selected" : ""}>ID document missing</option>
-          <option value="pending"${s.only === "pending" ? " selected" : ""}>Pending approval</option>
-          <option value="overdue"${s.only === "overdue" ? " selected" : ""}>Payment overdue</option>
-          <option value="due_soon"${s.only === "due_soon" ? " selected" : ""}>Payment due within 7 days</option>
+          <option value="">Everyone shown</option>
+          ${ADMIN_AGENT_MANAGER_BUCKETS.map((b) => `<option value="${b.key}"${s.only === b.key ? " selected" : ""}>${adminEscape(b.label)}</option>`).join("")}
         </select>
       </label>
       <label class="text-xs font-semibold text-gray-700">Sort by
@@ -19210,6 +19281,7 @@ function adminAgentManagerEnsureLoaded() {
 async function adminAgentManagerLoad(options = {}) {
   const root = adminAgentManagerRoot();
   if (!root) return;
+  if (!ADMIN_AGENT_MANAGER_STATE.urlRead) adminAgentManagerReadUrl();
   if (!root.dataset.agentManagerReady) {
     root.innerHTML = adminAgentManagerShellHtml();
     root.dataset.agentManagerReady = "1";
@@ -19224,6 +19296,7 @@ async function adminAgentManagerLoad(options = {}) {
   s.loading = true;
   if (options.force || !s.rows.length) list.innerHTML = `<p class="text-gray-500">Loading agents…</p>`;
   const params = new URLSearchParams({ show: s.show });
+  if (options.fresh) params.set("fresh", "1");
   if (s.search) params.set("search", s.search);
   if (s.only) params.set("only", s.only);
   try {
@@ -19235,9 +19308,11 @@ async function adminAgentManagerLoad(options = {}) {
     s.moneyTotals = res?.money_totals || null;
     s.loadedAt = Date.now();
     adminAgentManagerRenderList();
+    adminDeskPriorityDone();
   } catch (error) {
     const denied = Number(error?.status) === 401 || Number(error?.status) === 403;
     list.innerHTML = `<p class="rounded-xl border border-red-200 bg-red-50 p-4 text-red-900">${denied ? "Your account cannot manage agents." : adminEscape(error?.message || "Could not load agents.")}</p>`;
+    adminDeskPriorityDone();
   } finally {
     s.loading = false;
   }
@@ -19255,14 +19330,23 @@ function adminAgentManagerApplyFilters(event) {
   const only = String(data.get("only") || "");
   const sort = String(data.get("sort") || "joined");
   const refetch = search !== s.search || show !== s.show || only !== s.only;
+  if (event?.type === "change" && event?.target?.name === "search") return; // typing is handled as you type
+  clearTimeout(s.searchTimer);
   Object.assign(s, { search, show, missingOnly, only, sort });
+  adminAgentManagerWriteUrl();
   if (refetch) adminAgentManagerLoad();
   else adminAgentManagerRenderList();
 }
 
 function adminAgentManagerShowOnly(only) {
   const s = ADMIN_AGENT_MANAGER_STATE;
-  s.only = only || "";
+  // Clicking the highlighted chip again clears the filter.
+  s.only = only && only !== s.only ? only : "";
+  if (s.only === "removed") s.show = "removed";
+  else if (s.show === "removed") s.show = "active";
+  const showSelect = adminAgentManagerRoot()?.querySelector('select[name="show"]');
+  if (showSelect) showSelect.value = s.show;
+  adminAgentManagerWriteUrl();
   const select = adminAgentManagerRoot()?.querySelector("[data-agent-manager-only]");
   if (select) select.value = s.only;
   adminAgentManagerLoad({ force: true });
@@ -19282,21 +19366,12 @@ function adminAgentManagerRenderList() {
   const s = ADMIN_AGENT_MANAGER_STATE;
   const c = s.counts || {};
   const chip = (label, value, cls) => `<span class="rounded-xl px-3 py-1.5 font-bold ${cls}">${adminEscape(label)} <span class="font-black">${Number(value || 0).toLocaleString("en-GB")}</span></span>`;
-  const idNeeded = Number(c.approved_missing_id || 0);
-  root.querySelector("[data-agent-manager-counts]").innerHTML = [
-    idNeeded ? `<button type="button" data-agent-manager-id-needed class="rounded-xl px-3 py-1.5 font-black bg-red-600 text-white hover:bg-red-700" onclick="adminAgentManagerShowOnly('id_needed')">${idNeeded.toLocaleString("en-GB")} approved agent${idNeeded === 1 ? "" : "s"} still missing ID</button>` : "",
-    chip("Current agents", c.active, "bg-gray-900 text-white"),
-    c.pending ? `<button type="button" class="rounded-xl px-3 py-1.5 font-bold bg-amber-100 text-amber-900" onclick="adminAgentManagerShowOnly('pending')">Pending approval <span class="font-black">${Number(c.pending).toLocaleString("en-GB")}</span></button>` : "",
-    chip("Missing ID", c.missing_id, "bg-red-100 text-red-800"),
-    c.id_document_missing ? `<button type="button" data-agent-manager-id-doc-missing class="rounded-xl px-3 py-1.5 font-bold bg-orange-100 text-orange-900" onclick="adminAgentManagerShowOnly('id_doc_missing')">ID document missing <span class="font-black">${Number(c.id_document_missing).toLocaleString("en-GB")}</span></button>` : "",
-    chip("Payment due date set", c.due_date_set, "bg-emerald-50 text-emerald-800"),
-    chip("Removed", c.removed, "bg-gray-100 text-gray-700")
-  ].filter(Boolean).join("");
+  root.querySelector("[data-agent-manager-counts]").innerHTML = adminAgentManagerBucketChipsHtml(c, s.only);
   const moneyBox = root.querySelector("[data-agent-manager-money]");
   if (moneyBox) moneyBox.innerHTML = adminAgentManagerMoneyChipsHtml(s.moneyTotals);
   const topPayers = adminAgentManagerTopPayers(s.rows);
   const rows = adminAgentManagerSortRows(s.missingOnly ? s.rows.filter((a) => !a.has_nin && !a.removed_at) : s.rows, s.sort);
-  root.querySelector("[data-agent-manager-summary]").textContent = `${rows.length} agent${rows.length === 1 ? "" : "s"}${s.search ? ` matching “${s.search}”` : ""}`;
+  root.querySelector("[data-agent-manager-summary]").textContent = `${rows.length} agent${rows.length === 1 ? "" : "s"}${s.only ? ` in “${adminAgentManagerBucketLabel(s.only)}”` : ""}${s.search ? ` matching “${s.search}”` : ""}`;
   const list = root.querySelector("[data-agent-manager-list]");
   if (!rows.length) {
     list.innerHTML = `<p class="rounded-xl border border-dashed border-gray-300 p-4 text-gray-500">No agents match.</p>`;
@@ -24789,7 +24864,8 @@ function adminDashboardActiveTabNeedsRows(tab = activeAdminWorkflowTab) {
     reviewQueue: ["review", "youtube-sweep"].includes(normalized),
     liveListings: ["live", "listings"].includes(normalized),
     actionedListings: normalized === "listings",
-    accounts: ["accounts", "agents"].includes(normalized),
+    // Agents & owners loads its own list (/agent-manager/agents); the old accounts rows are not needed there.
+    accounts: normalized === "accounts",
     fieldAgents: normalized === "field-agents",
     // Ad placements and revenue products now sit on the Revenue tab.
     ads: normalized === "revenue",
@@ -26031,6 +26107,19 @@ function buildAdminAuthFailureError() {
   return error;
 }
 
+// King pages draw from their own reads (Overview, Agents & owners). The three header reads
+// every admin load makes wait until that page's first data is in, or 3 s, so the page is
+// not queued behind them on the 2-connection staff share (12 Dec 2026).
+let adminDeskPriorityResolve = null;
+const adminDeskPriorityPromise = new Promise((resolve) => { adminDeskPriorityResolve = resolve; });
+function adminDeskPriorityDone() {
+  if (typeof adminDeskPriorityResolve === "function") { adminDeskPriorityResolve(); adminDeskPriorityResolve = null; }
+}
+function adminDeskPriorityWait(tab) {
+  if (!["k-overview", "agents"].includes(String(tab || ""))) return Promise.resolve();
+  return Promise.race([adminDeskPriorityPromise, new Promise((resolve) => setTimeout(resolve, 3000))]);
+}
+
 async function fetchRemoteAdminSnapshot(options = {}) {
   if (!canUseLiveAdminApi()) return null;
   const headers = adminAuthHeaders();
@@ -26069,9 +26158,9 @@ async function fetchRemoteAdminSnapshot(options = {}) {
   const shouldLoadWhatsapp = tabNeeds.whatsapp;
   const shouldLoadNotifications = tabNeeds.notifications;
   const [summaryRes, commandCentreRes, recentRes, pendingRows, liveRows, actionedRows, usersRes, agentsRes, propertyRequestsRes, fieldAgentsRes, campaignsRes, adPackagesRes, adPlacementsRes, adSummaryRes, adInquiriesRes, adCampaignsRes, monetizationProductsRes, whatsappInsightsRes, whatsappConversationsRes, crmSummaryRes, crmLeadsRes, mortgageLeadsRes, demandGapsRes, notificationsRes, emailsRes, outlookStatusRes, outlookActionsRes, whatsappLogsRes] = await Promise.all([
-    adminSafeSnapshotRequest("summary", () => apiRequest("/api/admin/summary", { headers }), { data: {} }),
-    adminSafeSnapshotRequest("command centre", () => apiRequest("/api/admin/command-centre", { headers }), { data: {} }),
-    adminSafeSnapshotRequest("recent activity", () => apiRequest("/api/admin/recent", { headers }), { data: {} }),
+    adminSafeSnapshotRequest("summary", () => adminDeskPriorityWait(activeTab).then(() => apiRequest("/api/admin/summary", { headers })), { data: {} }),
+    adminSafeSnapshotRequest("command centre", () => adminDeskPriorityWait(activeTab).then(() => apiRequest("/api/admin/command-centre", { headers })), { data: {} }),
+    adminSafeSnapshotRequest("recent activity", () => adminDeskPriorityWait(activeTab).then(() => apiRequest("/api/admin/recent", { headers })), { data: {} }),
     shouldLoadReviewQueue ? adminSafeSnapshotRequest("review queue", () => fetchAdminPaginatedRows(reviewQueuePath, headers, { limit: ADMIN_REVIEW_QUEUE_PAGE_SIZE, maxPages: 1 }), []) : null,
     shouldLoadLiveListings ? adminSafeSnapshotRequest("live listings", () => fetchAdminPaginatedRows("/api/admin/properties/live", headers, { limit: 50, maxPages: 1 }), [], ADMIN_LIVE_LISTINGS_TIMEOUT_MS) : null,
     shouldLoadActionedListings ? adminSafeSnapshotRequest("actioned listings", () => fetchAdminPaginatedRows("/api/admin/properties/actioned?include_total=0", headers, { limit: 100, maxPages: 1 }), []) : null,

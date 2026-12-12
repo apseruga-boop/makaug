@@ -16,7 +16,14 @@ const kingReview = require('./kingReview');
 const logger = require('../config/logger');
 
 const TZ_OFFSET_H = 3; // Kampala, no DST
-async function rows(sql, params = []) { try { return (await db.query(sql, params)).rows || []; } catch (_) { return []; } }
+// A read that fails still returns no rows so the page draws, but it is counted (12 Dec 2026):
+// the Overview then says its numbers may be incomplete instead of showing a fake 0.
+async function rows(sql, params = [], failed = null) {
+  try { return (await db.query(sql, params)).rows || []; } catch (error) {
+    if (failed) { failed.n += 1; if (!failed.first) failed.first = String(error && error.message || '').slice(0, 120); }
+    return [];
+  }
+}
 const num = (v) => Number(v || 0);
 const mask = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length >= 3 ? `•••${d.slice(-3)}` : ''; };
 // Names from MoMo SMS can carry a number: keep the words, mask the digits.
@@ -64,14 +71,16 @@ async function targetsUnset(day) {
 }
 
 async function buildOverview({ now = new Date() } = {}) {
+  const failed = { n: 0, first: '' };
+  const rowsT = (sql, params) => rows(sql, params, failed);
   const r = ranges(now);
   const [moneyNow, moneyPrev, paidNow, paidPrev, callRows, notesRow, pipe, unmatched, noTx, perf, openReq, reqCount, callerToday] = await Promise.all([
-    rows(`SELECT COALESCE(SUM(amount_ugx),0)::bigint AS v FROM revenue_entries WHERE direction='in' AND voided_at IS NULL AND paid_at >= $1 AND paid_at < $2`, [startOf(r.monthStart), startOf(r.tomorrow)]),
-    rows(`SELECT COALESCE(SUM(amount_ugx),0)::bigint AS v FROM revenue_entries WHERE direction='in' AND voided_at IS NULL AND paid_at >= $1 AND paid_at < $2`, [startOf(r.lastMonthStart), startOf(r.sameDayLastMonth)]),
-    rows(`SELECT COUNT(DISTINCT COALESCE(agent_id::text, payer_phone, id::text))::int AS v FROM revenue_entries WHERE direction='in' AND kind='agent_subscription' AND voided_at IS NULL AND paid_at >= $1`, [startOf(r.monthStart)]),
-    rows(`SELECT COUNT(DISTINCT COALESCE(agent_id::text, payer_phone, id::text))::int AS v FROM revenue_entries WHERE direction='in' AND kind='agent_subscription' AND voided_at IS NULL AND paid_at >= $1 AND paid_at < $2`, [startOf(r.lastMonthStart), startOf(r.sameDayLastMonth)]),
-    rows(`SELECT tapped_at AS at FROM call_attempts WHERE tapped_at >= $1 AND tapped_at < $2 AND status='done' AND COALESCE(outcome,'') <> 'no_answer'`, [startOf(r.lastWeekStart), startOf(r.tomorrow)]),
-    rows(`SELECT COUNT(*) FILTER (WHERE spoke)::int AS spoke,
+    rowsT(`SELECT COALESCE(SUM(amount_ugx),0)::bigint AS v FROM revenue_entries WHERE direction='in' AND voided_at IS NULL AND paid_at >= $1 AND paid_at < $2`, [startOf(r.monthStart), startOf(r.tomorrow)]),
+    rowsT(`SELECT COALESCE(SUM(amount_ugx),0)::bigint AS v FROM revenue_entries WHERE direction='in' AND voided_at IS NULL AND paid_at >= $1 AND paid_at < $2`, [startOf(r.lastMonthStart), startOf(r.sameDayLastMonth)]),
+    rowsT(`SELECT COUNT(DISTINCT COALESCE(agent_id::text, payer_phone, id::text))::int AS v FROM revenue_entries WHERE direction='in' AND kind='agent_subscription' AND voided_at IS NULL AND paid_at >= $1`, [startOf(r.monthStart)]),
+    rowsT(`SELECT COUNT(DISTINCT COALESCE(agent_id::text, payer_phone, id::text))::int AS v FROM revenue_entries WHERE direction='in' AND kind='agent_subscription' AND voided_at IS NULL AND paid_at >= $1 AND paid_at < $2`, [startOf(r.lastMonthStart), startOf(r.sameDayLastMonth)]),
+    rowsT(`SELECT tapped_at AS at FROM call_attempts WHERE tapped_at >= $1 AND tapped_at < $2 AND status='done' AND COALESCE(outcome,'') <> 'no_answer'`, [startOf(r.lastWeekStart), startOf(r.tomorrow)]),
+    rowsT(`SELECT COUNT(*) FILTER (WHERE spoke)::int AS spoke,
                  COUNT(*) FILTER (WHERE spoke AND LENGTH(TRIM(COALESCE(transcript->>'text',''))) >= 3)::int AS with_notes,
                  COUNT(*) FILTER (WHERE 'no_transcript' = ANY(flags))::int AS flagged
             FROM call_attempts WHERE tapped_at >= $1 AND status='done'`, [startOf(r.weekStart)]),
@@ -79,7 +88,7 @@ async function buildOverview({ now = new Date() } = {}) {
     // so no step can be bigger than the one above. Sign-ups that did not come from a call are counted apart.
     // "Said Hi" is an actual inbound WhatsApp from the number after the call (week review 7-11 Dec:
     // 124 were asked, about 9 sent one). "Asked for a Hi" (checklist.asked_hello) is its own count.
-    rows(`WITH called AS (
+    rowsT(`WITH called AS (
             SELECT call_attempts.phone_key,
                    BOOL_OR(call_attempts.outcome IN ('signed_up','hi_arrived') OR (call_attempts.outcome = 'promised' AND call_attempts.task_key = 'payments') OR (call_attempts.outcome IN ('interested','will_list','will_say_hi') AND ${rules.textSentSql('call_attempts')})) AS interested,
                    BOOL_OR((call_attempts.checklist->>'asked_hello') IN ('true','auto','manual')) AS asked_hi,
@@ -103,13 +112,13 @@ async function buildOverview({ now = new Date() } = {}) {
                  (SELECT COUNT(*) FROM j WHERE NOT from_call AND approved_at IS NOT NULL)::int AS other_approved,
                  (SELECT COUNT(*) FROM called WHERE said_hi AND NOT interested)::int AS said_hi_not_interested,
                  (SELECT COUNT(*) FROM called WHERE interested AND asked_hi)::int AS asked_hi`, [startOf(r.monthStart)]),
-    rows(`SELECT id, received_at, amount_ugx, counterparty FROM money_sms_inbox WHERE direction='in' AND matched_entry_id IS NULL AND received_at > NOW() - INTERVAL '14 days' ORDER BY received_at DESC LIMIT 5`),
-    rows(`SELECT COUNT(*)::int AS v FROM call_attempts WHERE 'no_transcript' = ANY(flags) AND tapped_at >= $1 AND tapped_at < $2`, [startOf(r.yesterday), startOf(r.today)]),
+    rowsT(`SELECT id, received_at, amount_ugx, counterparty FROM money_sms_inbox WHERE direction='in' AND matched_entry_id IS NULL AND received_at > NOW() - INTERVAL '14 days' ORDER BY received_at DESC LIMIT 5`),
+    rowsT(`SELECT COUNT(*)::int AS v FROM call_attempts WHERE 'no_transcript' = ANY(flags) AND tapped_at >= $1 AND tapped_at < $2`, [startOf(r.yesterday), startOf(r.today)]),
     calling.performance({ now }).catch(() => ({ people: [] })),
     removals.listRequests({ status: 'open', limit: 5 }).catch(() => []),
     removals.countOpen().catch(() => 0),
     // Per caller today: dials vs conversations, results, call backs, released numbers, texts, pay links, notice acks.
-    rows(`WITH b AS (SELECT ($1::timestamptz) AS t0, ($2::timestamptz) AS t1),
+    rowsT(`WITH b AS (SELECT ($1::timestamptz) AS t0, ($2::timestamptz) AS t1),
   att AS (SELECT a.person_key, a.outcome, a.task_key, a.status, a.spoke, a.tapped_at, a.release_reason FROM call_attempts a, b WHERE a.shown_at >= b.t0 AND a.shown_at < b.t1),
   done AS (SELECT person_key,
       COUNT(*) FILTER (WHERE status='done' AND tapped_at IS NOT NULL)::int AS dials,
@@ -156,7 +165,7 @@ async function buildOverview({ now = new Date() } = {}) {
   // They do not depend on each other, so they now start together. The database still serves them
   // through the same small staff pool (DB_POOL_MAX is not raised); nothing waits on anything it
   // does not need.
-  const callersP = rows(`SELECT profile_data->>'person_key' AS key, first_name AS name FROM users
+  const callersP = rowsT(`SELECT profile_data->>'person_key' AS key, first_name AS name FROM users
       WHERE role = 'moderator' AND status = 'active' AND profile_data->>'staff_scope' = 'caller' AND COALESCE(profile_data->>'sandbox', 'false') <> 'true'`).catch(() => []);
   const [behindList, lowList, owing, trackedFrom, targetsUnsetN, lessonsWaiting, reviewCounts, moneyFlags] = await Promise.all([
     Promise.all(worked.map(async (x) => {
@@ -184,6 +193,8 @@ async function buildOverview({ now = new Date() } = {}) {
   if (moneyFlags.not_arrived) needs.push({ kind: 'momo', text: `${moneyFlags.not_arrived} transfer${moneyFlags.not_arrived === 1 ? '' : 's'} to Absa marked not arrived`, open: 'k-recon' });
   for (const b of behind) needs.push({ kind: 'behind', person_key: b.person_key, text: `${b.name} is behind: ${b.done} calls, ${b.expected} expected by now (${b.short_by} short)`, open: 'k-team' });
   return {
+    partial: failed.n > 0,
+    failed_reads: failed.n,
     day: r.today,
     tracking_since: trackedFrom,
     last_week_tracked: Boolean(trackedFrom && trackedFrom <= r.lastWeekStart),

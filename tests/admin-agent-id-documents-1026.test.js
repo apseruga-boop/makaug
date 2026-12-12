@@ -259,7 +259,7 @@ test('wiring: private storage, staff gate, list chip and filter, NIN rule unchan
   assert.equal(idStillNeeded({ status: 'approved', nin: 'CM900' }), false, 'the NIN still clears it');
 
   const app = read('assets', 'makaug-app.js');
-  for (const text of ['ID document: on file', 'ID document: missing', 'ID document missing', '<h5 class="font-black text-gray-900">ID documents</h5>', 'Upload ${label}', 'Replace ${label}', 'Older versions', 'ID from sign-up', 'ID document viewed', 'ID document replaced (old one kept)']) {
+  for (const text of ['ID document: on file', 'No ID photo', 'ID document missing', '<h5 class="font-black text-gray-900">ID documents</h5>', 'Upload ${label}', 'Replace ${label}', 'Older versions', 'ID from sign-up', 'ID document viewed', 'ID document replaced (old one kept)']) {
     assert.ok(app.includes(text), `UI has “${text}”`);
   }
   assert.match(app, /adminAgentManagerIdBlob\(/);
