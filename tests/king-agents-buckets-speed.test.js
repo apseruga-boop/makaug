@@ -116,3 +116,8 @@ test('a failed Overview read says the data may be incomplete instead of a fake 0
   } finally { db.query = orig; }
   assert.ok(kingDesk.includes('data-kd-partial'), 'the page shows the note');
 });
+
+test('row chips use the same words as the buckets', () => {
+  assert.ok(app.includes('adminAgentManagerChip("No NIN number"'));
+  assert.ok(app.includes('adminAgentManagerChip("No ID photo"'));
+});

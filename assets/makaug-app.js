@@ -19017,14 +19017,14 @@ function adminAgentManagerPaymentChip(payment = {}) {
 function adminAgentManagerIdChip(agent = {}) {
   return agent.has_nin || agent.nin
     ? adminAgentManagerChip("ID on file", "bg-green-50 text-green-800 border border-green-200")
-    : adminAgentManagerChip("ID missing", "bg-red-50 text-red-700 border border-red-200");
+    : adminAgentManagerChip("No NIN number", "bg-red-50 text-red-700 border border-red-200");
 }
 
 // The ID document itself (a photo or PDF), from sign-up or uploaded by staff.
 function adminAgentManagerIdDocChip(agent = {}) {
   return agent.has_id_document
     ? `<span data-id-doc-chip="on">${adminAgentManagerChip("ID document: on file", "bg-green-50 text-green-800 border border-green-200")}</span>`
-    : `<span data-id-doc-chip="missing">${adminAgentManagerChip("ID document: missing", "bg-orange-50 text-orange-800 border border-orange-200")}</span>`;
+    : `<span data-id-doc-chip="missing">${adminAgentManagerChip("No ID photo", "bg-orange-50 text-orange-800 border border-orange-200")}</span>`;
 }
 
 // Approved, but the ID (NIN) was never filled in — clears once it is saved.
