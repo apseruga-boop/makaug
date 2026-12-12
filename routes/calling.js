@@ -318,6 +318,7 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
   // King-only (not in utils/staffSharedKingTools.js): today's list, removal requests, the call log and the weekly counts.
   const retention = require('../services/callingRetention');
   router.get('/calling/retention/attempts/:id/listings', wrap(async (req, res) => res.json({ ok: true, data: await retention.listingsForAttempt(req.params.id, { sessionId: sid(req), isKing: isKing(req) }) })));
+  router.get('/calling/retention/attempts/:id/context', wrap(async (req, res) => res.json({ ok: true, data: await retention.leadContext(req.params.id, { sessionId: sid(req), isKing: isKing(req) }) })));
   router.get('/calling/retention/today', wrap(async (req, res) => res.json({ ok: true, data: await retention.today() })));
   router.get('/calling/retention/log', wrap(async (req, res) => res.json({ ok: true, data: await retention.callLog({ weekStart: req.query?.week_start || '' }) })));
   router.get('/calling/retention/removals', wrap(async (req, res) => res.json({ ok: true, data: await retention.removalRequests({ status: req.query?.status || 'pending' }) })));

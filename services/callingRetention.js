@@ -346,6 +346,7 @@ function weekRange(weekStart) {
 /** Weekly counts for the sales report: per caller, per outcome. Counts only. */
 async function weekly({ weekStart = '', names = {} } = {}) {
   const w = weekRange(weekStart);
+  await finalizeFollowups().catch(() => null);
   const attempts = await rows(
     `SELECT c.person_key, c.outcome, COALESCE(array_length(d.removal_listing_ids, 1), 0) AS removal_count
        FROM call_attempts c LEFT JOIN retention_call_details d ON d.attempt_id = c.id
@@ -355,7 +356,12 @@ async function weekly({ weekStart = '', names = {} } = {}) {
     `SELECT COUNT(DISTINCT agent_id)::int AS assigned FROM retention_daily_list WHERE list_day >= $1::date AND list_day <= $2::date`, [w.week_start, w.week_end]))[0] || { assigned: 0 };
   const called = (await rows(
     `SELECT COUNT(DISTINCT c.agent_id)::int AS n FROM call_attempts c WHERE c.task_key = $1 AND c.status = 'done' AND c.outcome IS DISTINCT FROM 'no_answer' AND c.wrapped_at >= $2 AND c.wrapped_at < $3`, [TASK_KEY, w.from, w.to]))[0] || { n: 0 };
-  return { week_start: w.week_start, week_end: w.week_end, tz: TZ, generated_at: new Date().toISOString(), list: { agents_on_list: list.assigned, agents_reached: called.n }, ...weeklyFrom(attempts, names) };
+  const details = await rows(
+    'SELECT d.person_key, d.followup, d.followup_final_at FROM retention_call_details d WHERE d.called_at >= $1 AND d.called_at < $2', [w.from, w.to]);
+  const rep = weeklyFrom(attempts, names);
+  for (const c of rep.callers) c.followups = followupTotals(details.filter((d) => d.person_key === c.person_key));
+  rep.totals.followups = followupTotals(details);
+  return { week_start: w.week_start, week_end: w.week_end, tz: TZ, generated_at: new Date().toISOString(), list: { agents_on_list: list.assigned, agents_reached: called.n }, ...rep };
 }
 
 /** CSV of the weekly counts. */
@@ -379,6 +385,7 @@ async function today({ now = new Date() } = {}) {
 /** The check-in call log for King: who called, when, which agent, outcome, note. */
 async function callLog({ weekStart = '', limit = 100 } = {}) {
   const w = weekRange(weekStart);
+  await finalizeFollowups().catch(() => null);
   const list = await rows(
     `SELECT c.id, c.person_key, c.wrapped_at AS at, c.outcome, c.note, c.flags, c.agent_id, a.full_name AS agent_name, c.phone_key,
             d.removal_listing_ids, d.removal_status, d.leads_note, d.followup, d.followup_due_at, d.followup_final_at
@@ -397,9 +404,131 @@ async function callLog({ weekStart = '', limit = 100 } = {}) {
   };
 }
 
+// ------------------------------------------------- 48-hour proof (PR 2) --
+
+/**
+ * Pure: what the agent did in the 48 hours after the call.
+ * added: listings created after the call and before the window closed (not deleted).
+ * removed: listings live at the call that are no longer live (or gone) now.
+ */
+function followupResult(row = {}, { addedIds = [], liveNow = [] } = {}) {
+  const now = new Set(liveNow.map(String));
+  const removedIds = (row.live_listing_ids || []).map(String).filter((id) => !now.has(id));
+  return { added: addedIds.length, added_ids: addedIds.map(String), removed: removedIds.length, removed_ids: removedIds };
+}
+
+async function followupFor(row) {
+  const [added, live] = await Promise.all([
+    rows(`SELECT id FROM properties WHERE (agent_id = $1 OR extra_fields->>'broker_agent_id' = $1::text) AND created_at > $2 AND created_at <= $3 AND status <> 'deleted' LIMIT 200`, [row.agent_id, row.called_at, row.followup_due_at]),
+    (row.live_listing_ids || []).length ? rows(`SELECT id FROM properties WHERE id = ANY($1::uuid[]) AND status = 'approved'`, [row.live_listing_ids]) : Promise.resolve([])
+  ]);
+  return followupResult(row, { addedIds: added.map((r) => r.id), liveNow: live.map((r) => r.id) });
+}
+
+/**
+ * Close the 48-hour window on calls whose window has passed: the result is written
+ * once (followup_final_at) and never recomputed. Cheap: a partial index on open rows.
+ * Idempotent: a second run finds nothing to do.
+ */
+async function finalizeFollowups({ limit = 50, now = new Date() } = {}) {
+  const due = await rows(
+    'SELECT attempt_id, agent_id, called_at, followup_due_at, live_listing_ids FROM retention_call_details WHERE followup_final_at IS NULL AND followup_due_at <= $1 ORDER BY followup_due_at LIMIT $2',
+    [now, Math.min(200, Number(limit) || 50)]).catch(() => []);
+  let done = 0;
+  for (const row of due) {
+    try {
+      const f = { ...(await followupFor(row)), checked_at: now.toISOString() };
+      const r = await db.query('UPDATE retention_call_details SET followup = $2::jsonb, followup_final_at = $3 WHERE attempt_id = $1 AND followup_final_at IS NULL', [row.attempt_id, JSON.stringify(f), now]);
+      done += r.rowCount || 0;
+    } catch (e) { logger.warn('agent check-in follow-up not closed', { attempt_id: row.attempt_id, error: e.message }); }
+  }
+  return { closed: done };
+}
+
+/** Pure: 48-hour totals for the weekly report. */
+function followupTotals(details = []) {
+  const t = { added_48h: 0, removed_48h: 0, no_change_48h: 0, pending: 0 };
+  for (const d of details) {
+    if (!d.followup_final_at) { t.pending += 1; continue; }
+    const f = d.followup || {};
+    if (f.added) t.added_48h += 1;
+    if (f.removed) t.removed_48h += 1;
+    if (!f.added && !f.removed) t.no_change_48h += 1;
+  }
+  return t;
+}
+
+/**
+ * The line on the call card: do clients reach this agent? Read-only, from contact_events
+ * (tracking began 9 Dec 2026) and leads. Counts only.
+ */
+async function leadContext(attemptId, { sessionId = '', isKing = false, now = new Date() } = {}) {
+  if (!UUID_RE.test(String(attemptId || ''))) throw httpError(400, 'Invalid call id.');
+  const a = (await rows('SELECT id, session_id, agent_id FROM call_attempts WHERE id = $1', [attemptId]))[0];
+  if (!a || (!isKing && String(a.session_id || '') !== String(sessionId || ''))) throw httpError(404, 'That call is not on your screen.');
+  if (!a.agent_id) return null;
+  const since = new Date(now.getTime() - 30 * 86400000);
+  const [ce, ld, first] = await Promise.all([
+    rows(`SELECT channel, COUNT(*)::int AS n FROM contact_events WHERE agent_id = $1 AND NOT is_internal AND created_at >= $2 GROUP BY channel`, [a.agent_id, since]).catch(() => []),
+    rows(`SELECT COUNT(*) FILTER (WHERE l.lead_type IN ('viewing', 'callback') OR COALESCE(l.channel, '') <> 'whatsapp')::int AS enquiries,
+                COUNT(*) FILTER (WHERE l.handoff_status IN ('sent', 'queued'))::int AS passed_on
+           FROM leads l WHERE l.is_test = FALSE AND l.deleted_at IS NULL AND l.created_at >= $2 AND l.lead_type IN ('enquiry', 'viewing', 'callback')
+            AND (l.agent_id = $1 OR l.listing_id IN (SELECT id FROM properties WHERE agent_id = $1))`, [a.agent_id, since]).catch(() => []),
+    rows('SELECT MIN(created_at) AS at FROM contact_events').catch(() => [])
+  ]);
+  const by = Object.fromEntries(ce.map((r) => [r.channel, r.n]));
+  const l = ld[0] || {};
+  const tracked = first[0] && first[0].at && new Date(first[0].at) > since ? new Date(first[0].at).toISOString().slice(0, 10) : null;
+  return { days: 30, tracked_since: tracked, whatsapp_taps: by.whatsapp || 0, call_taps: by.call || 0, enquiries: l.enquiries || 0, passed_on: l.passed_on || 0 };
+}
+
+// ------------------------------------------- "If they say…" route (PR 2) --
+// Same shape as services/callingRoutes.js ROUTES (and #1024's design). Served as boot.checkin_route
+// and used only while ROUTES has no 'agent_checkin' entry, so it can move into ROUTES later without a clash.
+const CHECKIN_ROUTE = Object.freeze({
+  start: 'open',
+  nodes: {
+    open: {
+      say: "{greeting} {name}, it is {caller} from makaug.com. A quick weekly check-in: do you have any new properties for us to put up, or any listings that are sold or let and should come down?",
+      replies: [['New properties to list', 'new_props'], ['Some listings should come down', 'remove'], ['No clients are reaching me', 'leads'], ['All fine, no change', 'fine'], ['Busy / call me later', 'later'], ['Something else…', 'other']]
+    },
+    other: {
+      say: 'Of course. What is it?',
+      replies: [['Wants to leave makaug', 'leave'], ['Do not call me again', 'dnc'], ['Wrong number', 'wrong'], ['Speak Luganda, please', 'luganda'], ['Speak Swahili, please', 'swahili']]
+    },
+    luganda: {
+      lang: 'lg',
+      say: '(Switch to Luganda.) Kale, twogere Luganda. Olina ebifo ebipya bye tuyinza okuteeka ku makaug, oba waliwo ebyatundiddwa oba ebyapangisiddwa bye tusaanye okuggyako?',
+      replies: [['New properties', 'new_props'], ['Take some down', 'remove'], ['No clients', 'leads'], ['No change', 'fine']]
+    },
+    swahili: {
+      lang: 'sw',
+      say: '(Switch to Swahili.) Sawa, tuongee Kiswahili. Una nyumba mpya za kuweka kwenye makaug, au kuna zilizouzwa au kupangishwa ambazo tuziondoe?',
+      replies: [['New properties', 'new_props'], ['Take some down', 'remove'], ['No clients', 'leads'], ['No change', 'fine']]
+    },
+    remove: {
+      say: 'No problem. Which ones? I will tick them now. The team checks before anything comes down.',
+      replies: [['Tick the listings in the wrap-up', 'remove_end']]
+    },
+    leads: {
+      say: 'Sorry to hear that. Tell me what happens: do clients say they could not reach you, or is nobody calling? I will write it down for the team.',
+      replies: [['Write the note in the wrap-up', 'leads_end']]
+    },
+    new_props: { end: { outcome: 'has_new_properties', note: 'Has new properties to list', next: 'Help them list the new places', when: '24h' } },
+    remove_end: { end: { outcome: 'wants_listings_removed', note: 'Wants some listings taken down (King approves first)', next: 'King to approve the removal' } },
+    leads_end: { end: { outcome: 'leads_not_reaching', note: 'Says leads are not reaching them', next: 'Check their lead hand-offs' } },
+    fine: { end: { outcome: 'no_change', note: 'All fine, no change this week', next: 'Next weekly check-in' } },
+    later: { end: { outcome: 'no_answer', note: 'Busy: try again later', next: 'Try again tomorrow' } },
+    leave: { end: { outcome: 'wants_to_leave', note: 'Wants to leave makaug', next: 'King to decide' } },
+    dnc: { end: { outcome: 'do_not_contact', note: 'Asked not to be called again', next: 'Stop calling' } },
+    wrong: { end: { outcome: 'wrong_number', note: 'Wrong number', next: 'Fix the number' } }
+  }
+});
+
 module.exports = {
   TASK_KEY, QUEUE_KIND, REPORT_OUTCOMES, RETENTION_TEXT, FOLLOWUP_HOURS, DEFAULTS,
   settings, withCoachText, priorityOf, reasonFor, assignAgents, mondayOf, weeklyFrom, weekRange, weeklyCsv,
   activeCallers, quietAgents, ensureDailyList, candidatesFor, listingsForAttempt, validateDetail, recordCall,
-  removalRequests, decideRemoval, removalHousekeepingItems, weekly, today, callLog
+  removalRequests, decideRemoval, removalHousekeepingItems, weekly, today, callLog,
+  followupResult, finalizeFollowups, followupTotals, leadContext, CHECKIN_ROUTE
 };
