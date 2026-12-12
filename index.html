@@ -9371,7 +9371,7 @@
         </div>
 
         <!-- King desk pages (assets/king-desk.js). -->
-        <div id="king-overview" data-admin-tab-panel="k-overview" data-king-page="k-overview" class="admin-tab-panel hidden"></div>
+        <div id="king-overview" data-admin-tab-panel="k-overview" data-king-page="k-overview" class="admin-tab-panel hidden"><div data-kd-overview-loading class="p-6"><p class="text-sm font-bold text-gray-700">Loading the overview…</p><div class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3"><div class="h-20 rounded-xl bg-gray-100 animate-pulse"></div><div class="h-20 rounded-xl bg-gray-100 animate-pulse"></div><div class="h-20 rounded-xl bg-gray-100 animate-pulse"></div><div class="h-20 rounded-xl bg-gray-100 animate-pulse"></div></div></div></div>
         <div id="king-team" data-admin-tab-panel="k-team" data-king-page="k-team" class="admin-tab-panel hidden"></div>
         <div id="king-payments" data-admin-tab-panel="k-payments" data-king-page="k-payments" class="admin-tab-panel hidden"></div>
         <div id="king-owes" data-admin-tab-panel="k-owes" data-king-page="k-owes" class="admin-tab-panel hidden"></div>
@@ -11673,7 +11673,7 @@
           // King's sidebar desk (Overview, Payments & MoMo, Removal requests, Staff).
           if (document.getElementById("king-overview")) {
             var kingDeskScript = document.createElement("script");
-            kingDeskScript.src = "/assets/king-desk.js?v=20261206-momoparse1";
+            kingDeskScript.src = "/assets/king-desk.js?v=20261212-fastopen1";
             document.body.appendChild(kingDeskScript);
             var kingReviewScript = document.createElement("script");
             kingReviewScript.src = "/assets/king-review.js?v=20261121-kr1";

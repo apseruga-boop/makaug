@@ -221,17 +221,23 @@
   }
   // The Overview draws as soon as its numbers arrive; the owes badge follows on its own
   // (5 Dec 2026: the page used to wait for both, one after the other).
+  // 12 Dec 2026: the badges read waits for the Overview. Both read who owes (the same heavy
+  // query), and fired together they queued each other on the 2-connection staff share.
+  function priorityDone() { try { if (typeof window.adminDeskPriorityDone === 'function') window.adminDeskPriorityDone(); } catch (x) { /* optional */ } }
   function refreshCounts(fresh) {
-    var badges = api('/desk/badges').then(function (b) { return b; }, function () { return null; });
+    var badges = null;
+    var loadBadges = function () { if (!badges) badges = api('/desk/badges').then(function (b) { return b; }, function () { return null; }); return badges; };
     return api('/king/overview' + (fresh ? '?fresh=1' : '')).then(function (o) {
+      priorityDone();
+      loadBadges();
       var owes = S.counts && S.counts.owes;
       S.counts = o.counts || {};
       if (owes != null) S.counts.owes = owes;
       if (window.kingReview) window.kingReview.counts(S.counts);
       S.overview = o;
       drawSide(); if (currentTab() === 'k-overview') drawOverview(o);
-      return badges.then(function (b) { if (b && b.owes != null) { S.counts.owes = b.owes; drawSide(); } });
-    }, function () { drawSide(); });
+      return loadBadges().then(function (b) { if (b && b.owes != null) { S.counts.owes = b.owes; drawSide(); } });
+    }, function () { priorityDone(); loadBadges(); drawSide(); });
   }
   function onTab(tab, force) {
     syncView(tab);
@@ -285,6 +291,8 @@
   function drawOverview(o) {
     var el = q('#king-overview'); if (!el) return;
     var who = kingName();
+    // Some reads failed (busy database): say so instead of letting a 0 look real.
+    var partialNote = o.partial ? '<div class="kd-need" data-kd-partial role="status"><span class="kd-tag flag">Busy</span><span class="t">Some numbers could not load just now, so this data may be incomplete (' + esc(o.failed_reads) + ' read' + (o.failed_reads === 1 ? '' : 's') + ' failed). Press Refresh in a minute.</span></div>' : '';
     var c = o.counts || {};
     var cw = o.calls_week || {}; var ln = o.live_notes || {};
     var needs = (o.needs_you || []).map(function (n) {
@@ -295,6 +303,7 @@
       return '<tr data-kd-staffrow="' + esc(s.person_key) + '"><td><b>' + esc(s.name) + '</b>' + (s.live && s.live.label ? '<div class="kd-muted" style="font-size:11px">' + esc(s.live.label) + '</div>' : '') + '</td><td>' + s.calls + '</td><td><div class="kd-row" style="flex-wrap:nowrap;gap:6px"><div class="kd-bar" style="flex:1"><i style="width:' + pct + '%"></i></div><span class="kd-muted" style="font-size:11px">' + s.calls + '/' + s.target_calls + '</span></div></td><td>' + s.paid + '</td><td>' + (s.notes_pct == null ? '—' : (s.notes_pct >= 90 ? '✅ ' : '⚠️ ') + s.notes_pct + '%') + '</td><td data-kd-away>' + (s.away_min >= 15 ? '⚠️ ' : '') + s.away_min + ' min' + (s.exits ? ' <span class="kd-muted" style="font-size:11px">' + s.exits + '× left' + (s.away_on_call_min ? ', ' + s.away_on_call_min + ' min on calls' : '') + '</span>' : '') + '</td></tr>';
     }).join('') || '<tr><td colspan="6" class="kd-muted">Nobody has called today yet.</td></tr>';
     el.innerHTML = '<div class="kd-page" data-kd-overview>'
+      + partialNote
       + '<div class="kd-row"><div><h1 class="kd-h1">' + esc(greet()) + ', ' + esc(who) + ' 👑</h1><p class="kd-sub">' + esc(new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Kampala' }).format(new Date())) + ' · everything the team did, and what needs you</p></div>'
       + '<div class="kd-chips">' + (c.removal_requests ? '<button type="button" class="kd-chip red" data-kd-open="k-removals">' + c.removal_requests + ' removal request' + (c.removal_requests === 1 ? '' : 's') + '</button>' : '') + (c.momo_unmatched ? '<button type="button" class="kd-chip amber" data-kd-open="k-payments">' + c.momo_unmatched + ' MoMo text' + (c.momo_unmatched === 1 ? '' : 's') + ' to match</button>' : '') + (c.money_flags ? '<button type="button" class="kd-chip amber" data-kd-open="k-recon" data-kd-chip="money-flags">' + c.money_flags + ' MoMo day' + (c.money_flags === 1 ? '' : 's') + ' to check</button>' : '') + (c.behind ? '<button type="button" class="kd-chip grey" data-kd-open="k-team">' + c.behind + ' behind target</button>' : '') + (c.targets_unset ? '<button type="button" class="kd-chip amber" data-kd-open="k-staff" data-kd-chip="targets">☀️ Set today\'s targets (' + c.targets_unset + ')</button>' : '') + '</div></div>'
       + '<div class="kd-kpis">'

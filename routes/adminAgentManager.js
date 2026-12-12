@@ -15,6 +15,8 @@ const { feeConfig, addDays } = require('../services/revenueService');
 // /agents/:id/remove (Restore puts it all back). Every write lands in
 // audit_logs with the staff member who did it.
 
+const logger = require('../config/logger');
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_KEYS = new Set(['id_expiry_date', 'paid_until', 'plan_started_on', 'last_payment_on']);
@@ -251,6 +253,43 @@ const { grantVerifiedTickIfComplete } = require('../services/agentVerifiedTickSe
 const { verifiedByMakaugSql } = require('../services/publicAgentEligibilityService');
 const { emitAgentAdded } = require('../services/agentAddedHook');
 
+const SUMMARY_TTL_MS = 30000;
+// The first day of this Kampala month (UTC+3 all year), as an instant.
+const KAMPALA_MONTH_START_SQL = `(date_trunc('month', NOW() AT TIME ZONE 'Africa/Kampala') AT TIME ZONE 'Africa/Kampala')`;
+// A profile made from someone's post found online (same markers as the public directory).
+const FOUND_ONLINE_SQL = `(COALESCE(a.licence_number, '') ~* '^(SOCIAL|FOUND-ONLINE|TIKTOK|FACEBOOK|X)-' OR COALESCE(a.verification_reason, '') ILIKE '%public social source onboarding%')`;
+
+// Chips on King → Agents & owners (12 Dec 2026). Each is a bucket the list filters to with
+// ?only=. "No NIN number" (nin blank) and "No ID photo" (no ID picture from sign-up and no
+// ID front uploaded by staff) are different: an agent can type the number without sending
+// the photo, or the other way round.
+const AGENT_BUCKETS = new Set([
+  'current', 'pending', 'posting_not_approved', 'recent', 'found_online', 'no_live', 'removed',
+  'id_needed', 'no_nin', 'id_doc_missing',
+  'owes', 'overdue', 'due_soon', 'paid_month', 'due_date_set'
+]);
+
+function bucketCounts(list = [], owing = new Set()) {
+  const c = { active: 0, removed: 0, missing_id: 0, approved_missing_id: 0, id_document_missing: 0, pending: 0, due_date_set: 0,
+    posting_not_approved: 0, recent: 0, found_online: 0, no_live: 0, owes: 0, paid_month: 0 };
+  for (const a of list) {
+    if (a.removed_at) { c.removed += 1; continue; }
+    c.active += 1;
+    if (!a.has_nin) c.missing_id += 1;
+    if (!a.has_nin && a.status === 'approved') c.approved_missing_id += 1;
+    if (!a.has_id_document) c.id_document_missing += 1;
+    if (a.status === 'pending') c.pending += 1;
+    if (a.paid_until && a.fee_exempt !== true) c.due_date_set += 1;
+    if (a.status !== 'approved' && Number(a.total_listings) > 0) c.posting_not_approved += 1;
+    if (a.recent) c.recent += 1;
+    if (a.found_online && !a.user_id) c.found_online += 1;
+    if (!Number(a.live_listings)) c.no_live += 1;
+    if (owing.has(a.id)) c.owes += 1;
+    if (a.paid_month) c.paid_month += 1;
+  }
+  return c;
+}
+
 function registerAgentManagerRoutes(router, deps) {
   const { db, writeAudit, adminActorId, cleanText, isValidEmail, normalizePhone, actorLabel, onListingsChanged, loadRequestUser } = deps;
   const actorOf = async (req) => {
@@ -369,11 +408,72 @@ function registerAgentManagerRoutes(router, deps) {
     return row || null;
   }
 
+  // Chip counts and money totals (12 Dec 2026, "Agents & owners is slow"). They cover every
+  // agent, not the filter, so one read serves every search and chip click for 30 seconds,
+  // and two loads that arrive together share one read. Before, each load ran three queries
+  // one after another on the 2-connection staff share. A change made here (any POST under
+  // /agent-manager) clears it; Refresh asks for a fresh one.
+  let summaryMemo = null;
+  let summaryInFlight = null;
+  let owingMemo = null;
+  async function owingAgentIds() {
+    if (owingMemo && Date.now() - owingMemo.at < SUMMARY_TTL_MS) return owingMemo.ids;
+    const owes = await require('../services/staffPipeline').owes('').catch(() => ({ items: [] }));
+    const ids = [...new Set((owes.items || []).map((x) => x.id).filter((id) => UUID_RE.test(String(id || ''))))];
+    owingMemo = { at: Date.now(), ids };
+    return ids;
+  }
+  async function buildSummary() {
+    const [everyone, owing] = await Promise.all([
+      db.query(
+        `SELECT a.id, a.status, a.removed_at, a.fee_exempt, a.monthly_fee_ugx, a.fee_offer_mode, a.fee_offer_at,
+                to_char(a.fee_offer_until, 'YYYY-MM-DD') AS fee_offer_until, a.billing_plan,
+                to_char(a.paid_until, 'YYYY-MM-DD') AS paid_until, a.user_id,
+                (COALESCE(btrim(a.nin), '') <> '') AS has_nin,
+                ${HAS_ID_DOCUMENT_SQL} AS has_id_document,
+                ${FOUND_ONLINE_SQL} AS found_online,
+                (a.created_at >= NOW() - INTERVAL '7 days') AS recent,
+                COALESCE(m.paid_to_date_ugx, 0)::bigint AS paid_to_date_ugx, COALESCE(m.payment_count, 0)::int AS payment_count,
+                COALESCE(m.paid_month, false) AS paid_month,
+                COALESCE(p.total, 0)::int AS total_listings, COALESCE(p.live, 0)::int AS live_listings
+           FROM agents a
+           LEFT JOIN LATERAL (
+             SELECT SUM(amount_ugx) AS paid_to_date_ugx, COUNT(*) AS payment_count,
+                    BOOL_OR(paid_at >= ${KAMPALA_MONTH_START_SQL}) AS paid_month
+               FROM revenue_entries
+              WHERE agent_id = a.id AND kind = 'agent_subscription' AND direction = 'in' AND voided_at IS NULL
+           ) m ON true
+           LEFT JOIN LATERAL (
+             SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'approved') AS live
+               FROM properties WHERE agent_id = a.id AND status <> 'deleted'
+           ) p ON true`
+      ),
+      owingAgentIds()
+    ]);
+    const fee = { feeUgx: feeConfig().feeUgx };
+    const now = new Date();
+    const list = everyone.rows || [];
+    const moneyTotals = agentMoneyTotals(list.map((row) => ({ ...row, money: agentMoney(row, paymentTracker(row, null, now), fee) })));
+    return { counts: bucketCounts(list, new Set(owing)), moneyTotals };
+  }
+  async function agentSummary({ fresh = false } = {}) {
+    if (!fresh && summaryMemo && Date.now() - summaryMemo.at < SUMMARY_TTL_MS) return summaryMemo.value;
+    if (summaryInFlight) return summaryInFlight;
+    summaryInFlight = buildSummary()
+      .then((value) => { summaryMemo = { at: Date.now(), value }; return value; })
+      .finally(() => { summaryInFlight = null; });
+    return summaryInFlight;
+  }
+  router.post('/agent-manager/*', (req, res, next) => { summaryMemo = null; owingMemo = null; next(); });
+
   // List: who is who, at a glance — what is missing and how many listings.
   router.get('/agent-manager/agents', async (req, res, next) => {
     try {
-      const show = ['active', 'removed', 'all'].includes(String(req.query.show)) ? String(req.query.show) : 'active';
-      const only = ['id_needed', 'id_doc_missing', 'pending', 'overdue', 'due_soon'].includes(String(req.query.only)) ? String(req.query.only) : '';
+      const startedAt = Date.now();
+      const only = AGENT_BUCKETS.has(String(req.query.only)) ? String(req.query.only) : '';
+      let show = ['active', 'removed', 'all'].includes(String(req.query.show)) ? String(req.query.show) : 'active';
+      if (only === 'removed') show = 'removed';
+      else if (only && show === 'removed') show = 'active';
       const search = cleanText(req.query.search || '').slice(0, 120);
       const values = [];
       const filters = [];
@@ -382,20 +482,39 @@ function registerAgentManagerRoutes(router, deps) {
       if (only === 'id_needed') filters.push(`a.status = 'approved' AND COALESCE(btrim(a.nin), '') = ''`);
       if (only === 'id_doc_missing') filters.push(`NOT ${HAS_ID_DOCUMENT_SQL}`);
       if (only === 'pending') filters.push(`a.status = 'pending'`);
+      if (only === 'no_nin') filters.push(`COALESCE(btrim(a.nin), '') = ''`);
+      if (only === 'due_date_set') filters.push(`a.paid_until IS NOT NULL AND a.fee_exempt IS NOT TRUE`);
+      if (only === 'recent') filters.push(`a.created_at >= NOW() - INTERVAL '7 days'`);
+      if (only === 'found_online') filters.push(`${FOUND_ONLINE_SQL} AND a.user_id IS NULL`);
+      if (only === 'posting_not_approved') filters.push(`a.status <> 'approved' AND EXISTS (SELECT 1 FROM properties px WHERE px.agent_id = a.id AND px.status <> 'deleted')`);
+      if (only === 'no_live') filters.push(`NOT EXISTS (SELECT 1 FROM properties px WHERE px.agent_id = a.id AND px.status = 'approved')`);
+      if (only === 'paid_month') filters.push(`EXISTS (SELECT 1 FROM revenue_entries e WHERE e.agent_id = a.id AND e.kind = 'agent_subscription' AND e.direction = 'in' AND e.voided_at IS NULL AND e.paid_at >= ${KAMPALA_MONTH_START_SQL})`);
+      if (only === 'owes') {
+        values.push(await owingAgentIds());
+        filters.push(`a.id = ANY($${values.length}::uuid[])`);
+      }
       if (search) {
         values.push(`%${search}%`);
+        const like = `$${values.length}`;
         const digits = search.replace(/\D/g, '');
         let phoneClause = '';
         if (digits.length >= 3) {
-          values.push(`%${digits.slice(-9)}%`);
+          // 0772…, +256 772…, 256772… and spaces all reduce to the same last 9 digits.
+          values.push(`%${digits.replace(/^(256|0)(?=\d{9}$)/, '').slice(-9)}%`);
           phoneClause = `OR regexp_replace(COALESCE(a.phone, '') || ' ' || COALESCE(a.whatsapp, ''), '\\D', '', 'g') LIKE $${values.length}`;
         }
-        filters.push(`(a.full_name ILIKE $1 OR COALESCE(a.company_name, '') ILIKE $1 OR COALESCE(a.email, '') ILIKE $1
-          OR COALESCE(a.makaug_agent_number, '') ILIKE $1
-          OR EXISTS (SELECT 1 FROM agent_number_aliases al WHERE al.agent_id = a.id AND al.alias ILIKE $1)
+        // Also the title or MK ref of any listing the agent posted, so King can find who posted it.
+        filters.push(`(a.full_name ILIKE ${like} OR COALESCE(a.company_name, '') ILIKE ${like} OR COALESCE(a.email, '') ILIKE ${like}
+          OR COALESCE(a.makaug_agent_number, '') ILIKE ${like}
+          OR EXISTS (SELECT 1 FROM agent_number_aliases al WHERE al.agent_id = a.id AND al.alias ILIKE ${like})
+          OR EXISTS (SELECT 1 FROM properties ps WHERE ps.agent_id = a.id AND ps.status <> 'deleted'
+                       AND (ps.title ILIKE ${like} OR COALESCE(ps.inquiry_reference, '') ILIKE ${like}))
           ${phoneClause})`);
       }
       const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+      // Counts and money totals come from a 30-second cache; start them alongside the list.
+      const summaryP = agentSummary({ fresh: req.query.fresh === '1' });
+      summaryP.catch(() => {});
       const directoryFields = publicDirectoryFields(values);
       const result = await db.query(
         `SELECT a.id, a.full_name, a.company_name, a.phone, a.whatsapp, a.email, a.status, a.makaug_agent_number,
@@ -450,34 +569,10 @@ function registerAgentManagerRoutes(router, deps) {
           LIMIT 500`,
         values
       );
-      const counts = await db.query(
-        `SELECT COUNT(*) FILTER (WHERE removed_at IS NULL)::int AS active,
-                COUNT(*) FILTER (WHERE removed_at IS NOT NULL)::int AS removed,
-                COUNT(*) FILTER (WHERE removed_at IS NULL AND COALESCE(btrim(nin), '') = '')::int AS missing_id,
-                COUNT(*) FILTER (WHERE removed_at IS NULL AND status = 'approved' AND COALESCE(btrim(nin), '') = '')::int AS approved_missing_id,
-                COUNT(*) FILTER (WHERE removed_at IS NULL AND NOT ${HAS_ID_DOCUMENT_SQL})::int AS id_document_missing,
-                COUNT(*) FILTER (WHERE removed_at IS NULL AND status = 'pending')::int AS pending,
-                COUNT(*) FILTER (WHERE removed_at IS NULL AND paid_until IS NOT NULL AND fee_exempt IS NOT TRUE)::int AS due_date_set
-           FROM agents a`
-      );
-      // Business-wide money totals over every agent (not just this filter), so
-      // the chips match Sales & Revenue whatever the search shows.
-      const everyone = await db.query(
-        `SELECT a.id, a.status, a.removed_at, a.fee_exempt, a.monthly_fee_ugx, a.fee_offer_mode, a.fee_offer_at,
-                to_char(a.fee_offer_until, 'YYYY-MM-DD') AS fee_offer_until, a.billing_plan,
-                to_char(a.paid_until, 'YYYY-MM-DD') AS paid_until,
-                COALESCE(m.paid_to_date_ugx, 0)::bigint AS paid_to_date_ugx, COALESCE(m.payment_count, 0)::int AS payment_count
-           FROM agents a
-           LEFT JOIN LATERAL (
-             SELECT SUM(amount_ugx) AS paid_to_date_ugx, COUNT(*) AS payment_count
-               FROM revenue_entries
-              WHERE agent_id = a.id AND kind = 'agent_subscription' AND direction = 'in' AND voided_at IS NULL
-           ) m ON true
-`
-      );
+      const summary = await summaryP;
       const fee = { feeUgx: feeConfig().feeUgx };
       const now = new Date();
-      const moneyTotals = agentMoneyTotals(everyone.rows.map((row) => ({ ...row, money: agentMoney(row, paymentTracker(row, null, now), fee) })));
+      const moneyTotals = summary.moneyTotals;
       let rows = result.rows.map((row) => {
         const ledger = row.ledger_paid_at || row.ledger_period_end
           ? { period_start: row.ledger_period_start, period_end: row.ledger_period_end, paid_at: row.ledger_paid_at, amount_ugx: row.ledger_amount_ugx }
@@ -495,7 +590,8 @@ function registerAgentManagerRoutes(router, deps) {
       });
       if (only === 'overdue') rows = rows.filter((row) => row.tracker.overdue);
       if (only === 'due_soon') rows = rows.filter((row) => row.tracker.days_left !== null && row.tracker.days_left >= 0 && row.tracker.days_left <= 7);
-      return res.json({ ok: true, data: rows, counts: counts.rows[0] || {}, money_totals: { ...moneyTotals, fee_ugx: fee.feeUgx } });
+      logger.info('agent_manager_list', { ms: Date.now() - startedAt, rows: rows.length, only: only || null, search: Boolean(search) });
+      return res.json({ ok: true, data: rows, counts: summary.counts, money_totals: { ...moneyTotals, fee_ugx: fee.feeUgx } });
     } catch (error) {
       return next(error);
     }
