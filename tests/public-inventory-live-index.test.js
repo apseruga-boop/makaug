@@ -10,9 +10,11 @@ const migration = fs.readFileSync(
   'utf8'
 );
 
-test('migration 202 index predicate matches the live test-listing filter word for word', () => {
+test('migration 202 index predicate matches the test-listing rule word for word', () => {
   assert.match(migration, /CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_properties_public_live_bucket_count_v3/);
-  assert(migration.includes(`AND NOT ${service.publicLaunchTestListingFastCondition('').trim()};`));
+  // Since 290 the live filter reads the stored is_launch_test (index v4, in
+  // 291); 202 still holds the rule that column stores.
+  assert(migration.includes(`AND NOT ${service.launchTestListingSql('').trim()};`));
   assert(migration.includes("LOWER(COALESCE(status, '')) IN ('approved', 'live', 'published')"));
 });
 

@@ -15,6 +15,7 @@ const {
   isFoundOnlineListing,
   isStaleFoundOnlineListing,
   listingAgeAt,
+  legacyPublicNotStaleFoundOnlineSql,
   listingAgeAtSql,
   publicNotStaleFoundOnlineSql
 } = require('../utils/foundOnlineSql');
@@ -103,7 +104,10 @@ test('public live inventory SQL keeps found-online listings older than 180 days 
   assert.match(sql, /IN \('approved', 'live', 'published'\)/);
   assert.match(sql, /= 'sold' AND p\.sold_at >= NOW\(\) - INTERVAL '7 days'/);
   assert.match(sql, /INTERVAL '180 days'/);
-  assert.match(sql, /found_online_property_source_v1/);
+  // Read from the columns migration 290 keeps; the rule they hold is the legacy one.
+  assert.match(sql, /NOT p\.is_found_online OR COALESCE\(p\.found_online_posted_at, p\.created_at\)/);
+  assert.match(legacyPublicNotStaleFoundOnlineSql('p'), /found_online_property_source_v1/);
+  assert.equal(legacyPublicNotStaleFoundOnlineSql('p').includes(ageSql), true);
   assert.match(ageSql, /source_published_at/);
   assert.match(ageSql, /p\.created_at/);
   assert.equal(sql.includes(notStale), true);
@@ -145,6 +149,14 @@ test('migration 259 hides stale found-online listings locally and rollback resto
       CREATE TABLE properties (
         id uuid PRIMARY KEY,
         inquiry_reference text,
+        title text NOT NULL DEFAULT 'Fixture',
+        description text NOT NULL DEFAULT 'Fixture description',
+        lister_name text,
+        lister_email text,
+        has_public_media boolean NOT NULL DEFAULT true,
+        students_welcome boolean NOT NULL DEFAULT false,
+        property_type text,
+        price_period text,
         listing_type text NOT NULL DEFAULT 'sale',
         status text NOT NULL,
         source text,
@@ -244,6 +256,12 @@ test('migration 259 hides stale found-online listings locally and rollback resto
     ], { encoding: 'utf8', input: "BEGIN;\nSELECT set_config('app.country_code', 'UG', true);\n" + sql + "\nCOMMIT;\n" });
 
     runSql(migrationSql);
+    // Public SQL reads the found-online answers migrations 290 and 291 store.
+    // 291 commits batch by batch, so it runs outside a transaction.
+    runSql(read('db/migrations/290_public_listing_flags.sql'));
+    execFileSync(path.join(PG_BIN, 'psql'), [
+      '-h', '/tmp', '-p', String(port), '-U', 'box', '-d', 'makaug_259', '-v', 'ON_ERROR_STOP=1', '-At'
+    ], { encoding: 'utf8', input: read('db/migrations/291_public_listing_flags_backfill.sql') });
 
     const statuses = psql(datadir, port, `
       SELECT inquiry_reference || '=' || status

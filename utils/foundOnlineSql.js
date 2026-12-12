@@ -44,8 +44,20 @@ function listingAgeAtSql(alias = 'p') {
 
 // Keeps found-online posts older than 180 days off public search, the
 // homepage and public counts, even if a later approval leaves status live.
-function publicNotStaleFoundOnlineSql(alias = 'p') {
+// The rule read from extra_fields. It is what the stored columns below hold
+// (migration 290), kept to check them.
+function legacyPublicNotStaleFoundOnlineSql(alias = 'p') {
   return `(NOT ${foundOnlinePropertySql(alias)} OR ${listingAgeAtSql(alias)} >= NOW() - INTERVAL '${STALE_LISTING_MAX_AGE_DAYS} days')`;
+}
+
+// Hot path, the same rule from columns. The legacy form read a listing's
+// extra_fields (about 25 KB for a found-online post) up to seven times per
+// row on every search; on 12 Dec 2026 that kept makaug-postgres at full CPU.
+// is_found_online and found_online_posted_at are set by the
+// properties_set_public_flags trigger (migration 290).
+function publicNotStaleFoundOnlineSql(alias = 'p') {
+  const a = alias ? `${alias}.` : '';
+  return `(NOT ${a}is_found_online OR COALESCE(${a}found_online_posted_at, ${a}created_at) >= NOW() - INTERVAL '${STALE_LISTING_MAX_AGE_DAYS} days')`;
 }
 
 function isFoundOnlineListing(row = {}) {
@@ -102,6 +114,7 @@ module.exports = {
   isFoundOnlineListing,
   isStaleFoundOnlineListing,
   listingAgeAt,
+  legacyPublicNotStaleFoundOnlineSql,
   listingAgeAtSql,
   publicNotStaleFoundOnlineSql
 };
