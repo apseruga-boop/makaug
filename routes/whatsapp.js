@@ -8636,6 +8636,38 @@ function employeePhotosSentApart(data = {}, senderMs = 0) {
   return Number.isFinite(storedAt) && Date.now() - storedAt > 10000;
 }
 
+/**
+ * An album whose words are on its last photo (12 Dec 2026, 14:42 in Kampala):
+ * an agency sent three photos and a video, then the photo with the house's
+ * description, all inside a second and two minutes after its previous
+ * property was saved. The four came while that description waited in line, so
+ * they were held as "in the middle of several adverts", and the house went up
+ * with 1 of its 5. Photos an agent sent together with the only description in
+ * the burst, with nothing else waiting for words, are that description's.
+ * In a batch of several adverts they are still held, never guessed.
+ */
+function albumBeforeItsWords({
+  data = {},
+  shouldStartProperty = false,
+  ownMediaCaption = false,
+  pendingCaption = '',
+  pendingMedia = [],
+  mediaSenderMs = 0,
+  describedWaiting = 0
+} = {}) {
+  return data.whatsapp_agent_self_intake === true
+    && Boolean(shouldStartProperty)
+    && Boolean(ownMediaCaption)
+    && !normalizeInput(pendingCaption)
+    && Array.isArray(pendingMedia) && pendingMedia.length > 0
+    && Number(data.pending_orphan_sender_ms || 0) > 0
+    && Number(mediaSenderMs || 0) >= Number(data.pending_orphan_sender_ms || 0)
+    && !employeePhotosSentApart(data, mediaSenderMs)
+    && !employeeInForwardedBurst(data)
+    && Number(describedWaiting || 0) === 0
+    && !employeePendingSubmissionQueue(data).length;
+}
+
 /** Photos waiting on their own for their words since long before this message. */
 function employeePhotosLongWaiting(data = {}, senderMs = 0) {
   const at = Number(data.pending_orphan_sender_ms || 0) || Date.parse(data.pending_property_media_stored_at || '') || 0;
@@ -17254,9 +17286,18 @@ async function handleEmployeeWhatsappIntake({
     const shouldStartProperty = Boolean(caption) && !missing.length;
     const startsIncompleteNewProperty = Boolean(caption)
       && isEmployeeNewPropertyCaptionBoundary(caption, facts);
-    const continuesPendingProperty = shouldStartProperty
+    const continuesPendingProperty = (shouldStartProperty
       && pendingStoredMediaBeforeMessage.length > 0
-      && employeeCaptionLikelySameProperty(pendingCaptionBeforeMessage, caption, data);
+      && employeeCaptionLikelySameProperty(pendingCaptionBeforeMessage, caption, data))
+      || albumBeforeItsWords({
+        data,
+        shouldStartProperty,
+        ownMediaCaption,
+        pendingCaption: pendingCaptionBeforeMessage,
+        pendingMedia: pendingStoredMediaBeforeMessage,
+        mediaSenderMs,
+        describedWaiting: runtime.describedWaiting
+      });
 
     // Photos that came on their own, whose description we asked for, are not
     // the next advert's. 3 Dec 2026, 09:43 in Kampala: an agent's Kitukutwe
@@ -35021,6 +35062,9 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 12 Dec 2026, an album with its words on the last photo
+  albumBeforeItsWords,
+  clearEmployeePendingMedia,
   // 12 Dec 2026, afternoon: replies to our own messages
   isPhoneNumberOnly,
   placeAnswerWords,
