@@ -8509,6 +8509,37 @@ function employeeCaptionLikelySameProperty(previousCaption = '', nextCaption = '
  * muyenga that one", to "which district is it in", was kept as a property of
  * its own, and the description it answered stayed asking.
  */
+/**
+ * An answer's words as a place: without the number of the item it answers, and
+ * with a district cut short written out ("1- Kiboga distr" is Kiboga district).
+ */
+function placeAnswerWords(text = '') {
+  return normalizeInput(text)
+    .replace(/^\s*(?:no\.?\s*)?\d{1,2}\s*[-.):]\s*/i, '')
+    .replace(/\b(?:distr|distric|dist|dstr|dst)\b\.?/gi, 'district')
+    .trim();
+}
+
+/**
+ * "1- Kiboga distr" (12 Dec 2026, 14:48 in Kampala): an agency's pine trees
+ * advert named Luweero, then Kibooga; asked which area and district, it
+ * answered with the item's number and Kiboga, and the trees went up in Luwero.
+ * A short answer that places the property in another district than its words
+ * did goes first, so this reading and every later one put it there. The
+ * description with the answer first, or '' when the answer does not move it.
+ */
+function placeAnswerFirst(waitingCaption = '', answer = '', data = {}) {
+  const said = normalizeInput(answer);
+  if (!waitingCaption || !said || said.length > 60) return '';
+  const words = placeAnswerWords(said);
+  if (!words) return '';
+  const answered = employeePropertyFacts(words, data).locationPatch || {};
+  if (!answered.district || !answered.canonical_location_id) return '';
+  const waiting = employeePropertyFacts(waitingCaption, data).locationPatch || {};
+  if (answered.district === waiting.district) return '';
+  return `${words}\n${waitingCaption}`;
+}
+
 function replyAnswersWaitingCaption(pendingCaption = '', text = '', textFacts = {}, sessionData = {}) {
   const said = normalizeInput(text);
   if (!normalizeInput(pendingCaption) || !said || said.length > 80) return false;
@@ -10786,6 +10817,24 @@ async function findPendingAgentByPhone(phone) {
   }
 }
 
+/**
+ * Bring the agent kept in a posting chat up to date with their page: the name,
+ * the name they are greeted by, the company. True when something changed.
+ */
+async function refreshAgentNameInSession(data = {}) {
+  const id = data?.agent?.id;
+  if (!id) return false;
+  const row = (await db.query(
+    'SELECT full_name, greeting_name, company_name FROM agents WHERE id = $1',
+    [id]
+  )).rows[0];
+  if (!row) return false;
+  const fields = ['full_name', 'greeting_name', 'company_name'];
+  if (fields.every((field) => String(row[field] || '') === String(data.agent[field] || ''))) return false;
+  data.agent = { ...data.agent, full_name: row.full_name, greeting_name: row.greeting_name, company_name: row.company_name };
+  return true;
+}
+
 /** The session an agent posting their own stock works in. */
 function agentSelfIntakeSessionData(agent) {
   return {
@@ -11047,15 +11096,34 @@ function agentAsksTheAssistant(text = '') {
 }
 
 /**
+ * A phone number on its own, or two (12 Dec 2026, 14:28 in Kampala): Phillip
+ * asked an agent which number buyers should call, she sent it, and was told
+ * how to post a property. A menu choice ("2") or a price is not one.
+ */
+function isPhoneNumberOnly(text = '') {
+  const said = normalizeInput(text);
+  if (!said || said.length > 60) return false;
+  const parts = said.split(/\s*(?:\/|,|;|&|\bor\b|\band\b)\s*/i).map((part) => part.trim()).filter(Boolean);
+  if (!parts.length || parts.length > 3) return false;
+  return parts.every((part) => {
+    if (!/^\+?[\d\s().-]+$/.test(part)) return false;
+    const digits = part.replace(/\D/g, '');
+    return /^0\d{9}$/.test(digits) || /^256\d{9}$/.test(digits) || /^7\d{8}$/.test(digits)
+      || (part.startsWith('+') && /^\d{10,13}$/.test(digits));
+  });
+}
+
+/**
  * What an agent typed, when it is talk and not a property: 'greeting',
- * 'courtesy' or 'other'. '' when it is for the assistant (above), or is not
- * words at all ("2", "?").
+ * 'courtesy', 'number' (a phone number on its own) or 'other'. '' when it is
+ * for the assistant (above), or is not words at all ("2", "?").
  */
 function agentTalkKind(text = '') {
   const said = normalizeInput(text);
   if (!said || agentAsksTheAssistant(said)) return '';
   if (AGENT_GREETING.test(said)) return 'greeting';
   if (isCourtesyOnly(said)) return 'courtesy';
+  if (isPhoneNumberOnly(said)) return 'number';
   return /\p{L}{2,}/u.test(said) ? 'other' : '';
 }
 
@@ -11295,7 +11363,9 @@ async function agentUnplacedReply({ phone = '', data = {}, cleanBody = '' } = {}
   const agent = data.agent || {};
   const feeAnswer = agentFeeQuestionReply(agent, cleanBody);
   if (feeAnswer && !isTeamNumber(phone)) return { message: feeAnswer, leftUnanswered: false };
-  if (agentTalkKind(cleanBody) !== 'other' || isTeamNumber(phone)) {
+  // A phone number goes to the team as words do (12 Dec 2026): it is never
+  // how to post a property.
+  if (!['other', 'number'].includes(agentTalkKind(cleanBody)) || isTeamNumber(phone)) {
     return { message: `To post a property, ${AGENT_HOW_TO_SEND_A_PROPERTY}\n\nReply *MENU* for everything else I can do.`, leftUnanswered: false };
   }
   noteAgentTalkForTeam({ phone, agent, said: cleanBody });
@@ -15211,6 +15281,16 @@ async function handleEmployeeWhatsappIntake({
       employee_intake_recovered_at: new Date().toISOString()
     } : {})
   };
+  // Their page's name as King has it now (12 Dec 2026): an agency's page,
+  // renamed in King from the school's name on its WhatsApp to the agency's own,
+  // kept the school's name in this chat, so its next six properties went in
+  // under it and the team was told "New property from" the school.
+  if (data.whatsapp_agent_self_intake === true && data.agent?.id) {
+    await refreshAgentNameInSession(data).catch((error) => {
+      logger.warn('Could not refresh the agent name in the chat:', error.message || String(error));
+      return false;
+    });
+  }
   // An approved agent's own projects on makaug, looked up once per session: a
   // caption naming one is an update for that page, not a new listing.
   if (data.whatsapp_agent_self_intake === true && data.agent?.id && !data.known_projects_checked_at) {
@@ -16751,7 +16831,8 @@ async function handleEmployeeWhatsappIntake({
       if ((pendingStoredMedia.length || replyAnswersWaitingCaption(pendingCaption, cleanBody, textOnlyFacts, data))
         && pendingCaption && textOnlyMissing.length
         && !employeeTextDescribesAnotherProperty(pendingCaption, textOnlyFacts, data)) {
-        const mergedCaption = `${pendingCaption}\n${cleanBody}`;
+        // A place given in answer is where it is (placeAnswerFirst, 12 Dec 2026).
+        const mergedCaption = placeAnswerFirst(pendingCaption, cleanBody, data) || `${pendingCaption}\n${cleanBody}`;
         const mergedFacts = employeePropertyFacts(mergedCaption, data);
         const mergedMissing = employeePropertyMissing(mergedFacts);
         // 19 Oct 2026: Brian's "Off Mukono Kayunga Road" plot needed an area and
@@ -19436,6 +19517,22 @@ async function talkWhileWaitingForAPlace({ phone = '', said = '', contactName = 
   const typed = await personThread.lastTypedByTeam(db, phone).catch(() => null);
   noteAgentTalkForTeam({ phone, agent: { full_name: contactName || '' }, said, typed, customer: true });
   return typed ? '' : 'Thanks. I have passed this to our team, and a person will reply to you here.';
+}
+
+/**
+ * Not understood, while somebody on our team is talking to them (12 Dec 2026,
+ * 14:43 in Kampala). Phillip had asked a guest which dates and for how many;
+ * she answered "12th-16th" and "50k-80k", and the assistant, still waiting to
+ * hear whether she owned the short stay she had never offered, answered all
+ * six of her messages with "Sorry, I didn't get that". What she says is for
+ * the person who asked: the team is told, and the assistant says nothing.
+ */
+async function notUnderstoodIsForAPerson({ phone = '', said = '', contactName = '' } = {}) {
+  if (!phone || !normalizeInput(said) || isTeamNumber(phone)) return false;
+  const typed = await personThread.lastTypedByTeam(db, phone).catch(() => null);
+  if (!typed) return false;
+  noteAgentTalkForTeam({ phone, agent: { full_name: contactName || '' }, said, typed, customer: true });
+  return true;
 }
 
 function isAffordabilityAdviceQuestion(value) {
@@ -28425,6 +28522,28 @@ async function recentOutboundTo(phone, { days = 7, limit = 15 } = {}) {
   return result.rows;
 }
 
+/**
+ * A business's answering machine (12 Dec 2026, 14:25 in Kampala): two seconds
+ * after Phillip wrote to a guest, her business account sent "Thank you for
+ * contacting <her shop>! Please let us know how we can help you." and "Thank
+ * you for your message. We're fully available right now for your services",
+ * and the assistant answered the machine with "Sorry, I didn't get that".
+ * Words like these, within a minute of something we sent, get nothing.
+ */
+const BUSINESS_AUTO_REPLY = /^(?:(?:hi|hello|hey|dear\s+\w+)[,!.\s]+)?(?:thanks?(?:\s+you)?\s+(?:so\s+much\s+)?for\s+(?:contacting|reaching\s+out|messaging|writing\s+to|your\s+message|getting\s+in\s+touch|choosing)|we(?:'|’)?(?:re|\s+are)\s+(?:currently\s+)?(?:away|unavailable|closed|out\s+of\s+(?:the\s+)?office|fully\s+available)|this\s+is\s+an?\s+auto(?:mated|matic)?|auto(?:mated|matic)?[\s-]?(?:reply|response|message))/i;
+
+function looksLikeBusinessAutoReply(text = '') {
+  const said = normalizeInput(text);
+  return Boolean(said) && said.length <= 400 && BUSINESS_AUTO_REPLY.test(said);
+}
+
+async function businessAutoReplyToUs({ phone = '', body = '', now = Date.now() } = {}) {
+  if (!looksLikeBusinessAutoReply(body) || isTeamNumber(phone)) return false;
+  const sent = await recentOutboundTo(phone, { days: 1, limit: 1 });
+  const at = sent.length ? new Date(sent[0].created_at).getTime() : NaN;
+  return Number.isFinite(at) && now - at >= 0 && now - at <= 60 * 1000;
+}
+
 /** The agent behind this number: current, pending, or one we said goodbye to. */
 async function agentForReply(phone) {
   const tail = String(phone || '').replace(/\D/g, '').slice(-9);
@@ -29806,6 +29925,13 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   const answeringListing = isListingAnswer(step, cleanBody);
 
   const respond = (msg, nextStep) => ({ message: msg, nextStep });
+  // "Sorry, I didn't get that", unless somebody on our team is talking to
+  // them: then it is theirs (notUnderstoodIsForAPerson).
+  const notUnderstood = async (msg, nextStep) => (
+    await notUnderstoodIsForAPerson({ phone, said: body, contactName: runtime.contactName || sessionData.contact_name || '' })
+      ? respond('', nextStep)
+      : respond(msg, nextStep)
+  );
   if (websiteButtonDecides(websiteButton) && websiteButton.route === 'welcome') {
     return hello();
   }
@@ -31193,7 +31319,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
       return respond(formatPropertySearchMessage(lang, await withCloseMatches(rows, { ...locationFilters, searchType: 'any' }).catch(() => rows), locationFilters.area, 'any'), 'main_menu');
     }
 
-    if (!naturalFilters.hasSignal) return respond(`${t(lang, 'invalidInput')}\n\n${t(lang, 'askSearchType')}`, 'search_type');
+    if (!naturalFilters.hasSignal) return notUnderstood(`${t(lang, 'invalidInput')}\n\n${t(lang, 'askSearchType')}`, 'search_type');
 
     if (naturalFilters.useSharedLocation) {
       await patchSessionData(phone, {
@@ -31589,7 +31715,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   // LISTING TYPE
   if (step === 'listing_type') {
     const chosen = mapListingTypeInput(cleanBody);
-    if (!chosen) return respond(t(lang, 'invalidInput') + '\n\n' + t(lang, 'askListingType'), 'listing_type');
+    if (!chosen) return notUnderstood(t(lang, 'invalidInput') + '\n\n' + t(lang, 'askListingType'), 'listing_type');
     await patchDraft(phone, { listing_type: chosen });
     const picked = listingTypeChoiceLabel(lang, chosen);
     return respond(picked ? `✅ *${picked}*\n\n${t(lang, 'askOwnership')}` : t(lang, 'askOwnership'), 'ownership');
@@ -31610,7 +31736,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     }
 
     const chosen = ownershipReply;
-    if (!chosen) return respond(t(lang, 'invalidInput') + '\n\n' + t(lang, 'askOwnership'), 'ownership');
+    if (!chosen) return notUnderstood(t(lang, 'invalidInput') + '\n\n' + t(lang, 'askOwnership'), 'ownership');
     const patch = {
       lister_type: chosen,
       assisted_by_field_agent: false,
@@ -31884,7 +32010,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     const method = ['2', 'email', 'mail', 'e-mail'].includes(normalized)
       ? 'email'
       : (['1', 'phone', 'whatsapp', 'sms', 'call'].includes(normalized) ? 'phone' : '');
-    if (!method) return respond(t(lang, 'invalidInput') + '\n\n' + t(lang, 'askContactMethod'), 'ask_contact_method');
+    if (!method) return notUnderstood(t(lang, 'invalidInput') + '\n\n' + t(lang, 'askContactMethod'), 'ask_contact_method');
     await patchDraft(phone, { preferred_contact_channel: method, otp_channel: method });
     return respond(method === 'email' ? t(lang, 'askContactValueEmail') : t(lang, 'askContactValuePhone'), 'ask_contact_value');
   }
@@ -32164,7 +32290,7 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond(welcomeMessage(lang, greetData), 'main_menu');
   }
 
-  return respond(t(lang, 'invalidInput'), step);
+  return notUnderstood(t(lang, 'invalidInput'), step);
 }
 
 // ---------------------------------------------------------------------------
@@ -33149,6 +33275,12 @@ async function processInboundRuntimeUnlocked({
     entities: intentResult.entities || {},
     modelUsed: intentResult.model || null
   }));
+
+  // A business's answering machine, straight after we wrote: no answer (businessAutoReplyToUs).
+  if (!transcriptRecord?.text && !effectiveMediaUrl
+    && await businessAutoReplyToUs({ phone, body: effectiveBody }).catch(() => false)) {
+    return { message: '', nextStep: sessionStep };
+  }
 
   let shouldPauseAutomation = ['off', 'copilot'].includes(String(conversationControl?.ai_mode || '').toLowerCase())
     || ['needs_human', 'escalated'].includes(String(conversationControl?.status || '').toLowerCase());
@@ -34889,6 +35021,14 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 12 Dec 2026, afternoon: replies to our own messages
+  isPhoneNumberOnly,
+  placeAnswerWords,
+  placeAnswerFirst,
+  looksLikeBusinessAutoReply,
+  businessAutoReplyToUs,
+  notUnderstoodIsForAPerson,
+  refreshAgentNameInSession,
   // 12 Dec 2026 chat review
   FORWARDED_ADVERT_YES,
   forwarderPageName,
