@@ -249,3 +249,9 @@ html.route-loading body::before { content: ""; position: fixed; top: 0; left: 0;
 .mk-emma-frame { flex: 1 1 auto; min-height: 0; width: 100%; border: 0; background: #f6f9f7; touch-action: auto; }
 body.mk-emma-open { overflow: hidden; }
 html:has(body.mk-emma-open) { overflow: hidden; }
+/* Lead boost change 3 (9 Dec 2026): on phones the listing page's sticky WhatsApp and
+   Call bar sits at the bottom, so makaug's own floating WhatsApp button moves up
+   above it instead of hiding behind it. Desktop is unchanged (the bar is lg:hidden). */
+@media (max-width: 1023.98px) {
+  body:has(#page-detail.active #property-detail-mobile-contact-bar) #floating-whatsapp-link { bottom: calc(env(safe-area-inset-bottom, 0px) + 88px); }
+}
