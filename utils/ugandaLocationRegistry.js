@@ -519,7 +519,11 @@ const KNOWN_MAJOR_LOCALITY_BY_ALIAS = new Map(Object.entries({
   kasanje: 'wakiso:kasanje',
   goma: 'mukono:goma',
   lugazi: 'buikwe:lugazi',
-  njeru: 'buikwe:njeru'
+  njeru: 'buikwe:njeru',
+  // 13 Dec 2026: Kigumbya now also exists in Luwero (Kamira). A bare
+  // "Kigumbya" with no district keeps meaning the Mukono village, as before.
+  kigumbya: 'mukono:kigumbya',
+  kigombya: 'mukono:kigumbya'
 }));
 
 
