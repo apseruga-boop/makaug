@@ -102,7 +102,8 @@ const FLAG_LABELS = Object.freeze({
   no_tap: 'Outcome without tapping to call',
   no_follow_up: 'Interested with no follow-up date',
   no_end: 'Wrapped up without ending the call',
-  no_transcript: 'Spoke but no live-notes transcript'
+  no_transcript: 'Spoke but no live-notes transcript',
+  detail_missing: 'Check-in detail (listings or leads note) not saved'
 });
 
 // Closed means paid: money received (Arthur, 21 Nov 2026). "Signed up" is
@@ -209,6 +210,12 @@ function eligibility(history = [], task = {}, { now = new Date(), tasks = [], re
       const parkDays = Number((task.config || {}).wont_pay_park_days || WONT_PAY_PARK_DAYS);
       if (addDays(kampalaDay(lastReal.wrapped_at || lastReal.shown_at), parkDays) > today) return { ok: false, why: 'parked_wont_pay' };
     }
+  }
+  // Weekly agent check-in: "Wants to leave" parks the agent for leave_park_days (default 30), then they can come back.
+  if (task.queue_kind === 'retention_weekly') {
+    const lastReal = done.find((a) => !isNoAnswer(a));
+    if (lastReal && lastReal.task_key === task.key && lastReal.outcome === 'wants_to_leave'
+      && addDays(kampalaDay(lastReal.wrapped_at || lastReal.shown_at), Number((task.config || {}).leave_park_days || 30)) > today) return { ok: false, why: 'parked_wants_to_leave' };
   }
   if (task.queue_kind === SAY_HI_KIND) return sayHiEligibility(done, task, { now, today, recall });
   if (!last) return { ok: true, kind: 'fresh' };
@@ -870,6 +877,8 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
       out.push({ phone: a.phone, phone_key: phoneKey9(a.phone), full_name: a.full_name, source_kind: 'agent', source_label: `Agent · ${reason}`, reason, agent_id: a.id });
     }
   }
+  // Weekly agent check-in (Arthur, 12 Dec 2026): only the agents on today's list assigned to this caller.
+  if (task.queue_kind === 'retention_weekly') out.push(...(await require('./callingRetention').candidatesFor(task, personKey)));
   // TEST practice numbers never reach a real caller.
   return out.filter((c) => c.phone_key && c.phone_key.length === 9 && !sandbox.isTestKey(c.phone_key) && !sayHiKeys.has(c.phone_key));
 }
@@ -884,7 +893,7 @@ async function practiceCandidates(task, personKey) {
   const mineKeys = new Set(mine.map((m) => m.phone_key));
   const out = mine.map((m) => ({ submission_id: m.id, phone: m.phone, phone_key: m.phone_key, full_name: m.full_name, source_kind: 'own', source_label: 'Your real test phone · this one really rings (nothing is texted or counted)', reason: 'Real test call', practice_real: true }));
   out.push(...cbs.filter((c) => sandbox.isTestKey(c.phone_key) || mineKeys.has(c.phone_key)).map((c) => ({ phone: c.phone, phone_key: c.phone_key, full_name: c.full_name, source_kind: 'callback', source_label: `${sandbox.isTestKey(c.phone_key) ? 'TEST practice' : 'Your real test phone'} · callback you set (${String(c.outcome || '').replace(/_/g, ' ')})`, reason: 'Practice callback' })));
-  const label = { new_agents: 'TEST practice number · pretend new agent', payments: 'TEST practice number · pretend unpaid sign-up', retention: 'TEST practice number · pretend client to keep' }[task.queue_kind] || 'TEST practice number';
+  const label = { new_agents: 'TEST practice number · pretend new agent', payments: 'TEST practice number · pretend unpaid sign-up', retention: 'TEST practice number · pretend client to keep', retention_weekly: 'TEST practice number · pretend agent check-in' }[task.queue_kind] || 'TEST practice number';
   for (const n of sandbox.practiceNumbers()) out.push({ ...n, source_kind: 'list', source_label: `${label} – practice only, can't dial`, reason: 'Practice' });
   return out;
 }
@@ -1190,7 +1199,7 @@ function noteTooThin(text, def = {}) {
 /** A call "closes the loop" with a close, a final no, or a next step. */
 function closesLoop(def = {}) { return Boolean(def.close || def.terminal); }
 
-async function wrapUp(attemptId, { sessionId, outcome = '', note = '', callbackAt = '', checklist = {}, transcript = null, nextStep = '', now: serverNow = new Date(), at = null, op = '', contactName = '', phoneConfirmed = false } = {}) {
+async function wrapUp(attemptId, { sessionId, outcome = '', note = '', callbackAt = '', checklist = {}, transcript = null, nextStep = '', now: serverNow = new Date(), at = null, op = '', contactName = '', phoneConfirmed = false, detail = null } = {}) {
   const opId = cleanOp(op);
   const applied = await alreadyApplied(attemptId, opId);
   if (applied) return maskedAttempt(applied);
@@ -1287,6 +1296,9 @@ async function wrapUp(attemptId, { sessionId, outcome = '', note = '', callbackA
   const talk = a.tapped_at ? seconds(a.tapped_at, a.ended_at || now) : null;
   const wrapS = seconds(a.ended_at || a.tapped_at || a.shown_at, now);
   const gapS = prev?.wrapped_at && a.tapped_at && kampalaDay(prev.wrapped_at) === kampalaDay(a.tapped_at) ? seconds(prev.wrapped_at, a.tapped_at) : null;
+  // Weekly agent check-in: the listings they want removed / what they said about leads (sent as detail, or checklist._detail).
+  const retention = task.key === 'agent_checkin' ? require('./callingRetention') : null;
+  const retDetail = retention ? await retention.validateDetail(def, a, detail || (checklist && checklist._detail) || null) : null;
   const out = (await rows(
     `UPDATE call_attempts SET status = 'done', wrapped_at = $2, outcome = $3, spoke = $4, is_close = $5, note = $6, callback_at = $7,
         checklist = $8::jsonb, flags = $9::text[], talk_s = $10, wrapup_s = $11, gap_s = $12,
@@ -1297,6 +1309,7 @@ async function wrapUp(attemptId, { sessionId, outcome = '', note = '', callbackA
   ))[0];
   if (!out) throw httpError(409, 'This call is already wrapped up.');
   await mirrorToProspect(out, def).catch(() => null);
+  if (retention && !(await sandbox.isSandbox(out.person_key))) await retention.recordCall(out, def, retDetail || {});
   // The name they gave replaces the list's, so the next call and text use it.
   // A practice login never changes a real number's name.
   if (givenName && (sandbox.isTestKey(out.phone_key) || !(await sandbox.isSandbox(out.person_key)))) {
@@ -2242,7 +2255,7 @@ async function bootstrap({ userId = '', scope = '', isKing = false } = {}) {
     name_words: callingNames.WORDS,
     name_needed_outcomes: [...rules.FOLLOW_UP_OUTCOMES],
     name_ask: callingNames.ASK,
-    coach: scripts.coachForScreen(),
+    coach: require('./callingRetention').withCoachText(scripts.coachForScreen()),
     say_hi: scripts.SAY_HI,
     callback_text: scripts.CALLBACK_TEXT,
     scope: isKing ? 'king' : (scope || 'staff'),
