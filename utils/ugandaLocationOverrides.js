@@ -220,7 +220,7 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
 
   ...rows([
     'Ssabagabo', 'Maganjo', 'Kawanda', 'Namulonge', 'Bunamwaya', 'Kiwenda',
-    'Ssisa', 'Sentema', 'Kirinya', 'Katalemwa',
+    'Sentema', 'Kirinya', 'Katalemwa',
     'Kabojja', 'Nkumba', 'Nyanama', 'Wampewo', 'Kitala', 'Bulenga',
     'Buwambo', 'Kabubbu', 'Busabala', 'Namulanda', 'Busukuma', 'Masajja',
     'Kigungu', 'Nakawuka', 'Bwerenga', 'Nsamizi'
@@ -235,6 +235,17 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     name: 'Lweza', district: 'Wakiso', town: 'Wakiso', level: 'area',
     aliases: ['Lweza', 'Lweeza', 'Upper Lweza'],
     source: 'makaug_verified_spelling_alias'
+  },
+  // 13 Dec 2026: Fisher held a 155M plot because the card said "Sisa", the
+  // single-s spelling, and only "Ssisa" was known, so Approve returned
+  // "Canonical location confirmation is required before approval". Same key
+  // (wakiso:ssisa) as the bulk Wakiso row it replaces, so one entry; town
+  // stays Wakiso and no pin is added, as before. OpenStreetMap village node
+  // 2229127978 "Ssisa" (Entebbe City, Wakiso District) carries alt_name "Sisa".
+  {
+    name: 'Ssisa', district: 'Wakiso', town: 'Wakiso', level: 'area',
+    aliases: ['Ssisa', 'Sisa', 'Sissa'],
+    source: 'makaug_verified_location_override'
   },
   ...rows(['Nakwero', 'Nsaggu'], 'Wakiso', 'Wakiso'),
   // C11 (10 Oct 2026, Fisher): places staff couldn't find in the Town and
@@ -839,6 +850,24 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     name: 'Nakirebe', district: 'Mpigi', town: 'Mpigi Town', subcounty: 'Nkozi', level: 'area',
     aliases: ['Nakirebe', 'Nakirebe Mpigi', 'Mpigi Nakirebe', 'Nakirebe Maya', 'Maya Nakirebe', 'Nakirebe Masaka Road', 'Nakirebe Nkozi'],
     lat: 0.2560, lng: 32.4117,
+    source: 'makaug_verified_location_override'
+  },
+
+  // 13 Dec 2026: Fisher held listing ...2D8BDF because Kigumbya was only known
+  // in Mukono. There is also a Kigumbya village in Kamira Sub-County, Luwero
+  // District (Uganda Police Force, 1 Apr 2026: "Kigumbya Village, Kamira
+  // Sub-County, Luwero District"; the schools list files KIGUMBYA P.S under
+  // LUWERO / BAMUNANIKA / KAMIRA). The Mukono entry stays as it is, so a bare
+  // "Kigumbya" with no district still resolves to Mukono. OpenStreetMap and
+  // GeoNames have no node for the Luwero village, so the pin is Kamira
+  // village, OSM node 3315059248 "Kamira, Luweero" (0.9553629, 32.6804325).
+  {
+    name: 'Kigumbya', district: 'Luwero', town: 'Kamira', level: 'area',
+    aliases: [
+      'Kigumbya', 'Kigombya', 'Kigumbya Luwero', 'Kigombya Luwero',
+      'Luwero Kigumbya', 'Kigumbya Luweero', 'Kigumbya Kamira', 'Kamira Kigumbya'
+    ],
+    lat: 0.9554, lng: 32.6804,
     source: 'makaug_verified_location_override'
   }
 ];
