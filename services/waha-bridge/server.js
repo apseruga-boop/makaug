@@ -50,6 +50,14 @@ const cfg = {
   sendJitterMs: clampInt(process.env.SEND_JITTER_MS, 1500, 0, 60000),
 
   heartbeatMs: clampInt(process.env.HEARTBEAT_MS, 30000, 5000, 300000),
+
+  // A session stuck in STARTING or FAILED is restarted after this long, then
+  // at most this often (restart.js). makaug's session only: the Neondaku child
+  // leaves its own alone. AUTO_RESTART_STUCK_SESSION=off turns it off.
+  autoRestart: !process.env.BRIDGE_IS_CHILD
+    && !/^(?:off|false|0|no)$/i.test(String(process.env.AUTO_RESTART_STUCK_SESSION || '').trim()),
+  autoRestartAfterMs: clampInt(process.env.AUTO_RESTART_AFTER_MS, 15 * 60 * 1000, 1000, 6 * 60 * 60 * 1000),
+  autoRestartEveryMs: clampInt(process.env.AUTO_RESTART_EVERY_MS, 60 * 60 * 1000, 1000, 24 * 60 * 60 * 1000),
 };
 
 // DRY_RUN used to make this service accept messages and silently drop them
@@ -81,6 +89,7 @@ if (missing.length) {
 
 const { hasDeviceSuffix, toChatId, toPhone } = require('./jid');
 const calls = require('./calls');
+const { createSessionRestarter } = require('./restart');
 
 function sign(value) {
   return crypto.createHmac('sha256', cfg.mediaSecret || 'unset').update(String(value)).digest('hex').slice(0, 32);
@@ -1230,9 +1239,27 @@ function degradeReason() {
   return null;
 }
 
+const sessionRestarter = createSessionRestarter({ afterMs: cfg.autoRestartAfterMs, everyMs: cfg.autoRestartEveryMs });
+
+/** Restarts makaug's session when it has been stuck long enough (restart.js). */
+async function restartIfStuck(wahaStatus, now = Date.now()) {
+  if (!cfg.autoRestart || !sessionRestarter.due(wahaStatus, now)) return false;
+  const stuckFor = Math.round((now - sessionRestarter.state.stuckSince) / 60000);
+  try {
+    await waha(`/api/sessions/${encodeURIComponent(cfg.wahaSession)}/restart`, { method: 'POST', timeoutMs: 30000 });
+    sessionRestarter.restarted(now, { ok: true });
+    log(`auto-restart: session ${cfg.wahaSession} was ${wahaStatus} for ${stuckFor} min; restart asked (${sessionRestarter.state.restarts} so far)`);
+  } catch (err) {
+    sessionRestarter.restarted(now, { ok: false, error: err.message });
+    log(`auto-restart FAILED: session ${cfg.wahaSession} was ${wahaStatus} for ${stuckFor} min:`, err.message);
+  }
+  return true;
+}
+
 async function heartbeat() {
   const wahaStatus = await wahaSessionStatus();
   sessionStatusCache = wahaStatus;
+  await restartIfStuck(wahaStatus).catch((err) => log('auto-restart check failed:', err.message));
   const version = await wahaVersion().catch(() => null);
   const status = effectiveStatus(wahaStatus);
   const reason = degradeReason();
@@ -1254,6 +1281,7 @@ async function heartbeat() {
           consecutive_send_failures: consecutiveSendFailures,
           last_inbound_at: lastInboundAt ? new Date(lastInboundAt).toISOString() : null,
           last_send_at: lastSendAt ? new Date(lastSendAt).toISOString() : null,
+          auto_restart: cfg.autoRestart ? sessionRestarter.snapshot() : { off: true },
           ...(version ? { waha_version: version.version, waha_engine: version.engine, waha_tier: version.tier } : {}),
           note: 'WAHA GOWS transport (no browser).',
         },
@@ -1587,6 +1615,8 @@ const server = http.createServer(async (req, res) => {
         waha_status: sessionStatusCache,
         waha_version: wahaVersionInfo ? wahaVersionInfo.version : null,
         bridge_status: effectiveStatus(sessionStatusCache),
+        // A session stuck on its way in is restarted by itself (restart.js).
+        auto_restart: cfg.autoRestart ? sessionRestarter.snapshot() : { off: true },
         consecutive_send_failures: consecutiveSendFailures,
         stats: { sent: sentCount, failed: failedCount, inbound: inboundCount, duplicates_ignored: duplicateCount, undelivered_released: lostCount, resends_prevented: resendsPrevented, sent_but_unrecorded: ackRetriesExhausted, media_fallbacks: mediaFallbacksUsed, inbound_handover_retries: inboundHandoverRetries, media_missing: mediaMissingCount },
         last_inbound_ms_ago: stale,

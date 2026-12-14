@@ -55,6 +55,9 @@ an HMAC signature on every request.
 | `SEND_JITTER_MS` | | `1500` | Randomises the gap; fixed intervals look automated. |
 | `HEARTBEAT_MS` | | `30000` | |
 | `CALL_EVENTS` | | on | `off` stops listening for WhatsApp calls (see below). |
+| `AUTO_RESTART_STUCK_SESSION` | | on | `off` stops the automatic restart of a stuck session (see below). |
+| `AUTO_RESTART_AFTER_MS` | | `900000` | How long in `STARTING` or `FAILED` before the first restart (15 min). |
+| `AUTO_RESTART_EVERY_MS` | | `3600000` | At most one restart this often while it stays stuck (1 h). |
 
 ### WhatsApp calls
 
@@ -76,6 +79,22 @@ carry calls; a call heard both ways is told once.
 - `/health` has a `calls` section (listening, counts, what makaug was told), and
   a blocker appears when the websocket has been down for ten minutes. Log lines
   show callers by their last three digits.
+
+### A stuck session is restarted by itself
+
+When makaug's session has been in `STARTING` or `FAILED` for 15 minutes,
+the service asks WAHA to restart it (`POST /api/sessions/{session}/restart`).
+That keeps the link: no QR code. While it stays stuck it asks again at most
+once an hour. It never restarts a session that wants its QR code or passkey
+(only a person with the makaug phone can fix that), one that was stopped on
+purpose, or one WAHA cannot be reached for. The Neondaku child never does.
+
+When WhatsApp itself refuses our login, as on 14 Dec 2026 from 07:28 Kampala
+(`Got 500/biz vname fetch error connect failure` every 90 seconds in the
+makaug-waha log), a restart changes nothing and the session comes back when
+WhatsApp does. The restart is for a session stuck on our side.
+The heartbeat and `/health` carry `auto_restart`: how long it has been stuck,
+how many restarts, the last one and whether WAHA took it.
 
 `DRY_RUN` no longer exists. It used to make the service accept messages and
 drop them while still reporting healthy — the one failure mode you cannot see
