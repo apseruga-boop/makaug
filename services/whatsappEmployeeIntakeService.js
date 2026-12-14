@@ -110,7 +110,7 @@ function buildEmployeePublicDescription({
   const rewritten = typeof rewrittenCaption === 'string' ? cleanText(rewrittenCaption) : '';
   const sourceDetail = rewritten ? sentence(rewritten) : (cleanCaption ? sentence(cleanCaption) : '');
   const videoDetail = Number(videoCount) > 0
-    ? `Watch ${Number(videoCount) === 1 ? 'the attached video tour' : `the ${Number(videoCount)} attached video tours`}${Number(keyFrameCount) > 0 ? ` and browse ${Number(keyFrameCount)} extracted key image${Number(keyFrameCount) === 1 ? '' : 's'}` : ''} before enquiring.`
+    ? `Watch ${Number(videoCount) === 1 ? 'the attached video tour' : `the ${Number(videoCount)} attached video tours`}${Number(keyFrameCount) > 0 ? ` and view ${Number(keyFrameCount)} photo${Number(keyFrameCount) === 1 ? '' : 's'} from the video` : ''} before enquiring.`
     : '';
   const contact = cleanText(listerName)
     ? `Contact ${cleanText(listerName)} to confirm current availability, full specifications and viewing arrangements.`

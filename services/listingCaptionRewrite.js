@@ -44,7 +44,11 @@ const TYPO_FIXES = [
   [/\b(?:aprox|approx)\b\.?/gi, 'approximately'],
   [/\bacess\b/gi, 'access'],
   [/\bself\s+contained\b/gi, 'self-contained'],
-  [/\bboys\s+quarters?\b/gi, "boys' quarters"]
+  [/\bboys\s+quarters?\b/gi, "boys' quarters"],
+  // "LAND F0R SALE ... I deal for real estate or industrial activities" (Kira,
+  // 14 Dec 2026): a zero for the O, and "I deal" for "ideal".
+  [/\bf0r\b/gi, 'for'],
+  [/\bi[ -]deal(?=\s+(?:for|use)\b)/gi, 'ideal']
 ];
 
 // The spelling fixes that change what a caption is read as (a "hoouse" is a
@@ -55,7 +59,10 @@ const PARSE_TYPO_COUNT = 6;
 function fixParsingTypos(text = '') {
   let out = String(text || '');
   for (const [re, to] of TYPO_FIXES.slice(0, PARSE_TYPO_COUNT)) out = out.replace(re, to);
-  return out.replace(/\bm(?:ilo|olo|airo|iilo)\b(?=\s+(?:land|title|tittle))/gi, 'mailo');
+  return out.replace(/\bm(?:ilo|olo|airo|iilo)\b(?=\s+(?:land|title|tittle))/gi, 'mailo')
+    // "I deal for industrial activities" is "ideal for": read as a use, not as
+    // what is for sale.
+    .replace(/\bi[ -]deal(?=\s+(?:for|use)\b)/gi, 'ideal');
 }
 
 function fixTypos(text = '') {
@@ -72,6 +79,43 @@ const PUSHY_PREFIX = new RegExp(PUSHY_SENTENCE.source.slice(0, -1) + String.raw`
 
 // A sentence that only restates the asking price, which the opening line gives.
 const PRICE_ONLY_SENTENCE = /^(?:(?:the\s+)?(?:asking\s+|selling\s+|sale\s+|last\s+)?price\s*(?:is|:|at|of)?|selling\s+(?:at|for)?|going\s+(?:at|for)|asking|at)\s*\(?\s*(?:ugx|ushs?|shs?|usd|us\$|\$)?\.?\s*#?\d[\d,.]*\s*(?:m|mn|million|bn|billion|k|thousand)?\s*(?:ugx|ushs?|shs?|usd|dollars?)?\s*\)?\s*(?:only)?\s*(?:\(?\s*(?:negotiable|slightly\s+negotiable)\s*\)?)?\s*(?:\(\s*reduced\s+from\s+([^)]+)\))?\s*(?:only)?$/i;
+
+// A sentence that only restates the asking price, however it opens: "Priced at
+// UGX 650 million each." (Kira, 14 Dec 2026, written by the AI rewrite). The
+// opening line of the description already gives the price.
+const PRICE_RESTATED_SENTENCE = /^(?:priced(?:\s+at)?|the\s+asking\s+price\s+is|asking\s+price)\s*:?\s*(?:ugx|ushs?|shs?|usd|us\$|\$)?\.?\s*#?\d[\d,.]*\s*(?:m|mn|million|bn|billion|k|thousand)?\s*(?:ugx|ushs?|shs?|usd|dollars?)?\s*(?:each|per\s+(?:acre|plot|decimal|unit))?\s*(?:\(?\s*(?:slightly\s+)?negotiable\s*\)?)?$/i;
+
+// Tenure the agent never wrote is not added: "titled" stays "titled".
+const TENURE_WORDS = [
+  [/\bmailo\b/i, /\bm(?:ailo|ilo|olo|airo|iilo)\b/i],
+  [/\bfreehold\b/i, /\bfree\s*hold\b/i],
+  [/\bleasehold\b/i, /\blease\s*hold\b/i]
+];
+
+function dropInventedTenure(draft = '', source = '') {
+  let out = String(draft || '');
+  for (const [inDraft, inSource] of TENURE_WORDS) {
+    if (inDraft.test(out) && !inSource.test(String(source || ''))) {
+      out = out.replace(new RegExp('\\s*' + inDraft.source.replace(/\\b/g, ''), 'gi'), '');
+    }
+  }
+  return out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;])/g, '$1').trim();
+}
+
+// The asking price written inside a sentence of facts, which the opening line
+// already gives: "37 Acres each at UGX 650m titled in Kira Shimon" (14 Dec
+// 2026). Only a plain figure straight after at / @ / for / price, never a
+// "per acre" or "each" price, a range, a dollar figure or a reduced-from price.
+const INLINE_ASKING_PRICE = /(?<!\b(?:reduced|down|dropped|cut)\s)(?<!\bfrom\s)(?:\s+(?<!\b(?:acres?|plots?|decimals?|units?)\s{1,3})\b(?:at|for|@)\s*|\s*[,;]?\s*\b(?:asking\s+|selling\s+|sale\s+)?price\s*(?:is|of|:)?\s*)(?:ugx|ushs?|shs)\.?\s*#?\d[\d,.]*\s*(?:m|mn|million|bn|billion|k)?\b(?!\s*(?:per\b|each\b|\/|a\s+month|monthly|to\b|-|–|or\b|and\b))/gi;
+
+function dropInlineAskingPrice(text = '') {
+  return String(text || '').split(/(?<=[.!?])\s+/).map((sentence) => {
+    const stripped = sentence.replace(INLINE_ASKING_PRICE, '');
+    // Keep the sentence if taking the price out leaves almost nothing.
+    if (stripped.replace(/[^A-Za-z]/g, '').length < 12) return sentence;
+    return stripped.replace(/\s+([,.;])/g, '$1').replace(/\s{2,}/g, ' ');
+  }).join(' ');
+}
 
 const PICTOGRAPHIC = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}]/gu;
 
@@ -129,6 +173,7 @@ function cleanupCaption(caption = '', facts = {}) {
     if (PUSHY_SENTENCE.test(sentence)) continue;
     sentence = sentence.replace(PUSHY_PREFIX, '').trim();
     if (!sentence) continue;
+    if (PRICE_RESTATED_SENTENCE.test(sentence)) continue;
     const priceOnly = sentence.match(PRICE_ONLY_SENTENCE);
     if (priceOnly) {
       if (/negotiable/i.test(sentence)) kept.push('The price is negotiable');
@@ -156,6 +201,7 @@ function cleanupCaption(caption = '', facts = {}) {
     }
     return titleCase(name + ' ' + road);
   });
+  out = dropInlineAskingPrice(out);
   out = out
     .replace(/\bugx\b/gi, 'UGX')
     .replace(/\bkampala\b/gi, 'Kampala')
@@ -212,11 +258,15 @@ function finishAiDraft(raw = '', caption = '', _facts = {}) {
   // The model's own restated price or pushy line goes the same way as ours.
   draft = splitSentences(draft).filter((s) => {
     const bare = s.replace(/[.!?]+$/, '').trim();
-    return !PUSHY_SENTENCE.test(bare) && !PRICE_ONLY_SENTENCE.test(bare);
+    return !PUSHY_SENTENCE.test(bare) && !PRICE_ONLY_SENTENCE.test(bare) && !PRICE_RESTATED_SENTENCE.test(bare);
   }).map((s) => s.replace(PUSHY_PREFIX, '')).filter((s) => {
     const bare = s.replace(/[.!?]+$/, '').trim();
     return Boolean(bare);
   }).join(' ');
+  draft = dropInventedTenure(draft, caption);
+  // "I deal for" is "ideal for".
+  draft = fixTypos(draft);
+  draft = dropInlineAskingPrice(draft);
   return draft.replace(/!/g, '.').trim();
 }
 
@@ -271,6 +321,9 @@ module.exports = {
   buildMessages,
   PUSHY_SENTENCE,
   PRICE_ONLY_SENTENCE,
+  PRICE_RESTATED_SENTENCE,
+  dropInventedTenure,
+  dropInlineAskingPrice,
   PUSHY_PREFIX,
   SYSTEM_PROMPT
 };

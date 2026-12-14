@@ -240,7 +240,7 @@ const enrichedPublicDescription = buildEmployeePublicDescription({
 });
 assert(!/forwarded/i.test(enrichedPublicDescription), 'public descriptions must remove the WhatsApp Forwarded label');
 assert.match(enrichedPublicDescription, /Land for sale in Kira-Nsasa, Wakiso, listed at UGX 330,000,000\./);
-assert.match(enrichedPublicDescription, /5 extracted key images/);
+assert.match(enrichedPublicDescription, /5 photos from the video/);
 assert.match(enrichedPublicDescription, /Contact Francis Isabirye/);
 
 const najeeraSale = whatsappRoute.employeePropertyFacts(
