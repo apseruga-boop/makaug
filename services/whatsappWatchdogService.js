@@ -94,13 +94,13 @@ const PROBLEMS = {
   },
   stuck_starting: {
     what: () => 'The WhatsApp session is stuck in STARTING: WAHA keeps trying to connect to WhatsApp and WhatsApp will not let it.',
-    cause: 'Most likely WhatsApp has stopped accepting our WAHA version. On 8 Dec 2026 this showed in the makaug-waha log as "Client outdated (405)".',
-    fix: (h, latest) => updateSteps(latest)
+    cause: (h, latest) => cantConnectCause(h, latest),
+    fix: (h, latest) => cantConnectSteps(h, latest)
   },
   failed: {
     what: () => 'The WhatsApp session has FAILED: WAHA has given up connecting to WhatsApp.',
-    cause: 'Most likely WhatsApp has stopped accepting our WAHA version ("Client outdated (405)" in the makaug-waha log), as on 8 Dec 2026.',
-    fix: (h, latest) => updateSteps(latest)
+    cause: (h, latest) => cantConnectCause(h, latest),
+    fix: (h, latest) => cantConnectSteps(h, latest)
   },
   logged_out: {
     what: (h) => `WhatsApp has logged our number out (WAHA says ${h.status}). It will not come back by itself.`,
@@ -145,6 +145,84 @@ function updateSteps(latest) {
 }
 
 /**
+ * Why WAHA cannot get in: is our WAHA behind the newest release ('behind'), the
+ * newest ('current'), or can we not tell ('unknown')?
+ *
+ * 8 Dec 2026 it was our version: WhatsApp refused gows-2026.8.2 ("Client
+ * outdated (405)") and updating fixed it. 14 Dec 2026 it was WhatsApp: we ran
+ * the newest (2026.11.1), WhatsApp answered every login from 07:28 Kampala with
+ * "Got 500/biz vname fetch error connect failure" while people everywhere
+ * reported WhatsApp problems, and the email still said "most likely our
+ * version". The two need different words.
+ */
+function versionVerdict(health, latest) {
+  if (!health?.wahaVersion || !latest?.version || !parseVersion(health.wahaVersion) || !parseVersion(latest.version)) return 'unknown';
+  return compareVersions(health.wahaVersion, latest.version) < 0 ? 'behind' : 'current';
+}
+
+function cantConnectCause(health, latest) {
+  const verdict = versionVerdict(health, latest);
+  if (verdict === 'behind') {
+    return `Most likely WhatsApp has stopped accepting our WAHA version: we run ${health.wahaVersion} and the newest is ${latest.version}. On 8 Dec 2026 this showed in the makaug-waha log as "Client outdated (405)".`;
+  }
+  if (verdict === 'current') {
+    return `Our WAHA is the newest (${health.wahaVersion}), so the version is not the cause. Most likely WhatsApp's own servers are refusing our login, as on 14 Dec 2026: from 07:28 Kampala the makaug-waha log said "Got 500/biz vname fetch error connect failure" every 90 seconds while people everywhere reported WhatsApp problems. That comes back by itself when WhatsApp does.`;
+  }
+  return 'Either WhatsApp has stopped accepting our WAHA version ("Client outdated (405)" in the makaug-waha log, as on 8 Dec 2026), or WhatsApp\'s own servers are refusing our login ("500" or "503" with "connect failure" or "stream error", as on 14 Dec 2026). The log says which.';
+}
+
+/** What the bridge says about restarting the stuck session by itself, or ''. */
+function autoRestartWords(health) {
+  const auto = health?.autoRestart;
+  if (!auto) return '';
+  const done = auto.restarts > 0
+    ? `${auto.restarts} so far, the last at ${auto.lastRestartAt ? `${clock(auto.lastRestartAt, 'Africa/Kampala')} Kampala` : 'an unknown time'}${auto.lastResult === 'failed' ? ', which WAHA refused' : ''}`
+    : 'none yet';
+  const often = auto.everyMinutes === 60 ? 'once an hour' : `once every ${durationWords(auto.everyMinutes * 60_000)}`;
+  return `The bridge restarts the session by itself after ${minutesWord(auto.afterMinutes)} stuck, then at most ${often} (${done}). A restart keeps the link: no QR code.`;
+}
+
+function cantConnectSteps(health, latest) {
+  const verdict = versionVerdict(health, latest);
+  const meanwhile = 'Meanwhile, answer anyone urgent by hand from the makaug phone, if WhatsApp works there. When the bot is back it gets their messages too and may answer them again.';
+  const restart = autoRestartWords(health);
+  const head = [meanwhile, ...(restart ? [restart] : [])];
+  if (verdict === 'behind') return [...head, ...updateSteps(latest)];
+  const readLog = `Open ${RENDER_URL}, makaug-waha, Logs. "500" or "503" with "connect failure" or "stream error" is WhatsApp's own side: nothing to change on ours, it comes back when WhatsApp does.`;
+  const outdated = verdict === 'current'
+    ? 'If it says "Client outdated (405)": WhatsApp wants a newer WAHA than the newest release; watch for one and put it in (makaug-waha, Settings, Image URL).'
+    : updateSteps(latest)[1];
+  return [
+    ...head,
+    readLog,
+    outdated,
+    'If it says "logged out": the number has to be linked again (Arthur, with the makaug phone).',
+    'If WhatsApp works for everyone else and the session is still stuck after 2 hours: makaug-waha, Manual Deploy, Restart service.'
+  ];
+}
+
+/**
+ * The bridge's own restarts of a stuck session (services/waha-bridge
+ * restart.js, from 14 Dec 2026), as the heartbeat carries them; null when the
+ * bridge does not do them or is too old to say.
+ */
+function autoRestartFrom(raw) {
+  if (!raw || typeof raw !== 'object' || raw.off) return null;
+  const minutes = (value, fallback) => {
+    const n = Math.round(Number(value));
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+  };
+  const lastRestartAt = raw.last_restart_at ? new Date(raw.last_restart_at) : null;
+  return {
+    afterMinutes: minutes(raw.after_minutes, 15),
+    everyMinutes: minutes(raw.every_minutes, 60),
+    restarts: Math.max(0, Math.trunc(Number(raw.restarts) || 0)),
+    lastRestartAt: lastRestartAt && !Number.isNaN(lastRestartAt.getTime()) ? lastRestartAt : null,
+    lastResult: raw.last_result === 'failed' ? 'failed' : (raw.last_result === 'ok' ? 'ok' : null)
+  };
+}
+
+/**
  * What the heartbeat row says. ok: WhatsApp can answer. Otherwise problem names
  * one of PROBLEMS, and since is when it went wrong if the row can tell
  * (a silent bridge: its last heartbeat).
@@ -160,7 +238,8 @@ function assessBridge(row, { now = new Date(), staleMinutes = settings().staleMi
     lastSeen: Number.isFinite(silentMs) ? lastSeen : null,
     silentMinutes: Number.isFinite(silentMs) ? Math.max(0, Math.round(silentMs / 60_000)) : null,
     wahaUrl: /^https:\/\/[^\s/]+$/i.test(String(row.current_url || '').replace(/\/+$/, '')) ? String(row.current_url).replace(/\/+$/, '') : null,
-    wahaVersion: String(meta.waha_version || '').trim() || null
+    wahaVersion: String(meta.waha_version || '').trim() || null,
+    autoRestart: autoRestartFrom(meta.auto_restart)
   };
   if (silentMs > staleMinutes * 60_000) return { ...base, ok: false, problem: 'bridge_silent', since: base.lastSeen };
   const upper = status.toUpperCase();
@@ -236,7 +315,8 @@ function buildDownEmail({ health, since, now = new Date(), alertNo = 1, waiting 
     '',
     `What we see: ${spec.what(health, settings())}${health.problem !== 'bridge_silent' && health.silentMinutes != null ? ` (The bridge last checked in ${health.silentMinutes ? `${minutesWord(health.silentMinutes)} ago` : 'just now'}.)` : ''}`
   ];
-  if (spec.cause) lines.push('', spec.cause);
+  const cause = typeof spec.cause === 'function' ? spec.cause(health, latest) : spec.cause;
+  if (cause) lines.push('', cause);
   lines.push('', 'How to fix it:', ...stepsFor(health.problem, health, latest),
     `${stepsFor(health.problem, health, latest).length + 1}. Within a few minutes of the fix this address sends "WhatsApp is back". If that has not come within 10 minutes, it is still down.`);
   if (health.wahaVersion || latest?.version) {
@@ -641,6 +721,10 @@ module.exports = {
   sendTestEmail,
   __test: {
     assessBridge,
+    autoRestartFrom,
+    versionVerdict,
+    cantConnectCause,
+    cantConnectSteps,
     buildDownEmail,
     buildBackEmail,
     buildVersionEmail,
