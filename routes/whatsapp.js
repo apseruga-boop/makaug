@@ -4134,6 +4134,11 @@ async function buildWhatsappListingEnquiryResponse(enquiry = {}, { phone = '', l
     if (listing && !listing.is_found_online) {
       property.lister_phone = property.lister_phone || listing.agent_whatsapp || listing.agent_phone || null;
       property.lister_name = property.lister_name || listing.agent_name || null;
+      // The agent's name as it is now, so a renamed page is the name a buyer
+      // is told to message (14 Dec 2026). A profile still waiting for its
+      // real name ("tiktok.com") is not a name to give a buyer.
+      const agentNameNow = String(listing.agent_name || '').trim();
+      property.agent_name = agentNameNow && !require('../services/callingNames').nameProblem(agentNameNow) ? agentNameNow : null;
     }
     const listerNumber = listing?.agent_whatsapp || listing?.agent_phone || listing?.lister_phone || '';
     const digitsKey = (value) => String(value || '').replace(/\D/g, '').slice(-9);

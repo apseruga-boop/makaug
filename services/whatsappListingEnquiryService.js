@@ -99,10 +99,20 @@ function listingSourceFacts(property = {}) {
     || cleanText(extra.source_badge).toLowerCase() === 'found_online'
     || cleanText(property.listed_via).toLowerCase() === 'found_online'
     || /^found_online/i.test(cleanText(property.source));
+  // Who to name. A post found online is named as it was posted. A listing
+  // listed with us is named for whoever holds it now: the agent's current
+  // name, then the name on the listing. extra.source_name is the name it came
+  // in under, which for a WhatsApp agent is the name on their WhatsApp at the
+  // time, and it is not changed when their page is renamed: on 14 Dec 2026 an
+  // agency renamed from its WhatsApp name (a school's) would still have been
+  // "Message <the school> on WhatsApp" to a buyer.
+  const posterName = foundOnline
+    ? cleanText(extra.source_name || extra.source_agent_name || extra.public_display_name || property.lister_name)
+    : cleanText(property.agent_name || property.lister_name || extra.public_display_name || extra.source_name || extra.source_agent_name);
   return {
     foundOnline,
     platform: cleanText(extra.source_platform || extra.source_contact_platform),
-    posterName: cleanText(extra.source_name || extra.source_agent_name || extra.public_display_name || property.lister_name),
+    posterName,
     contactUrl: firstUrl(extra.source_contact_url) || firstUrl(extra.source_channel_url) || firstUrl(extra.source_urls),
     postUrl: firstUrl(extra.source_url),
     sourceUnavailable: extra.source_unavailable === true,
