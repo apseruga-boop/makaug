@@ -3809,18 +3809,20 @@ function staffEditorCopy(property = {}, extra = {}) {
     factualListingTitle,
     rewritePlaceholderDescription
   } = require('../services/publicListingCopy');
-  const { looksLikePastedWhatsAppCopy, cleanPastedListingCopy } = require('../utils/pastedListingCopy');
+  const { looksLikePastedWhatsAppCopy, cleanPastedListingCopy, staffWroteDescription } = require('../utils/pastedListingCopy');
+  // A description staff wrote is shown and saved as they wrote it (14 Dec 2026).
+  const keepStaffDescription = staffWroteDescription({ extra_fields: extra && Object.keys(extra).length ? extra : property.extra_fields });
   const storedTitle = cleanText(property.title);
   const storedDescription = String(property.description || '');
   let title = storedTitle;
   let description = storedDescription;
   if (isPlaceholderOrGenericTitle(title)) {
     title = factualListingTitle(property);
-    description = rewritePlaceholderDescription(storedTitle, title, storedDescription) || description;
+    if (!keepStaffDescription) description = rewritePlaceholderDescription(storedTitle, title, storedDescription) || description;
   } else if (looksLikePastedWhatsAppCopy(title) || looksLikePastedWhatsAppCopy(description)) {
     const cleaned = cleanPastedListingCopy(property);
     if (looksLikePastedWhatsAppCopy(title) || isPlaceholderOrGenericTitle(title)) title = cleaned.title;
-    if (looksLikePastedWhatsAppCopy(description)) description = cleaned.description;
+    if (looksLikePastedWhatsAppCopy(description) && !keepStaffDescription) description = cleaned.description;
   } else if (rowIsFoundOnlineReview(property)) {
     try {
       const review = copyReviewState(property, extra);
