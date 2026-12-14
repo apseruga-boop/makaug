@@ -7835,7 +7835,13 @@ const AREA_CANDIDATE_STOPWORDS = new Set([
   // The colours of plots on a site plan (19 Nov 2026): "Blue available on main
   // road at 290m" and "Green taken, blue is 140m" were filed under places
   // called Blue and Green, and Ronald was asked which district Green is in.
-  'blue', 'green', 'red', 'pink', 'yellow', 'orange', 'purple', 'black', 'white', 'brown', 'grey', 'gray', 'taken', 'remaining'
+  'blue', 'green', 'red', 'pink', 'yellow', 'orange', 'purple', 'black', 'white', 'brown', 'grey', 'gray', 'taken', 'remaining',
+  // 13 Dec 2026: "1350 acres of cement rock (Pozolana) in Kapchorwa … titles,
+  // 12 in number. They need an investor or a buyer. Squatter free". Once Rock
+  // stopped being taken for Mbale's ward, "12 in number" offered "Number".
+  // How many, who it is for, and what is in the ground are never places.
+  'number', 'numbers', 'total', 'quantity', 'investor', 'investors', 'buyer', 'buyers',
+  'squatter', 'squatters', 'cement', 'rock', 'rocks', 'stone', 'stones', 'pozolana', 'pozzolana'
 ]);
 
 /**
@@ -18747,6 +18753,11 @@ function parseBudget(text) {
     // money: the penalty applies to the number the room word is attached to.
     const afterNumber = lower.slice((m.index || 0) + m[0].length, (m.index || 0) + m[0].length + 14);
     const beforeNumber = lower.slice(Math.max(0, (m.index || 0) - 10), m.index || 0);
+    // The budget said after the figure (14 Dec 2026): "I have 200 my budget",
+    // to a list of the cheapest homes in Namasuba, was not a budget at all, and
+    // the renter was told "Sorry, I didn't quite catch that". "200 is my
+    // budget" and "300k budget" are the same.
+    if (/^\s*(?:(?:is|as|for)\s+)?(?:my|our|the)?\s*budget\b/i.test(afterNumber)) score += 4;
     // A count after the room word ("bedrooms 3") is small and plain. A figure
     // with k or m on it is money, wherever it stands: 6 Dec 2026, "Double room
     // 300k and 350 is my budget" lost the 300k to the word "room" before it,

@@ -3327,6 +3327,16 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
   if (Object.prototype.hasOwnProperty.call(patch, 'contact_phone_alt')) {
     extraPatch.contact_phone_alt = normalizePhoneLite(patch.contact_phone_alt) || null;
   }
+  // The number buyers are shown, apart from the one makaug writes to (14 Dec
+  // 2026). An agency asked buyers to call its office line; set as the lister's
+  // phone, it also took our "your property is live" notices, to a number that
+  // had never written to us, so they waited for ever. public_contact_phone is
+  // what buyers see and call; lister_phone stays the number we talk to.
+  if (Object.prototype.hasOwnProperty.call(patch, 'public_contact_phone')) {
+    const shown = normalizePhoneLite(patch.public_contact_phone) || null;
+    extraPatch.public_contact_phone = shown;
+    extraPatch.contact_phone = shown;
+  }
   let locationConfirmNote = '';
   const locationFieldsTouched = ['city', 'town', 'area', 'district', 'neighborhood', 'region', 'address', 'street_name']
     .some((key) => Object.prototype.hasOwnProperty.call(listingPatch, key));
