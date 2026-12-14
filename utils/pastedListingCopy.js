@@ -131,6 +131,58 @@ function withoutRepeatedLead(text = '', leads = []) {
   return out;
 }
 
+// A title or opening line, compared the way a reader would: case, punctuation
+// and "3-bed" / "3-bedroom" / "3 bedrooms" do not make two lines different.
+function comparableLead(text = '') {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/(\d+)\s*-?\s*bed(?:room)?s?\b/g, '$1 bed')
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * True when the description already opens with a line that says what the
+ * listing is (14 Dec 2026). Staff wrote "Block of 8 apartments for sale in
+ * Bunga, off Gaba Road…" and "3-bedroom, 2-bathroom condominium unit for sale
+ * in Naalya…"; on the next save "Apartment for sale in Bunga." and "3-bed
+ * apartment for sale in Naalya." were put in front of them. A line that is
+ * already there, or a first sentence that already gives sale/rent and the
+ * area, gets nothing in front.
+ */
+function descriptionOpensWithListingLine(description = '', leads = [], area = '') {
+  const text = String(description || '').trim();
+  if (!text) return false;
+  const start = comparableLead(text);
+  const first = comparableLead((text.match(/^(?:[^.!?]|\.(?=\d))+/) || [text])[0]);
+  for (const raw of leads) {
+    const lead = comparableLead(raw);
+    if (lead.length >= 8 && (start.startsWith(lead) || first.includes(lead))) return true;
+  }
+  const place = comparableLead(area);
+  return Boolean(place)
+    && /\b(?:for sale|for rent|to let|for lease|on sale)\b/.test(first)
+    && new RegExp('\\b' + place.replace(/[.*+?^$\{}()|[\]\\]/g, '\\$&') + '\\b').test(first);
+}
+
+/**
+ * A generated opening line already in front of a description that opens with
+ * its own listing line is taken off again: "Apartment for sale in Bunga. Block
+ * of 8 apartments for sale in Bunga…" becomes "Block of 8 apartments…".
+ */
+function withoutGeneratedLeadBeforeOwnLine(description = '', leads = [], area = '') {
+  const text = String(description || '').trim();
+  for (const raw of leads) {
+    const lead = comparableLead(raw);
+    if (lead.length < 8) continue;
+    const m = text.match(/^((?:[^.!?]|\.(?=\d))+)[.!?]\s+(\S[\s\S]*)$/);
+    if (!m || comparableLead(m[1]) !== lead) continue;
+    if (descriptionOpensWithListingLine(m[2], [], area)) return m[2];
+  }
+  return text;
+}
+
 function cleanPastedListingCopy(row = {}) {
   const extra = row.extra_fields && typeof row.extra_fields === 'object' ? row.extra_fields : {};
   const raw = [row.title, row.description, extra.source_caption, extra.source_title]
@@ -198,11 +250,16 @@ function cleanPastedListingCopy(row = {}) {
       .replace(/\s+/g, ' ')
       .trim();
     const lead = factualListingTitle(row);
-    const deduped = withoutRepeatedLead(compact, [cleanText(row.title || ''), lead]);
+    const deduped = withoutGeneratedLeadBeforeOwnLine(
+      withoutRepeatedLead(compact, [cleanText(row.title || ''), lead]),
+      [lead, cleanText(row.title || '')],
+      area
+    );
     const limit = ownDescription ? 2000 : 420;
     const shortened = deduped.length > limit ? `${deduped.slice(0, limit - 3).replace(/\s+\S*$/, '')}…` : deduped;
     const opensWithLead = [lead, cleanText(row.title || '')]
-      .some((text) => text && shortened.toLowerCase().startsWith(text.toLowerCase()));
+      .some((text) => text && shortened.toLowerCase().startsWith(text.toLowerCase()))
+      || descriptionOpensWithListingLine(shortened, [lead, cleanText(row.title || '')], area);
     description = shortened
       ? (opensWithLead ? sentenceCase(shortened) : `${lead}. ${sentenceCase(shortened)}`)
       : `${lead}.`;
@@ -234,8 +291,22 @@ function staffTypedDescriptionChanged(existing = {}, patch = {}) {
   return next !== String(existing.description == null ? '' : existing.description).trim();
 }
 
+// Staff have already written this listing's description themselves.
+function staffWroteDescription(existing = {}) {
+  let extra = existing && existing.extra_fields;
+  if (typeof extra === 'string') {
+    try { extra = JSON.parse(extra); } catch (_) { extra = {}; }
+  }
+  const fields = extra && Array.isArray(extra.staff_corrected_fields) ? extra.staff_corrected_fields : [];
+  return fields.includes('description');
+}
+
 function nextStaffDescriptionAfterCleanup(existing = {}, patch = {}, cleanedDescription = '') {
   if (staffTypedDescriptionChanged(existing, patch)) return patch.description;
+  // Saving again what staff wrote before keeps it as it is (14 Dec 2026).
+  if (staffWroteDescription(existing)) {
+    return Object.prototype.hasOwnProperty.call(patch, 'description') ? patch.description : existing.description;
+  }
   return cleanedDescription || patch.description;
 }
 
@@ -247,5 +318,9 @@ module.exports = {
   shouldRewriteListingCopy,
   withoutRepeatedLead,
   staffTypedDescriptionChanged,
-  nextStaffDescriptionAfterCleanup
+  nextStaffDescriptionAfterCleanup,
+  staffWroteDescription,
+  comparableLead,
+  descriptionOpensWithListingLine,
+  withoutGeneratedLeadBeforeOwnLine
 };
