@@ -675,6 +675,7 @@ async function attachStills(propertyId, uploaded, {
         locationPatch: { area: property.area, district: property.district }
       },
       listerName: property.lister_name,
+      rewrittenCaption: property.extra_fields?.source_caption_rewritten || null,
       videoCount: extractVideoUrls(property.extra_fields).length,
       keyFrameCount: existingVideoCount + selectedUploads.length
     });
@@ -864,6 +865,7 @@ async function quarantineWhatsappVideoScreenshots(property, { allowLegacySource 
         locationPatch: { area: current.area, district: current.district }
       },
       listerName: current.lister_name,
+      rewrittenCaption: current.extra_fields?.source_caption_rewritten || null,
       videoCount: 0,
       keyFrameCount: 0
     });
