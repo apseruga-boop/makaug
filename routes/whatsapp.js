@@ -12892,6 +12892,26 @@ function waitingPhotosFrom(item = {}, data = {}, now = Date.now()) {
   return { when: kampalaWhenSaid(sent, now), after: before ? before.label : '' };
 }
 
+// 14 Dec 2026: an agent's fifteen videos, sent in two bursts a minute and a
+// half apart, were answered "Got your 13 videos — now tell me about this
+// property" and then "Got your 15 videos — now tell me about this property".
+// Asked once, the rest of the same waiting media is kept quietly for ten
+// minutes.
+const AGENT_MEDIA_PROMPT_QUIET_MS = 10 * 60 * 1000;
+const agentMediaPromptAskedAt = new Map();
+
+function agentMediaPromptQuiet(data = {}, media = [], now = Date.now()) {
+  const who = String(data.agent_self_intake_phone_key || data.agent?.id || '');
+  const first = (Array.isArray(media) ? media : [])[0] || {};
+  const what = String(first.sha256 || first.url || first.name || '');
+  if (!who || !what) return false;
+  const last = agentMediaPromptAskedAt.get(who);
+  if (last && last.what === what && now - last.at < AGENT_MEDIA_PROMPT_QUIET_MS) return true;
+  if (agentMediaPromptAskedAt.size > 2000) agentMediaPromptAskedAt.clear();
+  agentMediaPromptAskedAt.set(who, { what, at: now });
+  return false;
+}
+
 function agentPendingNotice(data = {}) {
   if (data.whatsapp_agent_self_intake !== true) return '';
   const items = [];
@@ -12973,6 +12993,7 @@ function agentPendingNotice(data = {}) {
           'No need to send the photos again.'
         ].join('\n');
       }
+      if (agentMediaPromptQuiet(data, item.media)) return '';
       return [`📸 Got your ${mediaWords(item.media) || 'photos'} — thank you!`, '', ...askForDetails].join('\n');
     }
     if (!item.media.length) {
@@ -23604,6 +23625,79 @@ function isFoundOnlineListing(row = {}) {
   }
 }
 
+/**
+ * 14 Dec 2026, 14:51 Kampala: "Hello, I've seen your advert for 50 decimals
+ * of land in Naguru. Is it still available? Kindly confirm the asking price,
+ * exact location, whether it has a freehold title, and the inspection
+ * arrangements and any fees." It was answered with the land-safety notice.
+ * The advert is on makaug, listed by one of our agents. A buyer naming an
+ * advert in words, with no link, is asking about that listing: it is found
+ * and answered as its link would be, with who to contact.
+ */
+const ADVERT_SEEN_WORDS = /\b(?:seen|saw|see|found|came\s+across|noticed|watched|interested\s+in|enquiring\s+about|inquiring\s+about|asking\s+about)\b[^.?!\n]{0,40}\b(?:your|the|this|that|an?)\s+(?:advert|advertisement|ad|post|posting|listing|video)\b/i;
+const ADVERT_ASKS = /\b(?:still\s+available|is\s+it\s+available|available|asking\s+price|how\s+much|price|viewing|inspection|visit|location|title)\b/i;
+const ADVERT_ENQUIRY_STEPS = new Set(['greeting', 'main_menu', 'search_type', 'search_area', 'agent_area', 'submitted']);
+const ADVERT_SIZE = /(\d+(?:\.\d+)?)\s*(decimals?|acres?|hectares?)\b/i;
+
+function looksLikeAdvertEnquiry(text = '') {
+  const clean = normalizeInput(text);
+  if (!clean || clean.length > 700) return false;
+  return ADVERT_SEEN_WORDS.test(clean) && ADVERT_ASKS.test(clean);
+}
+
+/**
+ * The live listings an advert described in words could be: same area and
+ * kind, the size named if any listing gives it, ours before posts found
+ * online ("your advert"). `one` when it can only be that listing.
+ */
+async function findAdvertFromWords(text = '') {
+  const filters = extractNaturalSearchFilters(text) || {};
+  const area = normalizeInput(filters.area || '');
+  if (!area) return { rows: [], one: null };
+  const searchType = String(filters.searchType || '').toLowerCase();
+  const listingType = ['land', 'rent', 'sale', 'student', 'commercial'].includes(searchType) ? searchType : '';
+  const result = await db.query(
+    `SELECT id::text AS id, title, listing_type, area, district, price, price_period, description,
+            source, listed_via, extra_fields, inquiry_reference, bedrooms, property_type
+       FROM properties
+      WHERE status = 'approved'
+        AND (LOWER(COALESCE(area, '')) = LOWER($1) OR title ILIKE '%' || $1 || '%')
+        AND ($2::text = '' OR listing_type = $2)
+      ORDER BY created_at DESC
+      LIMIT 25`,
+    [area, listingType]
+  );
+  const rows = Array.isArray(result?.rows) ? result.rows : [];
+  const ours = (row) => !isFoundOnlineListing(row);
+  const size = ADVERT_SIZE.exec(normalizeInput(text));
+  let sized = [];
+  if (size) {
+    const unit = size[2].toLowerCase().replace(/s$/, '');
+    const said = new RegExp(`(?:^|[^\\d.])${size[1].replace('.', '\\.')}\\s*${unit}`, 'i');
+    sized = rows.filter((row) => said.test(`${row.title || ''} ${row.description || ''}`));
+  }
+  const candidates = sized.length ? sized : rows;
+  const ordered = [...candidates.filter(ours), ...candidates.filter((row) => !ours(row))];
+  return { rows: ordered, one: ordered.length === 1 ? ordered[0] : null };
+}
+
+function advertChoicesReply(rows = []) {
+  const cardService = require('../services/whatsappPropertyCardService');
+  const list = rows.slice(0, 5);
+  const lines = [`I found ${list.length} listings like that on makaug. Which one did you see?`, ''];
+  list.forEach((row, index) => lines.push(`*${index + 1}.* ${cardService.resultLabel(row)} · ${cardService.shortPropertyUrl(row, HOME_URL)}`));
+  lines.push('', 'Send me the link of the one you saw and I will tell you who to contact. Each page has its photos and map.');
+  return lines.join('\n');
+}
+
+function advertNotFoundReply() {
+  return [
+    'I could not find that advert on makaug right now. 🙏',
+    '',
+    'Send me its link (it starts makaug.com/p/), or reply *6* and a person from our team will help you find it.'
+  ].join('\n');
+}
+
 /** Where to see the photos of the properties just sent: their links, and the word for more. */
 function listingPhotosReply(rows = []) {
   const cardService = require('../services/whatsappPropertyCardService');
@@ -30210,6 +30304,29 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     }
   }
 
+  // An advert named in words, with no link (14 Dec 2026): found and answered
+  // as its link would be, not with the land-safety notice.
+  if (!listingEnquiry && !followUpPropertyId && ADVERT_ENQUIRY_STEPS.has(String(step || '')) && looksLikeAdvertEnquiry(cleanBody)) {
+    const advert = await findAdvertFromWords(cleanBody).catch((error) => {
+      logger.warn('Advert enquiry lookup failed', { message: error.message || String(error) });
+      return { rows: [], one: null };
+    });
+    if (advert.one) {
+      const enquiryReply = await buildWhatsappListingEnquiryResponse({ propertyId: advert.one.id }, { phone, lang });
+      if (enquiryReply) {
+        await patchSessionData(phone, {
+          idle_resume_prompt: null,
+          listing_enquiry_property_id: advert.one.id,
+          listing_enquiry_reference: advert.one.inquiry_reference || null,
+          listing_enquiry_at: new Date().toISOString()
+        });
+        return respond(enquiryReply, 'main_menu');
+      }
+    }
+    if (advert.rows.length > 1) return respond(advertChoicesReply(advert.rows), 'main_menu');
+    return respond(advertNotFoundReply(), 'main_menu');
+  }
+
   const listingStartSteps = ['greeting', 'main_menu', 'search_type', 'search_area', 'agent_area', 'submitted'];
   // The website's "list my property" button (11 Dec 2026): pressed with a
   // listing left half-done the day before, it was asked "carry on or start
@@ -35160,6 +35277,9 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 14 Dec 2026, an advert named in words
+  looksLikeAdvertEnquiry,
+  findAdvertFromWords,
   // 14 Dec 2026, a number typed onto the public name
   splitPublicNameAndPhone,
   // 12 Dec 2026, an album with its words on the last photo
