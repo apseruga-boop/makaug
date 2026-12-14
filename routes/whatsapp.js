@@ -1836,6 +1836,26 @@ async function helloReply({ phone, lang, sessionData = {}, agent = null, waMessa
   return { message: friendlyGreetingReply(lang, agent ? sessionData : withoutTheirName(sessionData)), film: false };
 }
 
+/**
+ * The answer to "What public contact name should appear on the listing?"
+ * (14 Dec 2026: a phone number typed straight onto a name, "07…121Ramadan
+ * shadic", was saved as the name buyers would see). A number typed with the
+ * name is not part of it: it comes back as typedPhone, in international form.
+ */
+function splitPublicNameAndPhone(text = '') {
+  const raw = String(text || '');
+  const numberPattern = /\+?\d[\d\s().-]{7,}\d/g;
+  const found = raw.match(numberPattern) || [];
+  let typedPhone = found.length ? String(found[0]).replace(/[^\d+]/g, '') : '';
+  if (typedPhone && !IS_SOUTH_AFRICA && /^0\d{9}$/.test(typedPhone)) typedPhone = `+256${typedPhone.slice(1)}`;
+  if (typedPhone && !isValidContactPhone(typedPhone)) typedPhone = '';
+  const name = raw.replace(numberPattern, ' ')
+    .replace(/^[\s,;:/|.\-–—]+|[\s,;:/|.\-–—]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return { name, typedPhone };
+}
+
 function whatsappContactConfirmationPrompt(lang, phone) {
   const code = resolveLangCode(lang);
   const displayPhone = controlRoom.prettyPhone(normalizeContactPhone(phone)) || normalizeContactPhone(phone) || 'this WhatsApp number';
@@ -3781,6 +3801,8 @@ async function submitWhatsappListingDraft({ phone, lang, draft }) {
         d.lister_type || 'owner',
         {
           contact_display_name: d.contact_display_name || d.lister_name || null,
+          // A second number typed with their name (14 Dec 2026).
+          contact_phone_alt: d.contact_phone_alt || null,
           preferred_contact_channel: preferredChannel,
           whatsapp_listing_flow: true,
           whatsapp_sender_contact_confirmed: d.whatsapp_sender_contact_confirmed === true,
@@ -4134,6 +4156,11 @@ async function buildWhatsappListingEnquiryResponse(enquiry = {}, { phone = '', l
     if (listing && !listing.is_found_online) {
       property.lister_phone = property.lister_phone || listing.agent_whatsapp || listing.agent_phone || null;
       property.lister_name = property.lister_name || listing.agent_name || null;
+      // The agent's name as it is now, so a renamed page is the name a buyer
+      // is told to message (14 Dec 2026). A profile still waiting for its
+      // real name ("tiktok.com") is not a name to give a buyer.
+      const agentNameNow = String(listing.agent_name || '').trim();
+      property.agent_name = agentNameNow && !require('../services/callingNames').nameProblem(agentNameNow) ? agentNameNow : null;
     }
     const listerNumber = listing?.agent_whatsapp || listing?.agent_phone || listing?.lister_phone || '';
     const digitsKey = (value) => String(value || '').replace(/\D/g, '').slice(-9);
@@ -32075,12 +32102,19 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
 
   // PUBLIC CONTACT NAME
   if (step === 'ask_public_name') {
-    if (cleanBody.length < 2) return respond(t(lang, 'askPublicName'), 'ask_public_name');
+    const { name: publicName, typedPhone } = splitPublicNameAndPhone(cleanBody);
+    if ((publicName.match(/\p{L}/gu) || []).length < 2) return respond(t(lang, 'askPublicName'), 'ask_public_name');
+    const tail9 = (value) => String(value || '').replace(/\D/g, '').slice(-9);
+    const secondNumber = typedPhone && tail9(typedPhone) !== tail9(phone) ? typedPhone : '';
     await patchDraft(phone, {
-      lister_name: cleanBody,
-      contact_display_name: cleanBody
+      lister_name: publicName,
+      contact_display_name: publicName,
+      contact_phone_alt: secondNumber || null
     });
-    return respond(whatsappContactConfirmationPrompt(lang, phone), 'confirm_whatsapp_contact');
+    const saved = secondNumber
+      ? `✅ Saved: *${publicName}*, with *${controlRoom.prettyPhone(secondNumber) || secondNumber}* as a second number for viewers.\n\n`
+      : '';
+    return respond(`${saved}${whatsappContactConfirmationPrompt(lang, phone)}`, 'confirm_whatsapp_contact');
   }
 
   if (step === 'confirm_whatsapp_contact') {
@@ -32303,6 +32337,8 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
           d.lister_type || 'owner',
           {
             contact_display_name: d.contact_display_name || d.lister_name || null,
+            // A second number typed with their name (14 Dec 2026).
+            contact_phone_alt: d.contact_phone_alt || null,
             preferred_contact_channel: d.preferred_contact_channel || 'phone',
             whatsapp_listing_flow: true,
             verification_channel: d.otp_channel || 'phone',
@@ -35121,6 +35157,8 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 14 Dec 2026, a number typed onto the public name
+  splitPublicNameAndPhone,
   // 12 Dec 2026, an album with its words on the last photo
   albumBeforeItsWords,
   clearEmployeePendingMedia,
