@@ -41,7 +41,12 @@ for (const [anchorId, slotKey, assetName, headline] of placements) {
   for (const suffix of ['.webp', '-mobile.webp']) {
     const file = path.join(root, 'assets', 'house-ads-v3', `${assetName}${suffix}`);
     assert.ok(fs.existsSync(file), `${file} must exist`);
-    assert.ok(fs.statSync(file).size < 200 * 1024, `${file} must be below 200KB`);
+    // Christmas 2026: the approved animated banners are heavier (about 1.5-3.4MB).
+    // Put the 200KB limit back when the originals return in January.
+    assert.ok(fs.statSync(file).size < 4 * 1024 * 1024, `${file} must be below 4MB`);
+    const original = path.join(root, 'assets', 'house-ads-v3-original', `${assetName}${suffix}`);
+    assert.ok(fs.existsSync(original), `${original} (pre-Christmas original) must be kept for the January switch-back`);
+    assert.ok(fs.statSync(original).size < 200 * 1024, `${original} must be below 200KB`);
   }
 }
 

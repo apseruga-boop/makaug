@@ -94,11 +94,11 @@ const journeyStart = aboutBlock.indexOf('data-about-journey-images="20260910"');
 const journeyEnd = aboutBlock.indexOf('<section class="about-products-section"', journeyStart);
 const journeyBlock = aboutBlock.slice(journeyStart, journeyEnd);
 [
-  '/assets/house-ads-v3/sale.webp',
-  '/assets/house-ads-v3/rent.webp',
-  '/assets/house-ads-v3/students.webp',
-  '/assets/house-ads-v3/land.webp',
-  '/assets/house-ads-v3/commercial.webp',
+  '/assets/house-ads-v3-original/sale.webp',
+  '/assets/house-ads-v3-original/rent.webp',
+  '/assets/house-ads-v3-original/students.webp',
+  '/assets/house-ads-v3-original/land.webp',
+  '/assets/house-ads-v3-original/commercial.webp',
   '/assets/off-plan/entebbe-victoria-palms/residents-lounge-render.jpg'
 ].forEach((asset) => {
   assert(aboutBlock.includes(`src="${asset}"`), `/about journey image missing: ${asset}`);

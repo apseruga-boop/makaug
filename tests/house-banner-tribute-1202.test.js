@@ -127,7 +127,7 @@ test('from 17:00 on Wednesday the usual banners are back, exactly as they were',
   for (const placement of getAdvertisingPlacements()) {
     const markup = back.render(placement.key, placement.label);
     assert.equal(markup, usual.render(placement.key, placement.label), placement.key);
-    assert.ok(markup.includes(`${placement.preview_image_url}?v=house-banners-20261023`), placement.key);
+    assert.ok(markup.includes(`${placement.preview_image_url}?v=xmas-20261214`), placement.key);
     assert.ok(markup.includes('Sponsored — Advertise here'), placement.key);
     assert.doesNotMatch(markup, /tribute/i, placement.key);
   }
@@ -142,7 +142,13 @@ test('from 17:00 on Wednesday the usual banners are back, exactly as they were',
   const main = require('node:child_process').spawnSync('git', ['show', 'origin/main:assets/makaug-app.js'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (main.status === 0) {
     const was = main.stdout.slice(main.stdout.indexOf('function buildRevenuePlacementMarkup('), main.stdout.indexOf('function ensureRevenuePlacements()'));
-    assert.equal(withoutTribute(fn), withoutTribute(was));
+    // Christmas 2026 banners changed the usual banner on purpose (new ?v=, still
+    // frames for reduced motion). Undo just those lines before comparing with main.
+    const withoutXmas = (text) => text
+      .replace(/\n  \/\/ Christmas 2026 house banners[\s\S]*?\n    : "";/, '')
+      .replace('<picture>${xmasStillSources}', '<picture>')
+      .split('?v=xmas-20261214').join('?v=house-banners-20261023');
+    assert.equal(withoutXmas(withoutTribute(fn)), withoutTribute(was));
     const ensure = (text) => text.slice(text.indexOf('function ensureRevenuePlacements()'), text.indexOf('async function hydrateRevenuePlacementCatalog()'));
     assert.equal(ensure(source), ensure(main.stdout), 'placements are put on the page as before');
   }
