@@ -386,10 +386,31 @@ async function post(url, obj, headers = {}) {
       id: 'evt_sticker', event: 'message', session: 'default',
       payload: { id: 'mid_sticker', from: '256700333445@c.us', fromMe: false, body: '', timestamp: 1789460112, hasMedia: true, media: null, _data: { Message: { stickerMessage: {} } } },
     };
+    const beforeSticker = received.inbound.length;
+    const undeliveredBefore = (await fetch(`${adapterUrl}/health`).then((r) => r.json())).stats.undelivered_released;
     raw = Buffer.from(JSON.stringify(sticker));
     await fetch(`${adapterUrl}/waha/webhook`, { method: 'POST', headers: { 'x-webhook-hmac': hmac(raw) }, body: raw });
     await sleep(400);
-    assert.ok(!received.inbound[received.inbound.length - 1].media_missing, 'a sticker is not asked for again');
+    // A sticker has nothing makaug can use: it is not sent (makaug refuses an
+    // empty message) and not asked for again.
+    assert.strictEqual(received.inbound.length, beforeSticker, 'a sticker is not handed over, nor asked for again');
+
+    // 14 Dec 2026: an album's opening message has no words and no file; its
+    // photos follow on their own. It is settled here, not counted as a message
+    // that failed to reach makaug.
+    const album = {
+      id: 'evt_album', event: 'message', session: 'default',
+      payload: { id: 'mid_album', from: '256700333446@c.us', fromMe: false, body: '', timestamp: 1789460113, hasMedia: false, media: null, _data: { Message: { messageContextInfo: {}, albumMessage: { expectedImageCount: 20 } } } },
+    };
+    raw = Buffer.from(JSON.stringify(album));
+    await fetch(`${adapterUrl}/waha/webhook`, { method: 'POST', headers: { 'x-webhook-hmac': hmac(raw) }, body: raw });
+    await sleep(400);
+    assert.strictEqual(received.inbound.length, beforeSticker, 'the album’s opening message is not handed over');
+    const emptyHealth = await fetch(`${adapterUrl}/health`).then((r) => r.json());
+    assert.strictEqual(emptyHealth.stats.undelivered_released, undeliveredBefore, 'and is not counted as failing to reach makaug');
+    assert.strictEqual(emptyHealth.stats.empty_skipped_kinds.albumMessage, 1, 'its kind is counted on /health');
+    assert.strictEqual(emptyHealth.stats.empty_skipped_kinds.stickerMessage, 1);
+    console.log('\u2713 an album\u2019s opening message and a sticker are settled, not reported as lost');
 
     const lostHealthNow = await fetch(`${adapterUrl}/health`).then((r) => r.json());
     assert.strictEqual(lostHealthNow.stats.media_missing, 2, 'counted on /health');
