@@ -5483,6 +5483,23 @@ function isDefaultStatusNoteReason(reason, property = {}) {
   return stored.includes(typed) && String(property.status || '').toLowerCase() !== 'rejected';
 }
 
+/**
+ * The lister hears about a status only when it changes. Setting a pending
+ * listing to pending again told its agent "Pending Review" a second time
+ * (14 Dec 2026). A rejection that comes with a different reason is still news.
+ */
+function ownerStatusUnchanged({ current = {}, nextStatus = '', reason = '' } = {}) {
+  const from = String(current?.status || '').trim().toLowerCase();
+  const to = String(nextStatus || '').trim().toLowerCase();
+  if (!from || from !== to) return false;
+  if (to === 'rejected') {
+    const before = String(current?.moderation_reason || current?.extra_fields?.moderation_reason || '').trim();
+    const now = String(reason || '').trim();
+    if (now && now !== before) return false;
+  }
+  return true;
+}
+
 router.patch('/:id/status', requireListingModerationAccess, async (req, res, next) => {
   try {
     const nextStatus = cleanText(req.body.status).toLowerCase();
@@ -5569,6 +5586,8 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
     }
 
     let current = currentResult.rows[0];
+    // As it was before this decision, for "has the status changed?" (14 Dec 2026).
+    const beforeDecision = { status: current.status, moderation_reason: current.moderation_reason, extra_fields: current.extra_fields };
     decisionTiming.mark('load_row');
     decisionTiming.annotate({
       inquiry_reference: current.inquiry_reference || null,
@@ -6727,14 +6746,20 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
             listing.primary_image_url = await getPrimaryImageUrlForProperty(listing.id);
             markFollow('primary_image');
           }
-          const sent = await sendOwnerListingStatusNotifications({
-            listing: {
-              ...notificationListing,
-              primary_image_url: listing.primary_image_url || ''
-            },
-            status: nextStatus,
-            reason: moderationReason
-          });
+          // 14 Dec 2026: a pending listing was set to pending from the staff
+          // desk twice, and its agent got "makaug listing update: Pending
+          // Review" both times. A status that has not changed is not news to
+          // the lister; a rejection with a new reason is.
+          const sent = ownerStatusUnchanged({ current: beforeDecision, nextStatus, reason: moderationReason })
+            ? { sent: false, reason: 'status_unchanged', email: { sent: false, reason: 'status_unchanged' }, whatsapp: { sent: false, reason: 'status_unchanged' } }
+            : await sendOwnerListingStatusNotifications({
+              listing: {
+                ...notificationListing,
+                primary_image_url: listing.primary_image_url || ''
+              },
+              status: nextStatus,
+              reason: moderationReason
+            });
           notification = manualNotificationOnly ? { ...sent, manual: manualNotification } : sent;
           if (notification.email?.sent || notification.whatsapp?.sent) {
             await db.query(
@@ -6862,6 +6887,7 @@ module.exports.publicListingDetail = async (id) => {
   return publicPropertyRow(property, images, { privileged: false });
 };
 module.exports._test = {
+  ownerStatusUnchanged,
   isDefaultStatusNoteReason,
   addCanonicalLocationSearchFilter,
   approximatePublicPagination,

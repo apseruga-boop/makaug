@@ -33738,7 +33738,10 @@ async function processInboundRuntime(input = {}) {
       seq: Number(input.arrivalSeq || 0),
       // Its words describe a property. A photo with no description handled
       // while this one waits is part of a batch of several adverts.
-      describes: looksLikePropertyCaption(normalizeInput(input.body || ''))
+      describes: looksLikePropertyCaption(normalizeInput(input.body || '')),
+      // COMPLETE waits for a video sent before it that is slower to arrive
+      // (14 Dec 2026, services/whatsappSendOrder.js).
+      closes: !hasMedia && isEmployeeIntakeComplete(normalizeInput(input.body || ''))
     },
     run
   );

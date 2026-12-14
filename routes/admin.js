@@ -10697,13 +10697,16 @@ router.post('/whatsapp/conversations/:phone/import-forwarded-adverts', async (re
     const grouped = await whatsapp.groupForwardedAdverts(phone, { since, until });
     let groups = grouped.groups;
     if (Array.isArray(req.body?.groups) && req.body.groups.length) {
-      const byId = new Map();
-      groups.forEach((g) => { byId.set(g.caption_message_id, g); g.media.forEach((m) => byId.set(m.message_id, m)); });
-      grouped.orphans.forEach((m) => byId.set(m.message_id, m));
+      // Captions and media kept apart: a captioned video is both, under one
+      // message id, and one map lost the caption to the video (14 Dec 2026).
+      const captionsById = new Map();
+      const mediaById = new Map();
+      groups.forEach((g) => { captionsById.set(g.caption_message_id, g); g.media.forEach((m) => mediaById.set(m.message_id, m)); });
+      grouped.orphans.forEach((m) => mediaById.set(m.message_id, m));
       groups = req.body.groups.map((spec) => {
-        const base = byId.get(spec.caption_message_id);
+        const base = captionsById.get(spec.caption_message_id);
         if (!base || !base.caption) return null;
-        const media = (spec.media_message_ids || []).map((id) => byId.get(id)).filter((m) => m && m.url);
+        const media = (spec.media_message_ids || []).map((id) => mediaById.get(id)).filter((m) => m && m.url);
         // What staff would answer if the assistant had asked — "Wakiso" for a
         // plot whose caption names Lutembe and no district. It goes under the
         // caption the way an agent's own reply does, so the same reading applies.
