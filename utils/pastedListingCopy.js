@@ -162,8 +162,7 @@ function descriptionOpensWithListingLine(description = '', leads = [], area = ''
   }
   const place = comparableLead(area);
   return Boolean(place)
-    && /\b(?:for sale|for rent|to let|for lease|on sale)\b/.test(first)
-    && new RegExp('\\b' + place.replace(/[.*+?^$\{}()|[\]\\]/g, '\\$&') + '\\b').test(first);
+    && new RegExp('\\b(?:for sale|for rent|to let|for lease|on sale) in ' + place.replace(/[.*+?^$\{}()|[\]\\]/g, '\\$&') + '\\b').test(first);
 }
 
 /**
@@ -250,16 +249,15 @@ function cleanPastedListingCopy(row = {}) {
       .replace(/\s+/g, ' ')
       .trim();
     const lead = factualListingTitle(row);
-    const deduped = withoutGeneratedLeadBeforeOwnLine(
-      withoutRepeatedLead(compact, [cleanText(row.title || ''), lead]),
-      [lead, cleanText(row.title || '')],
-      area
-    );
+    const withoutRepeats = withoutRepeatedLead(compact, [cleanText(row.title || ''), lead]);
+    const deduped = ownDescription
+      ? withoutGeneratedLeadBeforeOwnLine(withoutRepeats, [lead, cleanText(row.title || '')], area)
+      : withoutRepeats;
     const limit = ownDescription ? 2000 : 420;
     const shortened = deduped.length > limit ? `${deduped.slice(0, limit - 3).replace(/\s+\S*$/, '')}…` : deduped;
     const opensWithLead = [lead, cleanText(row.title || '')]
       .some((text) => text && shortened.toLowerCase().startsWith(text.toLowerCase()))
-      || descriptionOpensWithListingLine(shortened, [lead, cleanText(row.title || '')], area);
+      || Boolean(ownDescription && descriptionOpensWithListingLine(shortened, [lead, cleanText(row.title || '')], area));
     description = shortened
       ? (opensWithLead ? sentenceCase(shortened) : `${lead}. ${sentenceCase(shortened)}`)
       : `${lead}.`;
