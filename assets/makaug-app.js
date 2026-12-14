@@ -52594,10 +52594,21 @@ function buildRevenuePlacementMarkup(slotKey, context) {
   const mobileImage = usingBundledImage ? fallback.mobileImage : image;
   const imageUrl = campaign
     ? `${houseAdCampaignImage(campaign, image)}?v=${campaign.version}`
-    : (usingBundledImage ? `${image}?v=house-banners-20261023` : image);
+    : (usingBundledImage ? `${image}?v=xmas-20261214` : image);
   const mobileImageUrl = campaign
     ? `${houseAdCampaignImage(campaign, mobileImage)}?v=${campaign.version}`
-    : (usingBundledImage ? `${mobileImage}?v=house-banners-20261023` : mobileImage);
+    : (usingBundledImage ? `${mobileImage}?v=xmas-20261214` : mobileImage);
+  // Christmas 2026 house banners (approved by the owner 14 Dec 2026). The
+  // animated files sit at the usual /assets/house-ads-v3/ names; visitors who
+  // ask for reduced motion get the still festive frame from
+  // /assets/house-ads-v3-xmas-static/ instead. The pre-Christmas originals are
+  // kept in /assets/house-ads-v3-original/ for the January switch-back.
+  // Only the bundled art gets the still frames; a campaign or a custom image keeps its own.
+  const xmasStillSources = (!campaign && usingBundledImage)
+    ? `
+          <source media="(prefers-reduced-motion: reduce) and (max-width: 640px)" srcset="${adminAttr(`/assets/house-ads-v3-xmas-static/${String(mobileImage).split("/").pop()}?v=xmas-20261214`)}">
+          <source media="(prefers-reduced-motion: reduce)" srcset="${adminAttr(`/assets/house-ads-v3-xmas-static/${String(image).split("/").pop()}?v=xmas-20261214`)}">`
+    : "";
   const headlineKey = String((campaignCopy?.headline) || configured?.headline || fallback.headline).trim();
   const headline = translateListingLabel(headlineKey);
   const sublineValue = campaignCopy
@@ -52619,7 +52630,7 @@ function buildRevenuePlacementMarkup(slotKey, context) {
   return `
     <div class="mk-house-band-wrap max-w-7xl mx-auto">
       <section class="mk-house-band${scrimClass}" data-copy-side="${copySide}" data-house-placement="${adminAttr(slotKey)}" aria-label="${adminAttr(`${context || "makaug.com"} sponsored placement`)}">
-        <picture>
+        <picture>${xmasStillSources}
           <source media="(max-width: 640px)" srcset="${adminAttr(mobileImageUrl)}">
           <img class="mk-house-band__image" src="${adminAttr(imageUrl)}" alt="" style="object-position:${adminAttr(backgroundPosition)}" loading="lazy" decoding="async">
         </picture>

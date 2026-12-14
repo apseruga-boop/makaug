@@ -22,8 +22,8 @@ test('all house placements render the supplied copy and dedicated mobile source'
     assert.ok(markup.includes(escape(placement.headline)), placement.key);
     assert.ok(markup.includes(escape(placement.subline)), placement.key);
     assert.ok(markup.includes(placement.preview_image_url.replace('.webp', '-mobile.webp')), placement.key);
-    assert.ok(markup.includes(`${placement.preview_image_url}?v=house-banners-20261023`), placement.key);
-    assert.ok(markup.includes(`${placement.preview_image_url.replace('.webp', '-mobile.webp')}?v=house-banners-20261023`), placement.key);
+    assert.ok(markup.includes(`${placement.preview_image_url}?v=xmas-20261214`), placement.key);
+    assert.ok(markup.includes(`${placement.preview_image_url.replace('.webp', '-mobile.webp')}?v=xmas-20261214`), placement.key);
     assert.ok(markup.includes(`data-copy-side="${placement.copy_side}"`), placement.key);
     assert.ok(markup.includes(`object-position:${placement.background_position}`), placement.key);
     assert.ok(markup.includes('Sponsored — Advertise here'), placement.key);
