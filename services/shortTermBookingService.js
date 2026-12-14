@@ -911,10 +911,84 @@ async function applyStayWeeklyReply(db, phone, weekly, { dryRun = false } = {}) 
   return { handled: true, dry_run: Boolean(dryRun), message };
 }
 
+/*
+ * 14 Dec 2026: a host answered the weekly check-in "1" and then "It's a two
+ * bedroom please". The stay was listed as a 1-bed apartment. His words went
+ * into the agent's unsaved adverts as a property waiting for photos, and the
+ * team never heard. A few words about the stay, straight after its check-in,
+ * are a correction for the team.
+ */
+const STAY_FACT_WORDS = /\b(?:\d+|one|two|three|four|five|six)[\s-]*(?:bed(?:room)?s?|br)\b|\bbed(?:room)?s?\b|\bbathrooms?\b|\bself[\s-]?contained\b|\bstudio\b|\bguests?\b|\bper night\b|\ba night\b/i;
+// A new property, not a word about this one: a price, an area of land, or
+// selling or letting.
+const NOT_A_STAY_CORRECTION = /\b(?:sale|sell|selling|for rent|to let|acres?|decimals?|plots?)\b|\d[\d,.]*\s*(?:k|m|million|bn|billion)\b|\b(?:ugx|ushs?|shs)\b|\$/i;
+
+function looksLikeStayCorrection(body = '') {
+  const text = String(body || '').trim();
+  if (!text || text.length > 200) return false;
+  if (NOT_A_STAY_CORRECTION.test(text)) return false;
+  return STAY_FACT_WORDS.test(text);
+}
+
+async function stayCorrectionReply(db, { phone, body, dryRun = false } = {}) {
+  if (!looksLikeStayCorrection(body)) return null;
+  const digits = phoneDigits(phone);
+  if (!digits) return null;
+  if (!(await checkInIsLastSent(db, phone))) return null;
+  const listings = await db.query(
+    `/* st-booking:weekly-correction */
+     SELECT l.id, l.title, l.area, l.district, l.reference, l.slug, l.bedrooms, l.property_type, l.place_type,
+            l.source, l.extra_fields, l.description, MAX(c.sent_at) AS asked_at
+       FROM st_listing l
+       JOIN st_availability_checkins c ON c.listing_id = l.id
+      WHERE (
+          right(regexp_replace(COALESCE(l.host_phone, ''), '\\D', '', 'g'), 9) = $1
+          OR right(regexp_replace(COALESCE(l.host_whatsapp, ''), '\\D', '', 'g'), 9) = $1
+        )
+        AND c.sent_at > NOW() - ($2::int * INTERVAL '1 day')
+      GROUP BY l.id
+      ORDER BY MAX(c.sent_at) DESC, l.created_at DESC
+      LIMIT 12`,
+    [digits.slice(-9), WEEKLY_ANSWER_DAYS]
+  );
+  if (!listings.rows.length) return null;
+  const newest = Math.max(...listings.rows.map((row) => new Date(row.asked_at).getTime() || 0));
+  const stays = listings.rows
+    .filter((row) => !newest || (new Date(row.asked_at).getTime() || 0) > newest - 12 * 60 * 60 * 1000)
+    .sort((a, b) => String(a.reference || '').localeCompare(String(b.reference || '')));
+  const named = stays.length === 1 ? stayName(stays[0]) : 'your stay';
+  const said = String(body || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+  if (!dryRun) {
+    await require('./leadDeskService').holdOrSendToTeam(db, {
+      conversationPhone: digits,
+      type: 'stay_correction',
+      kind: 'needs_person',
+      body: [
+        `🏠 *A host corrected their stay* · …${digits.slice(-3)}`,
+        ...stays.map((stay) => `${stayName(stay)}, ${stay.bedrooms != null && Number.isFinite(Number(stay.bedrooms)) ? `${Number(stay.bedrooms)} bedroom${Number(stay.bedrooms) === 1 ? '' : 's'} on makaug` : 'bedrooms not set'}`),
+        `They said: "${said}"`,
+        'Change it in King › Short stays, then let them know.'
+      ].join('\n')
+    }).catch((error) => logger.warn('Stay correction alert failed', { marker: STAY_REQUEST_MARKER, message: error.message }));
+  }
+  return {
+    handled: true,
+    dry_run: Boolean(dryRun),
+    message: `Thanks 🙏 I've passed that to the team to correct on ${named}.`
+  };
+}
+
 async function handleHostStayReply(db, { phone, body, dryRun = false } = {}, deps = {}) {
   const parsed = parseStayChoice(body);
   const weekly = parseStayWeeklyReply(body);
-  if (!parsed && !weekly) return { handled: false };
+  if (!parsed && !weekly) {
+    try {
+      return (await stayCorrectionReply(db, { phone, body, dryRun })) || { handled: false };
+    } catch (error) {
+      logger.warn('Stay correction was not read', { marker: STAY_REQUEST_MARKER, message: error.message });
+      return { handled: false };
+    }
+  }
   try {
     await expireDueRequests(db, deps);
     if (parsed) {
@@ -1897,6 +1971,7 @@ module.exports = {
   guestRequestView,
   guestToken,
   handleHostStayReply,
+  looksLikeStayCorrection,
   hostDecisionAck,
   hostRequestMessage,
   hostSession,

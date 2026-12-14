@@ -28,6 +28,30 @@ const MAX_SETTLE_MS = 5000;
 // Another message from the same phone this recently means a burst.
 const BURST_WINDOW_MS = 5000;
 
+/*
+ * 14 Dec 2026, 08:09 UTC. Ronald sent two captioned videos to Agent 007 and
+ * typed COMPLETE. The first video arrived at 08:09:12, COMPLETE at 08:09:22,
+ * and the second video, sent before COMPLETE but slower to come through, at
+ * 08:09:25: the batch had closed, so "20 acres at Sesse" was not saved. A word
+ * that closes a batch now waits a few seconds when the phone has sent media
+ * in the last two minutes, and the photos and videos that arrive while it
+ * waits go first.
+ */
+const DEFAULT_CLOSE_HOLD_MS = 12000;
+const MAX_CLOSE_HOLD_MS = 30000;
+const CLOSE_HOLD_AFTER_MEDIA_MS = 2 * 60 * 1000;
+
+/** How long COMPLETE waits for media still on its way. */
+function closeHoldMs(env = process.env) {
+  const raw = env.WHATSAPP_CLOSE_HOLD_MS;
+  if (raw !== undefined && String(raw).trim() !== '') {
+    const value = Number(raw);
+    if (Number.isFinite(value) && value >= 0) return Math.min(MAX_CLOSE_HOLD_MS, Math.round(value));
+  }
+  if (env.NODE_TEST_CONTEXT || String(env.NODE_ENV || '').toLowerCase() === 'test') return 0;
+  return DEFAULT_CLOSE_HOLD_MS;
+}
+
 /** How long a message that finds the line empty waits for one sent just before it. */
 function settleMs(env = process.env) {
   const raw = env.WHATSAPP_SEND_ORDER_SETTLE_MS;
@@ -50,16 +74,27 @@ function nextArrivalSeq() {
 
 const lines = new Map();
 const lastArrival = new Map();
+const lastMedia = new Map();
 
 function sentBefore(a, b) {
+  // A closing word goes after the photos, videos and descriptions that reach
+  // the line while it is held: they were sent before it.
+  if (b.closes && !a.closes && (a.media || a.describes)) return true;
+  if (a.closes && !b.closes && (b.media || b.describes)) return false;
   if (a.senderMs > 0 && b.senderMs > 0 && a.senderMs !== b.senderMs) return a.senderMs < b.senderMs;
   return a.seq < b.seq;
 }
 
 function forgetQuietPhones(now) {
-  if (lastArrival.size < 2000) return;
-  for (const [key, at] of lastArrival) {
-    if (now - at > BURST_WINDOW_MS && !lines.has(key)) lastArrival.delete(key);
+  if (lastArrival.size >= 2000) {
+    for (const [key, at] of lastArrival) {
+      if (now - at > BURST_WINDOW_MS && !lines.has(key)) lastArrival.delete(key);
+    }
+  }
+  if (lastMedia.size >= 2000) {
+    for (const [key, at] of lastMedia) {
+      if (now - at > CLOSE_HOLD_AFTER_MEDIA_MS && !lines.has(key)) lastMedia.delete(key);
+    }
   }
 }
 
@@ -79,6 +114,12 @@ async function pump(key, line, { now, sleep, settle }) {
       for (let index = 1; index < line.waiting.length; index += 1) {
         if (sentBefore(line.waiting[index], line.waiting[next])) next = index;
       }
+      const chosen = line.waiting[next];
+      if (chosen.closes && chosen.holdUntil > now()) {
+        // Held: whatever arrives meanwhile and was sent before it goes first.
+        await sleep(chosen.holdUntil - now());
+        continue;
+      }
       const [entry] = line.waiting.splice(next, 1);
       try {
         entry.resolve(await entry.task());
@@ -97,18 +138,26 @@ async function pump(key, line, { now, sleep, settle }) {
  * `senderMs`: when WhatsApp delivered it (0 when not known). `media`: it
  * carries a photo, video or document. `seq`: its arrival number, from
  * nextArrivalSeq, when it was taken earlier on the way in. `describes`: its
- * words describe a property (see describedWaiting). Resolves or rejects with
+ * words describe a property (see describedWaiting). `closes`: it closes a
+ * batch (COMPLETE); held for closeHoldMs when the phone sent media in the last
+ * two minutes, so media still arriving goes first. Resolves or rejects with
  * what `task` resolves or rejects with.
  */
-function runInSendOrder(key, { senderMs = 0, media = false, seq = 0, describes = false } = {}, task, options = {}) {
+function runInSendOrder(key, { senderMs = 0, media = false, seq = 0, describes = false, closes = false } = {}, task, options = {}) {
   const now = options.now || Date.now;
   const sleep = options.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const settle = options.settleMs === undefined ? settleMs() : Math.max(0, Number(options.settleMs) || 0);
+  const hold = options.closeHoldMs === undefined ? closeHoldMs() : Math.max(0, Number(options.closeHoldMs) || 0);
   const lineKey = String(key || 'unknown');
   const arrivedAt = now();
   const previous = lastArrival.get(lineKey) || 0;
   const burst = previous > 0 && arrivedAt - previous <= BURST_WINDOW_MS;
   lastArrival.set(lineKey, arrivedAt);
+  const mediaBefore = lastMedia.get(lineKey) || 0;
+  if (media) lastMedia.set(lineKey, arrivedAt);
+  // COMPLETE waits only when the phone has been sending media.
+  const held = Boolean(closes) && !media && hold > 0
+    && mediaBefore > 0 && arrivedAt - mediaBefore <= CLOSE_HOLD_AFTER_MEDIA_MS;
   forgetQuietPhones(arrivedAt);
   let line = lines.get(lineKey);
   if (!line) {
@@ -123,6 +172,8 @@ function runInSendOrder(key, { senderMs = 0, media = false, seq = 0, describes =
       settle: Boolean(media) || burst,
       media: Boolean(media),
       describes: Boolean(describes),
+      closes: held,
+      holdUntil: held ? arrivedAt + hold : 0,
       task,
       resolve,
       reject
@@ -164,12 +215,15 @@ function mediaWaiting(key) {
 function resetSendOrderForTests() {
   lines.clear();
   lastArrival.clear();
+  lastMedia.clear();
 }
 
 module.exports = {
   DEFAULT_SETTLE_MS,
   BURST_WINDOW_MS,
+  DEFAULT_CLOSE_HOLD_MS,
   settleMs,
+  closeHoldMs,
   nextArrivalSeq,
   runInSendOrder,
   describedWaiting,
