@@ -164,6 +164,7 @@ const {
   parseSkipRequest,
   parseYesNo
 } = require('../services/whatsappEmployeeIntakeService');
+const { professionalCaption } = require('../services/listingCaptionRewrite');
 const { buildUgNlisAssistantReply } = require('../services/ugnlisLandVerificationService');
 const { addPublicAgentEligibilityFilters } = require('../services/publicAgentEligibilityService');
 const { tenantFor } = require('../packages/shared-country-core');
@@ -7101,6 +7102,24 @@ function maskPlotSizeFigures(text = '') {
 // building on Kampala Road at $20M was listed at UGX 20M).
 const USD_WITH_MAGNITUDE = /\busd\s*\d+(?:\.\d+)?\s*(?:m|mn|mil|million|millions|b|bn|billion|billions)\b/i;
 
+const HOME_WORD = /\b(?:houses?|homes?|villas?|bungalows?|mansions?|townhouses?|duplex|maisonettes?|apartments?|condo(?:minium)?s?|flats?|cottages?)\b/i;
+const HOME_ROOM_COUNT = /\b\d{1,2}\s*-?\s*(?:bed(?:room)?s?|bedroomed|br|bhk)\b/i;
+const HOME_FEATURE = /\b(?:swimming\s+pool|pool|sitting\s+room|living\s+room|dining\s+room|master\s+bedroom|en[-\s]?suite|self[-\s]?contained|boys?'?\s+quarters?|staff\s+quarters?|servants?'?\s+quarters?|kitchen|garage|bathrooms?|toilets?|furnished)\b/i;
+// An advert that says it is selling the land itself.
+const SELLS_THE_LAND = /\b(?:land|plots?|acres?|kibanja|bibanja)\s+(?:is\s+)?(?:for|on)\s+sale\b|\bselling\s+(?:the\s+)?(?:land|plots?|acres?)\b|\b(?:land|plot)\s+with\s+(?:an?\s+)?(?:old|incomplete|unfinished|small)\b/i;
+
+/**
+ * A home with its rooms or features, on land the caption names only as what it
+ * stands on: "5 bedrooms, swimming pool, sitting on 36 decimals with a private
+ * mailo land". Two of: a word for a home, a bedroom count, a home feature.
+ */
+function captionSellsAHomeOnItsLand(text = '') {
+  const clean = normalizeInput(text);
+  if (!clean || SELLS_THE_LAND.test(clean)) return false;
+  const signals = [HOME_WORD.test(clean), HOME_ROOM_COUNT.test(clean), HOME_FEATURE.test(clean)].filter(Boolean).length;
+  return signals >= 2;
+}
+
 function employeePropertyFacts(caption = '', sessionData = {}) {
   // Luganda/Swahili captions are read through their English equivalents.
   const offPlan = employeeCaptionLooksOffPlan(caption, sessionData);
@@ -7163,6 +7182,13 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
     )
     && (Number(price) >= 50000000 || /\b(?:sale|selling|buy|purchase)\b/i.test(cleanCaption))
   ) {
+    listingType = 'sale';
+  }
+  // "Money urgently needed! A hoouse for sale in namulanda- entebbe road! * 5
+  // bedroomed, swimming pool, sitted on 36 decimals with a private milo land"
+  // (Kazi Honest, 14 Dec 2026) went to review as land. Land the caption names
+  // only as tenure or plot size is what the home stands on.
+  if (listingType === 'land' && captionSellsAHomeOnItsLand(cleanCaption)) {
     listingType = 'sale';
   }
   if (!listingType && /\brent(?:ed)?\s+(?:at|for)\b/i.test(cleanCaption)) {
@@ -9866,12 +9892,30 @@ async function createEmployeeReviewProperty({
   const videoRecoveryRequired = videoMedia.length === 0 && evidenceMedia.some(employeeVideoEvidenceOnly);
   const videoKeyFrames = imageMedia.filter((item) => /video-(?:key-frame|still|message-preview|preview)/i.test(String(item.name || '')));
   const cleanPublicCaption = cleanEmployeePropertyCaption(caption);
+  // The agent's words, written properly (Arthur, 14 Dec 2026: "whenever we get
+  // things from these people ... this is automatically, grammatically
+  // rewritten"). Never blocks: on any failure the clean-up or the caption is used.
+  let captionRewrite = null;
+  try {
+    captionRewrite = await professionalCaption(caption, {
+      listingType: facts.listingType,
+      propertyType: advertType,
+      area: facts.locationPatch?.area,
+      district: facts.locationPatch?.district,
+      city: facts.locationPatch?.city,
+      region: facts.locationPatch?.region
+    }, { timeoutMs: 6000 });
+  } catch (_error) {
+    captionRewrite = null;
+  }
   const publicDescription = buildEmployeePublicDescription({
     caption,
     facts,
     listerName,
     videoCount: videoMedia.length,
-    keyFrameCount: imageMedia.length
+    keyFrameCount: imageMedia.length,
+    rewrittenCaption: captionRewrite?.text || null,
+    propertyType: facts.offPlan ? '' : advertType
   });
   const extraFields = {
     review_only: true,
@@ -9897,6 +9941,10 @@ async function createEmployeeReviewProperty({
     whatsapp_employee_access_mode: process.env.WHATSAPP_EMPLOYEE_INTAKE_NUMBERS ? 'allowlist' : 'trigger_only',
     source_caption: caption.slice(0, 2000),
     source_caption_display: cleanPublicCaption.slice(0, 2000),
+    source_caption_rewritten: captionRewrite?.text ? captionRewrite.text.slice(0, 2000) : null,
+    source_caption_rewrite_method: captionRewrite?.method || null,
+    source_caption_rewrite_model: captionRewrite?.model || null,
+    source_caption_rewrite_reason: captionRewrite?.reason || null,
     source_caption_sha256: employeeCaptionHash(caption),
     youtube_video_id: videoIdFromText(caption) && /youtu/.test(String(caption)) ? videoIdFromText(caption) : null,
     tiktok_video_id: videoIdFromText(caption) && /tiktok/.test(String(caption)) ? videoIdFromText(caption) : null,

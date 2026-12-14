@@ -1,5 +1,6 @@
 const controlRoom = require('./agent007ControlRoom');
 const filmLanguages = require('./filmLanguageService');
+const { fixParsingTypos } = require('./listingCaptionRewrite');
 
 const EMPLOYEE_INTAKE_TRIGGER = 'Agent 007';
 
@@ -53,7 +54,21 @@ function employeePriceLabel(facts = {}) {
   return `${currency} ${Math.round(amount).toLocaleString('en-GB')}`;
 }
 
-function employeeListingLabel(listingType = '') {
+// "5-bedroom house for sale" when the type and rooms are known (14 Dec 2026),
+// so the opening line says what the property is.
+const LABEL_PROPERTY_NOUNS = Object.freeze({
+  house: 'house', villa: 'villa', bungalow: 'bungalow', mansion: 'house', townhouse: 'townhouse',
+  apartment: 'apartment', condo: 'apartment', duplex: 'duplex', maisonette: 'maisonette', cottage: 'cottage'
+});
+
+function employeeListingLabel(listingType = '', { propertyType = '', bedrooms = null } = {}) {
+  const type = cleanText(listingType).toLowerCase();
+  const noun = LABEL_PROPERTY_NOUNS[cleanText(propertyType).toLowerCase()];
+  if (noun && (type === 'sale' || type === 'rent')) {
+    const beds = Number(bedrooms) >= 1 && Number(bedrooms) <= 30 ? `${Number(bedrooms)}-bedroom ` : '';
+    const label = `${beds}${noun} ${type === 'sale' ? 'for sale' : 'for rent'}`;
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
   return ({
     sale: 'Property for sale',
     rent: 'Rental property',
@@ -75,7 +90,12 @@ function buildEmployeePublicDescription({
   facts = {},
   listerName = '',
   videoCount = 0,
-  keyFrameCount = 0
+  keyFrameCount = 0,
+  // The agent's text after services/listingCaptionRewrite (14 Dec 2026). When
+  // it is given it replaces the raw caption; the raw caption stays in
+  // extra_fields.source_caption.
+  rewrittenCaption = null,
+  propertyType = ''
 } = {}) {
   const cleanCaption = cleanEmployeePropertyCaption(caption);
   const location = [facts.locationPatch?.area, facts.locationPatch?.district]
@@ -83,8 +103,12 @@ function buildEmployeePublicDescription({
     .filter((value, index, values) => value && values.indexOf(value) === index)
     .join(', ');
   const price = employeePriceLabel(facts);
-  const lead = `${employeeListingLabel(facts.listingType)}${location ? ` in ${location}` : ''}${price ? `, listed at ${price}` : ''}.`;
-  const sourceDetail = cleanCaption ? sentence(cleanCaption) : '';
+  const label = propertyType
+    ? employeeListingLabel(facts.listingType, { propertyType, bedrooms: facts.bedroomDraft?.bedrooms })
+    : employeeListingLabel(facts.listingType);
+  const lead = `${label}${location ? ` in ${location}` : ''}${price ? `, listed at ${price}` : ''}.`;
+  const rewritten = typeof rewrittenCaption === 'string' ? cleanText(rewrittenCaption) : '';
+  const sourceDetail = rewritten ? sentence(rewritten) : (cleanCaption ? sentence(cleanCaption) : '');
   const videoDetail = Number(videoCount) > 0
     ? `Watch ${Number(videoCount) === 1 ? 'the attached video tour' : `the ${Number(videoCount)} attached video tours`}${Number(keyFrameCount) > 0 ? ` and browse ${Number(keyFrameCount)} extracted key image${Number(keyFrameCount) === 1 ? '' : 's'}` : ''} before enquiring.`
     : '';
@@ -212,7 +236,9 @@ function foldAdvertText(value = '') {
 }
 
 function withEnglishPropertyTerms(value = '') {
-  let text = foldAdvertText(value);
+  // "A hoouse ... 5 bedroomed ... milo land" (14 Dec 2026) went to review as
+  // land with no bedrooms: the spelling hid the house and its rooms.
+  let text = fixParsingTypos(foldAdvertText(value));
   if (!text) return text;
   const before = text;
   // Money first, while the number words are still words.
