@@ -96,6 +96,15 @@ WhatsApp does. The restart is for a session stuck on our side.
 The heartbeat and `/health` carry `auto_restart`: how long it has been stuck,
 how many restarts, the last one and whether WAHA took it.
 
+### Messages with nothing to hand over
+
+An album's opening message (`albumMessage`), a sticker, an edit or a deletion
+has no words, no file and no place. makaug refuses an empty message, so these
+are settled here and not counted as failing to reach makaug: until 14 Dec 2026
+every album an agent forwarded showed up as a blocker on `/health`. `/health`
+counts them under `stats.empty_skipped` and `stats.empty_skipped_kinds`, and
+the log names each one's kind.
+
 `DRY_RUN` no longer exists. It used to make the service accept messages and
 drop them while still reporting healthy — the one failure mode you cannot see
 from outside. If the service is up, it delivers. A leftover `DRY_RUN` variable

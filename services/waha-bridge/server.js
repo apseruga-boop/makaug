@@ -753,6 +753,17 @@ let inboundCount = 0;
 // Times makaug was too slow to take a message and this service tried again
 // rather than waiting for WhatsApp to redeliver it.
 let inboundHandoverRetries = 0;
+// Messages with nothing to hand over (no words, no file, no place): an album's
+// opening message, a sticker, an edit or a deletion. See forwardInbound.
+let emptySkippedCount = 0;
+const emptySkippedKinds = {};
+
+/** What a message is, as GOWS names it in the raw message: 'albumMessage', 'stickerMessage', … */
+function rawMessageKind(payload) {
+  const raw = payload?._data?.Message || payload?._data?.message || {};
+  const keys = raw && typeof raw === 'object' ? Object.keys(raw).filter((key) => key !== 'messageContextInfo') : [];
+  return keys[0] || '';
+}
 
 async function handleWahaEvent(evt) {
   const event = String(evt?.event || '');
@@ -906,6 +917,22 @@ async function forwardInbound(p, evt, claimId) {
   if (missingKind) {
     mediaMissingCount += 1;
     log('WARN file never came id=', p.id, `(${missingKind}): makaug will ask for it again`);
+  }
+
+  // 14 Dec 2026: an album's opening message (WhatsApp's AlbumMessage) has no
+  // words and no file of its own; its photos and videos follow as messages of
+  // their own. makaug refused it as empty ("body, media, or location is
+  // required"), and each album counted here as a message that "failed to reach
+  // makaug": the health page showed two blockers after an agent's 20 photos and
+  // another agent's 15 videos, though nothing anybody sent was lost. A message
+  // with nothing to hand over is settled here, with its kind in the log.
+  if (!captioned && !mediaUrl && !missingKind && !p.location) {
+    const kind = rawMessageKind(p) || 'empty';
+    emptySkippedCount += 1;
+    emptySkippedKinds[kind] = (emptySkippedKinds[kind] || 0) + 1;
+    confirmMessage(claimId);
+    log('skipped: nothing to hand over id=', p.id, `(${kind})`);
+    return { handled: true, kind: 'empty', raw_kind: kind };
   }
 
   const body = {
@@ -1618,7 +1645,7 @@ const server = http.createServer(async (req, res) => {
         // A session stuck on its way in is restarted by itself (restart.js).
         auto_restart: cfg.autoRestart ? sessionRestarter.snapshot() : { off: true },
         consecutive_send_failures: consecutiveSendFailures,
-        stats: { sent: sentCount, failed: failedCount, inbound: inboundCount, duplicates_ignored: duplicateCount, undelivered_released: lostCount, resends_prevented: resendsPrevented, sent_but_unrecorded: ackRetriesExhausted, media_fallbacks: mediaFallbacksUsed, inbound_handover_retries: inboundHandoverRetries, media_missing: mediaMissingCount },
+        stats: { sent: sentCount, failed: failedCount, inbound: inboundCount, duplicates_ignored: duplicateCount, undelivered_released: lostCount, resends_prevented: resendsPrevented, sent_but_unrecorded: ackRetriesExhausted, media_fallbacks: mediaFallbacksUsed, inbound_handover_retries: inboundHandoverRetries, media_missing: mediaMissingCount, empty_skipped: emptySkippedCount, empty_skipped_kinds: emptySkippedKinds },
         last_inbound_ms_ago: stale,
         // Does this service actually reach makaug? WAHA being WORKING says nothing about that.
         makaug_link: {
