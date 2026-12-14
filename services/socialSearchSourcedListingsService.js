@@ -3270,6 +3270,8 @@ async function existingFoundOnlineSourcePostListings(client, items = []) {
        area,
        district,
        price,
+       extra_fields->>'price_original' AS price_original,
+       extra_fields->>'price_original_currency' AS price_original_currency,
        status,
        moderation_stage,
        inquiry_reference,
@@ -3502,10 +3504,41 @@ function registerExistingFoundOnlineItem(existing = new Map(), item = {}, row = 
   return payload;
 }
 
+// A repeat post lowers a listing's price only when it is the same post again:
+// the same link, the same video or the same platform id. A look-alike (the
+// same photo, a caption that reads alike, the same contact) can be another
+// unit from the same poster: on 2 Dec 2026 a double room in Namasuba posted at
+// 350k showed 200K after another of the poster's rooms came in with the same
+// photo, and agencies that post every unit on one template had their listings
+// lowered to their cheaper units' prices. A price in another currency, worked
+// out again at a new rate, is not a drop either; nor is a price stated in
+// shillings undercut by a dollar figure from the same post.
+const PRICE_DROP_MATCH_TYPES = new Set([
+  'exact_source_url_duplicate',
+  'source_video_duplicate',
+  'stable_platform_id_duplicate',
+]);
+
+function foundOnlinePriceDropAllowed(existingRow = {}, item = {}) {
+  const next = Number(item.price) || 0;
+  const current = Number(existingRow.price) || 0;
+  if (!modestPriceDrop(next, current)) return false;
+  if (!PRICE_DROP_MATCH_TYPES.has(String(existingRow.duplicate_match_type || ''))) return false;
+  const itemCurrency = String(item.priceOriginalCurrency || item.price_original_currency || CANONICAL_PROPERTY_CURRENCY).toUpperCase();
+  const rowCurrency = String(existingRow.price_original_currency || CANONICAL_PROPERTY_CURRENCY).toUpperCase();
+  if (itemCurrency !== rowCurrency) return false;
+  if (itemCurrency !== String(CANONICAL_PROPERTY_CURRENCY).toUpperCase()) {
+    const itemOriginal = Number(item.priceOriginal ?? item.price_original) || 0;
+    const rowOriginal = Number(existingRow.price_original) || 0;
+    if (!(itemOriginal > 0) || !(rowOriginal > 0) || itemOriginal >= rowOriginal) return false;
+  }
+  return true;
+}
+
 async function applyFoundOnlinePriceDrop(client, existingRow = {}, item = {}) {
   const next = Number(item.price) || 0;
   const current = Number(existingRow.price) || 0;
-  if (!client || !existingRow.id || !modestPriceDrop(next, current)) return false;
+  if (!client || !existingRow.id || !foundOnlinePriceDropAllowed(existingRow, item)) return false;
   await client.query(
     `UPDATE properties
         SET price = $2,
@@ -5011,5 +5044,7 @@ module.exports = {
     existingFoundOnlineRowForItem,
     harvestFingerprintsForItem,
     registerExistingFoundOnlineItem,
+    foundOnlinePriceDropAllowed,
+    applyFoundOnlinePriceDrop,
   },
 };
