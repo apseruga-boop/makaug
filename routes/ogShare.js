@@ -4,6 +4,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const sharp = require('sharp');
 const logger = require('../config/logger');
+const { runImageWork, isImageQueueFull } = require('../utils/imageWorkQueue');
 const { agentIdOnFileSql, isVerifiedByMakaug, publicAgentProfileVisible } = require('../services/publicAgentEligibilityService');
 const { agentCardBio, loadAgentSummaryListings } = require('../services/agentPublicProfileService');
 const { loadPublicSeoListing } = require('../services/publicSeoRenderService');
@@ -84,6 +85,14 @@ function sendCard(res, buffer, source, cacheControl = SHARE_CACHE_CONTROL) {
   return res.status(200).send(buffer);
 }
 
+// Too many cards waiting to be drawn (a crawler burst): ask it to come back
+// rather than queue more native image work (15 Dec 2026).
+function sendBusy(res) {
+  res.set('Retry-After', '30');
+  res.set('Cache-Control', 'no-store');
+  return res.status(503).end();
+}
+
 function imageMagic(buffer) {
   if (!buffer || buffer.length < 12) return false;
   if (buffer[0] === 0xff && buffer[1] === 0xd8) return true;
@@ -115,7 +124,7 @@ async function fetchPhoto(url) {
     const payload = value.slice(value.indexOf(',') + 1);
     const buffer = Buffer.from(payload, 'base64');
     if (!buffer.length || buffer.length > 8 * 1024 * 1024) return null;
-    try { await sharp(buffer).stats(); } catch (_error) { return null; }
+    try { await runImageWork(() => sharp(buffer).stats()); } catch (error) { if (isImageQueueFull(error)) throw error; return null; }
     return buffer;
   }
   if (blockedPhotoTarget(value)) return null;
@@ -135,7 +144,7 @@ async function fetchPhoto(url) {
   if (!buffer.length || buffer.length > 8 * 1024 * 1024) return null;
   if (!type.startsWith('image/') && !imageMagic(buffer)) return null;
   if (/maxresdefault/i.test(value) && buffer.length < 3000) return null;
-  try { await sharp(buffer).stats(); } catch (_error) { return null; }
+  try { await runImageWork(() => sharp(buffer).stats()); } catch (error) { if (isImageQueueFull(error)) throw error; return null; }
   rememberPhoto(value, buffer);
   return buffer;
 }
@@ -301,6 +310,7 @@ function createOgShareRouter(options = {}) {
     try {
       return sendCard(res, await homeCard(lang), 'home');
     } catch (error) {
+      if (isImageQueueFull(error)) return sendBusy(res);
       logger.warn('Share card home render failed', { message: error.message });
       return res.status(200).type('jpeg').send(Buffer.alloc(0));
     }
@@ -313,6 +323,7 @@ function createOgShareRouter(options = {}) {
       if (!key) return sendCard(res, await homeCard(lang), 'home');
       return sendCard(res, await categoryCard(key, lang), key);
     } catch (error) {
+      if (isImageQueueFull(error)) return sendBusy(res);
       logger.warn('Share card category render failed', { key, message: error.message });
       try {
         return sendCard(res, await homeCard(lang), 'home');
@@ -326,7 +337,7 @@ function createOgShareRouter(options = {}) {
     const lang = normalizeShareLang(req.query.lang);
     const id = safeId(req.params.id);
     if (!id) {
-      try { return sendCard(res, await homeCard(lang), 'home'); } catch (_error) { return res.status(200).end(); }
+      try { return sendCard(res, await homeCard(lang), 'home'); } catch (error) { return isImageQueueFull(error) ? sendBusy(res) : res.status(200).end(); }
     }
     const cacheKey = `agent:${id}:${lang}`;
     const hit = cachedCard(cacheKey);
@@ -336,7 +347,7 @@ function createOgShareRouter(options = {}) {
       if (!agent) return sendCard(res, await homeCard(lang), 'home');
       let photo = agent.photo || null;
       if (!photo && agent.photoUrl) {
-        try { photo = await readPhoto(agent.photoUrl); } catch (_error) { photo = null; }
+        try { photo = await readPhoto(agent.photoUrl); } catch (error) { if (isImageQueueFull(error)) throw error; photo = null; }
       }
       const buffer = await renderShareCard({
         kind: 'agent',
@@ -346,6 +357,7 @@ function createOgShareRouter(options = {}) {
       rememberCard(cacheKey, buffer);
       return sendCard(res, buffer, 'agent');
     } catch (error) {
+      if (isImageQueueFull(error)) return sendBusy(res);
       logger.warn('Share card agent render failed', { message: error.message });
       try { return sendCard(res, await homeCard(lang), 'home'); } catch (_fallback) { return res.status(200).end(); }
     }
@@ -355,7 +367,7 @@ function createOgShareRouter(options = {}) {
     const lang = normalizeShareLang(req.query.lang);
     const id = safeId(req.params.id);
     if (!id) {
-      try { return sendCard(res, await homeCard(lang), 'home'); } catch (_error) { return res.status(200).end(); }
+      try { return sendCard(res, await homeCard(lang), 'home'); } catch (error) { return isImageQueueFull(error) ? sendBusy(res) : res.status(200).end(); }
     }
     try {
       const listing = await loadProperty(id);
@@ -378,6 +390,7 @@ function createOgShareRouter(options = {}) {
             photo = candidate;
             break;
           } catch (error) {
+            if (isImageQueueFull(error)) throw error;
             logger.warn('Share card photo fetch failed', {
               host: (() => { try { return new URL(photoUrl).host; } catch (_error) { return ''; } })(),
               message: error.message
@@ -392,6 +405,7 @@ function createOgShareRouter(options = {}) {
       }
       return sendCard(res, buffer, 'property', 'public, max-age=60, must-revalidate');
     } catch (error) {
+      if (isImageQueueFull(error)) return sendBusy(res);
       logger.warn('Share card property render failed', { message: error.message });
       try { return sendCard(res, await homeCard(lang), 'home'); } catch (_fallback) { return res.status(200).end(); }
     }

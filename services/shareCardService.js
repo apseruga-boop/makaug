@@ -9,6 +9,7 @@ const { compactUgx } = require('../utils/compactUgx');
 const { mediaHost, realPhotoRejection } = require('../utils/realListingPhoto');
 const { pricePeriodSuffix } = require('../config/pricePeriods');
 const { composeAgentBio } = require('./agentPublicProfileService');
+const { runImageWork } = require('../utils/imageWorkQueue');
 
 const ROOT = path.join(__dirname, '..');
 const WIDTH = 1200;
@@ -685,7 +686,13 @@ async function svgToJpeg(svg, lang) {
   return jpeg;
 }
 
-async function renderShareCard(input = {}) {
+// One card at a time: sharp and resvg work several at once is what grew the
+// web process's memory past 1.7 GB (15 Dec 2026, utils/imageWorkQueue.js).
+function renderShareCard(input = {}) {
+  return runImageWork(() => renderShareCardNow(input));
+}
+
+async function renderShareCardNow(input = {}) {
   const lang = normalizeShareLang(input.lang);
   const kind = String(input.kind || 'home');
   if (kind === 'agent') {
