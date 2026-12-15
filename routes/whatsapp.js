@@ -1185,12 +1185,18 @@ function resolveDetectedLanguage({ text, sessionLang = 'en', intentResult = null
   return { code: resolveLangCode(sessionLang), confidence: 0.5, source: 'session' };
 }
 
-function shouldAdoptDetectedLanguage({ sessionLang = 'en', sessionStep = 'greeting', detectedLanguage = {}, languageFromVoice = false }) {
+function shouldAdoptDetectedLanguage({ sessionLang = 'en', sessionStep = 'greeting', detectedLanguage = {}, languageFromVoice = false, text = '', languageChosenAt = '' }) {
   const nextLang = resolveLangCode(detectedLanguage.code || '');
   const currentLang = resolveLangCode(sessionLang || 'en');
   const openLanguageSteps = ['greeting', 'main_menu', 'choose_language', 'missed_call_need', 'missed_call_resolved', 'submitted'];
   const canFreelyAdoptLanguage = openLanguageSteps.includes(sessionStep || 'greeting');
   if (!nextLang || nextLang === currentLang) return false;
+  // "Luganda", then "Hi" eight minutes later (15 Dec 2026, 09:55 in Kampala):
+  // the hello was read as English, and the chat went back to the English the
+  // seller had just turned away from. A hello is said in every language; it
+  // never undoes a language somebody chose.
+  if (greetingOnly(text) && languageChosenRecently(languageChosenAt)
+    && detectedLanguage.source !== 'intent_entity' && detectedLanguage.source !== 'ai_explicit_language') return false;
   // Going back to English used to be a one-way door: once a session was set to
   // Luganda, only an explicit "speak English" could undo it, so Ronald wrote
   // "Hello" and got a wall of Luganda back. The reason for the door was that a
@@ -1216,6 +1222,19 @@ function shouldAdoptDetectedLanguage({ sessionLang = 'en', sessionStep = 'greeti
 
   if (Number(detectedLanguage.confidence || 0) < 0.9) return false;
   return canFreelyAdoptLanguage;
+}
+
+/** "Hi", "Hello", "Good morning": a hello on its own, a few words at most. */
+function greetingOnly(text = '') {
+  const clean = normalizeInput(text);
+  if (!clean || clean.split(/\s+/).length > 4) return false;
+  return isGreetingText(clean);
+}
+
+/** A language chosen in so many words in the last month (language_changed_at). */
+function languageChosenRecently(at = '', now = Date.now()) {
+  const when = Date.parse(String(at || ''));
+  return Number.isFinite(when) && now - when >= 0 && now - when <= 30 * 24 * 60 * 60 * 1000;
 }
 
 function appendSiteNudge(lang, message, url = HOME_URL) {
@@ -19076,6 +19095,22 @@ function withoutLandmarkPhrase(text = '') {
   }
 }
 
+/**
+ * A district named as a word, never inside another word (15 Dec 2026, 09:52 in
+ * Kampala): a seller's voice note in Luganda, "… kumboulira enkola …" ("tell
+ * me how it works"), was searched as property in Lira, the "lira" at the end
+ * of kumboulira. Luganda's "mbuulira" (tell me) ends the same way.
+ */
+function districtNamedIn(text = '') {
+  const clean = String(text || '');
+  if (!clean) return '';
+  return DISTRICTS.find((district) => {
+    const name = String(district || '').trim();
+    if (!name) return false;
+    return new RegExp(`(?:^|[^a-z0-9])${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`, 'i').test(clean);
+  }) || '';
+}
+
 function parseAreaFromText(text, sessionData = {}) {
   void sessionData;
   const clean = normalizeInput(text);
@@ -19101,7 +19136,7 @@ function parseAreaFromText(text, sessionData = {}) {
     return named ? named.name : match.area;
   }
 
-  const districtHit = DISTRICTS.find((d) => cleanedLower.includes(d.toLowerCase()));
+  const districtHit = districtNamedIn(cleanedLower);
   if (districtHit) {
     const named = placeInDistrict(districtHit);
     return named ? named.name : districtHit;
@@ -19956,6 +19991,54 @@ function rentingProcessReply(lang = 'en', sessionData = {}) {
     looking
       ? `Want me to keep looking (${looking})? Send the area.`
       : 'Tell me the area and your budget and I will find options, for example: *single room in Kireka under 150k*.'
+  ].join('\n');
+}
+
+/**
+ * "Nsaba kumburira enkola yamwe" (15 Dec 2026, 09:49 in Kampala): a seller who
+ * had just chosen Luganda asked us to tell him how makaug works. He was told
+ * to say what he wanted in one sentence, and his voice note asking the same,
+ * and how to post, was searched as property in Lira. A question about how
+ * makaug works, or how to post on it, is answered with that, in their language.
+ */
+const ASKS_HOW_IT_WORKS_EN = /\bhow\s+(?:does\s+(?:it|this|makaug|the\s+(?:app|site|website|system|platform))\s+work|do\s+(?:you|u|you\s+guys)\s+work|(?:do|can|will)\s+i\s+(?:post|list|upload|advertise|put\s+(?:up|my))|to\s+(?:post|list|upload|advertise)\s+(?:a|my|on|here|property|properties|house|houses|land))\b|\bhow\s+(?:it|this|makaug)\s+works\b|\bexplain\s+(?:to\s+me\s+)?(?:how|your|the\s+(?:process|system|procedure))\b|\b(?:your|the)\s+(?:system|process|procedure)\s+(?:of|for)\s+(?:posting|listing|advertising)\b/i;
+// Luganda, as typed and as a voice note is heard: "(ku)mbuulira" / "kumburira" /
+// "kumboulira" (tell me), "nnyonnyola" (explain), with "enkola" (how it is done)
+// or "engeri" (the way); or posting itself ("kuteeka", "kupostinga").
+const LUGANDA_TELL_ME = /\b(?:ku|o)?mb[ou]u?[lr]ira\b|\b(?:ku|o)?nnyonnyola\b|\bnnyinyonnyola\b/i;
+const LUGANDA_HOW_IT_IS_DONE = /\benkola\b|\bengeri\b|\b(?:nkola|nteeka|mpostinga)\s+ntya\b|\bkikolebwa\s+kitya\b/i;
+const LUGANDA_POSTING = /\b(?:ku|o|oku)?(?:teeka|postinga|posting)\b/i;
+function asksHowMakaugWorks(text = '') {
+  const clean = normalizeInput(text);
+  if (!clean || clean.length > 400) return false;
+  if (/\d{3,}/.test(clean)) return false; // a price or a size is an advert or a search, not this question
+  if (ASKS_HOW_IT_WORKS_EN.test(clean)) return true;
+  if (LUGANDA_HOW_IT_IS_DONE.test(clean) && (LUGANDA_TELL_ME.test(clean) || LUGANDA_POSTING.test(clean) || /\benkola\s+ya\s*m?mwe\b|\benkola\s+yammwe\b|\benkola\s+yamwe\b/i.test(clean))) return true;
+  return LUGANDA_TELL_ME.test(clean) && LUGANDA_POSTING.test(clean);
+}
+
+/** How makaug works and how to post, here on WhatsApp: what the menu does, nothing it cannot. */
+function howMakaugWorksReply(lang = 'en') {
+  const code = resolveLangCode(lang);
+  if (code === 'lg' || code === 'sm') {
+    return [
+      '🏡 *Enkola ya makaug*',
+      "makaug y'omukutu ogw'okuteeka n'okunoonya ennyumba, ettaka ne property endala mu Uganda, wano ku WhatsApp ne ku makaug.com.",
+      '',
+      "*Okuteeka property yo:* wandiika *1*. Nja kukubuuza ebibuuzo bitono ku property yo, oluvannyuma oweereze waakiri ebifaananyi 2. Team yaffe egikebera nga tennaba kugiteeka ku makaug.com.",
+      "*Oli agent?* Wandiika *5* weegatte ku makaug. Oluvannyuma buli property ogiweereza wano: ebifaananyi oba vidiyo, n'owandiika kye kiri, ekifo ne bbeeyi.",
+      "*Okunoonya:* wandiika *2*, oba wandiika ky'onoonya, gamba \"ennyumba e Ntinda\".",
+      "*Okwogera n'omuntu:* wandiika *6* (essaawa 3 ez'oku makya okutuuka 12 ez'akawungeezi)."
+    ].join('\n');
+  }
+  return [
+    '🏡 *How makaug works*',
+    "makaug is Uganda's property marketplace, here on WhatsApp and on makaug.com.",
+    '',
+    '*To list your property:* reply *1*. I ask a few questions about it, then you send at least 2 photos. Our team checks it before it goes live on makaug.com.',
+    '*Are you an agent?* Reply *5* to join makaug. Then send each property here: photos or a video, with what it is, where it is and the price.',
+    '*To find a property:* reply *2*, or just type what you want, like "2 bedroom house in Kira under 1m".',
+    '*To talk to a person:* reply *6* (9am to 6pm).'
   ].join('\n');
 }
 
@@ -25988,8 +26071,7 @@ function extractPrimaryAgentArea(text, sessionData = {}) {
   if (!clean) return '';
   const parsedArea = sanitizeSearchAreaCandidate(parseAreaFromText(clean, sessionData), clean);
   if (parsedArea) return parsedArea;
-  const lower = clean.toLowerCase();
-  const districtHit = DISTRICTS.find((district) => lower.includes(String(district || '').toLowerCase()));
+  const districtHit = districtNamedIn(clean);
   if (districtHit) return districtHit;
   return '';
 }
@@ -31061,6 +31143,11 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond(t(lang, 'askAgentArea'), 'agent_area');
   }
 
+  // "Nsaba kumburira enkola yamwe": how makaug works, or how to post, in their language (15 Dec 2026).
+  if (['greeting', 'main_menu', 'search_type', 'search_area'].includes(step) && !mediaUrl && !sharedLocation && asksHowMakaugWorks(cleanBody)) {
+    return respond(howMakaugWorksReply(lang), 'main_menu');
+  }
+
   // "Do your rooms have AC?" is for whoever listed the place (23 Nov 2026).
   const featureAsked = ['greeting', 'main_menu', 'search_type', 'search_area'].includes(step) ? askedAboutAFeature(cleanBody) : '';
   if (featureAsked) {
@@ -33765,7 +33852,14 @@ async function processInboundRuntimeUnlocked({
     : mergeAiLanguageDetection(baseDetectedLanguage, aiLanguage);
   const runtimeLang = detectedLanguage.code || sessionLang;
   const languageFromVoice = sessionForMessage?.session_data?.language_from_voice === true;
-  const adoptDetectedLanguage = shouldAdoptDetectedLanguage({ sessionLang, sessionStep, detectedLanguage, languageFromVoice });
+  const adoptDetectedLanguage = shouldAdoptDetectedLanguage({
+    sessionLang,
+    sessionStep,
+    detectedLanguage,
+    languageFromVoice,
+    text: transcriptRecord?.text ? '' : effectiveBody,
+    languageChosenAt: sessionForMessage?.session_data?.language_changed_at || ''
+  });
   const activeLang = adoptDetectedLanguage ? runtimeLang : sessionLang;
   if (adoptDetectedLanguage) {
     await updateSession(phone, { language: runtimeLang });
@@ -35540,6 +35634,12 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 15 Dec 2026, a seller who chose Luganda
+  districtNamedIn,
+  greetingOnly,
+  languageChosenRecently,
+  asksHowMakaugWorks,
+  howMakaugWorksReply,
   // 15 Dec 2026, the review of 14 Dec's chats
   normalizeWhatsappSearchText,
   kiwafuOfKampala,
