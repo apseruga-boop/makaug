@@ -24,6 +24,7 @@
 const { parseCompanionCsv } = require('../utils/companionCsv');
 const db = require('../config/database');
 const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
+const { isStaffClosedDay } = require('../config/staffClosedDays');
 const {
   prospectPhoneKey,
   maskPhoneLast3,
@@ -191,6 +192,8 @@ function targetForDay(rows = [], personKey, day) {
     const from = toDay(row.effective_from);
     if (from <= day && (!best || from > toDay(best.effective_from))) best = row;
   }
+  // Office closed days (Christmas break 2026/27): no target, so nothing is owed for them.
+  if (isStaffClosedDay(day)) return 0;
   return best ? Number(best.daily_target) || 0 : 0;
 }
 

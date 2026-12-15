@@ -1,8 +1,9 @@
 'use strict';
 
 const db = require('../config/database');
+const { isStaffClosedDay } = require('../config/staffClosedDays');
 
-const COLS = 'id, staff_user_id, from_label, body, created_at, acknowledged_at';
+const COLS = 'id, staff_user_id, from_label, body, created_at, acknowledged_at, pinned_until';
 
 /**
  * Pace notices (Arthur, 1 Dec 2026: "I want the notifications"). On weekdays,
@@ -38,6 +39,7 @@ function scaledTarget(cp, daily = PACE_DAILY_TARGET) {
 function dueCheckpoint(now = new Date()) {
   const k = kampalaNow(now);
   if (k.dow === 0 || k.dow === 6) return null;
+  if (isStaffClosedDay(k.day)) return null; // office closed (Christmas break 2026/27)
   let cp = null;
   for (const c of PACE_CHECKPOINTS) if (k.min >= c.min) cp = c;
   return cp ? { ...cp, day: k.day, dayStart: k.dayStart, key: `pace:${k.day}:${cp.min}` } : null;
@@ -136,7 +138,9 @@ function asNotice(row) {
     from_label: String(row.from_label || 'Arthur'),
     body: String(row.body || ''),
     created_at: row.created_at,
-    acknowledged_at: row.acknowledged_at || null
+    acknowledged_at: row.acknowledged_at || null,
+    pinned_until: row.pinned_until || null,
+    pinned: Boolean(row.pinned_until && new Date(row.pinned_until).getTime() > Date.now())
   };
 }
 
@@ -154,7 +158,8 @@ async function unreadFor(userId, { personKey = '', scope = '', firstName = '', n
   const r = await db.query(
     `SELECT ${COLS}
        FROM staff_notices
-      WHERE staff_user_id = $1 AND acknowledged_at IS NULL
+      WHERE staff_user_id = $1
+        AND (acknowledged_at IS NULL OR (pinned_until IS NOT NULL AND pinned_until > NOW()))
       ORDER BY created_at ASC, id ASC`,
     [id]
   );
