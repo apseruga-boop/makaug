@@ -640,7 +640,11 @@ function parseAreaHeuristic(text) {
   if (!clean) return null;
   const lower = clean.toLowerCase();
 
-  const districtHit = DISTRICTS.find((d) => lower.includes(String(d || '').toLowerCase()));
+  // A district named as a word, never inside another ("kumbuulira" is not Lira, 15 Dec 2026).
+  const districtHit = DISTRICTS.find((d) => {
+    const name = String(d || '').trim().toLowerCase();
+    return name && new RegExp(`(?:^|[^a-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`).test(lower);
+  });
   if (districtHit) return districtHit;
 
   const areaRe = /\b(?:in|at|around|near|within|from)\s+([a-z][a-z\s'-]{2,})/i;
