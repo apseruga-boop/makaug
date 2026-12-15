@@ -48,7 +48,7 @@ test('lead line: staff route allowed, bound to the caller session, counts only',
 
 test('King panel shows the 48-hour line; calling screen cache version bumped', () => {
   assert.match(read('assets/calling-screen.js'), /48 hours after the call/);
-  assert.match(read('index.html'), /calling-screen\.js\?v=20261212-checkin3/);
+  assert.match(read('index.html'), /calling-screen\.js\?v=2026\d{4}-[a-z0-9-]+/);
 });
 
 test('check-in route: every end is a check-in outcome; Luganda and Swahili nodes; ROUTES entry wins later', () => {

@@ -14,6 +14,7 @@
  */
 const db = require('../config/database');
 const sandbox = require('./callingSandbox');
+const { isStaffClosedDay } = require('../config/staffClosedDays');
 const { maskPhoneLast3 } = require('./outreachSenderName');
 
 const TZ = 'Africa/Kampala';
@@ -202,7 +203,7 @@ function pace(plan, nowMin) {
   let expected = 0; let done = 0;
   // Calls are a weekday job: no "behind" nudge on a Saturday or Sunday.
   const dow = plan && /^\d{4}-\d{2}-\d{2}$/.test(String(plan.day || '')) ? new Date(`${plan.day}T00:00:00Z`).getUTCDay() : -1;
-  if (dow === 0 || dow === 6) {
+  if (dow === 0 || dow === 6 || isStaffClosedDay(plan && plan.day)) {
     for (const b of (plan && plan.blocks) || []) if (b.kind !== 'housekeeping' && b.kind !== 'lunch') done += b.done || 0;
     return { expected: 0, done, short_by: 0, behind: false, pct: null };
   }

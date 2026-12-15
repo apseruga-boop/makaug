@@ -89,6 +89,7 @@
       'body.sd-on #sd-arthur-notice{display:block;margin:0 0 14px}',
       '.sd-arthur-notice-card{background:#fff7ed;border:2px solid #ea580c;border-radius:16px;padding:16px 18px;box-shadow:0 8px 24px rgba(154,52,18,.14);color:#7c2d12}',
       '.sd-arthur-notice-title{font-size:13px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;margin:0 0 8px;color:#9a3412;text-align:start}',
+      '.sd-arthur-notice-link{color:inherit;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;cursor:pointer}',
       '.sd-arthur-notice-body{font-size:16px;font-weight:600;line-height:1.45;margin:0 0 14px;color:#1c1917;text-align:start;white-space:pre-wrap}',
       '.sd-arthur-notice-card .sd-btn{min-height:44px;min-width:120px;padding:10px 18px;font-weight:900}',
       '@media(max-width:640px){.sd-arthur-notice-body{font-size:15px}.sd-arthur-notice-card .sd-btn{width:100%}}',
@@ -760,20 +761,53 @@
     var name = String(label || '').trim() || 'Philip';
     return 'Message from ' + name;
   }
+  // Clickable lines in a notice (15 Dec 2026): a numbered line that names one of
+  // the caller's own lists opens that list on the Calls page. Only these fixed,
+  // internal targets are ever linked; the text itself is shown exactly as written.
+  var NOTICE_LINKS = [
+    [/^1\.\s*Call backs\b/, 'callbacks'],
+    [/^2\.\s*(?:\uD83D\uDC4B\uFE0F?\s*)?Ask to say Hi\b/, 'say_hi'],
+    [/^4\.\s*Weekly agent check-in\b/, 'agent_checkin'],
+    [/^5\.\s*Agents who haven't paid\b/, 'payments']
+  ];
+  function noticeLineTarget(line) {
+    for (var i = 0; i < NOTICE_LINKS.length; i++) if (NOTICE_LINKS[i][0].test(line)) return NOTICE_LINKS[i][1];
+    return '';
+  }
+  function noticeBodyHtml(body) {
+    return String(body == null ? '' : body).split('\n').map(function (line) {
+      var t = noticeLineTarget(line);
+      if (!t) return esc(line);
+      return '<a href="#sd=calls" class="sd-arthur-notice-link" data-sd-notice-go="' + t + '">' + esc(line) + '</a>';
+    }).join('\n');
+  }
+  function openNoticeTarget(t) {
+    go('calls');
+    var tries = 0;
+    (function attempt() {
+      var c = window.makaugCalling;
+      if (c && typeof c.openNoticeTarget === 'function') { try { c.openNoticeTarget(t); } catch (x) { /* the Calls page is still open */ } return; }
+      if (++tries < 20) setTimeout(attempt, 250);
+    })();
+    try { var card = q('#staff-calling-card'); if (card && card.scrollIntoView) setTimeout(function () { card.scrollIntoView({ block: 'start' }); }, 60); } catch (x) { /* optional */ }
+  }
   function paintArthurNotices(items) {
     var host = q('#sd-arthur-notice');
     if (!host) return;
-    items = (items || []).filter(function (n) { return n && n.body && !n.acknowledged_at; });
+    items = (items || []).filter(function (n) { return n && n.body && (!n.acknowledged_at || n.pinned); });
     if (!items.length) { host.innerHTML = ''; host.hidden = true; return; }
     host.hidden = false;
     host.setAttribute('aria-label', noticeTitle(items[0].from_label));
     host.innerHTML = items.map(function (n) {
       return '<div class="sd-arthur-notice-card" data-sd-notice-id="' + esc(n.id) + '">'
         + '<p class="sd-arthur-notice-title">' + esc(noticeTitle(n.from_label)) + '</p>'
-        + '<p class="sd-arthur-notice-body" data-no-translate>' + esc(n.body) + '</p>'
-        + '<button type="button" class="sd-btn" data-sd-notice-ack="' + esc(n.id) + '">Got it</button>'
+        + '<p class="sd-arthur-notice-body" data-no-translate>' + noticeBodyHtml(n.body) + '</p>'
+        + (n.pinned ? '<span class="sd-arthur-notice-pin" aria-hidden="true">📌</span>' : '<button type="button" class="sd-btn" data-sd-notice-ack="' + esc(n.id) + '">Got it</button>')
         + '</div>';
     }).join('');
+    qa('[data-sd-notice-go]', host).forEach(function (a) {
+      a.onclick = function (e) { if (e && e.preventDefault) e.preventDefault(); openNoticeTarget(a.getAttribute('data-sd-notice-go')); };
+    });
     qa('[data-sd-notice-ack]', host).forEach(function (btn) {
       btn.onclick = function () {
         if (btn.disabled) return;

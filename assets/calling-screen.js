@@ -4012,6 +4012,27 @@
     // Staff desk: answer calls that were dialled but never given an outcome.
     openOwed: function (done) { injectCss(); return loadBoot().then(function () { openOwed(done); }); },
     // Staff desk pipeline: the full contact history of one of my calls.
-    openHistory: function (attemptId) { injectCss(); return loadBoot().then(function () { openTimeline({ attempt_id: attemptId }); }); }
+    openHistory: function (attemptId) { injectCss(); return loadBoot().then(function () { openTimeline({ attempt_id: attemptId }); }); },
+    // Notice links (15 Dec 2026): open one of this caller's own lists. 'callbacks'
+    // shows the callbacks-due bar; the others pick that task tab (or preselect it
+    // on the Start card). Never interrupts a call or a wrap-up; changes no data.
+    openNoticeTarget: function (kind) {
+      var k = String(kind || '');
+      if (['callbacks', 'say_hi', 'agent_checkin', 'payments'].indexOf(k) < 0) return false;
+      if (k === 'callbacks') {
+        var bar = q('[data-mkc-cbbar]');
+        if (S && bar) { try { bar.scrollIntoView({ block: 'center' }); } catch (x) { /* optional */ } }
+        return true;
+      }
+      if (S) {
+        if (S.phase === 'calling' || S.phase === 'wrapup') return false;
+        if (S.task !== k || S.phase === 'housekeeping') goTask(k);
+        return true;
+      }
+      pick.task = k;
+      var host = q('#staff-calling-card');
+      if (host && q('[data-mkc-task]', host)) renderStaffCard(host);
+      return true;
+    }
   };
 })();
