@@ -1,3 +1,4 @@
+const { isCallerAgentsTool } = require('../utils/staffSharedKingTools');
 const jwt = require('jsonwebtoken');
 
 const db = require('../config/database');
@@ -260,14 +261,16 @@ const CALLER_REVIEW_ALLOWED = /^\/api\/staff\/properties\/(review-counts|review-
 function isCallerOnly(user) {
   return Boolean(user && user.role === 'moderator' && user.profile_data && user.profile_data.staff_scope === 'caller');
 }
-function isCallerPathAllowed(url) {
+function isCallerPathAllowed(url, method = 'GET') {
   const raw = String(url || '');
   if (CALLER_ALLOWED.test(raw)) return true;
   const path = raw.split('?')[0];
-  return CALLER_REVIEW_ALLOWED.test(path);
+  if (CALLER_REVIEW_ALLOWED.test(path)) return true;
+  // Agents & owners on the staff desk (15 Dec 2026): see utils/staffSharedKingTools.js.
+  return path.startsWith('/api/admin/') && isCallerAgentsTool(path.slice('/api/admin'.length), method);
 }
 function callerBlocked(req, user) {
-  return isCallerOnly(user) && !isCallerPathAllowed(req.originalUrl || req.url || '');
+  return isCallerOnly(user) && !isCallerPathAllowed(req.originalUrl || req.url || '', req.method);
 }
 const CALLER_ONLY_ERROR = 'Your login is for the calling screen only.';
 

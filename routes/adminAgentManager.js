@@ -290,6 +290,33 @@ function bucketCounts(list = [], owing = new Set()) {
   return c;
 }
 
+// Staff phone privacy (15 Dec 2026). A staff login is a moderator session with
+// no admin key or admin role on the request.
+const PHONE_REVEAL_SECONDS = 10;
+const PHONE_KEY_RE = /^(phone|whatsapp|whatsapp_number|mobile|msisdn)$|_(phone|whatsapp|msisdn)$/i;
+function isStaffViewer(req) {
+  return Boolean(req && req.staffAuth && !(req.adminAuth && req.adminAuth.type));
+}
+function maskPhoneTail(value) {
+  if (typeof value !== 'string') return value;
+  const digits = value.replace(/\D/g, '');
+  if (digits.length < 6) return value;
+  return `•••${digits.slice(-3)}`;
+}
+// Every phone-like field, at any depth (list rows, the agent, duplicates,
+// history "changes", payments), is cut to its last 3 digits.
+function maskPhonesDeep(value, inPhone = false, depth = 0) {
+  if (depth > 8 || value == null) return value;
+  if (Array.isArray(value)) return value.map((v) => maskPhonesDeep(v, inPhone, depth + 1));
+  if (value instanceof Date) return value;
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = maskPhonesDeep(v, inPhone || PHONE_KEY_RE.test(k), depth + 1);
+    return out;
+  }
+  return inPhone ? maskPhoneTail(value) : value;
+}
+
 function registerAgentManagerRoutes(router, deps) {
   const { db, writeAudit, adminActorId, cleanText, isValidEmail, normalizePhone, actorLabel, onListingsChanged, loadRequestUser } = deps;
   const actorOf = async (req) => {
@@ -317,6 +344,43 @@ function registerAgentManagerRoutes(router, deps) {
     return { id, label: label || (req.adminAuth?.type === 'api_key' ? 'admin key' : 'staff') };
   };
   const badId = (res, what = 'agent') => res.status(400).json({ ok: false, error: `Invalid ${what} id` });
+
+  // Staff logins (Ronald, Zam, Sharon) get every agent's phone number masked to
+  // its last 3 digits (Arthur, 15 Dec 2026: "the numbers are blocked out, but
+  // then next to it, there's ... that little eye thing"). The eye asks
+  // /reveal-phone for one agent, which logs who looked and when. King and the
+  // admin key see full numbers as before.
+  router.use('/agent-manager', (req, res, next) => {
+    if (!isStaffViewer(req)) return next();
+    if (req.method !== 'GET' && req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
+      // A masked number sent back from the form is not a change; an empty one
+      // cannot clear a number staff were never shown.
+      for (const key of ['phone', 'whatsapp']) {
+        if (!Object.prototype.hasOwnProperty.call(req.body, key)) continue;
+        const value = String(req.body[key] == null ? '' : req.body[key]);
+        if (!value.trim() || value.includes('•')) delete req.body[key];
+      }
+    }
+    const json = res.json.bind(res);
+    res.json = (body) => json(res.locals && res.locals.revealPhone ? body : maskPhonesDeep(body));
+    return next();
+  });
+
+  // The eye button: one agent's full numbers for a staff login, logged.
+  // Registered before the POST memo reset below: looking changes nothing.
+  router.post('/agent-manager/agents/:id/reveal-phone', async (req, res, next) => {
+    try {
+      if (!UUID_RE.test(String(req.params.id))) return badId(res);
+      const agent = (await db.query('SELECT id, full_name, phone, whatsapp FROM agents WHERE id = $1', [req.params.id])).rows[0];
+      if (!agent) return res.status(404).json({ ok: false, error: 'Agent not found' });
+      const actor = await actorOf(req);
+      await writeAudit('agent_phone_revealed', { agent_id: agent.id, agent_name: agent.full_name || '', by: actor.label, staff: isStaffViewer(req), at: new Date().toISOString() }, actor.id);
+      res.locals.revealPhone = true;
+      return res.json({ ok: true, data: { id: agent.id, phone: agent.phone || '', whatsapp: agent.whatsapp || '', seconds: PHONE_REVEAL_SECONDS } });
+    } catch (error) {
+      return next(error);
+    }
+  });
   registerAgentIdFileRoutes(router, { db, writeAudit, actorOf, UUID_RE });
   registerPublicListerRoutes(router, { db, cleanText, adminActorId, onListingsChanged });
   registerPosterRosterRoutes(router, { db, cleanText });
@@ -1285,4 +1349,4 @@ function registerAgentManagerRoutes(router, deps) {
   });
 }
 
-module.exports = { agentMoney, agentMoneyTotals, HAS_ID_DOCUMENT_SQL, LIVE_ID_FRONT_SQL, registerAgentManagerRoutes, paymentState, paymentTracker, idStillNeeded, approvedAnyway, kampalaDay, maskNin, maskPhone, LISTING_ACTIONS };
+module.exports = { isStaffViewer, maskPhonesDeep, maskPhoneTail, PHONE_REVEAL_SECONDS, agentMoney, agentMoneyTotals, HAS_ID_DOCUMENT_SQL, LIVE_ID_FRONT_SQL, registerAgentManagerRoutes, paymentState, paymentTracker, idStillNeeded, approvedAnyway, kampalaDay, maskNin, maskPhone, LISTING_ACTIONS };

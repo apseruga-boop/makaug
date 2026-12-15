@@ -47,7 +47,12 @@ const FN_NAMES = [
   'adminAgentManagerOwedCell',
   'adminAgentManagerMoneyChipsHtml',
   'adminAgentManagerSortRows',
-  'staffPeopleDate'
+  'staffPeopleDate',
+  // Agents & owners on the staff desk (15 Dec 2026): masked phones and the staff page.
+  'adminStaffDeskPage',
+  'staffAgentsT',
+  'adminAgentManagerPhoneMasked',
+  'adminAgentManagerPhoneHtml'
 ];
 
 const AGENT_ID = 'a1000000-0000-4000-8000-000000000001';
@@ -337,6 +342,8 @@ function context(html, extra = {}) {
   // The bucket list is a top-level const (12 Dec 2026 chips).
   const buckets = ast.body.find((node) => node.type === 'VariableDeclaration' && node.declarations[0]?.id?.name === 'ADMIN_AGENT_MANAGER_BUCKETS');
   vm.runInContext(source.slice(buckets.start, buckets.end).replace(/^const /, 'var '), sandbox);
+  const i18n = ast.body.find((node) => node.type === 'VariableDeclaration' && node.declarations[0]?.id?.name === 'STAFF_AGENTS_I18N');
+  vm.runInContext(source.slice(i18n.start, i18n.end).replace(/^const /, 'var '), sandbox);
   for (const name of FN_NAMES) {
     const body = functions.get(name);
     assert.ok(body, name);
