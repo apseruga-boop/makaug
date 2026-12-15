@@ -40,14 +40,29 @@
     ['Work', [['review', '🏡', 'Agent properties to review', ['staff-booking-escalations', 'staff-review-grid']], ['found', '🌐', 'Found online to review', ['staff-source-panel'], 1], ['stays', '🛏️', 'Short stays', ['staff-short-term-control', 'staff-video-caption-conflicts'], 1],
       ['leads', '💬', 'Leads & WhatsApp', [], 1], ['harvest', '🔎', 'Harvest', ['staff-source-panel'], 1], ['tools', '🧰', 'Desk tools', ['staff-king-tools'], 1], ['howto', '🎓', 'How to', ['staff-training-panel'], 1]]],
     ['Team', [['msgs', '📣', 'Messages from King'], ['rules', '📘', 'Rules, T&Cs & hours'], ['videos', '🎬', 'How-to videos'], ['lessons', '💡', 'Rejections & lessons']]],
-    ['Me', [['pay', '💰', 'My pay'], ['connect', '📱', 'Connect your phone'], ['profile', '🪪', 'Profile'], ['settings', '⚙️', 'Settings', ['staff-settings-panel']]]]
+    ['Me', [['pay', '💰', 'My pay'], ['payslips', '📄', 'Payslips'], ['connect', '📱', 'Connect your phone'], ['profile', '🪪', 'Profile'], ['settings', '⚙️', 'Settings', ['staff-settings-panel']]]]
   ];
   var KNOWN = ['staff-calling-card', 'staff-booking-escalations', 'staff-header-card', 'staff-short-term-control', 'staff-video-caption-conflicts', 'staff-settings-panel', 'staff-kpi-grid', 'staff-review-grid', 'staff-source-panel', 'staff-leads-grid', 'staff-home-seekers', 'staff-king-tools', 'staff-training-panel', 'staff-agents-owners'];
-  var NEW_PAGES = ['home', 'perf', 'pay', 'profile', 'settings', 'pipeline', 'approve', 'owes', 'missed', 'payments', 'leads', 'msgs', 'rules', 'videos', 'lessons'];
+  var NEW_PAGES = ['home', 'perf', 'pay', 'payslips', 'profile', 'settings', 'pipeline', 'approve', 'owes', 'missed', 'payments', 'leads', 'msgs', 'rules', 'videos', 'lessons'];
   // Agents & owners (Arthur, 15 Dec 2026): the King agents view for every staff
   // login, callers included. Its label is translated like the rest of the site.
   var AGENTS_LABEL = { en: 'Agents & owners', lg: "Ba-agenti n'bannannyini", sw: 'Mawakala na wamiliki', ac: 'Agent ki wego gang', ny: 'Ba-agenti na banyeine', rn: 'Ba-agenti na banyineeyo', sm: "Ba-agenti n'abeene", am: 'ወኪሎች እና ባለቤቶች', ar: 'الوكلاء والملاك' };
+  // Payslips (Arthur, 15 Dec 2026): private, own payslips only, translated like the rest of the site.
+  var PS_I18N = {
+    en: { nav: 'Payslips', intro: 'Your own payslips, month by month. Only you and Arthur can see them.', none: 'No payslips yet. Each one appears here on the day it is paid.', view: 'View', download: 'Download', view_slip: 'View payslip', err: 'Could not open the payslip. Please try again.', loading: 'Loading…', king_title: 'Upload a payslip', who: 'Staff member', month: 'Month', release: 'Show it from (Kampala time)', file: 'PDF file', notice: 'Message (optional)', upload: 'Upload', uploaded: 'Uploaded. It shows on their desk at the time you chose.', all: 'All payslips', scheduled: 'Scheduled', released: 'Released', viewed: 'Viewed' },
+    lg: { nav: "Empapula z'omusaala", intro: "Empapula zo ez'omusaala, buli mwezi. Ggwe ne Arthur mwekka be muziraba.", none: "Tewannaba kubaawo mpapula za musaala. Buli emu ejja wano ku lunaku lw'osasulwa.", view: 'Laba', download: 'Wanula', view_slip: "Laba olupapula lw'omusaala", err: 'Olupapula terugguse. Gezaako nate.', loading: 'Kikyajja…', king_title: "Teekako olupapula lw'omusaala", who: 'Omukozi', month: 'Omwezi', release: 'Lulabike okuva (essaawa za Kampala)', file: 'Fayiro ya PDF', notice: 'Obubaka (si bwa tteeka)', upload: 'Teekako', uploaded: "Kiteekeddwako. Kijja kulabika ku desk ye mu kiseera ky'olonze.", all: "Empapula zonna ez'omusaala", scheduled: 'Kitegekeddwa', released: 'Kifulumiziddwa', viewed: 'Kirabiddwa' },
+    sw: { nav: 'Hati za mshahara', intro: 'Hati zako za mshahara, mwezi kwa mwezi. Ni wewe na Arthur pekee mnaoweza kuziona.', none: 'Bado hakuna hati za mshahara. Kila moja itaonekana hapa siku utakapolipwa.', view: 'Tazama', download: 'Pakua', view_slip: 'Tazama hati ya mshahara', err: 'Imeshindikana kufungua hati ya mshahara. Tafadhali jaribu tena.', loading: 'Inapakia…', king_title: 'Pakia hati ya mshahara', who: 'Mfanyakazi', month: 'Mwezi', release: 'Ionekane kuanzia (saa za Kampala)', file: 'Faili ya PDF', notice: 'Ujumbe (si lazima)', upload: 'Pakia', uploaded: 'Imepakiwa. Itaonekana kwenye dawati lake wakati uliochagua.', all: 'Hati zote za mshahara', scheduled: 'Imepangwa', released: 'Imetolewa', viewed: 'Imetazamwa' },
+    ac: { nav: 'Karatac me mucara', intro: 'Karatac me mucarani, dwe ki dwe. In ki Arthur keken aye wunyeno.', none: 'Pud pe tye karatac me mucara. Acel acel bi nen kany i nino ma giculi iye.', view: 'Nen', download: 'Gam', view_slip: 'Nen karatac me mucara', err: 'Pe otwere yabo karatac me mucara. Tim ber i tem doki.', loading: 'Tye ka keto…', king_title: 'Ket karatac me mucara', who: 'Latic', month: 'Dwe', release: 'Nyute cakke (cawa me Kampala)', file: 'Fail me PDF', notice: 'Kwena (pe mitte)', upload: 'Ket', uploaded: 'Kiketo. Bi nen i desk ne i cawa ma iyero.', all: 'Karatac me mucara ducu', scheduled: 'Kiyubo', released: 'Kiyabo', viewed: 'Kineno' },
+    ny: { nav: "Empapura z'omushahara", intro: "Empapura zawe z'omushahara, buri kwezi. Iwe na Arthur mwenka nimwe murikuzireeba.", none: "Tihaine mpapura z'omushahara. Buri emwe neija kureebeka aha kiro eki orikushashurwa.", view: 'Reeba', download: 'Tunga', view_slip: "Reeba orupapura rw'omushahara", err: 'Tiribaasize kwigura orupapura. Gyezaho kandi.', loading: 'Nikiiza…', king_title: "Teekaho orupapura rw'omushahara", who: 'Omukozi', month: 'Okwezi', release: 'Rureebeke kurugira (saaha za Kampala)', file: 'Faire ya PDF', notice: 'Obutumwa (tibuli bwa buhame)', upload: 'Teekaho', uploaded: 'Kyateirweho. Nikiija kureebeka aha desk ye aha saaha ei watoranize.', all: "Empapura zoona z'omushahara", scheduled: 'Kitegekirwe', released: 'Kyarekurwe', viewed: 'Kyareebirwe' },
+    rn: { nav: "Empapura z'omusaara", intro: "Empapura zaawe z'omusaara, buli kwezi. Iwe na Arthur mwonka nimwo murukuzirora.", none: "Tihanabaho mpapura z'omusaara. Buli emu eraija kurorwa hanu ha kiro ky'orukusasurwa.", view: 'Rora', download: 'Toola', view_slip: "Rora orupapura rw'omusaara", err: 'Tikisoboire kwigura orupapura. Geragara nubundi.', loading: 'Nikiija…', king_title: "Teekaho orupapura rw'omusaara", who: 'Omukozi', month: 'Okwezi', release: 'Rurorwe kuruga (saaha za Kampala)', file: 'Fayiro ya PDF', notice: 'Obutumwa (tibuli bwa maani)', upload: 'Teekaho', uploaded: 'Kyateirweho. Kiraboneka ha desk ye ha saaha eyi watoroine.', all: "Empapura zoona z'omusaara", scheduled: 'Kitegekerwe', released: 'Kirekeirwe', viewed: 'Kirorwe' },
+    sm: { nav: "Empapula z'omusaala", intro: "Empapula zo ez'omusaala, buli mwezi. Iwe na Arthur mwenka niimwe muziraba.", none: "Tewannabaawo mpapula za musaala. Buli emu eijja wano ku lunaku lw'osasulwa.", view: 'Laba', download: 'Wanula', view_slip: "Laba olupapula lw'omusaala", err: 'Olupapula terugguse. Gezaaku nate.', loading: 'Kiizza…', king_title: "Teekaku olupapula lw'omusaala", who: 'Omukozi', month: 'Omwezi', release: 'Lulabike okuva (saawa za Kampala)', file: 'Fayiro ya PDF', notice: 'Obubaka (si bwa tteeka)', upload: 'Teekaku', uploaded: "Kiteekeibwaku. Kiija kulabika ku desk ye mu kiseera ky'olondere.", all: "Empapula zonna ez'omusaala", scheduled: 'Kitegekeibwa', released: 'Kifulumiziibwa', viewed: 'Kirabiibwa' },
+    am: { nav: 'የደመወዝ ወረቀቶች', intro: 'የእርስዎ የደመወዝ ወረቀቶች፣ በየወሩ። እርስዎ እና አርተር ብቻ ማየት ትችላላችሁ።', none: 'እስካሁን የደመወዝ ወረቀት የለም። እያንዳንዱ በሚከፈልበት ቀን እዚህ ይታያል።', view: 'ይመልከቱ', download: 'ያውርዱ', view_slip: 'የደመወዝ ወረቀቱን ይመልከቱ', err: 'የደመወዝ ወረቀቱን መክፈት አልተቻለም። እባክዎ እንደገና ይሞክሩ።', loading: 'በመጫን ላይ…', king_title: 'የደመወዝ ወረቀት ይስቀሉ', who: 'ሠራተኛ', month: 'ወር', release: 'ከዚህ ጊዜ ጀምሮ ይታይ (የካምፓላ ሰዓት)', file: 'PDF ፋይል', notice: 'መልዕክት (አማራጭ)', upload: 'ይስቀሉ', uploaded: 'ተሰቅሏል። በመረጡት ሰዓት በዴስካቸው ላይ ይታያል።', all: 'ሁሉም የደመወዝ ወረቀቶች', scheduled: 'ቀጠሮ ተይዞለታል', released: 'ተለቋል', viewed: 'ታይቷል' },
+    ar: { nav: 'قسائم الراتب', intro: 'قسائم راتبك، شهرًا بشهر. لا يراها إلا أنت وآرثر.', none: 'لا توجد قسائم راتب بعد. تظهر كل قسيمة هنا في يوم الدفع.', view: 'عرض', download: 'تنزيل', view_slip: 'عرض قسيمة الراتب', err: 'تعذّر فتح قسيمة الراتب. حاول مرة أخرى.', loading: 'جارٍ التحميل…', king_title: 'رفع قسيمة راتب', who: 'الموظف', month: 'الشهر', release: 'تظهر من (بتوقيت كمبالا)', file: 'ملف PDF', notice: 'رسالة (اختياري)', upload: 'رفع', uploaded: 'تم الرفع. ستظهر في لوحة الموظف في الوقت الذي اخترته.', all: 'كل قسائم الراتب', scheduled: 'مجدولة', released: 'منشورة', viewed: 'تمت المشاهدة' }
+  };
+  function psLang() { var lang = 'en'; try { lang = String(window.currentLang || localStorage.getItem('makaug_lang') || 'en'); } catch (x) { lang = 'en'; } return PS_I18N[lang] ? lang : 'en'; }
+  function psT(key) { var t = PS_I18N[psLang()] || PS_I18N.en; return t[key] || PS_I18N.en[key] || key; }
   function navLabel(i) {
+    if (i && i[0] === 'payslips') return psT('nav');
     if (!i || i[0] !== 'agents') return i ? i[2] : '';
     var lang = 'en';
     try { lang = String(window.currentLang || localStorage.getItem('makaug_lang') || 'en'); } catch (x) { lang = 'en'; }
@@ -107,6 +122,7 @@
       '.sd-arthur-notice-body{font-size:16px;font-weight:600;line-height:1.45;margin:0 0 14px;color:#1c1917;text-align:start;white-space:pre-wrap}',
       '.sd-arthur-notice-card .sd-btn{min-height:44px;min-width:120px;padding:10px 18px;font-weight:900}',
       '@media(max-width:640px){.sd-arthur-notice-body{font-size:15px}.sd-arthur-notice-card .sd-btn{width:100%}}',
+      '.sd-ps-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 0;border-top:1px solid #e2e8f0}.sd-ps-row:first-child{border-top:0}.sd-ps-row b{font-size:16px}.sd-ps-acts{display:flex;gap:8px;flex-wrap:wrap}.sd-ps-acts .sd-btn,.sd-ps-form .sd-btn{min-height:44px;min-width:110px;font-weight:900}.sd-ps-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.sd-ps-form label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:800}.sd-ps-form input,.sd-ps-form select,.sd-ps-form textarea{min-height:40px;border:1px solid #cbd5e1;border-radius:10px;padding:8px;font:inherit}.sd-ps-form .sd-ps-wide{grid-column:1/-1}@media(max-width:640px){.sd-ps-form{grid-template-columns:1fr}.sd-ps-acts{width:100%}.sd-ps-acts .sd-btn{flex:1}}',
       '#sd-side .sd-b.red{background:#e11d48;color:#fff;box-shadow:0 0 0 2px rgba(225,29,72,.25)}',
       '.sd-king{background:#fef3c7;border:1px solid #fcd34d;color:#78350f;border-radius:12px;padding:10px 14px;font-weight:700;margin-bottom:12px}',
       '#sd-side .sd-b.red{background:#e11d48;color:#fff}.sl-red{display:inline-block;background:#dc2626;color:#fff;border-radius:999px;font-size:12px;font-weight:900;padding:1px 8px;vertical-align:middle;margin-left:6px}',
@@ -225,6 +241,7 @@
     if (page === 'home') { drawHome(); loadHome(); S.timer = setInterval(function () { if (!document.hidden && staffVisible() && S.page === 'home') loadHome(); }, 60000); }
     else if (page === 'perf') loadPerf(host);
     else if (page === 'pay') loadPay(host);
+    else if (page === 'payslips') loadPayslips(host);
     else if (page === 'profile') loadProfile(host);
     else if (page === 'settings') drawSettings(host);
     else if (page === 'pipeline') loadPipeline(host);
@@ -816,12 +833,16 @@
     host.innerHTML = items.map(function (n) {
       return '<div class="sd-arthur-notice-card" data-sd-notice-id="' + esc(n.id) + '">'
         + '<p class="sd-arthur-notice-title">' + esc(noticeTitle(n.from_label)) + '</p>'
-        + '<p class="sd-arthur-notice-body" data-no-translate>' + noticeBodyHtml(n.body) + '</p>'
+        + '<p class="sd-arthur-notice-body" data-no-translate>' + (n.payslip_id ? '<a href="#sd=payslips" class="sd-arthur-notice-link" data-sd-notice-payslip="' + esc(n.payslip_id) + '">' + esc(n.body) + '</a>' : noticeBodyHtml(n.body)) + '</p>'
+        + (n.payslip_id ? '<button type="button" class="sd-btn" style="margin-inline-end:8px" data-sd-notice-payslip="' + esc(n.payslip_id) + '">📄 ' + esc(psT('view_slip')) + '</button>' : '')
         + (n.pinned ? '<span class="sd-arthur-notice-pin" aria-hidden="true">📌</span>' : '<button type="button" class="sd-btn" data-sd-notice-ack="' + esc(n.id) + '">Got it</button>')
         + '</div>';
     }).join('');
     qa('[data-sd-notice-go]', host).forEach(function (a) {
       a.onclick = function (e) { if (e && e.preventDefault) e.preventDefault(); openNoticeTarget(a.getAttribute('data-sd-notice-go')); };
+    });
+    qa('[data-sd-notice-payslip]', host).forEach(function (a) {
+      a.onclick = function (e) { if (e && e.preventDefault) e.preventDefault(); var id = a.getAttribute('data-sd-notice-payslip'); go('payslips'); viewPayslip(id); };
     });
     qa('[data-sd-notice-ack]', host).forEach(function (btn) {
       btn.onclick = function () {
@@ -837,6 +858,101 @@
     return api('/desk/notices').then(function (rows) {
       paintArthurNotices(Array.isArray(rows) ? rows : []);
     }).catch(function () { paintArthurNotices([]); });
+  }
+
+  // --------------------------------------------------------- payslips ----
+  // Private salary documents (Arthur, 15 Dec 2026). The file is fetched with the
+  // signed-in session and opened from memory: no public link, nothing cached.
+  function psMonth(period) {
+    var p = String(period || '').split('-'); if (p.length < 2) return String(period || '');
+    var d = new Date(Date.UTC(+p[0], +p[1] - 1, 1)); var lang = psLang();
+    var tag = { sw: 'sw', am: 'am', ar: 'ar' }[lang] || 'en-GB';
+    try { return d.toLocaleDateString(tag, { month: 'long', year: 'numeric', timeZone: 'UTC' }); } catch (x) { return monthName(period + '-01'); }
+  }
+  function psFetch(id, download) {
+    var h = {};
+    if (typeof window.adminAuthHeaders === 'function') { try { Object.assign(h, window.adminAuthHeaders()); } catch (x) { /* cookie auth */ } }
+    return fetch('/api/admin/desk/payslips/' + encodeURIComponent(id) + '/file' + (download ? '?download=1' : ''), { credentials: 'same-origin', headers: h, cache: 'no-store' }).then(function (r) {
+      if (!r.ok) { var e = new Error(psT('err')); e.status = r.status; throw e; }
+      return r.blob();
+    });
+  }
+  function psBlobUrl(blob) { return URL.createObjectURL(blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' })); }
+  function viewPayslip(id) {
+    // Open the tab now, inside the tap, so a phone does not block it; fill it when the file arrives.
+    var w = null; try { w = window.open('', '_blank'); } catch (x) { w = null; }
+    return psFetch(id, false).then(function (blob) {
+      var url = psBlobUrl(blob);
+      if (w && !w.closed) w.location.href = url;
+      else { var a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (x) { /* gone */ } }, 120000);
+    }).catch(function (e) { try { if (w) w.close(); } catch (x) { /* closed */ } window.alert((e && e.message) || psT('err')); });
+  }
+  function downloadPayslip(id, name) {
+    return psFetch(id, true).then(function (blob) {
+      var url = psBlobUrl(blob); var a = document.createElement('a'); a.href = url; a.download = name || 'payslip.pdf'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (x) { /* gone */ } }, 60000);
+    }).catch(function (e) { window.alert((e && e.message) || psT('err')); });
+  }
+  function psRows(items) {
+    return items.map(function (s) {
+      return '<div class="sd-ps-row" data-sd-payslip="' + esc(s.id) + '"><div><b>' + esc(psMonth(s.period)) + '</b></div><div class="sd-ps-acts">'
+        + '<button type="button" class="sd-btn" data-sd-ps-view="' + esc(s.id) + '">👁 ' + esc(psT('view')) + '</button>'
+        + '<button type="button" class="sd-btn" data-sd-ps-dl="' + esc(s.id) + '" data-sd-ps-name="' + esc(s.file_name) + '">⬇ ' + esc(psT('download')) + '</button></div></div>';
+    }).join('');
+  }
+  function psWire(root) {
+    qa('[data-sd-ps-view]', root).forEach(function (b) { b.onclick = function () { viewPayslip(b.getAttribute('data-sd-ps-view')); }; });
+    qa('[data-sd-ps-dl]', root).forEach(function (b) { b.onclick = function () { downloadPayslip(b.getAttribute('data-sd-ps-dl'), b.getAttribute('data-sd-ps-name')); }; });
+  }
+  function loadPayslips(host) {
+    host.innerHTML = '<div class="sd-page" data-sd-payslips><h1 class="sd-h1">' + esc(psT('nav')) + '</h1><p class="sd-sub">' + esc(psT('loading')) + '</p></div>';
+    api('/desk/payslips').then(function (d) {
+      if (S.page !== 'payslips') return;
+      var items = (d && d.items) || [];
+      host.innerHTML = '<div class="sd-page" data-sd-payslips><h1 class="sd-h1">' + esc(psT('nav')) + '</h1><p class="sd-sub">' + esc(psT('intro')) + '</p>'
+        + '<div class="sd-card">' + (items.length ? psRows(items) : '<p class="sd-muted" data-sd-ps-none style="margin:0">' + esc(psT('none')) + '</p>') + '</div>'
+        + (d && d.king ? '<div id="sd-ps-king"></div>' : '') + '</div>';
+      psWire(host);
+      if (d && d.king) loadPayslipsKing(q('#sd-ps-king', host));
+    }, function (e) { host.innerHTML = '<div class="sd-page"><h1 class="sd-h1">' + esc(psT('nav')) + '</h1><div class="sd-card" style="margin-top:12px">' + esc(e.message) + '</div></div>'; });
+  }
+  function psDefaultRelease() {
+    var k = new Date(Date.now() + KMS + 86400000); return k.toISOString().slice(0, 10) + 'T09:00';
+  }
+  function loadPayslipsKing(box) {
+    if (!box) return;
+    api('/king/payslips').then(function (d) {
+      var staff = (d && d.staff) || []; var slips = (d && d.slips) || [];
+      var now = new Date(Date.now() + KMS); var month = now.toISOString().slice(0, 7);
+      var list = slips.map(function (s) {
+        var when = new Date(new Date(s.release_at).getTime() + KMS).toISOString().slice(0, 16).replace('T', ' ');
+        var state = s.viewed_at ? psT('viewed') : (s.released ? psT('released') : psT('scheduled'));
+        return '<div class="sd-ps-row" data-sd-ps-king-row="' + esc(s.id) + '"><div><b>' + esc(s.staff_name) + '</b> · ' + esc(psMonth(s.period)) + '<div class="sd-muted" style="font-size:12px">' + esc(state) + ' · ' + esc(when) + ' Kampala</div></div><div class="sd-ps-acts"><button type="button" class="sd-btn" data-sd-ps-view="' + esc(s.id) + '">👁 ' + esc(psT('view')) + '</button></div></div>';
+      }).join('') || '<p class="sd-muted" style="margin:0">—</p>';
+      box.innerHTML = '<div class="sd-king" style="margin-top:14px">👑 ' + esc(psT('king_title')) + '</div><div class="sd-card"><form class="sd-ps-form" data-sd-ps-form>'
+        + '<label>' + esc(psT('who')) + '<select name="staff_user_id" required><option value=""></option>' + staff.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + '</option>'; }).join('') + '</select></label>'
+        + '<label>' + esc(psT('month')) + '<input type="month" name="period" required value="' + esc(month) + '"></label>'
+        + '<label>' + esc(psT('release')) + '<input type="datetime-local" name="release_at" required value="' + esc(psDefaultRelease()) + '"></label>'
+        + '<label>' + esc(psT('file')) + '<input type="file" name="pdf" accept="application/pdf,.pdf" required></label>'
+        + '<label class="sd-ps-wide">' + esc(psT('notice')) + '<textarea name="notice_text" rows="3" maxlength="1000"></textarea></label>'
+        + '<div class="sd-ps-wide"><button type="submit" class="sd-btn">⬆ ' + esc(psT('upload')) + '</button> <span class="sd-muted" data-sd-ps-msg></span></div></form></div>'
+        + '<div class="sd-card" style="margin-top:12px"><h3>' + esc(psT('all')) + '</h3>' + list + '</div>';
+      psWire(box);
+      var form = q('[data-sd-ps-form]', box); var msg = q('[data-sd-ps-msg]', box);
+      form.onsubmit = function (e) {
+        if (e && e.preventDefault) e.preventDefault();
+        var file = form.pdf.files && form.pdf.files[0]; if (!file) return;
+        var btn = q('button[type=submit]', form); btn.disabled = true; msg.textContent = psT('loading');
+        var fr = new FileReader();
+        fr.onerror = function () { btn.disabled = false; msg.textContent = psT('err'); };
+        fr.onload = function () {
+          api('/king/payslips', { method: 'POST', body: { staff_user_id: form.staff_user_id.value, period: form.period.value, release_at: form.release_at.value + ':00+03:00', file_name: file.name, notice_text: form.notice_text.value, pdf_base64: String(fr.result || '').replace(/^data:[^,]*,/, '') } })
+            .then(function () { msg.textContent = psT('uploaded'); loadPayslipsKing(box); }, function (x) { btn.disabled = false; msg.textContent = x.message; });
+        };
+        fr.readAsDataURL(file);
+      };
+    }, function (e) { box.innerHTML = '<div class="sd-card sd-muted" style="margin-top:12px">' + esc(e.message) + '</div>'; });
   }
 
   // ------------------------------------------------------------ mount ----

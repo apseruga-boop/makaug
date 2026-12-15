@@ -103,7 +103,7 @@ test('pinned notice: column added, pinned until the start of Mon 4 Jan 2027 Kamp
   assert.match(sql, /staff_notice_1512_pin/);
   assert.match(sql, /INSERT INTO team_messages/);
   const svc = read('services/staffNotices.js');
-  assert.match(svc, /acknowledged_at IS NULL OR \(pinned_until IS NOT NULL AND pinned_until > NOW\(\)\)/);
+  assert.match(svc, /OR \(pinned_until IS NOT NULL AND pinned_until > NOW\(\)\)/);
   const desk = read('assets/staff-desk.js');
   assert.match(desk, /!n\.acknowledged_at \|\| n\.pinned/);
   assert.match(desk, /n\.pinned \? '<span class="sd-arthur-notice-pin"/);

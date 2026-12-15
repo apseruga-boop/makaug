@@ -3,7 +3,12 @@
 const db = require('../config/database');
 const { isStaffClosedDay } = require('../config/staffClosedDays');
 
-const COLS = 'id, staff_user_id, from_label, body, created_at, acknowledged_at, pinned_until';
+const COLS = 'id, staff_user_id, from_label, body, created_at, acknowledged_at, pinned_until, visible_from, payslip_id';
+// A notice with visible_from (a scheduled one, e.g. a payslip) is hidden until
+// then, and a "Got it" stamped before then (a later notice migration marking
+// older Arthur notices read) does not count: it still shows when it is due.
+const VISIBLE = '(visible_from IS NULL OR visible_from <= NOW())';
+const UNREAD = '(acknowledged_at IS NULL OR (visible_from IS NOT NULL AND acknowledged_at < visible_from))';
 
 /**
  * Pace notices (Arthur, 1 Dec 2026: "I want the notifications"). On weekdays,
@@ -138,9 +143,11 @@ function asNotice(row) {
     from_label: String(row.from_label || 'Arthur'),
     body: String(row.body || ''),
     created_at: row.created_at,
-    acknowledged_at: row.acknowledged_at || null,
+    // A "Got it" from before a scheduled notice was due does not count (see UNREAD).
+    acknowledged_at: row.acknowledged_at && !(row.visible_from && new Date(row.acknowledged_at).getTime() < new Date(row.visible_from).getTime()) ? row.acknowledged_at : null,
     pinned_until: row.pinned_until || null,
-    pinned: Boolean(row.pinned_until && new Date(row.pinned_until).getTime() > Date.now())
+    pinned: Boolean(row.pinned_until && new Date(row.pinned_until).getTime() > Date.now()),
+    payslip_id: row.payslip_id == null ? null : Number(row.payslip_id)
   };
 }
 
@@ -159,8 +166,9 @@ async function unreadFor(userId, { personKey = '', scope = '', firstName = '', n
     `SELECT ${COLS}
        FROM staff_notices
       WHERE staff_user_id = $1
-        AND (acknowledged_at IS NULL OR (pinned_until IS NOT NULL AND pinned_until > NOW()))
-      ORDER BY created_at ASC, id ASC`,
+        AND ${VISIBLE}
+        AND (${UNREAD} OR (pinned_until IS NOT NULL AND pinned_until > NOW()))
+      ORDER BY COALESCE(visible_from, created_at) ASC, id ASC`,
     [id]
   );
   return (r.rows || []).map(asNotice);
@@ -176,13 +184,13 @@ async function acknowledge(userId, noticeId) {
   const r = await db.query(
     `UPDATE staff_notices
         SET acknowledged_at = NOW()
-      WHERE id = $1 AND staff_user_id = $2 AND acknowledged_at IS NULL
+      WHERE id = $1 AND staff_user_id = $2 AND ${VISIBLE} AND ${UNREAD}
       RETURNING ${COLS}`,
     [nid, id]
   );
   if (r.rowCount) return { notice: asNotice(r.rows[0]), already: false };
   const existing = await db.query(
-    `SELECT ${COLS} FROM staff_notices WHERE id = $1 AND staff_user_id = $2`,
+    `SELECT ${COLS} FROM staff_notices WHERE id = $1 AND staff_user_id = $2 AND ${VISIBLE}`,
     [nid, id]
   );
   if (!existing.rowCount) {
