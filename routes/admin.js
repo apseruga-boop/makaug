@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const db = require('../config/database');
 const logger = require('../config/logger');
 const { requireAdminApiKey, requireStaffOrAdminAccess, loadActiveUserFromToken } = require('../middleware/auth');
-const { isStaffSharedKingTool } = require('../utils/staffSharedKingTools');
+const { isStaffSharedKingTool, isCallerAgentsTool } = require('../utils/staffSharedKingTools');
 const { registerOutreachTrackerRoutes } = require('./outreachTracker');
 const { registerStaffPerformanceRoutes } = require('./staffPerformance');
 const { registerCallingRoutes } = require('./calling');
@@ -278,6 +278,8 @@ const agentRemovalRequests = require('../services/agentRemovalRequestService');
 
 const { DUPLICATE_CANDIDATES_SQL, classifyDuplicates, duplicateCandidateParams } = require('../utils/duplicateEvidence');
 const router = express.Router();
+const STAFF_NEVER_REMOVE_RE = /^\/agents\/[^/]+\/remove(-preview)?$/;
+const STAFF_NEVER_REMOVE_ERROR = 'Only Arthur can remove an agent. Use "Ask Arthur to remove" and give the reason.';
 
 // Staff may use a named set of King tools (Accounts people list is already
 // on /api/staff; Outreach, Agents, Public, and Live & Featured are shared
@@ -289,9 +291,17 @@ router.use((req, res, next) => {
     return requireStaffOrAdminAccess(req, res, (err) => {
       if (err) return next(err);
       const scope = req.staffAuth && req.userAuth && req.userAuth.profile_data && req.userAuth.profile_data.staff_scope;
-      if (scope === 'caller' && !/^\/(calling|desk)(\/|$)/.test(req.path)) return res.status(403).json({ ok: false, error: 'Your login is for the calling screen only.' });
+      if (scope === 'caller' && !/^\/(calling|desk)(\/|$)/.test(req.path) && !isCallerAgentsTool(req.path, req.method)) return res.status(403).json({ ok: false, error: 'Your login is for the calling screen only.' });
       return next();
     });
+  }
+  // Staff never remove an agent (Arthur, 15 Dec 2026): a staff login gets 403
+  // and what to do instead, not the 401 that would sign them out. King is unchanged.
+  if (STAFF_NEVER_REMOVE_RE.test(req.path) && req.get('x-api-key') !== process.env.ADMIN_API_KEY) {
+    return Promise.resolve(loadActiveUserFromToken(req)).catch(() => null).then((user) => {
+      if (user && String(user.role || '').toLowerCase() === 'moderator') return res.status(403).json({ ok: false, error: STAFF_NEVER_REMOVE_ERROR });
+      return requireAdminApiKey(req, res, next);
+    }).catch(next);
   }
   return requireAdminApiKey(req, res, next);
 });

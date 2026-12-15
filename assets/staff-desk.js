@@ -35,15 +35,29 @@
   // [id, icon, label, sections of the old page it shows, staff (not caller) only]
   var NAV = [
     ['Today', [['home', '🏠', 'Dashboard'], ['calls', '📞', 'Calls', ['staff-calling-card']], ['perf', '📈', 'My performance']]],
-    ['Pipeline', [['pipeline', '🧭', 'My pipeline'], ['approve', '✅', 'Agents to approve'], ['owes', '💸', 'Owes us money'], ['missed', '📵', 'Missed calls']]],
+    ['Pipeline', [['pipeline', '🧭', 'My pipeline'], ['approve', '✅', 'Agents to approve'], ['owes', '💸', 'Owes us money'], ['agents', '👩‍💼', 'Agents & owners', ['staff-agents-owners']], ['missed', '📵', 'Missed calls']]],
     ['Payments', [['payments', '🧾', 'Record payments']]],
     ['Work', [['review', '🏡', 'Agent properties to review', ['staff-booking-escalations', 'staff-review-grid']], ['found', '🌐', 'Found online to review', ['staff-source-panel'], 1], ['stays', '🛏️', 'Short stays', ['staff-short-term-control', 'staff-video-caption-conflicts'], 1],
       ['leads', '💬', 'Leads & WhatsApp', [], 1], ['harvest', '🔎', 'Harvest', ['staff-source-panel'], 1], ['tools', '🧰', 'Desk tools', ['staff-king-tools'], 1], ['howto', '🎓', 'How to', ['staff-training-panel'], 1]]],
     ['Team', [['msgs', '📣', 'Messages from King'], ['rules', '📘', 'Rules, T&Cs & hours'], ['videos', '🎬', 'How-to videos'], ['lessons', '💡', 'Rejections & lessons']]],
     ['Me', [['pay', '💰', 'My pay'], ['connect', '📱', 'Connect your phone'], ['profile', '🪪', 'Profile'], ['settings', '⚙️', 'Settings', ['staff-settings-panel']]]]
   ];
-  var KNOWN = ['staff-calling-card', 'staff-booking-escalations', 'staff-header-card', 'staff-short-term-control', 'staff-video-caption-conflicts', 'staff-settings-panel', 'staff-kpi-grid', 'staff-review-grid', 'staff-source-panel', 'staff-leads-grid', 'staff-home-seekers', 'staff-king-tools', 'staff-training-panel'];
+  var KNOWN = ['staff-calling-card', 'staff-booking-escalations', 'staff-header-card', 'staff-short-term-control', 'staff-video-caption-conflicts', 'staff-settings-panel', 'staff-kpi-grid', 'staff-review-grid', 'staff-source-panel', 'staff-leads-grid', 'staff-home-seekers', 'staff-king-tools', 'staff-training-panel', 'staff-agents-owners'];
   var NEW_PAGES = ['home', 'perf', 'pay', 'profile', 'settings', 'pipeline', 'approve', 'owes', 'missed', 'payments', 'leads', 'msgs', 'rules', 'videos', 'lessons'];
+  // Agents & owners (Arthur, 15 Dec 2026): the King agents view for every staff
+  // login, callers included. Its label is translated like the rest of the site.
+  var AGENTS_LABEL = { en: 'Agents & owners', lg: "Ba-agenti n'bannannyini", sw: 'Mawakala na wamiliki', ac: 'Agent ki wego gang', ny: 'Ba-agenti na banyeine', rn: 'Ba-agenti na banyineeyo', sm: "Ba-agenti n'abeene", am: 'ወኪሎች እና ባለቤቶች', ar: 'الوكلاء والملاك' };
+  function navLabel(i) {
+    if (!i || i[0] !== 'agents') return i ? i[2] : '';
+    var lang = 'en';
+    try { lang = String(window.currentLang || localStorage.getItem('makaug_lang') || 'en'); } catch (x) { lang = 'en'; }
+    return AGENTS_LABEL[lang] || AGENTS_LABEL.en;
+  }
+  function loadAgentsOwners() {
+    var root = q('#staff-agents-owners-root'); if (!root) return;
+    if (typeof window.adminAgentManagerLoad !== 'function') { root.innerHTML = '<p class="sd-muted">Loading agents…</p>'; setTimeout(function () { if (S.page === 'agents') loadAgentsOwners(); }, 1500); return; }
+    try { window.adminAgentManagerLoad({ force: !root.dataset.agentManagerReady }); } catch (x) { root.innerHTML = '<p class="sd-msg err">' + esc(x.message || 'Could not load agents') + '</p>'; }
+  }
   function items() { var out = []; NAV.forEach(function (g) { g[1].forEach(function (i) { out.push(i); }); }); return out; }
   function item(id) { return items().filter(function (i) { return i[0] === id; })[0]; }
   function allowed(i) { return !(i[4] && S.scope === 'caller'); }
@@ -179,7 +193,7 @@
         return '<div class="sd-g">' + esc(g[0]) + '</div>' + list.map(function (i) {
           var count = sideCount(i[0]);
           var badge = count ? '<span class="sd-b red" data-sd-badge="' + esc(i[0]) + '" title="' + esc(count.title) + '">' + esc(count.n > 99 ? '99+' : count.n) + '</span>' : (i[0] === 'home' && behind ? '<span class="sd-b" data-sd-badge="behind">behind</span>' : (i[0] === 'profile' && S.home && (S.home.profile_missing || []).length ? '<span class="sd-b" data-sd-badge="profile">' + S.home.profile_missing.length + '</span>' : (i[0] === 'leads' && S.leadsAction ? '<span class="sd-b red" data-sd-badge="leads">' + S.leadsAction + '</span>' : (i[0] === 'msgs' && S.hubUnread ? '<span class="sd-b red" data-sd-badge="msgs">' + S.hubUnread + '</span>' : ''))));
-          return '<button type="button" class="sd-i' + (i[0] === S.page ? ' on' : '') + '" data-sd-go="' + i[0] + '"><span>' + i[1] + '</span><span>' + esc(i[2]) + '</span>' + badge + '</button>';
+          return '<button type="button" class="sd-i' + (i[0] === S.page ? ' on' : '') + '" data-sd-go="' + i[0] + '"><span>' + i[1] + '</span><span>' + esc(navLabel(i)) + '</span>' + badge + '</button>';
         }).join('');
       }).join('')
       + '<div class="sd-foot">' + (S.scope !== 'caller' ? '<button type="button" class="sd-i" data-sd-addlisting><span>➕</span><span>Add a listing</span></button>' : '') + '<button type="button" class="sd-i" data-sd-public><span>🌐</span><span>Public site</span></button><button type="button" class="sd-i" data-sd-signout><span>🚪</span><span>Sign out</span></button></div>';
@@ -187,7 +201,7 @@
     var pub = q('[data-sd-public]', side); if (pub) pub.onclick = function () { closeDrawer(); if (typeof window.showPage === 'function') window.showPage('home'); else location.href = '/'; };
     var so = q('[data-sd-signout]', side); if (so) so.onclick = function () { closeDrawer(); if (typeof window.signOut === 'function') window.signOut(); };
     var al = q('[data-sd-addlisting]', side); if (al) al.onclick = function () { closeDrawer(); if (typeof window.showPage === 'function') window.showPage('list-property'); };
-    var t = q('#sd-top-title'); if (t) t.textContent = (item(S.page) || [0, 0, 'Dashboard'])[2];
+    var t = q('#sd-top-title'); if (t) t.textContent = navLabel(item(S.page) || [0, 0, 'Dashboard']);
   }
   function openDrawer() { document.body.classList.add('sd-drawer'); }
   function closeDrawer() { document.body.classList.remove('sd-drawer'); }
@@ -217,6 +231,7 @@
     else if (page === 'approve') loadApprove(host);
     else if (page === 'owes') loadOwes(host);
     else if (page === 'missed') loadMissed(host);
+    else if (page === 'agents') loadAgentsOwners();
     else if (page === 'payments') loadRecordPayments(host);
     else if (page === 'stays') staysOffNote();
     else if (page === 'review') { if (typeof window.staffLoadAgentReviewQueue === 'function') window.staffLoadAgentReviewQueue().then(function () { loadBadges(); }); }

@@ -44,11 +44,12 @@ test('a spoken call with no live-notes text is flagged no_transcript for King', 
   assert.ok(c.FLAG_LABELS.no_transcript);
 });
 
-test('staff logins can request a removal but never remove, preview or restore', () => {
+test('staff logins can request a removal and reinstate, but never remove or preview a removal', () => {
   const id = '11111111-2222-3333-4444-555555555555';
   assert.equal(isStaffSharedKingTool(`/agents/${id}/remove`, 'POST'), false);
   assert.equal(isStaffSharedKingTool(`/agents/${id}/remove-preview`, 'GET'), false);
-  assert.equal(isStaffSharedKingTool(`/agents/${id}/restore`, 'POST'), false);
+  // Arthur, 15 Dec 2026: they can reinstate an agent, but they can't remove one.
+  assert.equal(isStaffSharedKingTool(`/agents/${id}/restore`, 'POST'), true);
   assert.equal(isStaffSharedKingTool(`/agents/${id}/removal-request`, 'POST'), true);
   assert.equal(isStaffSharedKingTool('/agent-removal-requests', 'GET'), false, 'the queue is King-only');
   assert.equal(isStaffSharedKingTool('/agent-removal-requests/x/decline', 'POST'), false);

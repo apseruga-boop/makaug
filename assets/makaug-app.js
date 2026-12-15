@@ -18978,12 +18978,86 @@ async function staffPeopleExportCsv(scope) {
 // hard-deletes and the server logs every change with who made it.
 const ADMIN_AGENT_MANAGER_STATE = { rows: [], counts: {}, show: "active", search: "", missingOnly: false, only: "", sort: "joined", loading: false, loadedAt: 0, openId: null, detail: null, detailRequest: 0, urlRead: false, searchTimer: null };
 
+// Which staff desk sidebar page is open ("agents" = Agents & owners), or "".
+function adminStaffDeskPage() {
+  const body = typeof document !== "undefined" ? document.body : null;
+  return body && typeof body.getAttribute === "function" ? String(body.getAttribute("data-sd-page") || "") : "";
+}
+
 function adminAgentManagerRoot() {
   if (typeof deskPageIsStaff === "function" && deskPageIsStaff()) {
+    // Agents & owners on the staff desk sidebar (15 Dec 2026) has its own copy.
+    if (adminStaffDeskPage() === "agents") {
+      const own = document.getElementById("staff-agents-owners-root");
+      if (own) return own;
+    }
     const staff = document.querySelector("#page-staff-dashboard [data-agent-manager-root]");
     if (staff) return staff;
   }
   return document.getElementById("admin-agent-manager") || document.querySelector("[data-agent-manager-root]");
+}
+
+// Staff view of Agents & owners (Arthur, 15 Dec 2026). Phone numbers reach a
+// staff login masked (•••279); the eye shows one number for 10 seconds, then
+// it hides again, and every look is logged on the server. Staff ask Arthur to
+// remove an agent (with a reason) and can reinstate a removed one.
+const STAFF_AGENTS_I18N = {
+  en: { staff_intro: "Every agent on makaug: who owes, who is due and who is overdue. Open one to fill in missing details, mark listings sold or let, or reinstate them. Numbers are hidden: tap 👁 to see one for 10 seconds. Only Arthur removes an agent. Every change is logged with your name.", nav: "Agents & owners", show: "Show number", hidden: "Number hidden", ask_remove: "Ask Arthur to remove", ask_remove_note: "Only Arthur can remove an agent. Pick why and type the reason; Arthur decides.", reason_ph: "Why? (required)", send: "Send to Arthur", sent: "Sent to Arthur. Only Arthur can remove an agent.", reinstate: "Reinstate agent", reinstate_confirm: "Reinstate this agent? Their profile and listings come back on the site." },
+  lg: { staff_intro: "Buli agenti ku makaug: ani abanjibwa, ani asasula mu bbanga ttono, n'ani ayisizza ennaku. Ggulawo agenti ojjuzeemu ebibulamu, ssaako nti ennyumba zitundiddwa oba zipangisiddwa, oba omukomyewo. Ennamba zikwekeddwa: nyiga 👁 olabe ennamba okumala obutikitiki 10. Arthur yekka y'aggyawo agenti. Buli kyokyusa kiwandiikibwa n'erinnya lyo.", nav: "Ba-agenti n'bannannyini", show: "Laga ennamba", hidden: "Ennamba ekwekeddwa", ask_remove: "Saba Arthur aggyewo", ask_remove_note: "Arthur yekka y'asobola okuggyawo agenti. Londa ensonga era wandiika lwaki; Arthur y'asalawo.", reason_ph: "Lwaki? (kyetaagisa)", send: "Weereza Arthur", sent: "Kiweerezeddwa eri Arthur. Arthur yekka y'asobola okuggyawo agenti.", reinstate: "Komyawo agenti", reinstate_confirm: "Okomyawo agenti ono? Profayilo ye n'ebintu bye bijja kudda ku mukutu." },
+  sw: { staff_intro: "Kila wakala kwenye makaug: anayedaiwa, anayekaribia kulipa na aliyechelewa. Fungua mmoja ujaze taarifa zinazokosekana, weka matangazo kuwa yameuzwa au yamepangishwa, au mrudishe. Namba zimefichwa: gusa 👁 kuona namba kwa sekunde 10. Ni Arthur pekee anayemwondoa wakala. Kila badiliko linaandikwa kwa jina lako.", nav: "Mawakala na wamiliki", show: "Onyesha namba", hidden: "Namba imefichwa", ask_remove: "Mwombe Arthur aondoe", ask_remove_note: "Ni Arthur pekee anayeweza kumwondoa wakala. Chagua sababu na uandike kwa nini; Arthur ataamua.", reason_ph: "Kwa nini? (lazima)", send: "Tuma kwa Arthur", sent: "Imetumwa kwa Arthur. Ni Arthur pekee anayeweza kumwondoa wakala.", reinstate: "Mrudishe wakala", reinstate_confirm: "Mrudishe wakala huyu? Wasifu na matangazo yake yatarudi kwenye tovuti." },
+  ac: { staff_intro: "Agent ducu i makaug: ngat ma gibanyo, ngat ma cawa me cul doko cok, ki ngat ma okalo cawa. Yab acel me pong lok ma pe tye, nyut ni ot gicato onyo gimiyo pango, onyo dwoke. Namba okane: gwet 👁 me neno namba pi second 10. Arthur keken aye kwanyo agent. Alokaloka ducu gicoyo ki nyingi.", nav: "Agent ki wego gang", show: "Nyut namba", hidden: "Namba okane", ask_remove: "Peny Arthur me kwanyo", ask_remove_note: "Arthur keken aye twero kwanyo agent. Yer tyen lok dok coo pingo; Arthur aye bi moko.", reason_ph: "Pingo? (mitte)", send: "Cwal bot Arthur", sent: "Kicwalo bot Arthur. Arthur keken aye twero kwanyo agent.", reinstate: "Dwok agent", reinstate_confirm: "Dwok agent man? Profile ne ki jami ne bi dwogo i website." },
+  ny: { staff_intro: "Buri agenti aha makaug: oine ebanjo, oyo ari haihi kushashura, n'oyo arengyesize. Iguraho omwe oijuze ebirikubura, oteeho ngu amaju gaguzirwe nari gapangisirwe, nari omugarure. Namba zishereekirwe: kanda 👁 oreebe namba obutikitiki 10. Arthur wenka niwe arikwihaho agenti. Buri kihinduka nikihandiikwa n'eiziina ryawe.", nav: "Ba-agenti na banyeine", show: "Yoreka namba", hidden: "Namba esherekirwe", ask_remove: "Shaba Arthur aihemu", ask_remove_note: "Arthur wenka niwe arikubaasa kwihaho agenti. Torana enshonga kandi ohandiike ahabw'enki; Arthur niwe aricwamu.", reason_ph: "Ahabw'enki? (nikyetengyesa)", send: "Tweerera Arthur", sent: "Kitweirwe Arthur. Arthur wenka niwe arikubaasa kwihaho agenti.", reinstate: "Garura agenti", reinstate_confirm: "Garura agenti ogu? Profile ye n'ebi arikuguza nibiza kugaruka aha website." },
+  rn: { staff_intro: "Buri agenti aha makaug: oine ebanjo, oyo ari haihi kushashura, n'oyo arengyesize. Iguraho omwe oijuze ebirikubura, oteeho ngu amaju gaguzirwe nari gapangisirwe, nari omugarure. Namba zihishirwe: kanda 👁 oreebe namba obutikitiki 10. Arthur wenka niwe arakwiheho agenti. Buri kihinduka nikihandiikwa n'eiziina ryawe.", nav: "Ba-agenti na banyineeyo", show: "Yoreka namba", hidden: "Namba ehishirwe", ask_remove: "Shaba Arthur amwiheho", ask_remove_note: "Arthur wenka niwe arabaasa kwiheho agenti. Torana enshonga kandi ohandiike ahabw'enki; Arthur niwe araacwamu.", reason_ph: "Ahabw'enki? (nikyetengyesa)", send: "Tweerera Arthur", sent: "Kitweirwe Arthur. Arthur wenka niwe arabaasa kwiheho agenti.", reinstate: "Garura agenti", reinstate_confirm: "Garura agenti ogu? Profile ye n'ebi arikuguza biraagaruka aha website." },
+  sm: { staff_intro: "Buli agenti ku makaug: ani abanjibwa, ani asasula mu bbanga ttono, n'ani ayisizza ennaku. Ggulawo agenti ojjuzeemu ebibulamu, teekamu nti amaju gatundiibwa oba gapangisiibwa, oba omukomyewo. Enamba zikwekeibwa: nyiga 👁 olabe enamba obutikitiki 10. Arthur yenka niye aggyaku agenti. Buli kyokyusa kiwandiikibwa n'erinnya lyo.", nav: "Ba-agenti n'abeene", show: "Laga enamba", hidden: "Enamba ekwekeibwa", ask_remove: "Saba Arthur amuggyeku", ask_remove_note: "Arthur yenka niye asobola okuggyaku agenti. Londa ensonga era wandiika lwaki; Arthur niye asalawo.", reason_ph: "Lwaki? (kyetaagisa)", send: "Weereza Arthur", sent: "Kiweereziibwa Arthur. Arthur yenka niye asobola okuggyaku agenti.", reinstate: "Komyawo agenti", reinstate_confirm: "Okomyawo agenti oyo? Profile ye n'ebintu bye bigenda kudda ku website." },
+  am: { staff_intro: "በmakaug ላይ ያለ እያንዳንዱ ወኪል፦ ዕዳ ያለበት፣ ክፍያው የደረሰ እና ያለፈበት። ወኪል ከፍተው የጎደሉ ዝርዝሮችን ይሙሉ፣ ማስታወቂያዎችን እንደተሸጡ ወይም እንደተከራዩ ምልክት ያድርጉ፣ ወይም ይመልሱ። ቁጥሮቹ ተደብቀዋል፦ ቁጥሩን ለ10 ሰከንድ ለማየት 👁 ይንኩ። ወኪልን የሚያስወግደው አርተር ብቻ ነው። እያንዳንዱ ለውጥ በስምዎ ይመዘገባል።", nav: "ወኪሎች እና ባለቤቶች", show: "ቁጥሩን አሳይ", hidden: "ቁጥሩ ተደብቋል", ask_remove: "አርተር እንዲያስወግድ ጠይቅ", ask_remove_note: "ወኪልን ማስወገድ የሚችለው አርተር ብቻ ነው። ምክንያቱን ምረጥና ለምን እንደሆነ ጻፍ፤ አርተር ይወስናል።", reason_ph: "ለምን? (ያስፈልጋል)", send: "ለአርተር ላክ", sent: "ለአርተር ተልኳል። ወኪልን ማስወገድ የሚችለው አርተር ብቻ ነው።", reinstate: "ወኪሉን መልስ", reinstate_confirm: "ይህን ወኪል ይመልሱ? መገለጫቸው እና ማስታወቂያዎቻቸው ወደ ድረ-ገጹ ይመለሳሉ።" },
+  ar: { staff_intro: "كل وكيل على makaug: من عليه دين، ومن حان موعد دفعه، ومن تأخر. افتح أحدهم لإكمال التفاصيل الناقصة، أو وضع علامة مباع أو مؤجر على الإعلانات، أو إعادته. الأرقام مخفية: اضغط 👁 لرؤية الرقم لمدة 10 ثوانٍ. آرثر وحده يزيل الوكيل. كل تغيير يُسجل باسمك.", nav: "الوكلاء والملاك", show: "إظهار الرقم", hidden: "الرقم مخفي", ask_remove: "اطلب من آرثر الإزالة", ask_remove_note: "آرثر وحده يمكنه إزالة وكيل. اختر السبب واكتب لماذا؛ آرثر يقرر.", reason_ph: "لماذا؟ (مطلوب)", send: "أرسل إلى آرثر", sent: "تم الإرسال إلى آرثر. آرثر وحده يمكنه إزالة وكيل.", reinstate: "إعادة الوكيل", reinstate_confirm: "إعادة هذا الوكيل؟ سيعود ملفه وإعلاناته إلى الموقع." }
+};
+const STAFF_PHONE_REVEAL_MS = 10 * 1000;
+
+function staffAgentsT(key) {
+  let lang = "en";
+  try { lang = String(window.currentLang || localStorage.getItem("makaug_lang") || "en"); } catch (_) { lang = "en"; }
+  const table = STAFF_AGENTS_I18N[lang] || STAFF_AGENTS_I18N.en;
+  return table[key] || STAFF_AGENTS_I18N.en[key] || key;
+}
+
+function adminAgentManagerPhoneMasked(value) {
+  return String(value || "").includes("•");
+}
+
+// The phone cell. King sees the number; a staff login sees •••279 and an eye.
+function adminAgentManagerPhoneHtml(a = {}, fallback = "—") {
+  const value = a.phone || a.whatsapp || "";
+  if (!adminAgentManagerPhoneMasked(value)) return adminEscape(value || fallback);
+  const label = staffAgentsT("show");
+  return `<span class="inline-flex items-center gap-1" data-phone-wrap="${adminAttr(a.id)}"><span data-phone-mask="${adminAttr(value)}" aria-label="${adminAttr(staffAgentsT("hidden"))}">${adminEscape(value)}</span><span role="button" tabindex="0" data-phone-reveal="${adminAttr(a.id)}" title="${adminAttr(label)}" aria-label="${adminAttr(label)}" class="inline-flex items-center justify-center rounded-full border border-gray-300 bg-white w-7 h-7 text-sm cursor-pointer select-none" onclick="event.stopPropagation(); event.preventDefault(); adminAgentManagerRevealPhone('${adminAttr(a.id)}', this)" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.stopPropagation(); event.preventDefault(); adminAgentManagerRevealPhone('${adminAttr(a.id)}', this); }">👁</span></span>`;
+}
+
+const ADMIN_PHONE_REVEAL_TIMERS = new WeakMap();
+async function adminAgentManagerRevealPhone(agentId, button) {
+  const wrap = button && button.closest ? button.closest("[data-phone-wrap]") : null;
+  const mask = wrap ? wrap.querySelector("[data-phone-mask]") : null;
+  if (!mask) return;
+  try {
+    const res = await apiRequest(`/api/admin/agent-manager/agents/${encodeURIComponent(agentId)}/reveal-phone`, { method: "POST", headers: adminAuthHeaders(), body: {} });
+    const number = String(res?.data?.phone || res?.data?.whatsapp || "");
+    if (!number) { toast("No number on file."); return; }
+    adminAgentManagerShowRevealed(mask, number);
+  } catch (error) {
+    toast(`Number not shown: ${error?.message || "error"}`);
+  }
+}
+
+// Shows the full number as a tap-to-call link, then masks it again after 10 seconds.
+function adminAgentManagerShowRevealed(mask, number, ms = STAFF_PHONE_REVEAL_MS) {
+  const masked = mask.getAttribute("data-phone-mask") || "";
+  clearTimeout(ADMIN_PHONE_REVEAL_TIMERS.get(mask));
+  const tel = String(number).replace(/[^\d+]/g, "");
+  mask.innerHTML = `<a href="tel:${adminAttr(tel)}" class="underline font-bold text-green-800" data-phone-revealed onclick="event.stopPropagation()">${adminEscape(number)}</a>`;
+  ADMIN_PHONE_REVEAL_TIMERS.set(mask, setTimeout(() => {
+    mask.textContent = masked;
+    ADMIN_PHONE_REVEAL_TIMERS.delete(mask);
+  }, ms));
 }
 
 function adminAgentManagerChip(text, cls) {
@@ -19219,12 +19293,14 @@ function adminAgentManagerSearchInput(input) {
 
 function adminAgentManagerShellHtml() {
   const s = ADMIN_AGENT_MANAGER_STATE;
+  // The staff desk's own Agents & owners page (15 Dec 2026) says what staff can do.
+  const staffView = typeof deskPageIsStaff === "function" && deskPageIsStaff() && adminStaffDeskPage() === "agents";
   const input = "mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm";
   return `
     <div class="flex items-start justify-between gap-3 flex-wrap mb-3">
       <div class="min-w-0">
-        <h3 class="text-xl font-black text-gray-900">Agents</h3>
-        <p class="text-xs text-gray-500 mt-1">Every agent on makaug. Open one to see their listings, fill in missing details such as the ID (NIN), take listings down or mark them sold/let, move a listing, or remove the agent. Nothing is deleted, and every change is logged with your name.</p>
+        <h3 class="text-xl font-black text-gray-900">${staffView ? adminEscape(staffAgentsT("nav")) : "Agents"}</h3>
+        <p class="text-xs text-gray-500 mt-1">${staffView ? adminEscape(staffAgentsT("staff_intro")) : "Every agent on makaug. Open one to see their listings, fill in missing details such as the ID (NIN), take listings down or mark them sold/let, move a listing, or remove the agent. Nothing is deleted, and every change is logged with your name."}</p>
       </div>
       <div class="flex items-center gap-2">
         <button type="button" onclick="adminAgentManagerOpenAdd()" class="bg-green-700 text-white hover:bg-green-800 px-3 py-1.5 rounded-lg text-xs font-bold">Add agent</button>
@@ -19392,7 +19468,7 @@ function adminAgentManagerRenderList() {
                 <p class="text-xs text-gray-500">${adminEscape(a.company_name || "")}${a.makaug_agent_number ? ` · ${adminEscape(a.makaug_agent_number)}` : ""}</p>
                 <div class="flex flex-wrap gap-1 mt-1">${adminAgentManagerStaffAddedChip(a)}${adminAgentManagerVerifiedChip(a)}</div>
               </td>
-              <td class="px-3 py-2 text-xs font-mono whitespace-nowrap" data-pii="phone">${adminEscape(a.phone || a.whatsapp || "—")}</td>
+              <td class="px-3 py-2 text-xs font-mono whitespace-nowrap" data-pii="phone">${adminAgentManagerPhoneHtml(a, "—")}</td>
               <td class="px-3 py-2"><div class="flex flex-col items-start gap-1">${adminAgentManagerStatusChip(a)}${adminAgentManagerPublicVisibility(a)}${adminAgentManagerIdNeededBadge(a)}${adminAgentManagerApproveButton(a)}</div></td>
               <td class="px-3 py-2"><div class="flex flex-col items-start gap-1">${adminAgentManagerIdChip(a)}${adminAgentManagerIdDocChip(a)}</div></td>
               <td class="px-3 py-2"><div class="flex flex-col items-start gap-1">${adminAgentManagerPaymentChip(a.payment)}<span class="text-[11px] text-gray-500">${adminEscape(a.tracker?.plan || "")}</span></div></td>
@@ -19413,7 +19489,7 @@ function adminAgentManagerRenderList() {
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="font-bold text-gray-900 truncate" data-pii>${adminEscape(a.full_name || "Unnamed")}</p>
-              <p class="text-xs text-gray-600 font-mono" data-pii="phone">${adminEscape(a.phone || a.whatsapp || "")}</p>
+              <p class="text-xs text-gray-600 font-mono" data-pii="phone">${adminAgentManagerPhoneHtml(a, "")}</p>
             </div>
             ${adminAgentManagerStatusChip(a)}
           </div>
@@ -19939,7 +20015,7 @@ function adminAgentManagerWhatsAppHtml(a = {}) {
     <label class="block mt-2 text-xs font-semibold">Message<select data-agent-message-template onchange="adminAgentManagerUpdateMessage()" class="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"><option value="hello">Quick hello</option><option value="payment">Payment reminder</option><option value="posting">How easy it is to post</option></select></label>
     ${videos.length ? `<label class="block mt-2 text-xs font-semibold">Optional how-to video<select data-agent-message-guide onchange="adminAgentManagerUpdateMessage()" class="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"><option value="">No video</option>${videos.map((video) => `<option value="${adminAttr(video.youtubeUrl || `https://www.youtube.com/watch?v=${encodeURIComponent(video.youtubeVideoId)}`)}">${adminEscape(video.title || "How to post")}</option>`).join("")}</select></label>` : ""}
     <label class="block mt-2 text-xs font-semibold">Your message<textarea rows="4" data-agent-message-text oninput="adminAgentManagerUpdateMessageLink()" class="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm">${adminEscape(adminAgentManagerMessageTemplate(a))}</textarea></label>
-    ${normalizeWhatsAppRecipient(a.whatsapp || a.phone) ? `<a data-agent-message-link href="${adminAttr(buildWhatsAppUrl(a.whatsapp || a.phone, adminAgentManagerMessageTemplate(a)))}" target="_blank" rel="noopener" class="mt-2 inline-block rounded-lg bg-green-700 px-4 py-2 text-xs font-bold text-white">Open my WhatsApp ↗</a>` : `<p class="mt-2 text-xs text-amber-800">Add a WhatsApp number to this agent's details first.</p>`}
+    ${!adminAgentManagerPhoneMasked(a.whatsapp || a.phone) && normalizeWhatsAppRecipient(a.whatsapp || a.phone) ? `<a data-agent-message-link href="${adminAttr(buildWhatsAppUrl(a.whatsapp || a.phone, adminAgentManagerMessageTemplate(a)))}" target="_blank" rel="noopener" class="mt-2 inline-block rounded-lg bg-green-700 px-4 py-2 text-xs font-bold text-white">Open my WhatsApp ↗</a>` : `<p class="mt-2 text-xs text-amber-800">Add a WhatsApp number to this agent's details first.</p>`}
   </section>`;
 }
 
@@ -20071,6 +20147,8 @@ function adminAgentManagerDetailHtml(d = {}) {
   const input = "mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm";
   const field = (name, label, value, opts = {}) => `<label class="text-xs font-semibold ${opts.missing ? "text-red-700" : "text-gray-700"} ${opts.wide ? "col-span-2" : ""}">${adminEscape(label)}${opts.missing ? " · missing" : ""}
       <input name="${name}" type="${opts.type || "text"}" value="${adminAttr(value == null ? "" : String(value))}" ${opts.placeholder ? `placeholder="${adminAttr(opts.placeholder)}"` : ""} class="${input}${opts.missing ? " border-red-300 bg-red-50" : ""}" data-agent-field="${name}"></label>`;
+  // A masked number (staff login) is shown, not edited: no name, so the form never sends it.
+  const maskedField = (label, who) => `<div class="text-xs font-semibold text-gray-700">${adminEscape(label)}<div class="mt-1 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-mono" data-pii="phone" data-agent-masked-field>${adminAgentManagerPhoneHtml(who, "—")}</div></div>`;
   const fact = (label, value) => `<div><dt class="text-[11px] uppercase tracking-wide text-gray-400">${adminEscape(label)}</dt><dd class="text-sm font-semibold text-gray-900">${value}</dd></div>`;
   const date = (v, t) => (v ? staffPeopleDate(v, t) : "—");
   const dayValue = (v) => (v ? String(v).slice(0, 10) : "");
@@ -20136,7 +20214,7 @@ function adminAgentManagerDetailHtml(d = {}) {
           ${adminAgentManagerApproveButton(a, "lg")}
         </div>
       </div>` : ""}
-      ${a.removed_at ? `<div class="rounded-xl border border-gray-300 bg-gray-50 p-3 text-sm text-gray-800">Removed ${date(a.removed_at, true)}${a.removed_reason ? ` — “${adminEscape(a.removed_reason)}”` : ""}. Their profile and listings are off the site.${a.personal_deleted_at ? ` Their ID and personal details were deleted on ${date(a.personal_deleted_at)}.` : (a.personal_delete_after ? ` Their ID and personal details will be deleted on ${date(a.personal_delete_after)} unless you restore them first.` : "")}${a.removal_reason_code === "cancelled" && a.goodbye_message_at ? (a.goodbye_film_at ? ` Goodbye message and film sent.` : ` Goodbye message sent; <strong>their goodbye film has not gone yet.</strong> <button type="button" data-goodbye-film-send class="ml-1 rounded-lg bg-amber-600 text-white px-3 py-1.5 text-xs font-bold" onclick="adminGoodbyeFilmMakeAndSend('${id}', '${adminAttr(a.full_name || "")}')">Make and send their film now</button>`) : ""}${typeof deskPageIsStaff === "function" && deskPageIsStaff() ? "" : ` <button type="button" data-agent-restore class="ml-2 rounded-lg bg-green-700 text-white px-3 py-1.5 text-xs font-bold" onclick="adminAgentManagerRestore('${id}')">Restore agent</button>`}</div>` : ""}
+      ${a.removed_at ? `<div class="rounded-xl border border-gray-300 bg-gray-50 p-3 text-sm text-gray-800">Removed ${date(a.removed_at, true)}${a.removed_reason ? ` — “${adminEscape(a.removed_reason)}”` : ""}. Their profile and listings are off the site.${a.personal_deleted_at ? ` Their ID and personal details were deleted on ${date(a.personal_deleted_at)}.` : (a.personal_delete_after ? ` Their ID and personal details will be deleted on ${date(a.personal_delete_after)} unless you restore them first.` : "")}${a.removal_reason_code === "cancelled" && a.goodbye_message_at && !(typeof deskPageIsStaff === "function" && deskPageIsStaff()) ? (a.goodbye_film_at ? ` Goodbye message and film sent.` : ` Goodbye message sent; <strong>their goodbye film has not gone yet.</strong> <button type="button" data-goodbye-film-send class="ml-1 rounded-lg bg-amber-600 text-white px-3 py-1.5 text-xs font-bold" onclick="adminGoodbyeFilmMakeAndSend('${id}', '${adminAttr(a.full_name || "")}')">Make and send their film now</button>`) : ""}${typeof deskPageIsStaff === "function" && deskPageIsStaff() ? ` <button type="button" data-agent-reinstate class="ml-2 rounded-lg bg-green-700 text-white px-3 py-1.5 text-xs font-bold" onclick="adminAgentManagerRestore('${id}')">${adminEscape(staffAgentsT("reinstate"))}</button>` : ` <button type="button" data-agent-restore class="ml-2 rounded-lg bg-green-700 text-white px-3 py-1.5 text-xs font-bold" onclick="adminAgentManagerRestore('${id}')">Restore agent</button>`}</div>` : ""}
       ${dupes.length ? `<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><strong>Same phone number on another agent record:</strong> ${dupes.map((x) => `<button type="button" class="underline font-bold" onclick="adminAgentManagerOpen('${adminAttr(x.id)}')">${adminEscape(x.full_name)}</button> (joined ${date(x.created_at)}, ${Number(x.total_listings || 0)} listings${x.removed_at ? ", removed" : ""})`).join(", ")}. If it is the same person, move the listings to one record and remove the other.</div>` : ""}
       <form class="rounded-xl border border-gray-200 p-3" onsubmit="adminAgentManagerSaveDetails(event, '${id}')" data-agent-details-form>
         <h5 class="font-black text-gray-900 mb-2">Details</h5>
@@ -20147,8 +20225,8 @@ function adminAgentManagerDetailHtml(d = {}) {
           ${field("experience_years", "Years of experience", a.experience_years, { type: "number" })}
           ${field("nin", "ID number (NIN) — add or replace", a.nin, { missing: ninMissing, placeholder: "e.g. CM90012345ABCD" })}
           ${field("id_expiry_date", "ID expiry", dayValue(a.id_expiry_date), { type: "date" })}
-          ${field("phone", "Phone", a.phone)}
-          ${field("whatsapp", "WhatsApp", a.whatsapp)}
+          ${adminAgentManagerPhoneMasked(a.phone) ? maskedField("Phone", { ...a, whatsapp: "" }) : field("phone", "Phone", a.phone)}
+          ${adminAgentManagerPhoneMasked(a.whatsapp) ? maskedField("WhatsApp", { ...a, phone: a.whatsapp }) : field("whatsapp", "WhatsApp", a.whatsapp)}
           ${field("email", "Email", a.email, { type: "email" })}
           ${field("licence_number", "Licence number", adminAgentManagerLicencePlaceholder(a.licence_number) ? "" : a.licence_number, { placeholder: adminAgentManagerLicencePlaceholder(a.licence_number) ? "None yet (system code " + a.licence_number + ")" : "" })}
           ${field("districts_covered", "Districts (comma separated)", (a.districts_covered || []).join(", "))}
@@ -20806,16 +20884,16 @@ const ADMIN_REMOVAL_REQUESTS = { list: [], loaded: false };
 
 function adminAgentManagerRemovalRequestHtml(id) {
   return `<section class="rounded-xl border border-amber-300 bg-amber-50 p-3" data-agent-removal-request>
-        <h5 class="font-black text-amber-900 mb-1">Ask King to remove this agent</h5>
-        <p class="text-xs text-amber-900 mb-2">Only King can remove an agent. Pick why and say what happened; King decides.</p>
+        <h5 class="font-black text-amber-900 mb-1">${adminEscape(staffAgentsT("ask_remove"))}</h5>
+        <p class="text-xs text-amber-900 mb-2">${adminEscape(staffAgentsT("ask_remove_note"))}</p>
         <div class="space-y-1" data-remove-reasons>${ADMIN_AGENT_REMOVAL_REASONS.map((r) => `
           <label class="flex items-start gap-2 rounded-lg border border-amber-100 bg-white p-2 cursor-pointer">
             <input type="radio" name="remove_reason_code_${id}" value="${adminAttr(r.code)}" data-remove-reason-code class="mt-1">
             <span class="min-w-0"><span class="block text-sm font-bold text-gray-900">${adminEscape(r.label)}</span></span>
           </label>`).join("")}</div>
-        <input type="text" data-remove-reason placeholder="Why? (required) e.g. same phone and photos as Kato Homes" class="mt-2 w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm">
+        <input type="text" data-remove-reason required placeholder="${adminAttr(staffAgentsT("reason_ph"))}" class="mt-2 w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm">
         <div class="mt-2 flex flex-wrap gap-2">
-          <button type="button" data-agent-request-removal class="rounded-lg bg-amber-700 text-white px-4 py-2 text-xs font-bold" onclick="adminAgentManagerRequestRemoval('${id}')">Send removal request to King</button>
+          <button type="button" data-agent-request-removal class="rounded-lg bg-amber-700 text-white px-4 py-2 text-xs font-bold" onclick="adminAgentManagerRequestRemoval('${id}')">${adminEscape(staffAgentsT("send"))}</button>
         </div>
       </section>`;
 }
@@ -20835,8 +20913,8 @@ async function adminAgentManagerRequestRemoval(agentId) {
   try {
     await apiRequest(`/api/admin/agents/${encodeURIComponent(agentId)}/removal-request`, { method: "POST", headers: adminAuthHeaders(), body: { reason_code: code, reason: note } });
     const box = document.querySelector("[data-agent-manager-agent] [data-agent-removal-request]");
-    if (box) box.innerHTML = `<p class="text-sm font-bold text-amber-900" data-agent-removal-sent>✅ Sent to King. Only King can remove an agent; you'll see the result here.</p>`;
-    toast("Removal request sent to King.");
+    if (box) box.innerHTML = `<p class="text-sm font-bold text-amber-900" data-agent-removal-sent>✅ ${adminEscape(staffAgentsT("sent"))}</p>`;
+    toast(staffAgentsT("sent"));
   } catch (error) {
     toast(`Request not sent: ${error?.message || "error"}`);
   }
