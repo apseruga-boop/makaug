@@ -93,6 +93,34 @@ function migrationRunsOutsideTransaction(sql = '') {
   return /\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b/i.test(sql);
 }
 
+/**
+ * The one-off secret for data migrations. Usually just MIGRATION_SECRET_JSON.
+ * A large secret (e.g. files) may be split over MIGRATION_SECRET_JSON_2 … _9,
+ * because one environment variable can't safely hold much more than 100 KB:
+ * each part is a JSON object and their keys are merged. With no extra parts
+ * the value is passed through exactly as before. Never logged.
+ */
+function migrationSecretJson(env = process.env) {
+  const base = String(env.MIGRATION_SECRET_JSON || '');
+  const parts = [];
+  for (let i = 2; i <= 9; i += 1) {
+    const v = String(env[`MIGRATION_SECRET_JSON_${i}`] || '').trim();
+    if (v) parts.push(v);
+  }
+  if (!parts.length) return base;
+  const merged = {};
+  for (const raw of [base, ...parts]) {
+    if (!raw.trim()) continue;
+    try {
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) Object.assign(merged, obj);
+    } catch (_) {
+      logger.warn('A MIGRATION_SECRET_JSON part is not a JSON object; it was ignored.');
+    }
+  }
+  return JSON.stringify(merged);
+}
+
 async function applyMigration(filename, sql) {
   if (migrationRunsOutsideTransaction(sql)) {
     await applyAutocommitMigration(filename, sql);
@@ -114,7 +142,7 @@ async function applyMigration(filename, sql) {
     // not be committed to this public repo). Transaction-local, never logged.
     await client.query(
       "SELECT set_config('app.migration_secret_json', $1, true)",
-      [String(process.env.MIGRATION_SECRET_JSON || '')]
+      [migrationSecretJson()]
     );
     await client.query(sql);
     await client.query('INSERT INTO schema_migrations (filename) VALUES ($1)', [filename]);
@@ -295,6 +323,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  migrationSecretJson,
   AREA_INDEX_MIGRATION,
   applyAutocommitMigration,
   applyMigration,

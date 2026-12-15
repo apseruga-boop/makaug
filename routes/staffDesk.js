@@ -7,6 +7,7 @@ const teamHub = require('../services/teamHub');
 const teamLearnings = require('../services/teamLearnings');
 const staffNotices = require('../services/staffNotices');
 const owesMoney = require('../services/owesMoneyPage');
+const payslips = require('../services/staffPayslips');
 
 /**
  * Staff desk pages (Arthur, 21 Nov 2026). Shared with staff logins through
@@ -173,6 +174,39 @@ function registerStaffDeskRoutes(router) {
   router.post('/desk/notices/:id/ack', wrap(async (req, res) => {
     const m = me(req); if (!m.userId) return res.status(401).json({ ok: false, error: 'Sign in first.' });
     return res.json({ ok: true, data: await staffNotices.acknowledge(m.userId, req.params.id) });
+  }));
+  // Payslips (Arthur, 15 Dec 2026): my own released payslips, and the file.
+  // Someone else's slip, or one not released yet, is a 404 like a missing one.
+  // Private salary documents: never cached anywhere (browser, Cloudflare).
+  router.get('/desk/payslips', wrap(async (req, res) => {
+    const m = me(req); if (!m.userId && !isKing(req)) return res.status(401).json({ ok: false, error: 'Sign in first.' });
+    return res.json({ ok: true, data: { items: m.userId ? await payslips.listMine(m.userId) : [], king: isKing(req) } });
+  }));
+  router.get('/desk/payslips/:id/file', wrap(async (req, res) => {
+    const m = me(req); const king = isKing(req);
+    if (!m.userId && !king) return res.status(401).json({ ok: false, error: 'Sign in first.' });
+    const f = await payslips.fileFor(king ? { king: true } : { userId: m.userId }, req.params.id);
+    const download = String(req.query?.download || '') === '1';
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Length': String(f.bytes.length),
+      'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${f.file_name}"`,
+      'Cache-Control': 'private, no-store, no-cache, must-revalidate, max-age=0',
+      Pragma: 'no-cache',
+      Expires: '0',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Robots-Tag': 'noindex, nofollow'
+    });
+    return res.status(200).end(f.bytes);
+  }));
+  // King only: every payslip, and upload (or replace) one for a staff login and month.
+  router.get('/king/payslips', wrap(async (req, res) => {
+    if (!isKing(req)) return res.status(403).json({ ok: false, error: 'King only.' });
+    return res.json({ ok: true, data: await payslips.kingList() });
+  }));
+  router.post('/king/payslips', wrap(async (req, res) => {
+    if (!isKing(req)) return res.status(403).json({ ok: false, error: 'King only.' });
+    return res.status(201).json({ ok: true, data: await payslips.upload({ by: 'King' }, req.body || {}) });
   }));
   router.post('/desk/hub/read', wrap(async (req, res) => res.json({ ok: true, data: await teamHub.markRead(me(req).userId, req.body?.ids) })));
   // Rejections & lessons (ops 3c part 2): team counts (no names or numbers), approved lessons, my suggestions.
