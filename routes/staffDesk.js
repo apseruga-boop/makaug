@@ -117,6 +117,17 @@ function registerStaffDeskRoutes(router) {
   router.get('/desk/approve/awaiting-hi', wrap(async (req, res) => res.json({ ok: true, data: await pipe.toApprove(personFor(req), { caller: !isKing(req) && scopeOf(req) === 'caller', awaitingHi: true }) })));
   router.get('/desk/owes', wrap(async (req, res) => res.json({ ok: true, data: await owesMoney.enrich(await pipe.owes(personFor(req))) })));
   router.post('/desk/owes/:id/chase', wrap(async (req, res) => res.json({ ok: true, data: await pipe.chase(needMe(req), req.params.id, { note: req.body?.note }) })));
+  // Phone eye on the desk lists (15 Dec 2026): one number for 10 seconds, logged.
+  // Lists themselves still carry only the last 3 digits.
+  const phoneReveal = require('../services/staffDeskPhoneReveal');
+  router.post('/desk/reveal-phone', wrap(async (req, res) => {
+    const kind = String(req.body?.kind || '');
+    const id = String(req.body?.id || '');
+    const found = await phoneReveal.lookup(kind, id, { personKey: me(req).personKey, king: isKing(req) });
+    const who = me(req);
+    await phoneReveal.logLook({ kind, id, name: found.name, userId: who.userId, by: who.name });
+    return res.json({ ok: true, data: { phone: found.phone, seconds: 10 } });
+  }));
   router.get('/desk/missed', wrap(async (req, res) => res.json({ ok: true, data: await pipe.missed(personFor(req)) })));
   router.post('/desk/missed/wa/:id/call-back', wrap(async (req, res) => res.json({ ok: true, data: await pipe.takeWhatsappMissed(needMe(req), req.params.id) })));
   // Sidebar badges (Arthur, 22 Nov 2026): each count comes from the same function as its page.

@@ -92,7 +92,7 @@ test('clicking a notice link opens the Calls page and asks the calling screen fo
 
 test('asset versions bumped so browsers load the new scripts', () => {
   const idx = read('index.html');
-  assert.match(idx, /staff-desk\.js\?v=20261215-noticelinks/);
+  assert.match(idx, /staff-desk\.js\?v=20261215-phone-eye/);
   assert.match(idx, /calling-screen\.js\?v=20261215-noticelinks/);
 });
 

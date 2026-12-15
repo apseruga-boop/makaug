@@ -31,6 +31,59 @@
     });
   }
 
+  // Phone eye on the desk lists (Sharon, 15 Dec 2026): Ronald and Zam could only
+  // see the last 3 digits of the people they want to call back to chase payment.
+  // The number stays hidden; tap the eye to see it for 10 seconds, then it hides
+  // again. Every look is logged on the server.
+  var EYE_MS = 10 * 1000;
+  var EYE_I18N = {
+    en: { show: 'Show number', hide: 'Hide number', none: 'No number on file.' },
+    lg: { show: 'Laga ennamba', hide: 'Kweka ennamba', none: 'Tewali nnamba eriwo.' },
+    sw: { show: 'Onyesha namba', hide: 'Ficha namba', none: 'Hakuna namba iliyohifadhiwa.' },
+    ac: { show: 'Nyut namba', hide: 'Kan namba', none: 'Namba pe tye.' },
+    ny: { show: 'Oreeka enamba', hide: 'Shereka enamba', none: 'Tihariho namba.' },
+    rn: { show: 'Erekana inomero', hide: 'Hisha inomero', none: 'Nta nomero ihari.' },
+    sm: { show: 'Lagisa enamba', hide: 'Kisa enamba', none: 'Namba nkaiwo.' },
+    am: { show: 'ቁጥሩን አሳይ', hide: 'ቁጥሩን ደብቅ', none: 'የተመዘገበ ቁጥር የለም።' },
+    ar: { show: 'إظهار الرقم', hide: 'إخفاء الرقم', none: 'لا يوجد رقم مسجّل.' }
+  };
+  function eyeLang() { var lang = 'en'; try { lang = String(window.currentLang || localStorage.getItem('makaug_lang') || 'en'); } catch (x) { lang = 'en'; } return EYE_I18N[lang] ? lang : 'en'; }
+  function eyeT(key) { return (EYE_I18N[eyeLang()] || EYE_I18N.en)[key] || EYE_I18N.en[key] || key; }
+  function phoneEye(kind, id) {
+    if (!id) return '';
+    var label = eyeT('show');
+    return '<button type="button" class="sd-phone-eye" data-sd-phone-eye="' + esc(kind) + '" data-sd-phone-id="' + esc(id) + '" title="' + esc(label) + '" aria-label="' + esc(label) + '" style="display:inline-flex;align-items:center;justify-content:center;margin-left:4px;border:1px solid #cbd5e1;background:#fff;border-radius:999px;width:26px;height:26px;font-size:13px;cursor:pointer;vertical-align:middle;padding:0">👁</button>';
+  }
+  function bindPhoneEyes(host) {
+    qa('[data-sd-phone-eye]', host).forEach(function (b) {
+      if (b.getAttribute('data-sd-phone-bound')) return;
+      b.setAttribute('data-sd-phone-bound', '1');
+      b.onclick = function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        var span = b.previousElementSibling;
+        if (!span || !span.hasAttribute('data-sd-phone-text')) return;
+        if (b.getAttribute('data-sd-phone-open')) { hideEye(b, span); return; }
+        b.disabled = true;
+        api('/desk/reveal-phone', { method: 'POST', body: { kind: b.getAttribute('data-sd-phone-eye'), id: b.getAttribute('data-sd-phone-id') } }).then(function (d) {
+          b.disabled = false;
+          var phone = String((d && d.phone) || '');
+          if (!phone) { window.alert(eyeT('none')); return; }
+          if (!span.hasAttribute('data-sd-phone-masked')) span.setAttribute('data-sd-phone-masked', span.textContent);
+          var tel = phone.replace(/[^\d+]/g, '');
+          span.innerHTML = '<a href="tel:' + esc(tel) + '" style="font-weight:800;color:#166534;text-decoration:underline" data-sd-phone-revealed>' + esc(phone) + '</a>';
+          b.setAttribute('data-sd-phone-open', '1'); b.title = eyeT('hide'); b.setAttribute('aria-label', eyeT('hide'));
+          clearTimeout(Number(b.getAttribute('data-sd-phone-timer')) || 0);
+          b.setAttribute('data-sd-phone-timer', String(setTimeout(function () { hideEye(b, span); }, EYE_MS)));
+        }, function (e) { b.disabled = false; window.alert(e.message || eyeT('none')); });
+      };
+    });
+  }
+  function hideEye(b, span) {
+    clearTimeout(Number(b.getAttribute('data-sd-phone-timer')) || 0);
+    span.textContent = span.getAttribute('data-sd-phone-masked') || span.textContent;
+    b.removeAttribute('data-sd-phone-open'); b.title = eyeT('show'); b.setAttribute('aria-label', eyeT('show'));
+  }
+
   // ------------------------------------------------------------ pages ----
   // [id, icon, label, sections of the old page it shows, staff (not caller) only]
   var NAV = [
@@ -403,7 +456,7 @@
       if (S.page !== 'pipeline') return;
       var cols = (p.stages || []).map(function (st) {
         var items = st.items.map(function (x) {
-          return '<div class="sd-pitem" data-sd-pitem><b>' + esc(x.name || 'No name') + '</b> <span class="sd-muted">' + esc(x.phone) + '</span>'
+          return '<div class="sd-pitem" data-sd-pitem><b>' + esc(x.name || 'No name') + '</b> <span class="sd-muted" data-sd-phone-text>' + esc(x.phone) + '</span>' + phoneEye('attempt', x.attempt_id)
             + '<div class="sd-muted" style="font-size:12px">' + esc(OUTCOME[x.last_outcome] || String(x.last_outcome || '').replace(/_/g, ' ')) + ' · ' + esc(when(x.last_at)) + '</div>'
             + (x.next_step ? '<div style="font-size:12px"><b>Next:</b> ' + esc(x.next_step) + (x.callback_at ? ' · ' + esc(when(x.callback_at)) : '') + '</div>' : '')
             + '<button type="button" class="sd-btn ghost sm" data-sd-hist="' + esc(x.attempt_id) + '">History</button>'
@@ -412,6 +465,7 @@
         return '<div class="sd-card sd-stage" data-sd-stage="' + esc(st.key) + '"><h3>' + esc(st.label) + ' <span class="sd-count">' + st.items.length + '</span></h3>' + items + '</div>';
       }).join('');
       host.innerHTML = pageWrap('My pipeline', 'Every number you called stays here until they pay or say a clear no. Interested only counts once you sent the follow-up text (Texts tab); until then they wait in Contacted.', '<div class="sd-stages">' + cols + '</div>');
+      bindPhoneEyes(host);
       qa('[data-sd-hist]', host).forEach(function (b) { b.onclick = function () { if (window.makaugCalling && window.makaugCalling.openHistory) window.makaugCalling.openHistory(b.getAttribute('data-sd-hist')); }; });
       qa('[data-sd-callagain]', host).forEach(function (b) {
         b.onclick = function () {
@@ -447,7 +501,7 @@
         }).join('') + '</div>';
       };
       var row = function (a) {
-        return '<tr data-sd-approve-row><td><b>' + esc(a.name || 'No name') + '</b>' + (a.agency && a.agency !== a.name ? '<div class="sd-muted" style="font-size:12px">' + esc(a.agency) + '</div>' : '') + listingBlock(a) + '</td><td>' + esc(a.phone) + '</td><td>' + esc(niceDay(String(a.signed_up_at || '').slice(0, 10))) + '<div class="sd-muted" style="font-size:12px">' + n(a.waiting_days) + ' day' + (n(a.waiting_days) === 1 ? '' : 's') + ' waiting</div></td><td>' + (a.mine ? 'You' : esc(a.called_by || '–')) + '</td></tr>';
+        return '<tr data-sd-approve-row><td><b>' + esc(a.name || 'No name') + '</b>' + (a.agency && a.agency !== a.name ? '<div class="sd-muted" style="font-size:12px">' + esc(a.agency) + '</div>' : '') + listingBlock(a) + '</td><td><span data-sd-phone-text>' + esc(a.phone) + '</span>' + phoneEye('agent', a.id) + '</td><td>' + esc(niceDay(String(a.signed_up_at || '').slice(0, 10))) + '<div class="sd-muted" style="font-size:12px">' + n(a.waiting_days) + ' day' + (n(a.waiting_days) === 1 ? '' : 's') + ' waiting</div></td><td>' + (a.mine ? 'You' : esc(a.called_by || '–')) + '</td></tr>';
       };
       var rows = (list || []).map(row).join('');
       var hiRows = hi.map(row).join('');
@@ -457,6 +511,7 @@
         + '<div class="sd-card" style="margin-top:12px" data-sd-awaiting-hi><h3 style="margin:0 0 4px">👋 Waiting for their Hi (' + hi.length + ')</h3>'
         + '<div class="sd-muted" style="font-size:13px;margin-bottom:8px">Opened when ' + (caller ? 'you' : 'the team') + ' logged Interested or Signed up on a call. They are approved by themselves the moment they send Hi from this number on WhatsApp or by text, so nobody needs to approve them. If they have not said Hi, call them back and ask them to.</div>'
         + '<div class="sd-scroll"><table class="sd-table"><tr><th>Agent</th><th>Phone</th><th>Opened</th><th>Called by</th></tr>' + (hiRows || '<tr><td colspan="4" class="sd-muted" data-sd-hi-empty>' + (hiFailed ? 'Could not load this list (' + esc(hiFailed) + '). Open this page again in a minute.' : 'Nobody is waiting for their Hi.') + '</td></tr>') + '</table></div></div>');
+      bindPhoneEyes(host);
       var t = q('[data-sd-go-tools]', host); if (t) t.onclick = function () { go('tools'); };
     }, function (e) { failed(host, 'Agents to approve', e); });
   }
@@ -527,12 +582,13 @@
         var copyBlock = '<div class="sd-card" style="margin-top:8px;padding:10px" data-no-translate><div class="sd-muted" style="font-size:12px;margin-bottom:4px">Copy text in <select data-sd-owes-lang>' + langOpts + '</select> — send it from your own phone. Nothing is sent on WhatsApp.</div>'
           + '<textarea readonly data-sd-owes-text style="width:100%;min-height:70px;border:1px solid #e2e8f0;border-radius:8px;padding:8px;font:13px/1.4 Inter,system-ui,sans-serif">' + esc(text) + '</textarea>'
           + '<div class="sd-actions" style="margin-top:6px"><button type="button" class="sd-btn sm" data-sd-copy-text>Copy text</button>' + chatBtn + '</div>' + flag + '</div>';
-        return '<tr data-sd-owes-row="' + esc(chaseId) + '" data-sd-texts="' + esc(JSON.stringify(texts)) + '"><td><b>' + esc(x.name || 'No name') + '</b> <span class="sd-muted">' + esc(x.phone) + '</span>' + (x.title && x.title !== x.name ? '<div style="font-size:13px">' + esc(x.title) + '</div>' : '') + status + (x.remove_flag ? ' <span class="sd-chip warn" data-sd-remove-flag title="Unpaid 30+ days. King decides.">Remove? · ' + n(x.unpaid_days) + ' days unpaid</span>' : '') + '<div class="sd-muted" style="font-size:12px">' + esc(sent) + (x.payments_ugx ? ' · received ' + ugx(x.payments_ugx) : '') + '</div>' + origin + link + copyBlock + '</td><td><b>' + ugx(x.owed_ugx) + '</b></td><td style="font-size:12px">' + last + '</td>'
+        return '<tr data-sd-owes-row="' + esc(chaseId) + '" data-sd-texts="' + esc(JSON.stringify(texts)) + '"><td><b>' + esc(x.name || 'No name') + '</b> <span class="sd-muted" data-sd-phone-text>' + esc(x.phone) + '</span>' + phoneEye('owe', x.chase_id || x.id) + (x.title && x.title !== x.name ? '<div style="font-size:13px">' + esc(x.title) + '</div>' : '') + status + (x.remove_flag ? ' <span class="sd-chip warn" data-sd-remove-flag title="Unpaid 30+ days. King decides.">Remove? · ' + n(x.unpaid_days) + ' days unpaid</span>' : '') + '<div class="sd-muted" style="font-size:12px">' + esc(sent) + (x.payments_ugx ? ' · received ' + ugx(x.payments_ugx) : '') + '</div>' + origin + link + copyBlock + '</td><td><b>' + ugx(x.owed_ugx) + '</b></td><td style="font-size:12px">' + last + '</td>'
           + '<td><div class="sd-actions">' + callBtn + copyBtn + chaseBtn + '</div></td></tr>';
       }).join('');
       host.innerHTML = pageWrap('Owes us money', items.length + ' ' + (items.length === 1 ? 'person' : 'people') + ' · ' + ugx(total) + ' outstanding. <b>Copy text</b> is ready to send from your own phone. <b>Click to chat</b> opens WhatsApp on your phone — the system never sends. If they have not messaged us in 7 days, <b>Call first, ask them to message Hi</b>. <b>Copy link</b> copies the pay URL. <b>Call</b> opens the number on the company phone. <b>Chase</b> also puts them at the top of your “Get payments in” calls.',
         morning + '<div class="sd-card"><div class="sd-scroll"><table class="sd-table" data-sd-owes><tr><th>Who</th><th>Owes</th><th>Last chase</th><th></th></tr>' + (rows || '<tr><td colspan="4" class="sd-muted">Nobody owes money right now.</td></tr>') + '</table></div></div>');
       bindRow(host);
+      bindPhoneEyes(host);
     }, function (e) { failed(host, 'Owes us money', e); });
   }
 
@@ -541,13 +597,14 @@
     api('/desk/missed').then(function (list) {
       if (S.page !== 'missed') return;
       var rows = (list || []).map(function (m) {
-        return '<tr data-sd-missed-row' + (m.source === 'whatsapp' ? ' data-sd-missed-wa' : '') + '><td>' + (m.source === 'whatsapp' || m.via === 'whatsapp' ? '<span class="sl-red" style="background:#16a34a">WhatsApp</span> ' : '') + '<b>' + esc(m.name || 'Unknown') + '</b> <span class="sd-muted">' + esc(m.phone) + '</span>' + (m.note ? '<div class="sd-muted" style="font-size:12px">' + esc(m.note) + '</div>' : '') + '</td><td>' + esc(when(m.at)) + '</td><td>'
+        return '<tr data-sd-missed-row' + (m.source === 'whatsapp' ? ' data-sd-missed-wa' : '') + '><td>' + (m.source === 'whatsapp' || m.via === 'whatsapp' ? '<span class="sl-red" style="background:#16a34a">WhatsApp</span> ' : '') + '<b>' + esc(m.name || 'Unknown') + '</b> <span class="sd-muted" data-sd-phone-text>' + esc(m.phone) + '</span>' + phoneEye(m.source === 'whatsapp' ? 'wa_missed' : 'missed', m.source === 'whatsapp' ? m.wa_event_id : m.id) + (m.note ? '<div class="sd-muted" style="font-size:12px">' + esc(m.note) + '</div>' : '') + '</td><td>' + esc(when(m.at)) + '</td><td>'
           + (m.called_back_at ? '<span style="color:#15803d;font-weight:800">Called back ' + esc(when(m.called_back_at)) + '</span>' : '<span style="color:#b91c1c;font-weight:800">Ring back</span> <span class="sd-muted" style="font-size:12px">(in your calls)</span>') + '</td>'
           + '<td>' + (m.source === 'whatsapp' ? (m.called_back_at ? '' : '<button type="button" class="sd-btn sm" data-sd-wa-callback="' + esc(m.wa_event_id) + '">📞 Call back</button>') : '<button type="button" class="sd-btn ghost sm" data-sd-dismiss="' + esc(m.id) + '">Done</button>') + '</td></tr>';
       }).join('');
       host.innerHTML = pageWrap('Missed calls', 'Calls you missed on the company phone, plus missed WhatsApp calls to our line (green tag) when they reach us. Log one, or tap Call back, and the number goes to the top of your calls.',
         '<div class="sd-card" style="margin-bottom:12px"><h3>Log a missed call</h3><form class="sd-form" data-sd-missed-form><label>Number<input name="phone" placeholder="0772 123 456" required></label><label>Name (if known)<input name="name"></label><label>When<input name="at" type="datetime-local"></label><label>Note<input name="note"></label><div data-sd-missed-err></div><button class="sd-btn" type="submit">Save</button></form></div>'
         + '<div class="sd-card"><div class="sd-scroll"><table class="sd-table" data-sd-missed><tr><th>Who</th><th>When</th><th>Status</th><th></th></tr>' + (rows || '<tr><td colspan="4" class="sd-muted">No missed calls in the last 14 days.</td></tr>') + '</table></div></div>');
+      bindPhoneEyes(host);
       var f = q('[data-sd-missed-form]', host);
       f.onsubmit = function (ev) {
         ev.preventDefault();

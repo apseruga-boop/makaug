@@ -37,6 +37,8 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (['/desk/owed', '/desk/pipeline', '/desk/approve', '/desk/approve/awaiting-hi', '/desk/owes', '/desk/missed', '/desk/badges'].includes(p) && m === 'GET') return true;
   // Staff Leads & WhatsApp (ops 3): read the queue, add a chat as a lead, record an outcome. Never sends.
   if (p === '/desk/pipeline/call-again' && m === 'POST') return true;
+  // Phone eye on the desk lists (15 Dec 2026): one masked number, shown for 10 seconds, logged.
+  if (p === '/desk/reveal-phone' && m === 'POST') return true;
   if (p === '/desk/leads' && m === 'GET') return true;
   if (m === 'POST' && (p === '/desk/leads/from-chat' || /^\/desk\/leads\/(ss:)?[0-9a-f-]{36}\/outcome$/i.test(p))) return true;
   // Team hub (ops 3c): read King's messages and the team pages, and say "Got it". King writes from /king/hub only.
