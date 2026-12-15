@@ -6,6 +6,7 @@ const {
   localPhone,
   stripPlotDimensions,
   pricePeriodForUnitQuote,
+  PART_OF_AN_ACRE,
 } = require('../utils/listingIntakeQuality');
 const { agentGreetingName } = require('../services/agentNameService');
 const { correctedPinForNewListing } = require('../services/listingCoordinateRepairService');
@@ -4626,17 +4627,33 @@ function captionSellsNotLets(caption = '', price = 0) {
   return Number(price) >= 50000000 && !MONTHLY_WORDS.test(clean);
 }
 
+/**
+ * The home a title names (14 Dec 2026: a Kasangati house went live as "4-bed
+ * property for sale", and a Lukwanga one as "property for sale in Lukwenga",
+ * small letter first). A house is a house; anything not said stays a property.
+ */
+function titleHomeWord(propertyType = '') {
+  const type = normalizeInput(propertyType).toLowerCase().replace(/_/g, ' ');
+  if (/^(?:house|houses|home|homes|mansion|standalone house)$/.test(type)) return 'house';
+  if (/^(?:bungalow|villa|townhouse|duplex|maisonette|cottage)s?$/.test(type)) return type.replace(/s$/, '');
+  if (/^(?:apartment|apartments|flat|flats|condo|condominium)$/.test(type)) return 'apartment';
+  if (/^studios?$/.test(type)) return 'studio';
+  return 'property';
+}
+
 function ownerForwardListingTitle({ listingType = '', area = '', bedrooms = null, propertyType = '', block = null } = {}) {
   const place = normalizeInput(area) || 'Uganda';
   const bedPrefix = Number(bedrooms) > 0 ? `${Number(bedrooms)}-bed ` : '';
+  const capitalised = (words) => words.charAt(0).toUpperCase() + words.slice(1);
+  const home = titleHomeWord(propertyType);
   if (listingType === 'land') return `Land for sale in ${place}`;
-  if (listingType === 'rent') return `${bedPrefix}property for rent in ${place}`;
+  if (listingType === 'rent') return capitalised(`${bedPrefix}${home} for rent in ${place}`);
   if (listingType === 'student') return `Student property in ${place}`;
   if (listingType === 'commercial') return propertyType === 'commercial_land' ? `Commercial land for sale in ${place}` : `Commercial property in ${place}`;
   // "9 units of 2 bedrooms apartments … on Sale UGX 1BILLION" went live as a
   // "2-bed property for sale" (25 Nov 2026): the block, not one of its flats.
   if (block && Number(block.units) >= 2) return `${unitBlockWords(block)} for sale in ${place}`;
-  return `${bedPrefix}property for sale in ${place}`;
+  return capitalised(`${bedPrefix}${home} for sale in ${place}`);
 }
 
 /**
@@ -4680,8 +4697,18 @@ function advertPropertyType(caption = '', listingType = '') {
     && !/\b(?:offices?|shops?|retail|warehouses?|industrial|showroom|factory|factories|godown|arcade|buildings?|storey|storied|units?|rooms?|rentals?|houses?|apartments?|hotel|hostel|lodge)\b/i.test(own)) {
     return 'commercial_land';
   }
-  return parsePropertyType(own) || null;
+  const named = parsePropertyType(own) || null;
+  if (named) return named;
+  // "Bwebajja - Entebbe road 3 bedrooms | Plus maids quarters. Price 490M ugx"
+  // and "New construction … 4 bedrooms 4 toilets on 13 decimals" (14 Dec 2026)
+  // went live as a "3-bed property" and a "4-bed property", with no type a
+  // search for houses finds. Bedrooms for sale, with the plot the home stands
+  // on or its quarters, are a house.
+  if (listingType === 'sale' && SALE_BEDROOMS_SAID.test(own) && HOUSE_ON_ITS_PLOT.test(own) && !advertUnitBlock(caption)) return 'house';
+  return null;
 }
+const SALE_BEDROOMS_SAID = /\b\d{1,2}\s*-?\s*(?:bed(?:room)?s?|bedroomed|br)\b|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\s*-?\s*bed(?:room)?(?:s|ed)?\b/i;
+const HOUSE_ON_ITS_PLOT = /\b(?:maids?|boys?|staff|servants?)\s*(?:'s\s*)?quarters?\b|\bbq\b|\b\d+(?:\.\d+)?\s*(?:decimals?|acres?)\b|\b\d{2,3}\s*(?:x|by|\*)\s*\d{2,3}\b|\b(?:land\s+)?title\b|\bnew\s+construction\b|\bcompound\b|\bplot\s+size\b/i;
 
 function ownerForwardPricePeriod(listingType = '', caption = '', price = 0) {
   const clean = normalizeInput(caption).toLowerCase();
@@ -6896,7 +6923,8 @@ function perUnitPriceFacts(caption = '', unitPrice = 0) {
   const quantityMatch = UNIT_QUANTITY.exec(stripPlotDimensions(text));
   const countedUnit = quantityMatch ? singularUnit(quantityMatch[2]) : '';
 
-  const cue = PER_UNIT_PRICE_CUE.exec(text);
+  // "50 decimals (half an acre) … at 85m" is a size and one price (14 Dec 2026).
+  const cue = PER_UNIT_PRICE_CUE.exec(text.replace(PART_OF_AN_ACRE, ' '));
   // "9 units, each being rented at 500k … Price is 580M" (16 Nov 2026): that
   // "each" is the rent each unit earns, not a price per unit.
   const eachAboutPrice = text.replace(/\beach\b(?=[^.\n]{0,25}\b(?:rent(?:ed|ing|s)?|let|earn(?:s|ing)?|mak(?:es|ing)|fetch(?:es|ing)?|bring(?:s|ing)?)\b)/gi, ' ');
@@ -7436,6 +7464,25 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
       ) found.set(attempt.match?.canonical_location_id || word.toLowerCase(), attempt);
     });
     if (found.size === 1 && !anotherNameAmbiguous) locationResolution = Array.from(found.values())[0];
+  }
+  // "Private Mailo, Block 143 and Plot 173 and 174, Kyadondo, Wakiso District"
+  // (14 Dec 2026, Blue Wave Property) went live as land in Kyadondo: the
+  // county its title is registered in, not where it is ("Two Acres; Buwambo
+  // Lugo Menvu Wakiso district"). A county gives way to the one place below a
+  // district that the caption names.
+  if (locationResolution?.status === 'matched' && normalizeInput(locationResolution.match?.level || '').toLowerCase() === 'county') {
+    const countyName = normalizeInput(locationResolution.match?.area || locationResolution.match?.name || '').toLowerCase();
+    const below = new Map();
+    for (const word of locationCaption.split(/[^A-Za-z'’-]+/).filter(Boolean).slice(0, 60)) {
+      if (word.length < 4 || word.toLowerCase() === countyName || CAPTION_PLACE_FILLER_WORDS.test(word)) continue;
+      const attempt = resolveWhatsappLocation(word, { allowText: true });
+      if (attempt?.status === 'matched'
+        && Number(attempt.confidence || 0) >= 1
+        && !['district', 'region', 'county'].includes(normalizeInput(attempt.match?.level || '').toLowerCase())) {
+        below.set(attempt.match?.canonical_location_id || word.toLowerCase(), attempt);
+      }
+    }
+    if (below.size === 1) locationResolution = Array.from(below.values())[0];
   }
   // "SEETA_BAJJO RD NEW TARMAC ACCESS 3 RENTAL UNITS…" — 9 Oct 2026. Seeta and
   // Bajjo are two different places, so the caption came back ambiguous and intake
@@ -10306,7 +10353,15 @@ async function takeBackAgentAddOnPhotos({ data = {}, cleanBody = '', inboundMess
     if (sinceLast > AGENT_ADDON_WORDS_WITHIN_MS) delete data.agent_last_addon;
     return 0;
   }
-  if (normalizeInput(data.pending_property_caption || '') || employeePendingStoredMedia(data).length) return 0;
+  if (normalizeInput(data.pending_property_caption || '')) return 0;
+  // The rest of the same album, held since (14 Dec 2026, 21:52 in Kampala):
+  // one of four photos of a Kyaliwajjala house went onto the Kimwanyi house
+  // saved two minutes before, the other three were held, and the words took
+  // only those three. Media held from before the album began is left alone.
+  if (employeePendingStoredMedia(data).length) {
+    const heldFromMs = Number(data.pending_orphan_sender_ms || 0);
+    if (!(heldFromMs > 0 && heldFromMs >= Number(addon.first_ms || 0) - 30 * 1000)) return 0;
+  }
   if (!(Number(addon.first_ms || 0) - Number(addon.saved_at || 0) > AGENT_ADDON_NEW_ALBUM_AFTER_MS)) return 0;
   const facts = employeePropertyFacts(normalizeInput(cleanBody), data);
   const place = normalizeInput(facts.locationPatch?.area || '').toLowerCase();
@@ -10363,7 +10418,10 @@ async function takeBackAgentAddOnPhotos({ data = {}, cleanBody = '', inboundMess
   } finally {
     client.release();
   }
-  rememberEmployeePendingMedia(data, addon.media, inboundMessageId);
+  // Taken back ahead of what was held after them, so the album keeps its order.
+  const heldAfter = employeePendingStoredMedia(data);
+  data.pending_property_media = [];
+  rememberEmployeePendingMedia(data, [...addon.media, ...heldAfter], inboundMessageId);
   data.pending_orphan_sender_ms = Number(addon.first_ms || 0) || nowMs;
   delete data.agent_last_addon;
   return addon.media.length;
@@ -11330,6 +11388,11 @@ async function agentTalkIsForAPerson({ phone = '', agent = {}, said = '' } = {})
     return null;
   });
   if (!typed) return false;
+  // Their yes or no to the assistant's own question, asked since, is the assistant's.
+  if (isAffirmativeReply(said) || isNegativeReply(said)) {
+    const last = (await recentOutboundTo(phone, { days: 3, limit: 1 }))[0];
+    if (last && ASSISTANT_YES_NO_QUESTION.test(String(last.text || ''))) return false;
+  }
   // "Alright" to a message of ours that asked nothing needs nobody (8 Dec 2026:
   // Phillip thanked an agent, he answered "Alright", and three people were sent
   // a note of it). Left unanswered, and nobody is told.
@@ -11364,6 +11427,13 @@ function isOpeningReply(message = '', lang = 'en') {
   // where to begin. 6 Dec 2026: a renter answered our apology and its list
   // with "They nice houses" and was asked, again, for her asking price.
   if (/Do you want to carry on where we left off|Oyagala tugende mu maaso gye twakoma|Unataka tuendelee tulipoishia/.test(text)) return true;
+  // "I think you want to *contact support*. Reply *YES*…" only guesses where to
+  // begin, and "Want a person from the makaug team? Reply *6*" offers what is
+  // already happening. 14 Dec 2026, 17:53 in Kampala: "Hello Phillip, nice
+  // talking to you, I'm Kimuli. My colleague Edgar has a potential buyer…",
+  // an answer to Phillip, was met with the first, and Phillip never heard it.
+  if (/^I think you (?:want to|meant:) \*[^*]+\*\.?\s*\nReply \*YES\*/.test(text)) return true;
+  if (/^👋 Want a person from the makaug team\? Reply \*6\*/.test(text)) return true;
   return /I am here with you\. Next step:|Which area\? For example Ntinda, Kira or Kyanja\.|Do you want to \*rent\* or to \*buy\*\?/.test(text);
 }
 
@@ -12715,6 +12785,40 @@ async function holdAgentSavedConfirmations(phone = '', earlierIds = [], property
   return savedNow;
 }
 
+/**
+ * Notices an agent needs once: the voice-note notice, and "That property is
+ * already with us". 'skip' when the same notice went in the last ten
+ * minutes; for a second advert already listed, the shorter "too" wording;
+ * null to send the words as they are.
+ */
+const PLAIN_ALREADY_WITH_US = /^👍 That property is already with us(?: and with our team for review)? — no need to send it again\.$/;
+const SAY_ONCE_NOTICES = Object.freeze([
+  { re: /^🎙️ Got your voice note\. A voice note cannot go on a listing/, again: null },
+  { re: PLAIN_ALREADY_WITH_US, again: '👍 That one is already with us too — no need to send it again.' }
+]);
+async function noticeSaidLately(phone = '', text = '', { minutes = 10 } = {}) {
+  const body = String(text || '').trim();
+  const notice = SAY_ONCE_NOTICES.find((item) => item.re.test(body));
+  if (!notice) return null;
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 9) return null;
+  const rows = (await db.query(
+    `SELECT COALESCE(payload->>'text', '') AS text
+       FROM outbound_message_queue
+      WHERE user_phone = ANY($1::text[])
+        AND channel = 'whatsapp'
+        AND status IN ('pending', 'retry', 'sent')
+        AND created_at > NOW() - ($2::int * INTERVAL '1 minute')
+      ORDER BY created_at DESC
+      LIMIT 20`,
+    [[digits, `+${digits}`], minutes]
+  )).rows || [];
+  const said = rows.map((row) => String(row.text || '').replace(/^🔁[^\n]{0,60}:\n\n/u, '').trim());
+  if (!said.some((line) => notice.re.test(line))) return null;
+  if (!notice.again || said.includes(notice.again)) return 'skip';
+  return notice.again;
+}
+
 /** Keep a one-line note from this message for the summary ("I have added 1 video to …"). */
 async function holdAgentNote(phone = '', note = '') {
   const text = normalizeInput(note);
@@ -13398,7 +13502,7 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   if (!looksLikeFix && !restatesSaved && text.split(/\s+/).length > 6) return null;
 
   const current = (await db.query(
-    `SELECT id, listing_type, area, district, bedrooms, status, extra_fields
+    `SELECT id, listing_type, area, district, bedrooms, status, extra_fields, property_type
        FROM properties
       WHERE id = $1::uuid AND agent_id = $2::uuid AND status = 'pending'
         AND created_at >= NOW() - INTERVAL '48 hours'`,
@@ -13457,7 +13561,8 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   const title = ownerForwardListingTitle({
     listingType: current.listing_type,
     area: newPlace ? newPlace.area : current.area,
-    bedrooms: newBedrooms || current.bedrooms
+    bedrooms: newBedrooms || current.bedrooms,
+    propertyType: current.property_type || ''
   });
   if (title) { params.push(title); sets.push(`title = $${params.length}`); }
   params.push(JSON.stringify(extra));
@@ -19016,6 +19121,18 @@ function parseAreaFromText(text, sessionData = {}) {
     candidate = candidate.replace(/[^a-z\s'-]/gi, '').replace(/\s+/g, ' ').trim();
     // "near campus", "in town", "close to work": a kind of place, not the name of one.
     if (SEARCH_PLACE_NOT_A_NAME.test(candidate)) candidate = '';
+    // "in kiwafu the problem is am student i learn kablagla area shouldn't be
+    // far" (14 Dec 2026) is a sentence, not a place: its first words, when
+    // they are a place we hold, are the place.
+    const candidateWords = candidate.split(/\s+/).filter(Boolean);
+    if (candidateWords.length > 4) {
+      for (let n = 3; n >= 1; n -= 1) {
+        const known = resolveWhatsappLocation(candidateWords.slice(0, n).join(' '), { allowText: true });
+        if (known?.status === 'matched' && known.match?.area) return known.match.area;
+        // A name held in more than one district is still the name they gave.
+        if (n === 1 && known?.status === 'ambiguous') return candidateWords[0].charAt(0).toUpperCase() + candidateWords[0].slice(1);
+      }
+    }
     if (candidate && candidate !== 'uganda') {
       return candidate
         .split(/\s+/)
@@ -19109,11 +19226,27 @@ function sanitizeNaturalSearchFilters(filters = {}, originalText = '') {
 
 function normalizeWhatsappSearchText(text) {
   const raw = normalizeInput(text);
+  let out = raw;
   try {
-    return normalizeInput(require('../services/aiService').normalizeMultilingualSearchText(raw)) || raw;
+    out = normalizeInput(require('../services/aiService').normalizeMultilingualSearchText(raw)) || raw;
   } catch (_error) {
-    return raw;
+    out = raw;
   }
+  return kiwafuOfKampala(out.replace(KABALAGALA_SPELT_SHORT, 'Kabalagala'));
+}
+
+/**
+ * "house rent in kiwafu road or muyenga … I learn kablagla" (14 Dec 2026,
+ * 23:59 in Kampala). Kiwafu Road runs off Ggaba Road at Kansanga; the Kiwafu
+ * the place list holds is in Entebbe. Named beside a place on that side of
+ * Kampala, and not with Entebbe, Kiwafu is Kansanga.
+ */
+const KABALAGALA_SPELT_SHORT = /\b(?:kablagla|kabalagla|kablagala|kabalagalla|kabalgala)\b/gi;
+const SOUTH_KAMPALA_PLACES = /\b(?:kansanga|kabalagala|muyenga|ggaba|gaba|bunga|kisugu|nsambya|makindye|salaama|lukuli|munyonyo|bukasa|kibuli|namuwongo|kirombe|buziga|tank\s+hill)\b/i;
+function kiwafuOfKampala(text = '') {
+  const clean = String(text || '');
+  if (!/\bkiwafu\b/i.test(clean) || /\bentebbe\b/i.test(clean) || !SOUTH_KAMPALA_PLACES.test(clean)) return clean;
+  return clean.replace(/\bkiwafu(?:\s+(?:road|rd)\b)?/gi, 'Kansanga');
 }
 
 function stripWhatsappNonBudgetNumbers(text) {
@@ -19130,11 +19263,34 @@ function stripWhatsappNonBudgetNumbers(text) {
  * the one thing the student had said no to. Said in words: no hostel, or a
  * private house, home or flat of their own.
  */
-const NOT_A_HOSTEL = /\b(?:not|no|nt|don'?t want|do not want|without|instead of)\s+(?:an?\s+|the\s+|in\s+an?\s+)?(?:hostels?|dorm(?:itor(?:y|ies))?s?|student\s+(?:rooms?|hostels?|accommodation))\b/i;
+// "No am not saying student room but am saying house rent" (14 Dec 2026, 00:04
+// in Kampala) has words between the no and the room.
+const NOT_A_HOSTEL = /\b(?:not|no|nt|don'?t want|do not want|without|instead of)\s+(?:(?:saying|asking|looking|talking|searching|wanting|needing|interested|after|about|for|in)\s+){0,3}(?:an?\s+|the\s+|in\s+an?\s+)?(?:hostels?|dorm(?:itor(?:y|ies))?s?|student\s+(?:rooms?|hostels?|accommodation|houses?|halls?))\b/i;
 const PRIVATE_HOME = /\bprivate\s+(?:(?:one|two|three|1|2|3)[-\s]?bed(?:room)?(?:ed)?\s+)?(?:houses?|homes?|apartments?|flats?|bungalows?)\b/i;
 function studentWantsAHomeNotAHostel(text = '') {
   const clean = normalizeInput(text);
   return NOT_A_HOSTEL.test(clean) || PRIVATE_HOME.test(clean);
+}
+
+/**
+ * Being a student, and a student room said no to, are not a search for
+ * student rooms (14 Dec 2026, 23:56 in Kampala). A renter asked for a house
+ * on Kiwafu road or in Muyenga, one bedroom at 800k or two at 750k. Then
+ * "the problem is am student I learn kablagla", and she was asked which area
+ * for a student room; then "No am not saying student room but am saying
+ * house rent", and she was shown ten student rooms.
+ */
+const STUDENT_WORDS = /\b(?:student|students|hostels?|dorms?|dormitory|dormitories|campus|university)\b/i;
+const STUDENT_SAID_NO = new RegExp(NOT_A_HOSTEL.source, 'gi');
+const STUDENT_STATUS = /\b(?:i\s*(?:'|’)?\s*m|i\s+am|am|im|as|being|we\s+are|we\s*(?:'|’)?\s*re)\s+(?:an?\s+)?(?:university\s+|college\s+|campus\s+)?students?\b/gi;
+function studentTypeSaidOnlyAside(clean = '', sessionData = {}) {
+  const withoutNo = String(clean || '').replace(STUDENT_SAID_NO, ' ');
+  if (!STUDENT_WORDS.test(withoutNo)) return { aside: true, rest: withoutNo };
+  if (STUDENT_WORDS.test(withoutNo.replace(STUDENT_STATUS, ' '))) return { aside: false, rest: clean };
+  // Only that they are a student: after a search for a home, that search goes on.
+  const brief = recentSearchBrief(sessionData);
+  const lastType = brief ? normalizeListingType(brief.search_type || 'any') : 'any';
+  return { aside: ['rent', 'sale'].includes(lastType), rest: withoutNo.replace(STUDENT_STATUS, ' ') };
 }
 
 function extractNaturalSearchFilters(text, entities = {}, fallbackType = 'any', sessionData = {}) {
@@ -19164,6 +19320,13 @@ function extractNaturalSearchFilters(text, entities = {}, fallbackType = 'any', 
   // A student who wants a house of their own, "not a hostel", is looking for
   // a home to rent near the campus, not a student room (8 Dec 2026).
   if (searchType === 'student' && studentWantsAHomeNotAHostel(clean)) searchType = 'rent';
+  if (searchType === 'student') {
+    const aside = studentTypeSaidOnlyAside(clean, sessionData);
+    if (aside.aside) {
+      const rest = normalizeListingType(parseSearchType(aside.rest) || 'any');
+      searchType = rest === 'student' ? 'any' : rest;
+    }
+  }
   const area = sanitizeSearchAreaCandidate(e.area || e.location || e.district || parseAreaFromText(clean, sessionData), clean);
   const bedsMin = Number(e.bedrooms || e.beds || parseBedCount(clean) || 0) || 0;
   let propertyType = normalizeInput(e.property_type || e.propertyType || parsePropertyType(wanted)) || null;
@@ -23975,6 +24138,13 @@ async function queueWhatsappWebBridgeAutoReply({
     });
   }
 
+  // A notice is said once (14 Dec 2026, 18:26 in Kampala): an agent's second
+  // voice note, and his second advert already listed, were each answered with
+  // "🔁 Here it is again:" and the same notice word for word.
+  const onceNotice = await noticeSaidLately(phone, text).catch(() => null);
+  if (onceNotice === 'skip') return null;
+  if (onceNotice) text = onceNotice;
+
   // Words this person was sent a minute ago would be dropped by the bridge as
   // a repeat, and they would hear nothing. When they have asked again, the
   // answer says it is a repeat instead (13 Nov 2026, Agent 007).
@@ -26044,9 +26214,18 @@ function continueFromLastSearch(filters = {}, sessionData = {}, { keepArea = tru
   // budget, as it was: a two-bedroom after a single room at 150k.
   const newSize = homeSizeOf(newHome, newBeds);
   const lastSize = homeSizeOf(brief.property_type || '', Number(brief.beds_min) || 0);
+  // "house rent" again, after a two-bedroom house at 800k (14 Dec 2026), names
+  // the same home without its size: the size and the budget go on.
+  const sameWordNoSize = Boolean(newHome) && newBeds === 0
+    && newHome === normalizeInput(brief.property_type || '').toLowerCase();
   const sameHome = !namesHome
+    || sameWordNoSize
     || (newHome === normalizeInput(brief.property_type || '').toLowerCase() && newBeds === (Number(brief.beds_min) || 0))
     || (newSize != null && lastSize != null && newSize <= lastSize);
+  if (sameWordNoSize && Number(brief.beds_min) > 0) {
+    out.bedsMin = Number(brief.beds_min);
+    carried.push('beds');
+  }
   if (!namesHome) {
     if (brief.property_type) {
       out.propertyType = brief.property_type;
@@ -26334,8 +26513,42 @@ function shortStayFollowUp(text = '', sessionData = {}) {
  * the questions that get the guest the right one. The request goes on the
  * lead desk so a person can ask the host about dates and a discount.
  */
+/**
+ * The stay a guest names from its page (14 Dec 2026, 18:38 in Kampala): "I am
+ * asking about short stay ST-000053 (1-bed apartment in Bunga). Please help me
+ * check availability." was answered with four stays near Bunga, that one
+ * third, as if they had asked for any. The stay asked about comes first, with
+ * what we know of it. One found online is not ours to check, and they are told
+ * so, with the post it came from.
+ */
+const STAY_REFERENCE_IN_TEXT = /\bST-(\d{6})\b/i;
+async function stayNamedInMessage(text = '') {
+  const found = String(text || '').match(STAY_REFERENCE_IN_TEXT);
+  if (!found) return null;
+  const row = (await db.query(
+    'SELECT id FROM st_listing WHERE UPPER(reference) = $1 LIMIT 1',
+    [`ST-${found[1]}`]
+  ).catch(() => ({ rows: [] }))).rows[0];
+  if (!row || !row.id) return null;
+  const stay = await require('../services/shortTermService').getShortTermListing(db, row.id).catch(() => null);
+  return stay && stay.reference ? stay : null;
+}
+
+function namedStayLines(stay = {}) {
+  const price = stay.nightly_display ? `${stay.nightly_display} a night` : 'price on request';
+  const lines = [`🛏️ *${normalizeInput(stay.title) || 'The stay you asked about'}* (${stay.reference}) — ${price}`];
+  if (stay.url) lines.push(`${HOME_URL}${stay.url}`);
+  if (stay.found_online === true || stay.do_not_message === true) {
+    lines.push('', 'We found this place online and have not checked it, so we cannot see whether it is free on your dates.'
+      + (stay.source_url ? ` To ask the host, use the post it came from: ${stay.source_url}` : ''));
+  }
+  return lines;
+}
+
 async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionData = {}, areaOverride = '' } = {}) {
-  const area = normalizeInput(areaOverride) || shortStayArea(text, sessionData);
+  const named = await stayNamedInMessage(text).catch(() => null);
+  const namedFoundOnline = Boolean(named && (named.found_online === true || named.do_not_message === true));
+  const area = normalizeInput(areaOverride) || normalizeInput(named?.area || '') || shortStayArea(text, sessionData);
   const { searchShortTermListings } = require('../services/shortTermService');
   const base = { limit: 4, sort: 'price_asc' };
   if (ask.guests) base.guests = ask.guests;
@@ -26366,7 +26579,7 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
       searchType: 'short_term',
       preferredArea: area,
       notes: [
-        'Short stay asked on WhatsApp.',
+        named ? `Short stay asked on WhatsApp: ${named.reference}${namedFoundOnline ? ' (found online, not ours to check)' : ''}.` : 'Short stay asked on WhatsApp.',
         arriving,
         ask.nights ? `About ${ask.nights} nights.` : '',
         ask.guests ? `${ask.guests} guests.` : '',
@@ -26377,13 +26590,16 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
       extraNote: arriving
     });
   }
-  const lines = [
-    `🛏️ *Short stays${where ? ` near ${where}` : ' on makaug'}*`,
-    'makaug lists furnished rooms and apartments by the night. ' + (stays.length
-      ? (where ? 'Some near there, cheapest first:' : `${area ? `None in ${area} yet, so here` : 'Here'} are the cheapest:`)
-      : 'None match that right now, so a person on our team will look for you.')
-  ];
-  stays.slice(0, 4).forEach((stay, index) => {
+  const others = named ? stays.filter((stay) => String(stay.reference || '') !== String(named.reference)).slice(0, 3) : stays;
+  const lines = named
+    ? [...namedStayLines(named), ...(others.length ? ['', `Other stays${where ? ` near ${where}` : ''}, cheapest first:`] : [])]
+    : [
+      `🛏️ *Short stays${where ? ` near ${where}` : ' on makaug'}*`,
+      'makaug lists furnished rooms and apartments by the night. ' + (stays.length
+        ? (where ? 'Some near there, cheapest first:' : `${area ? `None in ${area} yet, so here` : 'Here'} are the cheapest:`)
+        : 'None match that right now, so a person on our team will look for you.')
+    ];
+  others.slice(0, 4).forEach((stay, index) => {
     const price = stay.nightly_display ? `${stay.nightly_display} a night` : 'price on request';
     lines.push('', `${index + 1}. ${stay.title}${stay.area && !String(stay.title || '').includes(stay.area) ? `, ${stay.area}` : ''} — ${price}`);
     if (stay.url) lines.push(`${HOME_URL}${stay.url}`);
@@ -26397,7 +26613,14 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
     ? `${stillToAsk.slice(0, -1).join(', ')}, and ${stillToAsk[stillToAsk.length - 1]}`
     : stillToAsk.join(' and ');
   if (ask.arrive) lines.push('', `Arriving ${ask.arrive}: a person on our team will check that date with the host and reply to you here.`);
-  if (stillToAsk.length) lines.push('', `${ask.arrive ? 'To help them' : 'To find the right one'}: ${asked}?`);
+  if (named && !namedFoundOnline && !ask.arrive) {
+    const need = ['which date you arrive', ask.guests ? '' : 'how many people are staying'].filter(Boolean).join(' and ');
+    lines.push('', `To check ${named.reference} for you, tell me ${need}. A person on our team will ask the host and reply to you here.`);
+  } else if (named && namedFoundOnline) {
+    lines.push('', 'Or tell me which date you arrive and how many people are staying, and our team will look for a stay they can check for you.');
+  } else if (stillToAsk.length) {
+    lines.push('', `${ask.arrive ? 'To help them' : 'To find the right one'}: ${asked}?`);
+  }
   return lines.join('\n');
 }
 
@@ -28845,6 +29068,19 @@ function okIsForAPerson(role = '', agent = null) {
   return role === 'other' || (role === 'agent' && String(agent?.status || '') !== 'approved');
 }
 
+/** One of the assistant's own yes-or-no questions: "Reply *YES* to continue or *NO* …". */
+const ASSISTANT_YES_NO_QUESTION = /\bReply \*YES\*(?: to [^\n]{0,80})? or \*NO\*/;
+
+/**
+ * A yes or a no to the assistant's own yes-or-no question is the assistant's
+ * to answer (14 Dec 2026, 17:58 in Kampala): "Yes", to "Reply *YES* to
+ * continue", asked after Phillip's message, was taken for an "ok" to his
+ * message, which asked nothing, and left unanswered. Nobody replied.
+ */
+function answersOurYesNoQuestion(lastSent = '', said = '') {
+  return ASSISTANT_YES_NO_QUESTION.test(String(lastSent || '')) && (isAffirmativeReply(said) || isNegativeReply(said));
+}
+
 /**
  * A reply to something we sent. Returns { message, nextStep } to answer it,
  * { message: '', nextStep, silent: true } to leave it unanswered (an auto-reply,
@@ -28872,6 +29108,7 @@ async function handleReplyPlaybook({ phone, body = '', step = '', conversationCo
   const sent = await recentOutboundTo(phone);
   if (!sent.length) return null; // We have not written to them: not a reply to us.
   const lastSent = String(sent[0].text || '');
+  if (answersOurYesNoQuestion(lastSent, said)) return null;
   const agent = await agentForReply(phone);
   const role = replyRole(agent);
   // Somebody on our team is talking to this agent: their "thanks" or "ok" is
@@ -30097,6 +30334,14 @@ function landSafetyReply(lang) {
   return messages[code] || messages.en;
 }
 
+// The steps of a listing somebody posts themselves, as a customer (not Agent 007's).
+const CUSTOMER_LISTING_STEPS = new Set([
+  'listing_type', 'ownership', 'ask_field_agent', 'ask_field_agent_details', 'title', 'district',
+  'area', 'price', 'bedrooms', 'description', 'photos', 'ask_deposit', 'ask_contract', 'ask_university',
+  'ask_distance', 'ask_public_name', 'confirm_whatsapp_contact', 'ask_contact_method', 'ask_contact_value',
+  'ask_selfie', 'ask_id_number', 'ask_terms'
+]);
+
 // Step machine
 const STEPS = [
   'greeting', 'choose_language', 'main_menu', 'listing_type', 'ownership', 'ask_field_agent', 'ask_field_agent_details', 'title', 'district',
@@ -30725,6 +30970,22 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
         return respond(`Got it. I will treat this as a new request.\n\n${friendlyGreetingReply(lang, greetData)}`, 'main_menu');
       }
     }
+  }
+
+  // A listing somebody began as a customer before they joined our team (14 Dec
+  // 2026, 20:43 in Kampala): Zam's "Got it" to her welcome to the team was
+  // asked for her National ID, the next step of the rooms she had started to
+  // list that morning. Staff post through Agent 007, so the old listing goes,
+  // and a word of courtesy needs no answer.
+  if (CUSTOMER_LISTING_STEPS.has(String(step || '')) && isIdleResumeDue(session) && !mediaUrl
+    && isStaffIntakeNumber({ phone, session })) {
+    await db.query(
+      `UPDATE whatsapp_sessions SET current_step = 'main_menu', listing_draft = '{}'::jsonb, last_message_at = NOW() WHERE phone = $1`,
+      [phone]
+    );
+    await patchSessionData(phone, { idle_resume_prompt: null, staff_customer_listing_dropped_at: new Date().toISOString() });
+    step = 'main_menu';
+    if (isGreetingText(cleanBody) || isAffirmativeReply(cleanBody) || isCourtesyOnly(cleanBody)) return respond('', 'main_menu');
   }
 
   // A hello, an "ok" or a "thank you" after a while is them picking up where
@@ -33741,6 +34002,8 @@ async function processInboundRuntimeUnlocked({
   if (message && (!transcriptRecord?.text || isAudioNote) && (!effectiveMediaUrl || isAudioNote) && !inboundPhotoCandidates.length && !sharedLocation
     && await customerTalkIsForAPerson({ phone, said: effectiveBody, reply: message, lang: activeLang, contactName })) {
     await updateSession(phone, { current_step: sessionStep, current_intent: intentResult.intent || null });
+    // A "Reply YES" question they never saw is not waiting for their next "yes".
+    await patchSessionData(phone, { pending_intent_confirmation: null }).catch(() => null);
     return { message: '', nextStep: sessionStep };
   }
 
@@ -35277,6 +35540,15 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  // 15 Dec 2026, the review of 14 Dec's chats
+  normalizeWhatsappSearchText,
+  kiwafuOfKampala,
+  studentTypeSaidOnlyAside,
+  titleHomeWord,
+  noticeSaidLately,
+  stayNamedInMessage,
+  CUSTOMER_LISTING_STEPS,
+  ASSISTANT_YES_NO_QUESTION,
   // 14 Dec 2026, an advert named in words
   looksLikeAdvertEnquiry,
   findAdvertFromWords,

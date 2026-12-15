@@ -173,7 +173,7 @@ test('commercial acres are commercial land, a block is the block, and a plot has
   const block = read('Good Deal Kira Mulawa 9 units of 2 bedrooms apartments monthly income 9.6 million on 25 decimals plot on Sale UGX 1BILLION');
   assert.strictEqual(block.title, '9 two-bedroom apartments for sale in Kira-Mulawa');
   assert.strictEqual(block.price, 1000000000);
-  assert.strictEqual(read('3 bedroom house for sale in Kira on a 50x100 plot with title, 350m').title, '3-bed property for sale in Kira', 'one house is still one house');
+  assert.strictEqual(read('3 bedroom house for sale in Kira on a 50x100 plot with title, 350m').title, '3-bed house for sale in Kira', 'one house is still one house, and is called a house (15 Dec 2026)');
   assert.deepStrictEqual(route.employeeLandSize('the above Half acre it is on sale, the owner wants 75m'), { value: 0.5, unit: 'acres' });
   assert.deepStrictEqual(route.employeeLandSize("plot on sale at Testville it's 100by 100feet, 45m"), { value: 10000, unit: 'sq_ft' });
   assert.deepStrictEqual(route.employeeLandSize('plots are available 50 by 100 feet with title'), { value: 5000, unit: 'sq_ft' });

@@ -397,7 +397,7 @@ test('"Busika town council" is the town council in Luwero, not a question', () =
 
 test('a waiting advert is named by what it is, not by its greeting', () => {
   assert.strictEqual(route.agentAdvertLabel(PLOT, agentSession()), 'your land for sale in Busiika (UGX 9,000,000)');
-  assert.strictEqual(route.agentAdvertLabel('3 bedroom house for rent in Kira, Wakiso — UGX 1.2m a month', agentSession(), { article: 'the' }), 'the 3-bed property for rent in Kira (UGX 1,200,000)');
+  assert.strictEqual(route.agentAdvertLabel('3 bedroom house for rent in Kira, Wakiso — UGX 1.2m a month', agentSession(), { article: 'the' }), 'the 3-bed house for rent in Kira (UGX 1,200,000)');
   // Nothing read from it: its own words, as before.
   assert.strictEqual(route.agentAdvertLabel('Good morning members, hope you are well', agentSession()), '"Good morning members, hope you are well"');
 });
