@@ -107,6 +107,11 @@ const DETAILED_LOCATIONS = [
   // for "a brand new house for sale in wakiso mabombwe" on 12 Dec 2026. Until
   // then the area was not one we knew, and the listing could not be edited.
   { name: 'Mabombwe', district: 'Wakiso', level: 'neighborhood', lat: 0.376, lng: 32.456, aliases: ['Mabombwe', 'Wakiso Mabombwe', 'Mabombwe Wakiso', 'Mabombwe Town Council'] },
+  // Buyala trading centre on Mityana road, by OpenStreetMap's Buyala schools
+  // (16 Dec 2026). "11 decimals in Buyala trading centre mityana road" was
+  // filed under Bugiri, the census's only Buyala, at the other end of Uganda.
+  // "Buyala, Bugiri" still finds that one.
+  { name: 'Buyala', district: 'Wakiso', level: 'neighborhood', lat: 0.327, lng: 32.407, aliases: ['Buyala', 'Buyala Town', 'Buyala trading centre', 'Buyala Mityana road', 'Buyala Wakiso'] },
   { name: 'Nabweru', district: 'Wakiso', lat: 0.378, lng: 32.525 },
   { name: 'Wamala', district: 'Wakiso', lat: 0.373, lng: 32.506 },
   { name: 'Gganda', district: 'Wakiso', town: 'Nansana', lat: 0.352, lng: 32.536 },
