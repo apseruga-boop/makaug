@@ -4623,13 +4623,60 @@ function ownerForwardListingType(caption = '', parsed = {}) {
     return 'sale';
   }
   const inferred = normalizeListingType(parsed.listing_type || '');
-  if (inferred && inferred !== 'any') return inferred;
-  if (/\b(?:land|plot|plots|acre|acres|decimal|decimals|kibanja|bibanja)\b/i.test(clean)) return 'land';
+  if (inferred && inferred !== 'any') {
+    // "11decimals in Buyala town which can make good rental houses at 40m" (16 Dec 2026)
+    // was read as a rental: the houses are what the plot could hold.
+    const letsIt = RENT_WORDS.test(clean) || MONTHLY_WORDS.test(clean);
+    if ((inferred === 'sale' || (inferred === 'rent' && !letsIt)) && looksLikeLandOnly(clean)) return 'land';
+    return inferred;
+  }
+  // "11decimals" (no space) is the plot size the word list below cannot see.
+  if (/\b(?:land|plot|plots|acre|acres|decimal|decimals|kibanja|bibanja)\b/i.test(clean)
+    || (LAND_SIZE_ATTACHED.test(clean) && looksLikeLandOnly(clean))) return 'land';
   if (/\b(?:commercial|office|shop|retail|warehouse|industrial|showroom)\b/i.test(clean)) return 'commercial';
   if (/\b(?:hostel|student accommodation|campus room)\b/i.test(clean)) return 'student';
   if (/\b(?:for rent|to rent|monthly rent|per month|rent per month)\b/i.test(clean)) return 'rent';
   if (/\b(?:for sale|on sale|selling|sale price|asking price)\b/i.test(clean) || SOLD_AT_PRICE.test(clean)) return 'sale';
   return '';
+}
+
+/*
+ * 16 Dec 2026, 12:13 in Kampala: "11decimals in Buyala town which can make
+ * good rental houses at 40m mityana road with a ready title" went to review
+ * as a house. "11decimals" has no space, so it was not read as a plot size,
+ * and the houses were only what the land could hold. A plot size, with no
+ * home on it except what it could hold (or "not a house"), is land.
+ */
+const LAND_SIZE_ANYHOW = /\d\s*(?:decimals?|dcimals?|decimels?|acres?|hectares?)\b|\b\d{2,4}\s*(?:x|×|by|\*)\s*\d{2,4}\b/i;
+const LAND_COULD_HOLD = /\b(?:can|could|will|would)\s+(?:make|hold|take|fit|accommodate|be\s+used\s+for|host)\b[^,.;\n]*|\b(?:suitable|ideal|best|good|perfect|fit|great)\s+(?:use\s+)?(?:for|to\s+build)\b[^,.;\n]*/gi;
+const LAND_SIZE_ATTACHED = /\d(?:decimals?|dcimals?|decimels?|acres?|hectares?)\b/i;
+const NOT_A_BUILDING = /\bnot\s+(?:a|an)\s+(?:house|home|apartment|flat|building)\b/gi;
+const BUILT_ON_IT = /\b(?:houses?|homes?|bungalows?|villas?|mansions?|apartments?|flats?|duplex|condos?|bed(?:room)?s?|bedroomed|rooms?|units?|rentals?|muzigo|mizigo|shops?|buildings?|storeyed|block|hostels?|school|hotel|lodge|warehouse|factory|structures?|kitchen|garage|toilets?|bathrooms?)\b/i;
+
+function looksLikeLandOnly(text = '') {
+  const clean = normalizeInput(text);
+  if (!LAND_SIZE_ANYHOW.test(clean)) return false;
+  return !BUILT_ON_IT.test(clean.replace(LAND_COULD_HOLD, ' ').replace(NOT_A_BUILDING, ' '));
+}
+
+/*
+ * "Not a house." (16 Dec 2026, 12:15 in Kampala), a minute after that plot
+ * was read as a house, was kept as a second property, and the agent was asked
+ * its price and area three times. Said while a description waits for its
+ * photos, it corrects that description. So does "It's a plot", and "Plot for
+ * sale" when the plot waiting was read as something else.
+ */
+const NOT_THAT_KIND = /^(?:no[,.!\s]+)?(?:it'?s\s+|it\s+is\s+|this\s+is\s+|that'?s\s+)?not\s+(?:a\s+|an\s+)?(?:house|home|apartment|flat|building|rental)s?\b[\s.!,]*(?:(?:it'?s|it\s+is|but|just|its)\s+(?:a\s+|an\s+)?(?:land|plot|bare\s+land|empty\s+plot)\b)?[\s.!]*$/i;
+const ITS_A_PLOT = /^(?:no[,.!\s]+)?(?:it'?s|its|it\s+is|this\s+is)\s+(?:a\s+|an\s+|just\s+(?:a\s+)?)?(?:land|plot|bare\s+land|empty\s+plot|kibanja)\b[\s.!]*$/i;
+const PLOT_FOR_SALE_ONLY = /^(?:a\s+)?(?:plot|land|kibanja)\s+(?:for|on)\s+sale[\s.!]*$/i;
+
+function correctsWaitingType(text = '', waitingCaption = '', data = {}) {
+  const said = normalizeInput(text);
+  if (!said || !normalizeInput(waitingCaption)) return false;
+  if (NOT_THAT_KIND.test(said) || ITS_A_PLOT.test(said)) return true;
+  return PLOT_FOR_SALE_ONLY.test(said)
+    && LAND_SIZE_ANYHOW.test(waitingCaption)
+    && employeePropertyFacts(waitingCaption, data).listingType !== 'land';
 }
 
 // An advert that opens with the building it sells: "Those unfinished houses…",
@@ -17183,6 +17230,16 @@ async function handleEmployeeWhatsappIntake({
       // the description they follow.
       // An agent hears what they would have heard had it all come in one
       // message: "Got the details for …", held until they go quiet.
+      // "Not a house." under a description waiting for its photos (16 Dec 2026): that description, corrected.
+      if (pendingCaption && data.whatsapp_agent_self_intake === true && correctsWaitingType(cleanBody, pendingCaption, data)) {
+        data.pending_property_caption = `${pendingCaption}\nLand. ${normalizeInput(cleanBody)}`;
+        await replaceEmployeeSession(phone, currentStep, data);
+        return {
+          handled: true,
+          nextStep: currentStep,
+          message: ['👍 Thank you, noted: it is land.', agentPendingNotice(data)].filter(Boolean).join('\n\n')
+        };
+      }
       if (pendingCaption && !pendingStoredMedia.length && isTitleDetailsOnly(cleanBody)) {
         data.pending_property_caption = `${pendingCaption}\n${normalizeInput(cleanBody)}`;
         await replaceEmployeeSession(phone, currentStep, data);
@@ -35854,6 +35911,9 @@ module.exports.__test = {
   howMakaugWorksReply,
   businessToAdvertise,
   businessAdvertisingReply,
+  looksLikeLandOnly,
+  correctsWaitingType,
+  ownerForwardListingType,
   resentSavedAdvert,
   mostlyTheSameAdvert,
   asksAboutTheirPhoto,
