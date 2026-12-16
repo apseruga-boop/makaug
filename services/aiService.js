@@ -402,6 +402,11 @@ function heuristicIntent(text) {
   if (/(human support|human help|real person|speak to (?:a )?(?:person|human|team)|talk to (?:a )?(?:person|human|team)|call me|contact support|support team)/.test(t)) {
     return { intent: 'support', confidence: 0.74, entities: {} };
   }
+  // "set up my account" from somebody with no profile is joining, not a login (16 Dec 2026).
+  if (/\b(?:set\s*up|setup|create|open|make|register|start)\s+(?:(?:my|an?|our|the|new)\s+){0,2}(?:makaug\s+)?account\b|\bregister\s+(?:me|with\s+(?:you|makaug)|on\s+makaug)\b|\bsign\s+me\s+up\b/.test(t)
+    && !/\b(?:log\s*in|login|logged|sign\s*in|signin|password|otp|code|forgot|reset|locked|access|cannot|can'?t|unable|saved?|favou?rites?|wishlist)\b/.test(t)) {
+    return { intent: 'agent_registration', confidence: 0.76, entities: {} };
+  }
   if (/(login process|log in process|sign in process|account access|cannot log in|can't log in|password|otp|account|sign in|login|saved|profile)/.test(t)) {
     return { intent: 'account_help', confidence: 0.72, entities: {} };
   }
