@@ -61,7 +61,7 @@ test('staff choose a reason, and only "They cancelled" sends anything or deletes
   assert.deepStrictEqual(deletes, ['cancelled'], 'a rule-breaker\'s ID is kept for fraud or police requests');
   assert.strictEqual(goodbye.removalReason('CANCELLED').code, 'cancelled');
   assert.strictEqual(goodbye.removalReason('nonsense'), null);
-  assert.strictEqual(goodbye.removedReasonText(goodbye.removalReason('cancelled'), 'moving to Nairobi'), "They're leaving: cancelled or won't pay — moving to Nairobi");
+  assert.strictEqual(goodbye.removedReasonText(goodbye.removalReason('cancelled'), 'moving to Nairobi'), "They told us they're leaving — moving to Nairobi");
   assert.strictEqual(goodbye.removedReasonText(goodbye.removalReason('other'), 'duplicate of Charles'), 'duplicate of Charles');
   assert.ok(goodbye.describeRemoval(goodbye.removalReason('duplicate')).some((line) => /Nothing is sent/.test(line)));
   assert.ok(goodbye.describeRemoval(goodbye.removalReason('cancelled')).some((line) => /goodbye message/.test(line)));
@@ -404,7 +404,7 @@ test('King: "They cancelled" hides listings, closes the login, resets WhatsApp, 
   assert.strictEqual(d.whatsapp.chats_marked, 0);
   assert.deepStrictEqual(d.goodbye, { status: 'sending', to: '…0001' });
   const snapshotSql = stub.log.find((c) => /SET removed_at = NOW\(\)/.test(c.sql));
-  assert.strictEqual(snapshotSql.params[1], "They're leaving: cancelled or won't pay — moving to Nairobi");
+  assert.strictEqual(snapshotSql.params[1], "They told us they're leaving — moving to Nairobi");
   const snap = JSON.parse(snapshotSql.params[3]);
   assert.strictEqual(snap.reason_code, 'cancelled');
   assert.strictEqual(snap.login_closed, true);
@@ -589,13 +589,13 @@ test('Arthur and Ronald are told about every removal, and only they are', async 
 
   const agent = { id: AGENT_ID, full_name: 'George Wanyama', makaug_agent_number: 'MKA-AG-2671940', phone: '0772000001', whatsapp: '256772000001' };
   const leaving = goodbye.buildRemovalAlert({
-    agent, reason: goodbye.removalReason('cancelled'), reasonText: "They're leaving: cancelled or won't pay — moving to Nairobi", by: 'Ronald Okongo',
+    agent, reason: goodbye.removalReason('cancelled'), reasonText: "They told us they're leaving — moving to Nairobi", by: 'Ronald Okongo',
     listingsHidden: 3, loginClosed: true, goodbye: { status: 'sending', to: '…0001' }, personalDeleteAfter: '2026-12-10T12:00:00Z', baseUrl: 'https://makaug.com'
   });
   assert.strictEqual(leaving, [
     '🚪 *Agent removed: George Wanyama*',
     'Agent No MKA-AG-2671940 · 0772 000 001',
-    "Why: They're leaving: cancelled or won't pay — moving to Nairobi",
+    "Why: They told us they're leaving — moving to Nairobi",
     'By: Ronald Okongo',
     '• 3 listings taken off makaug, login closed',
     '• Goodbye message and film on their way to them on WhatsApp',

@@ -33,20 +33,27 @@ function detailKeepDays(env = process.env) {
   return Number.isInteger(n) && n >= 1 && n <= 365 ? n : DETAIL_KEEP_DAYS_DEFAULT;
 }
 
+// 16 Dec 2026 (Arthur): fourteen agents who had not paid were taken off under
+// "They're leaving: cancelled or won't pay", and got "We're sad to see you go"
+// and a goodbye film instead of the kind note with their payment link. The
+// leaving reason is now only for an agent who told us they are going; not
+// paying is "Has not paid yet". Records kept under the old wording still read
+// as the leaving reason (aliases).
 const REMOVAL_REASONS = Object.freeze([
   {
     code: 'cancelled',
-    label: "They're leaving: cancelled or won't pay",
+    label: "They told us they're leaving",
+    aliases: Object.freeze(["They're leaving: cancelled or won't pay"]),
     goodbye: true,
     deletePersonal: true,
     closeLogin: true,
-    does: 'Listings and profile off makaug, login closed, WhatsApp set back to a normal number. They get the goodbye message and their goodbye film. Their ID and personal details are deleted after 30 days; their name and number are kept.'
+    does: "Only for an agent who told us they're leaving. Listings and profile off makaug, login closed, WhatsApp set back to a normal number. They get the goodbye message and their goodbye film. Their ID and personal details are deleted after 30 days; their name and number are kept. Not for an agent who hasn't paid: choose Has not paid yet."
   },
   {
     code: 'not_paying',
     label: 'Has not paid yet',
     closeLogin: true,
-    does: 'Listings and profile off makaug, login closed. They get a kind note with their payment link, and their details are kept: when they pay, everything comes back by itself.'
+    does: 'For an agent who has not paid. Listings and profile off makaug, login closed. They get a kind note with their payment link, and their details are kept: when they pay, everything comes back by itself.'
   },
   {
     code: 'rules',
@@ -830,7 +837,8 @@ function removalCode(agent = {}) {
   const snap = agent.removal_snapshot && typeof agent.removal_snapshot === 'object' ? agent.removal_snapshot : {};
   if (removalReason(snap.reason_code)) return removalReason(snap.reason_code).code;
   const text = String(agent.removed_reason || '').trim();
-  const match = REMOVAL_REASONS.find((r) => text === r.label || text.startsWith(`${r.label} — `));
+  const match = REMOVAL_REASONS.find((r) => [r.label, ...(r.aliases || [])]
+    .some((label) => text === label || text.startsWith(`${label} — `)));
   return match ? match.code : '';
 }
 
