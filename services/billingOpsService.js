@@ -275,6 +275,8 @@ function countOf(n, one, many) {
  * for a hello. `left` is an agent who chose to leave rather than one who had
  * not paid.
  */
+// "For your first month" (15 Dec 2026): "To rejoin, pay UGX 50,000 here" was
+// answered "50k for how long". The plan is monthly, and the note says so.
 function rejoinMessage({ agent = {}, fee = 0, payLink = '', howToPay = '', sentThing = '', left = false, callBack = '' } = {}) {
   const name = agentGreetingName(agent, 'there');
   const thing = String(sentThing || '').trim();
@@ -284,7 +286,7 @@ function rejoinMessage({ agent = {}, fee = 0, payLink = '', howToPay = '', sentT
     return [
       `Great, ${name} 🙌 ${callBack} from our team will give you a call shortly.`,
       '',
-      payLink ? `To rejoin, pay ${ugx(fee)} here: ${payLink}` : `To rejoin, pay ${ugx(fee)}:`,
+      payLink ? `To rejoin, pay ${ugx(fee)} for your first month here: ${payLink}` : `To rejoin, pay ${ugx(fee)} for your first month:`,
       howToPay,
       '',
       "As soon as it's in, you're back on makaug: your profile and earlier listings go straight back up, and everything you've sent us while you were away goes to our team for review. I'll let you know as each one goes live.",
@@ -303,7 +305,7 @@ function rejoinMessage({ agent = {}, fee = 0, payLink = '', howToPay = '', sentT
       ? `When you left makaug we took your listings down, and new ones can't go up for now. We'd be really happy to have you back whenever you're ready.`
       : `Because the monthly agent plan (${ugx(fee)}) wasn't paid, we've had to take your listings down for now${thing ? ', and new ones can\'t go up yet' : ''}. We understand things come up, and we'd be really happy to have you back whenever you're ready.`,
     '',
-    payLink ? `To rejoin, pay ${ugx(fee)} here: ${payLink}` : `To rejoin, pay ${ugx(fee)}:`,
+    payLink ? `To rejoin, pay ${ugx(fee)} for your first month here: ${payLink}` : `To rejoin, pay ${ugx(fee)} for your first month:`,
     howToPay,
     '',
     `As soon as it's in, your profile and all your previous properties go straight back up${thing ? `, and the ${thing} you've just sent goes to our team for review. You won't need to send anything again` : ''}.`,

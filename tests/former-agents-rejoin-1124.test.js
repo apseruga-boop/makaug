@@ -57,7 +57,7 @@ test('the note to a removed agent is kind, says what came down, and how everythi
   const plot = billing.rejoinMessage({ agent: { full_name: 'Test Agent' }, fee: 50000, payLink: 'https://makaug.com/pay/MKTEST01', howToPay, sentThing: 'plot' });
   assert.match(plot, /^Hi Test, thank you for sending this plot, and for all the properties you've shared with makaug\. 🙏/);
   assert.match(plot, /Because the monthly agent plan \(UGX 50,000\) wasn't paid, we've had to take your listings down for now, and new ones can't go up yet\. We understand things come up, and we'd be really happy to have you back whenever you're ready\./);
-  assert.match(plot, /To rejoin, pay UGX 50,000 here: https:\/\/makaug\.com\/pay\/MKTEST01/);
+  assert.match(plot, /To rejoin, pay UGX 50,000 for your first month here: https:\/\/makaug\.com\/pay\/MKTEST01/);
   assert.match(plot, /Merchant Code/);
   assert.match(plot, /As soon as it's in, your profile and all your previous properties go straight back up, and the plot you've just sent goes to our team for review\. You won't need to send anything again\./);
   assert.match(plot, /Phillip, MakaUG$/);

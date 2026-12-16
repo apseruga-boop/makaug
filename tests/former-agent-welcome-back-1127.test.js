@@ -89,7 +89,7 @@ test('their first message: welcome back, kindly, and the two options', async () 
     assert.ok(team.some((t) => t.kind === 'former_agent_wrote' && /welcomed back and asked/.test(t.body)));
   });
   const left = route.formerAgentWelcomeBack(agentWith({ reason_code: 'cancelled' }), { left: true });
-  assert.match(left, /^Hi Testa, welcome back 👋\n\nYou left makaug as an agent on 23 Nov, but we'd love to have you back\./);
+  assert.match(left, /^Hi Testa, welcome back 👋\n\nYour makaug agent account was closed on 23 Nov because the monthly plan wasn't renewed, but we'd love to have you back\./);
 });
 
 test('2: Ronald will call, the payment link goes, and Arthur and Ronald are told to call urgently', async () => {
@@ -114,7 +114,7 @@ test('2: Ronald will call, the payment link goes, and Arthur and Ronald are told
   assert.strictEqual(note, [
     'Great, Testa 🙌 Ronald from our team will give you a call shortly.',
     '',
-    'To rejoin, pay UGX 50,000 here: https://makaug.com/pay/MKTEST02',
+    'To rejoin, pay UGX 50,000 for your first month here: https://makaug.com/pay/MKTEST02',
     'HOW',
     '',
     "As soon as it's in, you're back on makaug: your profile and earlier listings go straight back up, and everything you've sent us while you were away goes to our team for review. I'll let you know as each one goes live.",
