@@ -302,7 +302,7 @@ function rejoinMessage({ agent = {}, fee = 0, payLink = '', howToPay = '', sentT
       : `Hi ${name}, thank you for all the properties you've shared with makaug. 🙏`,
     '',
     left
-      ? `When you left makaug we took your listings down, and new ones can't go up for now. We'd be really happy to have you back whenever you're ready.`
+      ? `When your agent account was closed, we took your listings down, and new ones can't go up for now. We'd be really happy to have you back whenever you're ready.`
       : `Because the monthly agent plan (${ugx(fee)}) wasn't paid, we've had to take your listings down for now${thing ? ', and new ones can\'t go up yet' : ''}. We understand things come up, and we'd be really happy to have you back whenever you're ready.`,
     '',
     payLink ? `To rejoin, pay ${ugx(fee)} for your first month here: ${payLink}` : `To rejoin, pay ${ugx(fee)} for your first month:`,

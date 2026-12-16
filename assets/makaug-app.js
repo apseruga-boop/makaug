@@ -20702,8 +20702,8 @@ async function adminAgentManagerMoveListing(propertyId, event) {
 // has the same list; the server checks the code). Only "They're leaving" sends
 // anything: the goodbye message and their goodbye film (Arthur, 10 Nov 2026).
 const ADMIN_AGENT_REMOVAL_REASONS = [
-  { code: "cancelled", label: "They're leaving: cancelled or won't pay", does: "Listings and profile off, login closed, WhatsApp set back to normal. They get the goodbye message and film. ID and personal details deleted after 30 days; name and number kept." },
-  { code: "not_paying", label: "Has not paid yet", does: "Listings and profile off, login closed. They get a kind note with their payment link; when they pay, everything comes back by itself." },
+  { code: "cancelled", label: "They told us they're leaving", does: "Only for an agent who told us they're leaving. Listings and profile off, login closed, WhatsApp set back to normal. They get the goodbye message and film. ID and personal details deleted after 30 days; name and number kept. Not for an agent who hasn't paid: choose Has not paid yet." },
+  { code: "not_paying", label: "Has not paid yet", does: "For an agent who has not paid. Listings and profile off, login closed. They get a kind note with their payment link; when they pay, everything comes back by itself." },
   { code: "rules", label: "Broke the rules (fake or wrong listings)", does: "Listings and profile off, login closed. Nothing is sent. Their ID is kept, for fraud or police requests." },
   { code: "duplicate", label: "Duplicate or test record", does: "Profile and listings off. Nothing is sent." },
   { code: "other", label: "Something else", does: "Profile and listings off. Nothing is sent. Say why in the note." }
@@ -20963,9 +20963,13 @@ async function adminAgentManagerRemove(agentId) {
   if (!reason) { toast("Choose why this agent is being removed."); return; }
   if (code === "other" && !note) { toast("Say why in the note."); return; }
   const name = String(document.querySelector("[data-agent-manager-agent] h4")?.textContent || "this agent").trim();
+  // 16 Dec 2026: "Has not paid yet" said "Nothing is sent to them", but it
+  // sends the kind note with their payment link; the confirmation says so.
   const question = code === "cancelled"
-    ? `Remove ${name}? They're leaving (cancelled or won't pay).\n\n• Their listings and profile come off makaug\n• Their login is closed\n• They get the goodbye message now and their film after it\n• Their ID and personal details are deleted in 30 days (restore them before then and nothing is lost)`
-    : `Remove ${name}? ${reason.label}.\n\nTheir listings and profile come off makaug. Nothing is sent to them.`;
+    ? `Remove ${name}? They told us they're leaving.\n\n• Their listings and profile come off makaug\n• Their login is closed\n• They get the goodbye message now and their film after it\n• Their ID and personal details are deleted in 30 days (restore them before then and nothing is lost)\n\nIf they just haven't paid, cancel and choose Has not paid yet.`
+    : code === "not_paying"
+      ? `Remove ${name}? ${reason.label}.\n\n• Their listings and profile come off makaug\n• Their login is closed\n• They get a kind note with their payment link; when they pay, everything comes back by itself`
+      : `Remove ${name}? ${reason.label}.\n\nTheir listings and profile come off makaug. Nothing is sent to them.`;
   if (!window.confirm(question)) return;
   try {
     const res = await apiRequest(`/api/admin/agents/${encodeURIComponent(agentId)}/remove`, { method: "POST", headers: adminAuthHeaders(), body: { reason_code: code, reason: note } });

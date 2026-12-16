@@ -68,7 +68,7 @@ test('the note to a removed agent is kind, says what came down, and how everythi
   assert.match(notice, /your profile and all your previous properties go straight back up\./);
   // Somebody who chose to leave is not told they did not pay.
   const left = billing.rejoinMessage({ agent: { full_name: 'Test Agent' }, fee: 50000, payLink: 'https://makaug.com/pay/MKTEST01', howToPay, left: true });
-  assert.match(left, /When you left makaug we took your listings down/);
+  assert.match(left, /When your agent account was closed, we took your listings down/);
   assert.doesNotMatch(left, /wasn't paid/);
 });
 
@@ -226,5 +226,5 @@ test('wired in: removal stops the queue and sends the note; every payment path b
   const former = whatsapp.indexOf('const formerAgent = await removedAgentReply({');
   const intake = whatsapp.indexOf('const employeeIntake = await handleEmployeeWhatsappIntake({');
   assert.ok(paused > 0 && former > paused && intake > former, 'answered before Agent 007 can take their photos');
-  assert.match(read('assets/makaug-app.js'), /code: "not_paying", label: "Has not paid yet", does: "Listings and profile off, login closed\. They get a kind note with their payment link; when they pay, everything comes back by itself\." \}/);
+  assert.match(read('assets/makaug-app.js'), /code: "not_paying", label: "Has not paid yet", does: "For an agent who has not paid\. Listings and profile off, login closed\. They get a kind note with their payment link; when they pay, everything comes back by itself\." \}/);
 });
