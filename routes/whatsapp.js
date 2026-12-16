@@ -30535,6 +30535,14 @@ function offPlanWhatsappReply(listingRequest = false, message = '') {
   return `${whatsappBrandHeader('Off-plan projects')}\nExplore source-attributed new developments, homes, payment plans, maps and brochures. Unconfirmed facts are clearly labelled.\n\n${HOME_URL}/off-plan`;
 }
 
+const SETS_UP_AN_ACCOUNT = /\b(?:set\s*up|setup|create|open|make|register|start)\s+(?:(?:my|an?|our|the|new)\s+){0,2}(?:makaug\s+)?account\b|\bregister\s+(?:me|with\s+(?:you|makaug)|on\s+makaug)\b|\bsign\s+me\s+up\b/i;
+const ACCOUNT_ACCESS_WORDS = /\b(?:log\s*in|login|logged|sign\s*in|signin|password|otp|code|forgot|reset|locked|access|cannot|can'?t|unable|saved?|favou?rites?|wishlist)\b/i;
+
+function setsUpAnAccount(text = '') {
+  const clean = normalizeInput(text);
+  return Boolean(clean) && clean.length <= 200 && SETS_UP_AN_ACCOUNT.test(clean) && !ACCOUNT_ACCESS_WORDS.test(clean);
+}
+
 function contextualPageRouteFromMessage(text = '') {
   const clean = normalizeInput(text).toLowerCase();
   if (!clean) return '';
@@ -30542,6 +30550,11 @@ function contextualPageRouteFromMessage(text = '') {
   if (/\b(human support|human help|real person|speak to (?:a )?(?:person|human|team)|talk to (?:a )?(?:person|human|team)|call me|contact support|support team)\b/i.test(clean)) {
     return 'support';
   }
+
+  // "You said i hi this number to set up my account" (16 Dec 2026, from
+  // somebody with no profile) was sent the login page. Setting up, creating
+  // or opening an account is joining makaug: a person sets it up with them.
+  if (setsUpAnAccount(clean)) return 'agent_registration';
 
   if (/\b(log\s*in|login|sign\s*in|signin|password|otp|account access|dashboard access|cannot log in|can't log in)\b/i.test(clean)) {
     return 'account_help';
@@ -35911,6 +35924,8 @@ module.exports.__test = {
   howMakaugWorksReply,
   businessToAdvertise,
   businessAdvertisingReply,
+  setsUpAnAccount,
+  contextualPageRouteFromMessage,
   looksLikeLandOnly,
   correctsWaitingType,
   ownerForwardListingType,
