@@ -2973,6 +2973,43 @@ function websiteAdvertiseReply() {
   ].join('\n');
 }
 
+/*
+ * "We have a school how do you advertise for a school" (15 Dec 2026, 12:59 in
+ * Kampala) was taken for a property to list: the listing questions and the
+ * five-minute film. A school, a business or a brand that wants to advertise
+ * is asking about adverts on makaug, as somebody who presses WhatsApp on the
+ * Advertise page is: they get the same answer, and a person on the team is
+ * told. A school, or its land, for sale or to let is still a property to list.
+ */
+const ADVERTISED_THING = '(?:school|college|university|institute|academy|nursery|kindergarten|business|company|firm|brand|products?|services?|event|church|clinic|hospital|pharmacy|restaurant|bar|salon|supermarket|hardware)';
+const ADVERTISE_A_BUSINESS = new RegExp(
+  `\\b(?:advertis\\w*|promot\\w*)\\s+(?:(?:for|my|our|a|an|the|your)\\s+){0,2}${ADVERTISED_THING}\\b`
+  + `|\\b(?:advertis\\w*|promot\\w*)\\b[^.?!\\n]{0,40}\\bfor\\s+(?:a|an|my|our|the)\\s+${ADVERTISED_THING}\\b`
+  + `|\\b(?:have|own|run|got)\\s+(?:a|an)\\s+${ADVERTISED_THING}\\b[^.?!\\n]{0,60}\\b(?:advertis\\w*|promot\\w*)\\b`,
+  'i'
+);
+const ADVERTISED_THING_IS_PROPERTY = /\b(?:for\s+sale|on\s+sale|sell(?:ing)?|for\s+rent|to\s+rent|to\s+let|rent(?:ing)?\s+out|let(?:ting)?\s+out|lease|leasing|premises|buildings?|land|plots?|acres?|decimals?|hostels?)\b/i;
+
+/** What they want to advertise ("school"), when it is a business and not a property; '' otherwise. */
+function businessToAdvertise(text = '') {
+  const clean = normalizeInput(text);
+  if (!clean || clean.length > 300 || !ADVERTISE_A_BUSINESS.test(clean) || ADVERTISED_THING_IS_PROPERTY.test(clean)) return '';
+  return (clean.match(new RegExp(`\\b${ADVERTISED_THING}\\b`, 'i')) || [])[0]?.toLowerCase() || 'business';
+}
+
+function businessAdvertisingReply(thing = '') {
+  const what = normalizeInput(thing).toLowerCase() || 'business';
+  return [
+    `${whatsappBrandHeader('Advertising')}`,
+    `Thank you for asking 🙌 makaug.com is a property website, and you can advertise your ${what} on it too, with a featured advert or a brand campaign.`,
+    '',
+    'Tell me here what you would like to promote and roughly your budget, and a person from our team will reply with the options and prices. We answer between 9am and 6pm.',
+    '',
+    `The places an advert can go are on ${HOME_URL.replace(/^https?:\/\//, '')}/advertise.`,
+    'Selling or letting a building or land instead? Reply *MENU* and choose 1 to list it.'
+  ].join('\n');
+}
+
 function websiteCareersReply() {
   return [
     `${whatsappBrandHeader('Working with makaug')}`,
@@ -11548,7 +11585,22 @@ const agentUnplacedThankedAt = new Map();
 // an hour after his welcome) was passed to the team and waited four hours.
 // What the plan costs is ours to answer.
 const AGENT_FEE_SUBJECT = /\b(?:50\s*k|50,?000|fees?|subscription|plan|package)\b/i;
-const AGENT_FEE_TERM = /\b(?:every|each|per)\s+(?:advert|ad|ads|listing|property|post|upload)\b|\b(?:daily|weekly|monthly|yearly)\b|\b(?:a|per)\s+(?:day|week|month|year)\b|\bhow\s+much\b|\bonce\b/i;
+// "50k for how long" (15 Dec 2026, a removed agent who had just chosen to
+// rejoin) is the same question.
+const AGENT_FEE_TERM = /\b(?:every|each|per)\s+(?:advert|ad|ads|listing|property|post|upload)\b|\b(?:daily|weekly|monthly|yearly)\b|\b(?:a|per)\s+(?:day|week|month|year)\b|\bhow\s+much\b|\bhow\s+long\b|\bhow\s+many\s+(?:days|weeks|months)\b|\bonce\b/i;
+
+/** The same answer for an agent we took off makaug, with the way back. '' when it is not that question. */
+function formerAgentFeeReply(agent = {}, text = '', { linkSent = false } = {}) {
+  const said = normalizeInput(text);
+  if (!said || said.length > 200 || !AGENT_FEE_SUBJECT.test(said) || !AGENT_FEE_TERM.test(said)) return '';
+  return [
+    `💳 It is ${agentMonthlyFeeLabel()} a month, not per advert. One payment a month covers all the properties you post, short stays included, and makaug takes no commission.`,
+    '',
+    linkSent
+      ? "Your payment page is the link we sent you. As soon as it's paid, your profile and earlier listings go straight back up."
+      : "Reply *REJOIN*, and I'll send you your payment page. As soon as it's paid, your profile and earlier listings go straight back up."
+  ].join('\n');
+}
 
 function agentFeeQuestionReply(agent = {}, text = '') {
   const said = normalizeInput(text);
@@ -14051,6 +14103,22 @@ function staffMenuReply({ lastLine = '' } = {}) {
     + '3️⃣ Billing (team numbers): reply *TRIALS*, *STATUS 07…*, *NEW AGENT …* or *PAYMENT HELP*.\n\n'
     + 'Nothing you send here goes live until a moderator approves it.'
     + lastLine;
+}
+
+/**
+ * 15 Dec 2026, 17:10 in Kampala: a voice note from one of our staff, heard as
+ * "um...", was answered "I can help with that… 1 List a property 2 Search properties
+ * 3 Find an agent". One of ours is never handed the customer menu: what the
+ * assistant could not understand gets the staff menu, with a line saying so.
+ * A voice note's words are shown above it already ("🎙️ You said: …").
+ */
+function staffNotUnderstoodReply() {
+  return `I couldn't tell what you need from that. Type it in a few words, or use the staff menu:\n\n${staffMenuReply()}`;
+}
+
+/** One of ours, not in customer mode: never handed the customer menu. */
+function staffNotCustomer(phone = '', session = {}) {
+  return isStaffIntakeNumber({ phone, session }) && !isStaffCustomerMode(session);
 }
 
 const STAFF_MENU_WORDS = /^\s*(?:staff|staff menu|staff mode|team|team menu|intake|back to staff|agent 007 menu)\s*[.!]*\s*$/i;
@@ -22938,6 +23006,13 @@ function formerAgentShortDate(iso) {
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Kampala' });
 }
 
+/*
+ * 15 Dec 2026, 19:07 in Kampala: fourteen agents who had not paid were taken
+ * off under "They're leaving: cancelled or won't pay". One wrote "What's the
+ * problem", and was told "You left makaug as an agent on 15 Dec". He had not
+ * left. That reason covers an agent who said they were going and one who did
+ * not pay; for both, the monthly plan was not renewed, so that is what is said.
+ */
 function formerAgentWelcomeBack(agent = {}, { kept = false, left = false } = {}) {
   const first = agentGreetingName(agent, '');
   const when = formerAgentShortDate(agent.removed_at);
@@ -22945,7 +23020,7 @@ function formerAgentWelcomeBack(agent = {}, { kept = false, left = false } = {})
     `Hi${first ? ` ${first}` : ''}, welcome back 👋`,
     '',
     left
-      ? `You left makaug as an agent${when ? ` on ${when}` : ''}, but we'd love to have you back.`
+      ? `Your makaug agent account was closed${when ? ` on ${when}` : ''} because the monthly plan wasn't renewed, but we'd love to have you back.`
       : `You were removed as a makaug agent${when ? ` on ${when}` : ''}, but we'd love to have you back.`,
     ...(kept ? ['', "I've kept what you've just sent safe: it goes to our team for review when you rejoin."] : []),
     '',
@@ -23020,8 +23095,11 @@ async function removedAgentReply({ phone, body = '', hasMedia = false } = {}) {
       : (!looksLikeSearchBrief(said) && (looksLikeForwardedProperty({ cleanBody: said, mediaUrl: '', runtime: {} }) || Boolean(facts.listingType && Number(facts.price) > 0))));
   const rejoining = snap.former_agent_choice === 'rejoin' && now - choiceAt < FORMER_AGENT_LINK_FRESH_MS;
   const choice = rejoinable && !property ? formerAgentChoice(said, { asked: awaitingChoice }) : '';
+  // What the plan costs is ours to answer (15 Dec 2026: "50k for how long", a
+  // minute after the payment link, was passed to the team and waited all night).
+  const feeAnswer = rejoinable && !property && !choice && !shopping ? formerAgentFeeReply(agent, said, { linkSent: linkIsFresh }) : '';
   // A question or a request goes to a person, with everything they write next.
-  const asks = rejoinable && (linkIsFresh || greetingIsFresh) && Boolean(said) && !property && !choice && !shopping && formerAgentAsks(said);
+  const asks = rejoinable && (linkIsFresh || greetingIsFresh) && Boolean(said) && !property && !choice && !shopping && !feeAnswer && formerAgentAsks(said);
   const lastNoted = formerAgentNotedAt.get(agent.id) || 0;
   if (!asks && !choice && !(shopping && !property) && now - lastNoted > FORMER_AGENT_NOTE_EVERY_MS) {
     formerAgentNotedAt.set(agent.id, now);
@@ -23050,6 +23128,7 @@ async function removedAgentReply({ phone, body = '', hasMedia = false } = {}) {
   }
   // Looking for a property: the usual conversation, until they send one or ask to rejoin.
   if (shopping && !property) return null;
+  if (feeAnswer) return { message: feeAnswer };
   if (asks) {
     passFormerAgentWordsOn({ agent, phone, said, reason });
     const acked = formerAgentAckedAt.get(String(agent.id)) || 0;
@@ -23883,6 +23962,37 @@ function isFoundOnlineListing(row = {}) {
 const ADVERT_SEEN_WORDS = /\b(?:seen|saw|see|found|came\s+across|noticed|watched|interested\s+in|enquiring\s+about|inquiring\s+about|asking\s+about)\b[^.?!\n]{0,40}\b(?:your|the|this|that|an?)\s+(?:advert|advertisement|ad|post|posting|listing|video)\b/i;
 const ADVERT_ASKS = /\b(?:still\s+available|is\s+it\s+available|available|asking\s+price|how\s+much|price|viewing|inspection|visit|location|title)\b/i;
 const ADVERT_ENQUIRY_STEPS = new Set(['greeting', 'main_menu', 'search_type', 'search_area', 'agent_area', 'submitted']);
+
+/*
+ * 16 Dec 2026, 04:41 in Kampala: a renter we had just sent the homes from the
+ * To Rent page in Nansana sent a photo of a house with "This house is for
+ * you", asking whether it was one of ours. It was read as a search for a
+ * house to rent, and the same Nansana homes came back. A photo with a
+ * question about it is a question about that house. Which house cannot be
+ * told from a picture, so its link, or the area and price on the advert, is
+ * asked for.
+ */
+const PHOTO_THING = '(?:house|home|place|property|plot|land|apartment|flat|room|one|building|rental)';
+const ASKS_ABOUT_THIS_PHOTO = new RegExp(
+  `\\b(?:this|that|it)\\s+(?:${PHOTO_THING}\\s+)?(?:is\\s+)?(?:for\\s+you|yours|on\\s+makaug|still\\s+available|available)\\b`
+  + `|\\bis\\s+(?:this|that|it)\\s+(?:${PHOTO_THING}\\s+)?(?:for\\s+you|yours|on\\s+makaug|still\\s+available|available|for\\s+(?:rent|sale)|real)\\b`
+  + `|\\bhow\\s+much\\s+(?:is\\s+)?(?:this|that|it)\\b|\\bwhere\\s+is\\s+(?:this|that|it)\\b|\\bdo\\s+you\\s+have\\s+(?:this|that)\\b`
+  + `|\\b(?:i\\s+(?:want|like|need)|interested\\s+in)\\s+(?:this|that)\\b|\\byour\\s+(?:house|property|listing|place)\\b`,
+  'i'
+);
+const PHOTO_ASK_NOT_A_QUESTION = /\b(?:my|our|mine|ours)\b|\b\d[\d,.]*\s*(?:m|k|million|mil|ugx|shs?|usd|\$)(?=\s|$|[.,!?])|\bugx\b|\$\s*\d|\b\d+\s*(?:x|by)\s*\d+\b/i;
+
+/** A photo they sent, with a question about it ("Is this house yours?"). */
+function asksAboutTheirPhoto({ text = '', mediaUrl = '', mediaType = '', photoCount = 0 } = {}) {
+  const clean = normalizeInput(text);
+  const photo = /image|video|photo/i.test(String(mediaType || '')) && (Boolean(mediaUrl) || Number(photoCount) > 0);
+  if (!photo || !clean || clean.split(/\s+/).length > 15) return false;
+  return ASKS_ABOUT_THIS_PHOTO.test(clean) && !PHOTO_ASK_NOT_A_QUESTION.test(clean);
+}
+
+function photoQuestionReply() {
+  return "Thank you for the photo 🙏 I can't tell which property it is from a photo alone. Please send me its link (it starts with makaug.com/p/), or tell me the area and the price on the advert, and I'll find it for you.";
+}
 const ADVERT_SIZE = /(\d+(?:\.\d+)?)\s*(decimals?|acres?|hectares?)\b/i;
 
 function looksLikeAdvertEnquiry(text = '') {
@@ -30559,6 +30669,33 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
   });
   if (photos) return respond(photos.message, photos.nextStep);
 
+  // A photo with a question about it (16 Dec 2026): its link, or the area and price.
+  if (ADVERT_ENQUIRY_STEPS.has(String(step || '')) && asksAboutTheirPhoto({ text: cleanBody, mediaUrl, mediaType: runtime.mediaType, photoCount: (runtime.photoCandidates || []).length })) {
+    return respond(photoQuestionReply(), step || 'main_menu');
+  }
+
+  // A school or a business asking how to advertise (15 Dec 2026): adverts on
+  // makaug, with a person on the team told, as from the Advertise page.
+  const advertising = ADVERT_ENQUIRY_STEPS.has(String(step || '')) ? businessToAdvertise(cleanBody) : '';
+  if (advertising) {
+    const own = cleanBody.slice(0, 400);
+    await safeConversationControl(phone, {
+      status: 'needs_human',
+      priority: 'high',
+      category: 'marketing',
+      last_summary: `Asked about advertising their ${advertising}: "${own}"`,
+      metadata: { needs_person_reason: 'asked_for_person', needs_person_at: new Date().toISOString(), needs_person_source: 'whatsapp_advertising_question' }
+    }, 'whatsapp_advertising_question');
+    deferWhatsappWork('advertising question alert', () => require('../services/leadDeskService').alertTeamConversationNeedsPerson(db, {
+      phone,
+      contactName: runtime.contactName || sessionData.contact_name || '',
+      summary: own,
+      reason: `Asked how to advertise their ${advertising} on makaug`,
+      language: languageDisplayName(lang)
+    }));
+    return respond(businessAdvertisingReply(advertising), 'main_menu');
+  }
+
   // "This is Testa bay property" (11 Dec 2026, 17:57 in Kampala) was sent into
   // a property search, and asked "which area?" again the next morning. A
   // business that says who it is is asked whether it has properties to list,
@@ -31697,6 +31834,10 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
       intentResult,
       sessionData
     });
+    // One of ours gets the staff menu, never the customer menu (15 Dec 2026).
+    if (fallback === friendlyUnknownReply(lang) && staffNotCustomer(phone, session)) {
+      return respond(staffNotUnderstoodReply(), step);
+    }
     // The menu, a second time, to somebody it did not help the first time, is
     // a loop: a person takes it instead (18 Nov 2026).
     if (fallback === friendlyUnknownReply(lang)) {
@@ -34045,6 +34186,10 @@ async function processInboundRuntimeUnlocked({
       };
     }
     await updateSession(phone, { current_step: sessionStep, current_intent: 'unknown' });
+    // One of ours gets the staff menu, never the customer menu (15 Dec 2026).
+    if (staffNotCustomer(phone, sessionForMessage)) {
+      return { message: [transcriptEcho, staffNotUnderstoodReply()].filter(Boolean).join('\n\n'), nextStep: sessionStep };
+    }
     // A voice note to somebody on the team is theirs as well (23 Nov 2026).
     if ((!transcriptRecord?.text || isAudioNote)
       && await customerTalkIsForAPerson({ phone, said: effectiveBody, reply: friendlyUnknownReply(activeLang), lang: activeLang, contactName })) {
@@ -35640,6 +35785,13 @@ module.exports.__test = {
   languageChosenRecently,
   asksHowMakaugWorks,
   howMakaugWorksReply,
+  businessToAdvertise,
+  businessAdvertisingReply,
+  asksAboutTheirPhoto,
+  photoQuestionReply,
+  staffNotUnderstoodReply,
+  staffNotCustomer,
+  formerAgentFeeReply,
   // 15 Dec 2026, the review of 14 Dec's chats
   normalizeWhatsappSearchText,
   kiwafuOfKampala,
