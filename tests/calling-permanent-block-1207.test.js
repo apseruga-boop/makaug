@@ -93,7 +93,7 @@ test('no "King sees" wording is left in what callers read', () => {
   }
   assert.match(sd, /short\)\. You can do it: start with the next call\./);
   assert.match(read('index.html'), /calling-screen\.js\?v=20261207-exitsummary/);
-  assert.match(read('index.html'), /staff-desk\.js\?v=20261215-phone-eye/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=20261216-noticelinks2/);
 });
 
 test('migration 280: backup table, rollback script, no phone numbers, unique number', () => {
