@@ -857,7 +857,13 @@
     [/^1\.\s*Call backs\b/, 'callbacks'],
     [/^2\.\s*(?:\uD83D\uDC4B\uFE0F?\s*)?Ask to say Hi\b/, 'say_hi'],
     [/^4\.\s*Weekly agent check-in\b/, 'agent_checkin'],
-    [/^5\.\s*Agents who haven't paid\b/, 'payments']
+    [/^5\.\s*Agents who haven't paid\b/, 'payments'],
+    // 16 Dec 2026 morning notice layout: the call-backs and say-Hi lines are not
+    // numbered, and the check-in and payments items are 2. and 3.
+    [/^Call backs due today\b/, 'callbacks'],
+    [/^\uD83D\uDC4B\uFE0F?\s*Ask to say Hi\b/, 'say_hi'],
+    [/^2\.\s*Do the Weekly agent check-in\b/, 'agent_checkin'],
+    [/^3\.\s*Call agents who haven't paid\b/, 'payments']
   ];
   function noticeLineTarget(line) {
     for (var i = 0; i < NOTICE_LINKS.length; i++) if (NOTICE_LINKS[i][0].test(line)) return NOTICE_LINKS[i][1];

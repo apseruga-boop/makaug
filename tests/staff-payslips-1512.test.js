@@ -225,5 +225,5 @@ test('the Payslips page is in the staff sidebar, translated into all 9 languages
   assert.match(s, /\/api\/admin\/desk\/payslips\/' \+ encodeURIComponent\(id\) \+ '\/file/);
   assert.match(s, /cache: 'no-store'/);
   assert.match(s, /data-sd-notice-payslip/);
-  assert.match(read('index.html'), /staff-desk\.js\?v=20261215-phone-eye/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=20261216-noticelinks2/);
 });
