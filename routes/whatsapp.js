@@ -7231,6 +7231,9 @@ function captionSellsAHomeOnItsLand(text = '') {
   return signals >= 2;
 }
 
+const SELLING_WORDS = /\b(?:for\s+sale|4\s+sale|selling|sale\s+price|asking\s+price|on\s+sale)\b/i;
+const RENT_IT_FETCHES = /\b(?:monthly\s+rent(?:al)?|rent(?:al)?\s+(?:per|a)\s+month|rent(?:al)?\s+income|current(?:ly)?\s+rent(?:ed)?(?:\s+(?:at|for))?|rent(?:ed|s)?\s+(?:out\s+)?(?:at|for)|rent)\s*(?:of|is|at|:|=|-)?\s*\(?\s*(?:ugx|ush|shs?|usd|\$)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|usd|dollars?)?\s*(?:per\s+month|monthly|\/\s*month|a\s+month|pm)?\s*\)?/gi;
+
 function employeePropertyFacts(caption = '', sessionData = {}) {
   // Luganda/Swahili captions are read through their English equivalents.
   const offPlan = employeeCaptionLooksOffPlan(caption, sessionData);
@@ -7248,7 +7251,13 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // Seeta rentals, 26 Oct 2026), so income phrases are set aside before the
   // price scan — but only when another figure is left to read. An income with
   // no asking price beside it is still the only number the agent gave.
-  const withoutIncomeOnly = cleanCaption.replace(/\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earning|making|collects?|collecting|returns?)\s*(?:of|is|at|:)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|per month|monthly|\/month|a month)?\s*\)?/gi, ' ');
+  const withoutEarnings = cleanCaption.replace(/\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earning|making|collects?|collecting|returns?)\s*(?:of|is|at|:)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|per month|monthly|\/month|a month)?\s*\)?/gi, ' ');
+  // "Monthly rent: $1000 … Selling at 325m, 335m and 365m" (16 Dec 2026, 12:09
+  // in Kampala): condos for sale went to review at USD 1,000, the rent each one
+  // fetches. In an advert for a sale, the rent is what the property earns.
+  const withoutIncomeOnly = listingType === 'sale' && SELLING_WORDS.test(cleanCaption)
+    ? withoutEarnings.replace(RENT_IT_FETCHES, ' ')
+    : withoutEarnings;
   // "price reduced from 350m now selling 200m" (Bunamwaya, 26 Oct 2026) was
   // priced at 350M: the parser took the first figure. A price the caption
   // says was reduced from / down from / was X, with a "now" or "to" price
@@ -13496,13 +13505,67 @@ async function agentSaysSavedIsWrong({ data = {}, cleanBody = '' } = {}) {
   ].join('\n');
 }
 
+/*
+ * 16 Dec 2026, 12:09 in Kampala: an agent's fully furnished condos in Ntinda
+ * went to review at their monthly rent. He sent the advert again four minutes
+ * later, "…Each at 365mugx…", and again after that, and each time it was taken
+ * for a new property waiting for photos; his photo, sent again, was "already
+ * with us". The same advert again, within a quarter of an hour of its save,
+ * in the same place and mostly in the same words, with a price of its own, is
+ * that property, corrected.
+ */
+const RESENT_ADVERT_OVERLAP = 0.6;
+
+function advertWordsOf(text = '') {
+  return [...new Set(normalizeInput(text).toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((word) => word.length >= 3))];
+}
+
+function mostlyTheSameAdvert(next = '', saved = '') {
+  const words = advertWordsOf(next);
+  if (words.length < 6) return false;
+  const kept = new Set(advertWordsOf(saved));
+  return words.filter((word) => kept.has(word)).length / words.length >= RESENT_ADVERT_OVERLAP;
+}
+
+/** The property just saved, when this long message is its advert sent again: { facts, current }, or null. */
+async function resentSavedAdvert({ data = {}, propertyId = '', text = '' } = {}) {
+  if (!agentSavedRecently(data, propertyId) || text.length > 700) return null;
+  const facts = employeePropertyFacts(text, data);
+  const place = normalizeInput(facts.locationPatch?.area || '').toLowerCase();
+  if (!facts.listingType || !(Number(facts.price) > 0) || !place) return null;
+  const current = (await db.query(
+    `SELECT id, listing_type, area, bedrooms, price, price_original, description
+       FROM properties
+      WHERE id = $1::uuid AND agent_id = $2::uuid AND status = 'pending'
+        AND created_at >= NOW() - INTERVAL '48 hours'`,
+    [propertyId, data.agent.id]
+  ).catch(() => ({ rows: [] }))).rows[0];
+  if (!current || normalizeInput(current.area || '').toLowerCase() !== place) return null;
+  const said = facts.listingType;
+  const saved = normalizeListingType(current.listing_type || '');
+  if (!(said === saved || (said === 'sale' && ['sale', 'commercial'].includes(saved)))) return null;
+  const beds = Number(facts.bedroomDraft?.bedrooms) || 0;
+  if (beds && Number(current.bedrooms) && beds !== Number(current.bedrooms)) return null;
+  if (!mostlyTheSameAdvert(text, current.description || '')) return null;
+  return { facts, current };
+}
+
 async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   if (data.whatsapp_agent_self_intake !== true) return null;
   const propertyId = data.current_property_id || (Array.isArray(data.property_ids) ? data.property_ids[data.property_ids.length - 1] : null);
   if (!propertyId || !data.agent?.id) return null;
   if (employeePendingStoredMedia(data).length || normalizeInput(data.pending_property_caption || '')) return null;
   const text = normalizeInput(cleanBody);
-  if (!text || text.length > 120) return null;
+  if (!text) return null;
+  // The same advert again, soon after it was saved, with a price of its own (16 Dec 2026).
+  const resent = text.length > 120 ? await resentSavedAdvert({ data, propertyId, text }) : null;
+  if (text.length > 120 && !resent) return null;
+  if (resent) {
+    const before = Number(resent.current.price) || 0;
+    if (before > 0 && before === Number(resent.facts.price)) {
+      return `👍 That one is already saved at ${agentMoney(before, ACTIVE_CURRENCY)}, and it is with our team for review. No need to send it again.`;
+    }
+  }
   // "Sorry its in Kisaasi, Kampala" -> "Kisaasi, Kampala": the filler words
   // made the place resolver settle for the district alone.
   let core = text;
@@ -13514,7 +13577,7 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   // "Area is Mukono not nkaaseke" (12 Nov 2026): the place after "not" is the
   // wrong one we had, and it stopped the right one resolving.
   core = core.replace(/[\s,]+(?:but\s+|and\s+)?(?:not|instead of|rather than)\s+[^\d]{1,40}$/i, '').trim() || core;
-  const facts = employeePropertyFacts(/^(?:price|bedrooms?)\b/i.test(text) ? text : (core || text), data);
+  const facts = resent ? resent.facts : employeePropertyFacts(/^(?:price|bedrooms?)\b/i.test(text) ? text : (core || text), data);
   const looksLikeFix = /^(?:price|area|location|place|district|bedrooms?|rooms?|it'?s|its|it is|sorry|correction|correct|change|actually|not|no[, ]|wrong)\b/i.test(text);
   // The block, plot and names on its title, sent after it was saved, are a note
   // for the team on it: not a new property, and not a new place ("Kyadondo
@@ -13531,10 +13594,14 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
     && !/\b\d+(?:\.\d+)?\s*(?:decimals?|acres?|hectares?)\b|\b\d{2,4}\s*(?:x|by|\*)\s*\d{2,4}\b/i.test(text)
     && agentSavedRecently(data, propertyId);
   // A full new caption (rent/sale + price + place) is a new property waiting for photos, not a fix.
-  if (facts.listingType && !looksLikeFix && !titleDetails && !restatesSaved) return null;
+  if (facts.listingType && !looksLikeFix && !titleDetails && !restatesSaved && !resent) return null;
   const newPrice = !titleDetails && Number(facts.price) > 0 ? facts : null;
-  const newPlace = !titleDetails && facts.locationPatch?.area && facts.locationPatch?.district && facts.locationPatch?.canonical_location_id ? facts.locationPatch : null;
-  const newBedrooms = !titleDetails && /\b(?:bed|bedroom|bedrooms|rooms?)\b/i.test(withEnglishPropertyTerms(text)) ? Number(facts.bedroomDraft?.bedrooms) || null : null;
+  // The advert sent again is in the same place: only its price, and bedrooms it had none of, change.
+  const newPlace = !titleDetails && !resent && facts.locationPatch?.area && facts.locationPatch?.district && facts.locationPatch?.canonical_location_id ? facts.locationPatch : null;
+  const newBedrooms = !titleDetails && /\b(?:bed|bedroom|bedrooms|rooms?)\b/i.test(withEnglishPropertyTerms(text))
+    && !(resent && Number(resent.current.bedrooms))
+    ? Number(facts.bedroomDraft?.bedrooms) || null
+    : null;
   if (!newPrice && !newPlace && !newBedrooms) {
     // "Correction Over 50 Plots Of Land For Sale" — a fix we cannot apply field
     // by field. It was being stored as a new caption waiting for photos. Pass it
@@ -13570,7 +13637,7 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
     });
     return [`✏️ *Noted* — I have passed your correction to the team for *${noted.title}*:`, `_"${text}"_`, '', 'They will update the listing before it goes live (or straight away if it is already live).'].join('\n');
   }
-  if (!looksLikeFix && !restatesSaved && text.split(/\s+/).length > 6) return null;
+  if (!looksLikeFix && !restatesSaved && !resent && text.split(/\s+/).length > 6) return null;
 
   const current = (await db.query(
     `SELECT id, listing_type, area, district, bedrooms, status, extra_fields, property_type
@@ -35787,6 +35854,8 @@ module.exports.__test = {
   howMakaugWorksReply,
   businessToAdvertise,
   businessAdvertisingReply,
+  resentSavedAdvert,
+  mostlyTheSameAdvert,
   asksAboutTheirPhoto,
   photoQuestionReply,
   staffNotUnderstoodReply,
