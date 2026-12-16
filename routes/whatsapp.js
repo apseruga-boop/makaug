@@ -19520,6 +19520,16 @@ function studentTypeSaidOnlyAside(clean = '', sessionData = {}) {
   return { aside: ['rent', 'sale'].includes(lastType), rest: withoutNo.replace(STUDENT_STATUS, ' ') };
 }
 
+const ROOM_OF_ITS_OWN = /\b(?:toilet|bathroom|kitchen|self[-\s]?contained|self\s+contain|single\s+rooms?|double\s+rooms?)\b/i;
+
+/** "Kireka 150": a bare 50 to 999, once, with no other figure, as UGX thousands. 0 otherwise. */
+function bareRentInThousands(text = '') {
+  const figures = String(text || '').match(/\d[\d,.]*/g) || [];
+  if (figures.length !== 1) return 0;
+  const n = Number(figures[0].replace(/[,.]$/, ''));
+  return Number.isInteger(n) && n >= 50 && n <= 999 ? n * 1000 : 0;
+}
+
 function extractNaturalSearchFilters(text, entities = {}, fallbackType = 'any', sessionData = {}) {
   // Typos, Luganda/Swahili/French/Arabic words and "e Ntinda" style locatives
   // are turned into plain English first, so rent/sale, beds and area all parse.
@@ -19569,9 +19579,23 @@ function extractNaturalSearchFilters(text, entities = {}, fallbackType = 'any', 
   // the figure: with no range in the words, a ceiling it read is the same
   // figure read the wrong way.
   const budgetFloorSaid = Number(budgetParsed?.minBudgetUgx || 0) > 0 && !(Number(budgetParsed?.maxBudgetUgx || 0) > 0);
-  const maxBudgetUgx = budgetFloorSaid ? 0 : (Number(e.budget_max || e.budget || budgetParsed?.maxBudgetUgx || 0) || 0);
+  // "Kireka 150,with toilet bathroom and kitchen" (16 Dec 2026, 17:32 in
+  // Kampala) was answered with houses and land for sale. A room asked for the
+  // way rooms are let here (a toilet, bathroom and kitchen of its own), with a
+  // bare 50 to 999 beside it, is the rent a month in thousands.
+  const roomOfItsOwn = ROOM_OF_ITS_OWN.test(clean);
+  const parsedMax = Number(budgetParsed?.maxBudgetUgx || 0);
+  // "self contained 150 per month" was read as UGX 150: a room's rent is in thousands.
+  const parsedRoomThousands = roomOfItsOwn && parsedMax >= 50 && parsedMax <= 999 ? parsedMax * 1000 : 0;
+  const roomRent = parsedRoomThousands || (roomOfItsOwn && !(parsedMax > 0) && !(Number(budgetParsed?.minBudgetUgx || 0) > 0)
+    && !Number(e.budget_max || e.budget || e.budget_min || 0)
+    ? bareRentInThousands(stripWhatsappNonBudgetNumbers(clean))
+    : 0);
+  const maxBudgetUgx = budgetFloorSaid ? 0 : (parsedRoomThousands || Number(e.budget_max || e.budget || budgetParsed?.maxBudgetUgx || 0) || roomRent || 0);
   const minBudgetUgx = Number(e.budget_min || budgetParsed?.minBudgetUgx || 0) || 0;
-  const budgetPeriod = normalizeInput(e.period || budgetParsed?.period) || null;
+  const budgetPeriod = normalizeInput(e.period || budgetParsed?.period) || (roomRent ? 'month' : null);
+  // A room of its own at a rent-sized budget is a room to rent.
+  if (roomOfItsOwn && (!searchType || searchType === 'any') && (roomRent || (maxBudgetUgx > 0 && maxBudgetUgx <= 5000000))) searchType = 'rent';
   // "house for 300 million" with no rent words is a purchase budget.
   if ((!searchType || searchType === 'any') && !entitySearchType && !budgetPeriod
     && maxBudgetUgx >= 50_000_000 && !/\b(rent|rental|let|lease|per\s*month|monthly)\b/i.test(clean)) {
@@ -35924,6 +35948,7 @@ module.exports.__test = {
   howMakaugWorksReply,
   businessToAdvertise,
   businessAdvertisingReply,
+  bareRentInThousands,
   setsUpAnAccount,
   contextualPageRouteFromMessage,
   looksLikeLandOnly,
