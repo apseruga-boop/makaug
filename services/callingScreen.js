@@ -762,6 +762,8 @@ async function candidatesFor(task, personKey, opts = {}) {
   return (await rawCandidates(task, personKey, opts)).filter((c) => isUgandanPhone(c.phone));
 }
 
+// Enough for every list row a caller can hold for a long time (16 Dec 2026 fix).
+const LIST_ROWS_MIN = 5000;
 async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 400 } = {}) {
   const cfg = task.config || {};
   const out = [];
@@ -800,9 +802,13 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
   if (task.queue_kind === 'new_agents') {
     const list = await safeRows(
       // Earliest list day first (today's list before a batch loaded with a later day), then upload order.
+      // Called and skipped rows stay in the list for good, oldest first, so once a
+      // caller passed $3 list rows their newer uncalled numbers fell off the end
+      // (16 Dec 2026: Ronald's 15 Dec top-up and 47 of his 4 Dec list, Zamu's whole
+      // 16 Dec list). Read at least LIST_ROWS_MIN rows; the queue rules below are unchanged.
       `SELECT id, full_name, phone, phone_key, lead_source, list_day::text AS list_day, what_they_posted, list_source FROM outreach_list_numbers
         WHERE accepted IS TRUE AND person_key = $1 AND list_day <= $2::date ORDER BY list_day ASC, added_at ASC, list_order ASC NULLS LAST LIMIT $3`,
-      [personKey, today, limit]
+      [personKey, today, Math.max(Number(limit) || 0, LIST_ROWS_MIN)]
     );
     for (const r of list) out.push({ phone: r.phone, phone_key: r.phone_key, full_name: r.full_name, source_kind: 'list', source_label: `Your list ${r.list_day}${r.list_source ? ` · ${r.list_source.replace(/_/g, ' ')}` : ''}${r.lead_source === 'found_online' ? ' · found online' : r.lead_source === 'staff_added' ? ' · added by you' : ''}`, reason: r.what_they_posted ? `What they posted: ${r.what_they_posted}` : '', list_number_id: r.id, found_online: r.lead_source === 'found_online' });
     const prospects = await safeRows(
