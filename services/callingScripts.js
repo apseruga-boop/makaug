@@ -56,14 +56,14 @@ const VARIANTS = Object.freeze({
       ['Why I am calling', 'makaug.com is where people in Uganda search for houses, land and rentals. We help agents get those enquiries straight to their phone.'],
       ['Questions', 'Are you an agent or do you own the places? Which areas do you cover? How many places do you have right now?'],
       ['Offer', PRICE_EN],
-      ['Close', 'Shall I sign you up now? Please send your properties on WhatsApp to 0780 863 394, and I can text you the link right now. Thank you so much for your time!']
+      ['Close', 'Shall I sign you up now? Please send your properties on WhatsApp to 0780 863 394: photos and videos of each, with a description. I can text you the link right now. Thank you so much for your time!']
     ],
     lg: [
       ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com. Olina eddakiika bbiri?'],
       ['Lwaki nkubira', 'makaug.com abantu mu Uganda we banoonyeza amayumba, ettaka n\'ebisulo. Tuyamba ba agenti okufuna abaagala okugula oba okupangisa.'],
       ['Ebibuuzo', 'Oli agenti oba ggwe nnannyini? Okola mu bitundu ki? Olina ebifo bimeka kaakano?'],
       ['Ekiweebwayo', PRICE_LG],
-      ['Okumaliriza', 'Nkuwandiise kaakano? Tuweereze ebifo byo ku WhatsApp ku 0780 863 394, era nsobola okukuweereza link mu SMS kaakano.']
+      ['Okumaliriza', 'Nkuwandiise kaakano? Tuweereze ebifo byo ku WhatsApp ku 0780 863 394: ebifaananyi ne vidiyo bya buli kifo, n\'okunnyonnyola. Era nsobola okukuweereza link mu SMS kaakano.']
     ]
   },
   found_online: {
@@ -73,14 +73,14 @@ const VARIANTS = Object.freeze({
       ['Why I am calling', 'I saw your place posted online and it looks lovely. People searching makaug.com can already see it, and I want to make sure the enquiries come to you, not someone else.'],
       ['Questions', 'Is it still available? Are you the agent or the owner? Do you have more places we can put up for you?'],
       ['Offer', PRICE_EN + ' With an agent account your places carry your name and your number.'],
-      ['Close', 'Shall I set up your account now? I can text you the link right now, and please send your properties on WhatsApp to 0780 863 394. Thank you so much for your time!']
+      ['Close', 'Shall I set up your account now? I can text you the link right now, and please send your properties on WhatsApp to 0780 863 394: photos and videos of each, with a description. Thank you so much for your time!']
     ],
     lg: [
       ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com.'],
       ['Lwaki nkubira', 'Nalabye ekifo kyo ku mutimbagano. Abanoonya ku makaug.com bakiraba, era njagala abakyagala bakutuukeko ggwe.'],
       ['Ebibuuzo', 'Kikyaliwo? Oli agenti oba nnannyini? Olina ebifo ebirala bye tuyinza okuteekako?'],
       ['Ekiweebwayo', PRICE_LG],
-      ['Okumaliriza', 'Nkuggulire akawunti kaakano? Nsobola okukuweereza link mu SMS, era tuweereze ebifo byo ku WhatsApp ku 0780 863 394.']
+      ['Okumaliriza', 'Nkuggulire akawunti kaakano? Nsobola okukuweereza link mu SMS, era tuweereze ebifo byo ku WhatsApp ku 0780 863 394: ebifaananyi ne vidiyo bya buli kifo, n\'okunnyonnyola.']
     ]
   },
   existing_contact: {
