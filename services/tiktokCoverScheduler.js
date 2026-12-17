@@ -21,6 +21,7 @@
 
 const { monitorEventLoopDelay } = require('perf_hooks');
 const logger = require('../config/logger');
+const { withTrackedWork } = require('../utils/eventLoopLagMonitor');
 const { realHostedPhotoExistsSql } = require('../utils/realListingPhoto');
 const { saveTikTokCoverForListing } = require('./tiktokCoverService');
 const stayCovers = require('./shortStayCoverService');
@@ -217,8 +218,7 @@ function startTikTokCoverScheduler(db) {
     return null;
   }
   startLoopMonitor();
-  const run = () => tickTikTokCovers(db)
-    .then(() => tickStayCovers(db))
+  const run = () => withTrackedWork('job tiktok_cover', () => tickTikTokCovers(db).then(() => tickStayCovers(db)))
     .catch((error) => logger.warn('TikTok cover tick threw', { message: error.message }));
   const first = setTimeout(() => {
     run();

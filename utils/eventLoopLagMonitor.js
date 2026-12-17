@@ -28,6 +28,17 @@ function trackWork(label) {
   return () => { inFlight.delete(id); };
 }
 
+// Run fn as tracked work: the label shows in event_loop_stall in_flight
+// while it runs, and is cleared however fn ends.
+async function withTrackedWork(label, fn) {
+  const done = trackWork(label);
+  try {
+    return await fn();
+  } finally {
+    done();
+  }
+}
+
 // The longest-running work first, at most `limit` entries.
 function inFlightSummary(limit = 5, now = Date.now()) {
   return [...inFlight.values()]
@@ -110,6 +121,7 @@ module.exports = {
   formatStallLine,
   startStallDetector,
   trackWork,
+  withTrackedWork,
   inFlightSummary,
   lagTrackingMiddleware,
   formatLagLine,

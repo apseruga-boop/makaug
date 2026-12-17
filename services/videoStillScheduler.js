@@ -14,6 +14,7 @@
 
 const { monitorEventLoopDelay } = require('perf_hooks');
 const logger = require('../config/logger');
+const { withTrackedWork } = require('../utils/eventLoopLagMonitor');
 
 let timer = null;
 let running = false;
@@ -676,12 +677,13 @@ function startVideoStillScheduler(db) {
   }
   const pollMs = Math.max(60_000, Number(process.env.VIDEO_STILL_POLL_MS || 4 * 60_000));
   startLoopMonitor();
-  timer = setInterval(() => { tickVideoStills(db); }, pollMs);
+  const tick = () => withTrackedWork('job video_still', () => tickVideoStills(db));
+  timer = setInterval(tick, pollMs);
   timer.unref?.();
 
   // One kick after boot so a deploy does not always mean another idle interval,
   // but ten minutes in, so a run of deploys never stacks ticks on start-up.
-  const kick = setTimeout(() => { tickVideoStills(db); }, BOOT_DELAY_MS);
+  const kick = setTimeout(tick, BOOT_DELAY_MS);
   kick.unref?.();
 
   logger.info('Video still scheduler armed', {

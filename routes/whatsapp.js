@@ -28,6 +28,7 @@ const ownerFilm = require('../services/ownerFilmReplyService');
 const ownerListing = require('../services/ownerListingCommandService');
 const { handleAgentBookingReply } = require('../services/agentBookingService');
 const logger = require('../config/logger');
+const { withTrackedWork } = require('../utils/eventLoopLagMonitor');
 const { normalizeUgPhoneForWhatsApp } = require('../services/whatsappNotificationService');
 const { canonicalUgPhone } = require('../utils/ugPhone');
 const { publishedPricing } = require('../config/publishedPricing');
@@ -2462,8 +2463,7 @@ async function welcomeCalledAgentOnFirstProperty({ phone, runtime = {} } = {}) {
 function deferWhatsappWork(label, task) {
   const runner = typeof setImmediate === 'function' ? setImmediate : (fn) => setTimeout(fn, 0);
   runner(() => {
-    Promise.resolve()
-      .then(task)
+    withTrackedWork(`wa deferred ${label}`, task)
       .catch((error) => {
         logger.warn(`${label} failed after WhatsApp reply was released:`, error.message || String(error));
       });
@@ -9197,7 +9197,12 @@ function bestCaptionFromOnScreenText(rawText = '', data = {}) {
   return candidates[0];
 }
 
-async function captionPendingVideosFromOnScreenText({ phone, currentStep, data, inboundMessageId } = {}) {
+// Tracked so an event_loop_stall names video text reading while it runs.
+function captionPendingVideosFromOnScreenText(input) {
+  return withTrackedWork('wa video_text_reading', () => captionPendingVideosFromOnScreenTextUntracked(input));
+}
+
+async function captionPendingVideosFromOnScreenTextUntracked({ phone, currentStep, data, inboundMessageId } = {}) {
   if (process.env.AGENT007_VIDEO_TEXT_CAPTIONS === 'off') return [];
   if (normalizeInput(data.pending_property_caption || '')) return [];
   const pending = employeePendingStoredMedia(data);
@@ -22924,16 +22929,19 @@ async function sweepEmployeeMediaRetries({ now = new Date() } = {}) {
 
 function startEmployeeMediaRetrySweeper() {
   if (process.env.NODE_ENV === 'test' || employeeMediaRetryTimer) return null;
-  employeeMediaRetryTimer = setInterval(() => { sweepEmployeeMediaRetries().catch(() => {}); }, 30_000);
+  employeeMediaRetryTimer = setInterval(() => {
+    withTrackedWork('job employee_media_retry', () => sweepEmployeeMediaRetries()).catch(() => {});
+  }, 30_000);
   employeeMediaRetryTimer.unref?.();
   return employeeMediaRetryTimer;
 }
 
 function startEmployeeBatchSummarySweeper() {
   if (process.env.NODE_ENV === 'test' || employeeSummarySweepTimer) return null;
-  const first = setTimeout(() => { sweepEmployeeBatchSummaries().catch(() => {}); }, 20_000);
+  const sweep = () => withTrackedWork('job agent007_batch_summary', () => sweepEmployeeBatchSummaries()).catch(() => {});
+  const first = setTimeout(sweep, 20_000);
   first.unref?.();
-  employeeSummarySweepTimer = setInterval(() => { sweepEmployeeBatchSummaries().catch(() => {}); }, 60_000);
+  employeeSummarySweepTimer = setInterval(sweep, 60_000);
   employeeSummarySweepTimer.unref?.();
   return employeeSummarySweepTimer;
 }
@@ -34600,7 +34608,12 @@ function whatsappLineKey(phone = '') {
   return normalizeBridgeInboundKey(phone || '') || String(phone || 'unknown').trim();
 }
 
+// Tracked so an event_loop_stall names inbound WhatsApp turns while they run.
 async function processInboundRuntime(input = {}) {
+  return withTrackedWork('wa inbound_runtime', () => processInboundRuntimeUntracked(input));
+}
+
+async function processInboundRuntimeUntracked(input = {}) {
   if (input.metadata) await spillInboundMetadata(input.metadata);
   const hasMedia = Boolean(
     input.mediaUrl
@@ -34759,7 +34772,7 @@ router.post('/webhook', async (req, res) => {
 
       const payload = req.body;
       setImmediate(() => {
-        processMetaWebhookPayload(payload).catch((error) => {
+        withTrackedWork('wa meta_webhook', () => processMetaWebhookPayload(payload)).catch((error) => {
           logger.error('Meta WhatsApp background processing failed', error);
         });
       });
