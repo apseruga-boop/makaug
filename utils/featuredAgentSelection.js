@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { foundOnlinePropertySql } = require('./foundOnlineSql');
 
 const FEATURED_AGENT_TIME_ZONE = 'Africa/Kampala';
+const FEATURED_RECENT_DAYS = 30;
 
 function featuredAgentDateKey(now = new Date(), timeZone = FEATURED_AGENT_TIME_ZONE) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -17,9 +18,15 @@ function featuredAgentDateKey(now = new Date(), timeZone = FEATURED_AGENT_TIME_Z
   return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : '1970-01-01';
 }
 
-// Live listing from an agent who signed up and whose account is approved
-// (or verified, where that status exists). Found-online imports are excluded
-// even when they carry an agent id.
+// Live listing from an agent whose account is approved (or verified, where
+// that status exists). Found-online imports are excluded even when they carry
+// an agent id.
+//
+// 17 Dec 2026: this used to also require featured_agent.user_id IS NOT NULL
+// ("signed up"). Agents added by staff, calling or WhatsApp intake have no
+// login, so in prod only one approved agent (Katamba Bonny) qualified and the
+// homepage showed his listings every day. Approved agents now qualify whether
+// or not they have a login.
 function approvedSignedUpAgentListingSql(alias = 'p') {
   const a = alias ? `${alias}.` : '';
   return `(
@@ -30,7 +37,6 @@ function approvedSignedUpAgentListingSql(alias = 'p') {
       FROM agents featured_agent
       WHERE featured_agent.id = ${a}agent_id
         AND lower(featured_agent.status) IN ('approved', 'verified')
-        AND featured_agent.user_id IS NOT NULL
         AND featured_agent.removed_at IS NULL
     )
   )`;
@@ -64,10 +70,43 @@ function publicFeaturedListingSql(alias = 'p') {
   )`;
 }
 
-// Pinned rows first, newest pin first, then the daily signed-up-agent shuffle.
+// Seed for the Kampala day: a $n placeholder, a YYYY-MM-DD key, or today.
+function featuredDailySeedSql(dateKey = '') {
+  if (String(dateKey).startsWith('$')) return String(dateKey);
+  const key = /^\d{4}-\d{2}-\d{2}$/.test(String(dateKey)) ? String(dateKey) : featuredAgentDateKey();
+  return `'${key}'`;
+}
+
+// Pinned rows first, newest pin first, then a daily round-robin across agents.
+//
+// 17 Dec 2026: the old order put every listing that had ever been featured
+// (extra_fields.featured_at) ahead of the daily shuffle, newest featured_at
+// first, so listings that had been featured before kept the top slots and one
+// agent could fill all three homepage cards. featured_at now only orders
+// staff pins (newest pin first). Now, after staff pins:
+//   1. each agent's first pick of the day, then each agent's second pick, ...
+//      (ROW_NUMBER per agent), so the homepage's three cards are three
+//      different agents whenever three eligible agents have live listings;
+//   2. within a round, agents in a daily md5(date || agent) order, so the
+//      agents on top change every Kampala day and stay the same within a day;
+//   3. within an agent, listings added in the last FEATURED_RECENT_DAYS days
+//      come first, then that agent's daily md5 order, so newly added
+//      properties are the ones that represent their agent, and which one
+//      shows still changes day to day.
 function publicFeaturedOrderSql(alias = 'p', dateKey = '') {
   const a = alias ? `${alias}.` : '';
-  return `(CASE WHEN ${featuredPinnedListingSql(alias)} THEN 0 ELSE 1 END) ASC, ${a}extra_fields->>'featured_at' DESC NULLS LAST, ${featuredAgentDailyOrderSql(alias, dateKey)}`;
+  const seed = featuredDailySeedSql(dateKey);
+  const agentKey = `COALESCE(${a}agent_id::text, ${a}id::text)`;
+  const recentFirst = `(CASE WHEN ${a}created_at >= (${seed}::date - ${FEATURED_RECENT_DAYS}) THEN 0 ELSE 1 END)`;
+  const agentSlot = `ROW_NUMBER() OVER (PARTITION BY ${agentKey} ORDER BY ${recentFirst} ASC, md5(${seed} || ${a}id::text) ASC, ${a}id ASC)`;
+  return [
+    `(CASE WHEN ${featuredPinnedListingSql(alias)} THEN 0 ELSE 1 END) ASC`,
+    `(CASE WHEN ${featuredPinnedListingSql(alias)} THEN ${a}extra_fields->>'featured_at' END) DESC NULLS LAST`,
+    `${agentSlot} ASC`,
+    `md5(${seed} || ${agentKey}) ASC`,
+    `md5(${seed} || ${a}id::text) ASC`,
+    `${a}id ASC`
+  ].join(', ');
 }
 
 function featuredPinnedFirst(row = {}) {
@@ -76,20 +115,40 @@ function featuredPinnedFirst(row = {}) {
   return flag(extra.featured_pinned ?? row.featured_pinned) && flag(extra.featured ?? row.featured);
 }
 
+function featuredListingIsRecent(row = {}, dateKey = '') {
+  const created = new Date(row.created_at || 0).getTime();
+  if (!Number.isFinite(created) || created <= 0) return false;
+  const dayEnd = Date.parse(`${dateKey}T00:00:00Z`) + 86400000;
+  return created >= dayEnd - (FEATURED_RECENT_DAYS + 1) * 86400000;
+}
+
+// JavaScript mirror of publicFeaturedOrderSql, for tests and any in-memory use.
 function sortPublicFeaturedListings(rows = [], dateKey = '') {
   const key = /^\d{4}-\d{2}-\d{2}$/.test(String(dateKey)) ? String(dateKey) : featuredAgentDateKey();
-  return [...rows].sort((left, right) => {
-    const leftPinned = featuredPinnedFirst(left) ? 0 : 1;
-    const rightPinned = featuredPinnedFirst(right) ? 0 : 1;
-    if (leftPinned !== rightPinned) return leftPinned - rightPinned;
-    if (leftPinned === 0) {
-      const leftAt = String(left.featured_at || left.extra_fields?.featured_at || '');
-      const rightAt = String(right.featured_at || right.extra_fields?.featured_at || '');
-      return rightAt.localeCompare(leftAt) || String(left.id || '').localeCompare(String(right.id || ''));
-    }
-    return featuredAgentDailyRank(left.id, key).localeCompare(featuredAgentDailyRank(right.id, key))
-      || String(left.id || '').localeCompare(String(right.id || ''));
+  const agentOf = (row) => String(row.agent_id || row.id || '');
+  const byDaily = (a, b) => featuredAgentDailyRank(a.id, key).localeCompare(featuredAgentDailyRank(b.id, key))
+    || String(a.id || '').localeCompare(String(b.id || ''));
+  const pinned = rows.filter((row) => featuredPinnedFirst(row)).sort((left, right) => {
+    const leftAt = String(left.featured_at || left.extra_fields?.featured_at || '');
+    const rightAt = String(right.featured_at || right.extra_fields?.featured_at || '');
+    return rightAt.localeCompare(leftAt) || String(left.id || '').localeCompare(String(right.id || ''));
   });
+  const rest = rows.filter((row) => !featuredPinnedFirst(row));
+  const byAgent = new Map();
+  rest.forEach((row) => {
+    const agent = agentOf(row);
+    if (!byAgent.has(agent)) byAgent.set(agent, []);
+    byAgent.get(agent).push(row);
+  });
+  const slotOf = new Map();
+  byAgent.forEach((list) => {
+    list.sort((a, b) => (featuredListingIsRecent(a, key) ? 0 : 1) - (featuredListingIsRecent(b, key) ? 0 : 1) || byDaily(a, b));
+    list.forEach((row, index) => slotOf.set(row, index + 1));
+  });
+  const ordered = [...rest].sort((a, b) => (slotOf.get(a) - slotOf.get(b))
+    || featuredAgentDailyRank(agentOf(a), key).localeCompare(featuredAgentDailyRank(agentOf(b), key))
+    || byDaily(a, b));
+  return [...pinned, ...ordered];
 }
 
 function featuredAgentDailyRank(id, dateKey) {
@@ -113,6 +172,7 @@ function sortFeaturedAgentListings(rows = [], dateKey = '') {
 
 module.exports = {
   FEATURED_AGENT_TIME_ZONE,
+  FEATURED_RECENT_DAYS,
   approvedSignedUpAgentListingSql,
   featuredAgentDailyOrderSql,
   featuredAgentDailyRank,

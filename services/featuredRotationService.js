@@ -135,17 +135,42 @@ function selectFeaturedCandidates(rows = [], perCategory = DEFAULT_PER_CATEGORY,
     return dateDelta || String(b.id || '').localeCompare(String(a.id || ''));
   });
 
-  for (const row of ordered) {
-    const category = featuredCategory(row);
-    if (!FEATURED_CATEGORIES.includes(category) || selected[category].length >= perCategory) continue;
+  // Agents already picked anywhere in today's featured set. While other
+  // eligible agents have a clean listing in the category, one agent does not
+  // take both of its slots, or slots in several categories.
+  const usedAgents = new Set();
+  const agentOf = (row) => String(row.agent_id || '');
+  const counted = new Set();
+  const tryPick = (row, category, skipUsedAgents) => {
+    if (selected[category].length >= perCategory) return;
+    if (selected[category].includes(row)) return;
+    const agent = agentOf(row);
+    if (skipUsedAgents && agent && usedAgents.has(agent)) return;
     const assessment = featuredCleanliness(row);
     if (assessment.clean) {
       selected[category].push(row);
-      continue;
+      if (agent) usedAgents.add(agent);
+      return;
     }
-    assessment.reasons.forEach((reason) => {
-      rejected[category][reason] = (rejected[category][reason] || 0) + 1;
-    });
+    if (!counted.has(row)) {
+      counted.add(row);
+      assessment.reasons.forEach((reason) => {
+        rejected[category][reason] = (rejected[category][reason] || 0) + 1;
+      });
+    }
+  };
+
+  // Pass 1: clean listings from agents not featured yet today.
+  for (const row of ordered) {
+    const category = featuredCategory(row);
+    if (!FEATURED_CATEGORIES.includes(category)) continue;
+    tryPick(row, category, true);
+  }
+  // Pass 2: fill any slot still empty, even if that repeats an agent.
+  for (const row of ordered) {
+    const category = featuredCategory(row);
+    if (!FEATURED_CATEGORIES.includes(category)) continue;
+    tryPick(row, category, false);
   }
 
   const selectedRows = FEATURED_CATEGORIES.flatMap((category) => selected[category]);
@@ -315,10 +340,15 @@ async function runFeaturedRotation(db, options = {}) {
              'source_card_description', LEFT(COALESCE(p.extra_fields->>'source_card_description', ''), 400)
            ) AS extra_fields,
            p.created_at,
+           p.agent_id,
            ROW_NUMBER() OVER (
              PARTITION BY CASE WHEN p.listing_type IN ('student', 'students') THEN 'student' ELSE p.listing_type END
              ORDER BY p.created_at DESC, p.id DESC
-           ) AS category_rank
+           ) AS category_rank,
+           ROW_NUMBER() OVER (
+             PARTITION BY CASE WHEN p.listing_type IN ('student', 'students') THEN 'student' ELSE p.listing_type END, p.agent_id
+             ORDER BY p.created_at DESC, p.id DESC
+           ) AS agent_category_rank
          FROM properties p
          WHERE ${publicVisibleInventoryWhere('p')}
            AND ${approvedSignedUpAgentListingSql('p')}
@@ -328,6 +358,7 @@ async function runFeaturedRotation(db, options = {}) {
        SELECT *
        FROM ranked
        WHERE category_rank <= $1
+          OR agent_category_rank <= 2
        ORDER BY created_at DESC, id DESC`,
       [candidateLimit]
     );

@@ -118,42 +118,7 @@ SELECT
 -- BEGIN NEW HOMEPAGE
 WITH homepage_candidates AS MATERIALIZED (
        SELECT p.id FROM properties p
-       WHERE (((LOWER(COALESCE(p.status, '')) IN ('approved', 'live', 'published') OR (LOWER(COALESCE(p.status, '')) = 'sold' AND p.sold_at >= NOW() - INTERVAL '7 days')) AND (NOT (
-    LOWER(COALESCE(p.source, '')) = 'found_online_property_source_v1'
-    OR LOWER(COALESCE(p.listed_via, '')) = 'found_online'
-    OR LOWER(COALESCE(p.extra_fields->>'source_badge', '')) IN ('found_online', 'found online', 'sourced_online', 'sourced online')
-    OR LOWER(COALESCE(p.extra_fields->>'found_online', 'false')) IN ('true', '1', 'yes')
-    OR LOWER(COALESCE(p.extra_fields->>'found_online_candidate', 'false')) IN ('true', '1', 'yes')
-    OR LOWER(COALESCE(p.extra_fields->>'social_search_candidate', 'false')) IN ('true', '1', 'yes')
-    OR LOWER(COALESCE(p.extra_fields->>'sourced_inventory_candidate', 'false')) IN ('true', '1', 'yes')
-  ) OR COALESCE(CASE WHEN (
-    LOWER(COALESCE(p.source, '')) = 'found_online_property_source_v1'
-    OR LOWER(COALESCE(p.listed_via, '')) = 'found_online'
-    OR LOWER(COALESCE(p.extra_fields->>'source_badge', '')) IN ('found_online', 'found online', 'sourced_online', 'sourced online')
-    OR LOWER(COALESCE(p.extra_fields->>'found_online', 'false')) IN ('true', '1', 'yes')
-    OR LOWER(COALESCE(p.extra_fields->>'found_online_candidate', 'false')) IN ('true', '1', 'yes')
-    OR LOWER(COALESCE(p.extra_fields->>'social_search_candidate', 'false')) IN ('true', '1', 'yes')
-    OR LOWER(COALESCE(p.extra_fields->>'sourced_inventory_candidate', 'false')) IN ('true', '1', 'yes')
-  ) THEN COALESCE(CASE WHEN btrim(coalesce(p.extra_fields->>'source_published_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'source_published_at')::timestamptz END, CASE WHEN btrim(coalesce(p.extra_fields->>'first_posted_online_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'first_posted_online_at')::timestamptz END, CASE WHEN btrim(coalesce(p.extra_fields->>'video_published_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'video_published_at')::timestamptz END, CASE WHEN btrim(coalesce(p.extra_fields->>'youtube_source_published_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'youtube_source_published_at')::timestamptz END, CASE WHEN btrim(coalesce(p.extra_fields->>'source_posted_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'source_posted_at')::timestamptz END, CASE WHEN btrim(coalesce(p.extra_fields->>'original_posted_at', '')) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN (p.extra_fields->>'original_posted_at')::timestamptz END) END, p.created_at) >= NOW() - INTERVAL '180 days')) AND NOT (
-    COALESCE(p.title, '') ILIKE '%SOFT LAUNCH TEST - DELETE%' OR COALESCE(p.title, '') ILIKE '%QA TEST - DELETE%' OR COALESCE(p.title, '') ILIKE '%MAKAUG TRAINING%' OR COALESCE(p.title, '') ILIKE '%REMOVE AFTER QA%'
-    OR COALESCE(p.description, '') ~* '(SOFT LAUNCH TEST - DELETE|QA TEST - DELETE|MAKAUG TRAINING|REMOVE AFTER QA)'
-    OR LOWER(TRIM(COALESCE(p.title, ''))) IN ('sdgsdgd', 'sgsgsgsgs')
-    OR COALESCE(p.source, '') ~* '(qa|test|demo|soft_launch|launch_proof)'
-    OR COALESCE(p.listed_via, '') ~* '(qa|test|demo|soft_launch|launch_proof)'
-    OR COALESCE(p.lister_name, '') ~* '(qa test delete|qa owner|dummy|sample)'
-    OR COALESCE(p.lister_email, '') ~* '(makaug\.invalid|test@|qa@|dummy|sample)'
-    OR COALESCE(p.inquiry_reference, '') ~* '^(SLT|QA|TEST|DUMMY|SAMPLE)-'
-    OR (
-      p.extra_fields ?| ARRAY['qa_test_delete', 'soft_launch_test', 'is_test', 'launch_proof', 'non_public_test']::text[]
-      AND (
-      COALESCE(p.extra_fields->>'qa_test_delete', '') ~* '^(true|1|yes)$'
-      OR COALESCE(p.extra_fields->>'soft_launch_test', '') ~* '^(true|1|yes)$'
-      OR COALESCE(p.extra_fields->>'is_test', '') ~* '^(true|1|yes)$'
-      OR COALESCE(p.extra_fields->>'launch_proof', '') ~* '^(true|1|yes)$'
-      OR COALESCE(p.extra_fields->>'non_public_test', '') ~* '^(true|1|yes)$'
-      )
-    )
-  ) AND p.has_public_media)
+       WHERE (((LOWER(COALESCE(p.status, '')) IN ('approved', 'live', 'published') OR (LOWER(COALESCE(p.status, '')) = 'sold' AND p.sold_at >= NOW() - INTERVAL '7 days')) AND (NOT p.is_found_online OR COALESCE(p.found_online_posted_at, p.created_at) >= NOW() - INTERVAL '180 days')) AND NOT p.is_launch_test AND p.has_public_media)
          AND (
     (
     NOT (
@@ -171,7 +136,6 @@ WITH homepage_candidates AS MATERIALIZED (
       FROM agents featured_agent
       WHERE featured_agent.id = p.agent_id
         AND lower(featured_agent.status) IN ('approved', 'verified')
-        AND featured_agent.user_id IS NOT NULL
         AND featured_agent.removed_at IS NULL
     )
   )
@@ -194,7 +158,10 @@ WITH homepage_candidates AS MATERIALIZED (
        ORDER BY (CASE WHEN (
     COALESCE(p.extra_fields->>'featured_pinned', 'false') IN ('true', '1', 'yes')
     AND COALESCE(p.extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
-  ) THEN 0 ELSE 1 END) ASC, p.extra_fields->>'featured_at' DESC NULLS LAST, md5($1 || p.id::text) ASC
+  ) THEN 0 ELSE 1 END) ASC, (CASE WHEN (
+    COALESCE(p.extra_fields->>'featured_pinned', 'false') IN ('true', '1', 'yes')
+    AND COALESCE(p.extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
+  ) THEN p.extra_fields->>'featured_at' END) DESC NULLS LAST, ROW_NUMBER() OVER (PARTITION BY COALESCE(p.agent_id::text, p.id::text) ORDER BY (CASE WHEN p.created_at >= ($1::date - 30) THEN 0 ELSE 1 END) ASC, md5($1 || p.id::text) ASC, p.id ASC) ASC, md5($1 || COALESCE(p.agent_id::text, p.id::text)) ASC, md5($1 || p.id::text) ASC, p.id ASC
        LIMIT $2
      )
 SELECT
@@ -253,7 +220,10 @@ SELECT
      ORDER BY (CASE WHEN (
     COALESCE(p.extra_fields->>'featured_pinned', 'false') IN ('true', '1', 'yes')
     AND COALESCE(p.extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
-  ) THEN 0 ELSE 1 END) ASC, p.extra_fields->>'featured_at' DESC NULLS LAST, md5($1 || p.id::text) ASC
+  ) THEN 0 ELSE 1 END) ASC, (CASE WHEN (
+    COALESCE(p.extra_fields->>'featured_pinned', 'false') IN ('true', '1', 'yes')
+    AND COALESCE(p.extra_fields->>'featured', 'false') IN ('true', '1', 'yes')
+  ) THEN p.extra_fields->>'featured_at' END) DESC NULLS LAST, ROW_NUMBER() OVER (PARTITION BY COALESCE(p.agent_id::text, p.id::text) ORDER BY (CASE WHEN p.created_at >= ($1::date - 30) THEN 0 ELSE 1 END) ASC, md5($1 || p.id::text) ASC, p.id ASC) ASC, md5($1 || COALESCE(p.agent_id::text, p.id::text)) ASC, md5($1 || p.id::text) ASC, p.id ASC
 -- END NEW HOMEPAGE
 ), old_projection AS (
  SELECT to_jsonb(p)-'seo_total' AS row FROM old_homepage p
