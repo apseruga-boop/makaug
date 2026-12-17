@@ -316,6 +316,10 @@
       + factField(id, 'description', 'Description', l.description, 'area')
       + factField(id, 'house_rules', 'House rules', l.house_rules, 'area')
       + '</div>'
+      + (isFoundOnline(l)
+        ? '<p class="st-desk-note" data-st-found-online-poa-note="1">Found online: it needs a specific area and at least one photo to go live. '
+          + 'If the original post has no price, leave "Per night" blank and it goes live as Price upon application (POA).</p>'
+        : '')
       + '<div class="st-desk-buttons">'
       + '<button type="button" class="st-btn st-btn-primary" data-st-save-facts="' + esc(id) + '" data-st-id="' + esc(id) + '" data-st-which="">Save facts</button>'
       + '</div>';

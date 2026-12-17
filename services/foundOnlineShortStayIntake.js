@@ -87,12 +87,16 @@ function stayTitle(value = '') {
 
 function buildFoundOnlineShortStayRecord(item = {}, agent = {}) {
   const record = buildFoundOnlineShortStayRecordBase(item, agent);
-  // A found-online stay goes public only with a price and a specific place.
-  // Stays without them are still saved for staff, marked as not publishable.
+  // A found-online stay goes public only with a specific place. Stays without
+  // one are still saved for staff, marked as not publishable. A missing price
+  // is fine: it goes live as Price upon application (POA) (Arthur, 17 Dec 2026).
   const rule = foundOnlineStayPublicRule(record);
   record.extra_fields.public_rule = { ok: rule.ok, missing: rule.missing };
-  if (!rule.ok) {
-    record.moderation_notes = `${record.moderation_notes} Not publishable until it has: ${rule.missing.join(' and ')}.`;
+  if (rule.missing.includes('location')) {
+    record.moderation_notes = `${record.moderation_notes} Not publishable until it has: location.`;
+  }
+  if (rule.missing.includes('price')) {
+    record.moderation_notes = `${record.moderation_notes} No price found: shows Price upon application (POA).`;
   }
   return record;
 }

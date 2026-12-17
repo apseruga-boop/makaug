@@ -368,16 +368,18 @@ function canApprove(checklist = {}) {
 // Applying a decision
 // ---------------------------------------------------------------------------
 
-// A stay found online only goes live with a nightly price and a specific
-// place (an area, not just "Kampala"). Hosts' own listings may still be POA.
+// A stay found online goes live with a specific place (an area, not just
+// "Kampala"). Arthur, 17 Dec 2026: a short stay with no price, found online
+// included, goes live as Price upon application (POA). Photos are checked
+// separately by both Approve gates.
 function assertFoundOnlinePublicRule(listing) {
   if (!isFoundOnlineRow(listing)) return;
   const rule = foundOnlineStayPublicRule(listing);
-  if (rule.ok) return;
-  const fixes = [];
-  if (rule.missing.includes('price')) fixes.push('Add the nightly price from the original post. Found-online stays cannot go live as POA.');
-  if (rule.missing.includes('location')) fixes.push('Add the specific area (for example Kololo or Ntinda), not just the district.');
-  throw moderationError('A stay found online needs a price and a specific location before it can go live.', 400, fixes);
+  if (!rule.missing.includes('location')) return;
+  throw moderationError('A stay found online needs a specific location before it can go live.', 400, [
+    'Add the specific area (for example Kololo or Ntinda), not just the district.',
+    'No price in the original post is fine: leave the nightly price blank and it goes live as Price upon application (POA).'
+  ]);
 }
 
 // The review sheet counts a found-online stay's photos from its media rows
