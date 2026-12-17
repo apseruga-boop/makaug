@@ -130,7 +130,9 @@ const DETAILED_LOCATIONS = [
   { name: 'Zana', district: 'Wakiso', lat: 0.251, lng: 32.56 },
   { name: 'Kisubi', district: 'Wakiso', lat: 0.119, lng: 32.533 },
   { name: 'Nabbingo', district: 'Wakiso', lat: 0.295, lng: 32.477 },
-  { name: 'Kyengera', district: 'Wakiso', level: 'city', lat: 0.294, lng: 32.501, aliases: ['Kyengera', 'Kyengera Town'] },
+  // "Along masaka road after kyengela" (an agent's rentals, 17 Dec 2026) was
+  // filed under Masaka district, 120 km away, from the road's name.
+  { name: 'Kyengera', district: 'Wakiso', level: 'city', lat: 0.294, lng: 32.501, aliases: ['Kyengera', 'Kyengera Town', 'Kyengela', 'Kyengela Town'] },
 
   { name: 'Semuto', district: 'Nakaseke', level: 'town', lat: 0.6201, lng: 32.3298, aliases: ['Semuto', 'Semuto Town', 'Semuto Town Council'] },
 
@@ -223,6 +225,10 @@ const DETAILED_LOCATIONS = [
   { name: 'Busunju', district: 'Mityana', level: 'city', lat: 0.568, lng: 32.21 },
   { name: 'Zigoti', district: 'Mityana', lat: 0.48, lng: 32.18 },
   { name: 'Ttamu', district: 'Mityana', lat: 0.43, lng: 32.09 },
+  // "Location: kamuvobi mityaana municipality" (an agent's three acres and a
+  // house, 17 Dec 2026) was asked for its area and district again and again.
+  // Only the two-word spellings: "mityaana road" stays a road.
+  { name: 'Mityana Municipality', district: 'Mityana', level: 'city', lat: 0.4175, lng: 32.0228, aliases: ['Mityana Municipality', 'Mityaana Municipality', 'Mityana Town', 'Mityaana Town', 'Mityana Town Council', 'Mityaana Town Council'] },
   { name: 'Kangulumira', district: 'Kayunga', lat: 0.516, lng: 32.75 },
   { name: 'Nazigo', district: 'Kayunga', lat: 0.538, lng: 32.82 },
   { name: 'Bbaale', district: 'Kayunga', lat: 1.01, lng: 32.88 },

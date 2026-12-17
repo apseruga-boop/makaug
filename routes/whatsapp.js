@@ -2397,6 +2397,9 @@ function sendCalledAgentWelcomePack(agent = {}, { delayMs = 5000, actor = 'calli
 // "Saved" reply has gone (a burst of photos is answered once it settles). If the server
 // restarts in between, the start-up catch-up sends it (approved, no welcome yet).
 const CALLED_PROPERTY_PACK_DELAY_MS = 2 * 60 * 1000;
+// How long the "your earlier property still needs…" note stays said: after
+// it, a new caption kept behind the same property gets a one-line answer.
+const KEPT_CAPTION_NOTE_QUIET_MS = 30 * 60 * 1000;
 
 /** The approved agent as a posting session keeps them: the same fields as findApprovedAgentByPhone. */
 function calledAgentForSession(agent = {}) {
@@ -7010,6 +7013,10 @@ const EMPLOYEE_INTAKE_MIN_PRICE = 10000;
  */
 function normalizeCaptionPriceNotation(caption = '') {
   return String(caption || '')
+    // "asking price: 200ms with some negotiations" (17 Dec 2026): "ms" is how
+    // many agents write millions. Read as no price, the advert was taken for
+    // the area of the house before it, and its own house was lost.
+    .replace(/(\d)\s*ms\b/gi, '$1m')
     // "This one in kibuli 3 bedrooms at 1,5 million" (10 Dec 2026) went up at
     // 5,000,000 a month: a comma before one digit and a million is a decimal.
     .replace(/(\d),(\d)(?=\s*(?:m|mn|mil|million|millions|bn|b|billion|billions|k)\b)/gi, '$1.$2')
@@ -7363,7 +7370,9 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // Seeta rentals, 26 Oct 2026), so income phrases are set aside before the
   // price scan — but only when another figure is left to read. An income with
   // no asking price beside it is still the only number the agent gave.
-  const withoutEarnings = cleanCaption.replace(/\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earning|making|collects?|collecting|returns?)\s*(?:of|is|at|:)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|per month|monthly|\/month|a month)?\s*\)?/gi, ' ');
+  const withoutEarnings = cleanCaption.replace(/\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earning|making|collects?|collecting|returns?)\s*(?:of|is|at|:|\.|-)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|per month|monthly|\/month|a month)?\s*\)?/gi, ' ');
+  // "12 units of 1 bedroom income. 11m @ 1.2bn" (16 Dec 2026) went live at
+  // UGX 11,000,000: a full stop or dash may sit between the income and its figure.
   // "Monthly rent: $1000 … Selling at 325m, 335m and 365m" (16 Dec 2026, 12:09
   // in Kampala): condos for sale went to review at USD 1,000, the rent each one
   // fetches. In an advert for a sale, the rent is what the property earns.
@@ -7384,7 +7393,11 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // listing went live at UGX 5. parseListingPriceDraft already applies the sanity floor and
   // understands the m/k/bn suffixes, so only trust the fragment when it clears that floor.
   const priceSource = listingPriceSourceFragment(priceScanCaption);
-  const priceSourceMetadata = priceSource ? propertyPriceMetadata(priceSource, { usdMagnitudeWritten: USD_WITH_MAGNITUDE.test(priceSource) }) : null;
+  // "💰 *Asking Price:* $10,000,000 USD" (a hotel on Lumumba Avenue, 16 Dec
+  // 2026) went live at UGX 10,000,000. A figure written between a dollar sign
+  // and "USD" is dollars, however large.
+  const usdWrittenTwice = /(?:us\s*)?\$\s*\d[\d,]*(?:\.\d+)?\s*(?:usd|us\s*dollars?)\b/i.test(cleanCaption);
+  const priceSourceMetadata = priceSource ? propertyPriceMetadata(priceSource, { usdMagnitudeWritten: USD_WITH_MAGNITUDE.test(priceSource) || usdWrittenTwice }) : null;
   const priceSourceUsable = Boolean(
     priceSourceMetadata
     && priceSourceMetadata.supported
@@ -7404,8 +7417,13 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // bedrooms, so a count of them is the house on it.
   const countsItsOwnBedrooms = /\b\d{1,2}\s*-?\s*(?:bed(?:room)?s?|br)\b/i.test(cleanCaption)
     && !/\b(?:near|next to|opposite|behind|beside|neighbou?ring)\b[^.,\n]{0,30}\b\d{1,2}\s*-?\s*bed/i.test(cleanCaption);
+  // "Land for sale 5 acres & 61 decimals. With house of 2 bedrooms … Price 29.m
+  // per acre" (17 Dec 2026) went live as a 2-bed house for UGX 29,000,000. A
+  // price per acre is the price of land; the house is on it.
+  const pricedPerAcre = /\b(?:per|an?|each|every)\s+acres?\b|\/\s*acres?\b/i.test(cleanCaption);
   if (
     listingType === 'land'
+    && !pricedPerAcre
     && Number(bedroomDraft.bedrooms) >= 1
     && (
       /\b(?:house|home|villa|bungalow|mansion|apartment|flat|townhouse)\b/i.test(cleanCaption)
@@ -7774,6 +7792,9 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
     }
     if (byName.size === 1) {
       ambiguousPlaceName = normalizeInput(locationResolution.candidates[0]?.name || locationResolution.candidates[0]?.area || '');
+      // "a permanent water source of river Nile" (16 Dec 2026): Nile is a ward
+      // in two districts we know, and the land in Nwoya went live "in Nile".
+      if (AREA_CANDIDATE_STOPWORDS.has(ambiguousPlaceName.toLowerCase())) ambiguousPlaceName = '';
     }
     const uniqueNames = [...byName.entries()].filter(([, list]) => list.length === 1);
     if (uniqueNames.length === 1) {
@@ -8006,7 +8027,9 @@ function ambiguousPlaceBesideDistrict(caption = '', district = '') {
   if (resolved?.status !== 'ambiguous' || !Array.isArray(resolved.candidates)) return '';
   const names = new Set(resolved.candidates.map((candidate) => normalizeInput(candidate?.name || candidate?.area || '').toLowerCase()).filter(Boolean));
   if (names.size !== 1) return '';
-  return normalizeInput(resolved.candidates[0].name || resolved.candidates[0].area || '');
+  const name = normalizeInput(resolved.candidates[0].name || resolved.candidates[0].area || '');
+  // "river Nile" (16 Dec 2026) is not an area beside Nwoya.
+  return AREA_CANDIDATE_STOPWORDS.has(name.toLowerCase()) ? '' : name;
 }
 
 // Words that turn up beside a place name but are not one.
@@ -8060,6 +8083,14 @@ function recognisedAreaInDistrict(caption = '', district = '') {
 }
 
 const AREA_CANDIDATE_STOPWORDS = new Set([
+  // 16 Dec 2026: "in the Albertine region of kitugum and Lamwo districts" went
+  // live as land "in Districts", "a permanent water source of river Nile …
+  // Nwoya district" as land "in Nile", and "LUMUMBA AVENUE, KAMPALA" as a
+  // hotel "in Avenue". A district, a region, a river and a kind of street
+  // are never the area.
+  'district', 'districts', 'region', 'regions', 'subcounty', 'county', 'parish', 'ward', 'division',
+  'avenue', 'street', 'lane', 'drive', 'crescent', 'river', 'rivers', 'nile', 'lake', 'swamp',
+  'square', 'miles', 'hectare', 'hectares', 'hotel', 'prestigious', 'prime',
   // 10 Dec 2026: "Also this at 300k$ …" went live as a house "in Also", and
   // "at aprica of 27m" (a price of 27m) was asked "which district Aprica is
   // in". Words that join adverts, and the price misspelt, are never places.
@@ -17452,11 +17483,22 @@ async function handleEmployeeWhatsappIntake({
           // Keep the new caption rather than asking for it again: refusing it left
           // Brian's Kira, Kyanja and Buwate captions stuck behind one plot.
           rememberEmployeeQueuedSubmission(data, { caption: textCaption, storedMedia: [], inboundMessageId });
+          // Ask about the earlier property once. An agent posting fifteen
+          // properties in an hour (17 Dec 2026) was sent the same "still needs"
+          // note after eight of them, three marked "Here it is again".
+          const noteKey = employeeCaptionHash(pendingCaption);
+          const lastNote = data.kept_caption_note && typeof data.kept_caption_note === 'object' ? data.kept_caption_note : {};
+          const askedRecently = Boolean(noteKey)
+            && lastNote.key === noteKey
+            && Date.now() - Number(lastNote.at || 0) < KEPT_CAPTION_NOTE_QUIET_MS;
+          if (!askedRecently) data.kept_caption_note = { key: noteKey, at: Date.now() };
           await replaceEmployeeSession(phone, currentStep, data);
           return {
             handled: true,
             nextStep: currentStep,
-            message: `Noted — I kept this new caption safe. Your earlier property ${employeeCaptionLabel(pendingCaption)} still needs: ${pendingMissing.join(', ') || 'a corrected caption'}. Reply with just that, for example ${employeeMissingExample(pendingMissing)}, and I will move on to this one. Nothing is live yet.`
+            message: askedRecently
+              ? '✅ Kept this one too. Nothing is live yet.'
+              : `Noted — I kept this new caption safe. Your earlier property ${employeeCaptionLabel(pendingCaption)} still needs: ${pendingMissing.join(', ') || 'a corrected caption'}. Reply with just that, for example ${employeeMissingExample(pendingMissing)}, and I will move on to this one. Nothing is live yet.`
           };
         }
         const propertyInboundMessageId = normalizeInput(data.pending_property_media_message_id) || inboundMessageId;
