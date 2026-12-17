@@ -52,13 +52,14 @@ test('daily shuffle matches md5(date + id) and does not change within a day', ()
   assert.match(featuredAgentDailyOrderSql('p', '2026-11-10'), /md5\('2026-11-10' \|\| p\.id::text\) ASC/);
 });
 
-test('featured SQL keeps found-online and unsigned agents out of the public feed', () => {
+test('featured SQL keeps found-online, unapproved and removed agents out of the public feed', () => {
   const sql = approvedSignedUpAgentListingSql('p');
   assert.match(sql, /NOT \(/);
   assert.match(sql, /found_online_property_source_v1/);
   assert.match(sql, /p\.agent_id IS NOT NULL/);
   assert.match(sql, /lower\(featured_agent\.status\) IN \('approved', 'verified'\)/);
-  assert.match(sql, /featured_agent\.user_id IS NOT NULL/);
+  // 17 Dec 2026: approved agents qualify with or without a login (staff/WhatsApp-added agents have none).
+  assert.doesNotMatch(sql, /featured_agent\.user_id IS NOT NULL/);
   assert.match(sql, /featured_agent\.removed_at IS NULL/);
 
   const properties = read('routes/properties.js');
@@ -85,13 +86,14 @@ test('featured SQL keeps found-online and unsigned agents out of the public feed
 test('staff-pinned live listings join the public featured feed and sort first, newest pin first', () => {
   const includeSql = publicFeaturedListingSql('p');
   assert.match(includeSql, /p\.agent_id IS NOT NULL/);
-  assert.match(includeSql, /featured_agent\.user_id IS NOT NULL/);
+  assert.doesNotMatch(includeSql, /featured_agent\.user_id IS NOT NULL/);
   assert.match(includeSql, /featured_pinned', 'false'\) IN \('true', '1', 'yes'\)/);
   assert.match(includeSql, /extra_fields->>'featured', 'false'\) IN \('true', '1', 'yes'\)/);
   assert.match(includeSql, /found_online_property_source_v1/);
   const orderSql = publicFeaturedOrderSql('p', '2026-12-07');
   assert.match(orderSql, /CASE WHEN/);
-  assert.match(orderSql, /featured_at' DESC NULLS LAST/);
+  assert.match(orderSql, /THEN p\.extra_fields->>'featured_at' END\) DESC NULLS LAST/);
+  assert.match(orderSql, /ROW_NUMBER\(\) OVER \(PARTITION BY COALESCE\(p\.agent_id::text, p\.id::text\)/);
   assert.match(orderSql, /md5\('2026-12-07' \|\| p\.id::text\) ASC/);
 
   const unsignedPinned = {
