@@ -32,10 +32,10 @@ function smsText(lang = 'en', callerName = '') {
   const w = String(callerName || '').trim().split(/\s+/)[0];
   const who = w ? w.charAt(0).toUpperCase() + w.slice(1) : 'the makaug team';
   if (lang === 'lg') {
-    return `Gyebale ko! Nze ${who} okuva ku makaug.com, omukutu ogukuŋŋaanya amayumba, ettaka n'ebisulo byonna mu Uganda. WhatsApp yaffe: 0780 863 394. Tuweereze ebifo byo eyo: ebifaananyi, ekitundu ne bbeeyi, ttiimu yaffe ebiteeke ku mukutu.`;
+    return `Gyebale ko! Nze ${who} okuva ku makaug.com, omukutu ogukuŋŋaanya amayumba, ettaka n'ebisulo byonna mu Uganda. WhatsApp yaffe: 0780 863 394. Tuweereze ebifo byo eyo: ebifaananyi ne vidiyo, n'okunnyonnyola (ekitundu ne bbeeyi), ttiimu yaffe ebiteeke ku mukutu.`;
   }
-  // 17 Dec 2026 (Arthur): they send their properties there, not a "Hi" first.
-  return `Hello! This is ${who} from makaug.com, the site that brings every house, plot and rental in Uganda into one search. Our WhatsApp: 0780 863 394. Send your properties there: photos of each, with the area and the price, and our team will put them up for you.`;
+  // 17 Dec 2026 (Arthur): they send their properties there, not a "Hi" first: photos and videos with a description.
+  return `Hello! This is ${who} from makaug.com, the site that brings every house, plot and rental in Uganda into one search. Our WhatsApp: 0780 863 394. Send your properties there: photos and videos of each, with a description (the area and the price), and our team will put them up for you.`;
 }
 
 async function attemptOf(attemptId) {

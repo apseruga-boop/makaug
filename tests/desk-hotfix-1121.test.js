@@ -40,7 +40,10 @@ test('new agents script covers every likely route', () => {
 test('scripts are inbound-first and never send WhatsApp messages or films', () => {
   const scripts = require('../services/callingScripts');
   const all = JSON.stringify(ROUTES) + JSON.stringify(scripts.VARIANTS || {}) + JSON.stringify(scripts.SMS_TEXTS) + JSON.stringify(scripts.COACH || {});
-  assert.doesNotMatch(all, /film|vidiyo|video/i);
+  // Calls never send films or videos. Agents send us theirs: since 17 Dec 2026 they are asked
+  // for "photos and videos, with a description" (Arthur), so only our sending is ruled out.
+  assert.doesNotMatch(all, /film/i);
+  assert.doesNotMatch(all, /(?:we|I)(?:'ll| will| can)? (?:send|share|WhatsApp) (?:you )?(?:a |the |our )?(?:short )?(?:video|vidiyo)/i);
   assert.doesNotMatch(all, /I will (send|WhatsApp) you/i);
   // 17 Dec 2026: their properties to our WhatsApp, not a Hi first.
   assert.match(JSON.stringify(ROUTES.new_agents), /You send your properties to us on WhatsApp at \{wa\}/);

@@ -33,7 +33,7 @@ const LG = Object.freeze({
   intro: "Nze {caller} okuva ku makaug.com, omukutu gw'amayumba mu Uganda.",
   who: 'Oli agent, nnannyini kifo, oba okilabirira?',
   value: "Ebifo byo birabika eri abantu bonna abanoonya amayumba, n'erinnya lyo n'ennamba yo. Osasula 50,000 buli mwezi, osobola okuyimiriza mu mwezi gwonna.",
-  sendNow: 'Osobola okutuweereza ebifo byo ku WhatsApp kati: ebifaananyi, ekitundu ne bbeeyi? Nkulindiridde.',
+  sendNow: 'Osobola okutuweereza ebifo byo ku WhatsApp kati: ebifaananyi ne vidiyo, n\'okunnyonnyola (ekitundu ne bbeeyi)? Nkulindiridde.',
   pay: 'Osobola okusasula leero ku MoMo merchant code {momo}?',
   callBack: 'Nkukubire ddi? Enkya mu kiseera kino?',
   thanks: "Weebale nnyo! Obeere n'olunaku olulungi.",
@@ -118,14 +118,14 @@ const NEW_AGENTS = {
     },
     angry: angry('pitch_agent'),
     how: {
-      say: 'You send your properties to us on WhatsApp at {wa}: photos of each, with what it is, the area and the price. The team puts them up with your name and number, usually within a day. You can also list them yourself on makaug.com. Shall we send the first one together now?',
+      say: 'You send your properties to us on WhatsApp at {wa}: photos and videos of each, with a description: what it is, the area and the price. The team puts them up with your name and number, usually within a day. You can also list them yourself on makaug.com. Shall we send the first one together now?',
       lg: LG.value + ' ' + LG.sendNow,
       replies: [['Yes, sending a property now', 'say_hi_now'], ['Sounds good, how do I join?', 'close_ask'], ['Has a place to list right now', 'list_now'], ['Send it on WhatsApp', 'send_wa'], OBJ, ['Let me think about it', 'think']]
     },
     // Script v2 section 6: sent WHILE we are on the call (124 "will send later", about 9 did). Since
     // 17 Dec 2026 it is their first property, not a Hi.
     say_hi_now: {
-      say: 'Could you open WhatsApp now and send your first property to {wa}: a few photos, with what it is, the area and the price? I will wait. Tell me when it is sent and I will check it has arrived.',
+      say: 'Could you open WhatsApp now and send your first property to {wa}: photos and videos, with a description: what it is, the area and the price? I will wait. Tell me when it is sent and I will check it has arrived.',
       lg: LG.sendNow,
       hi_check: true,
       replies: [['Sent ✓ (tap “Arrived on WhatsApp?” to check)', 'hi_done'], ['Not on WhatsApp / owner not on WhatsApp', 'sayhi_nowa'], ['Cannot now (driving, busy)', 'sayhi_cant'], ['Wants details first', 'sayhi_details']]
@@ -192,7 +192,7 @@ const NEW_AGENTS = {
       replies: [['Fine, start by phone', 'close_ask'], ['Still wants to meet (area + day noted)', 'meet_end'], ['Let me think about it', 'think']]
     },
     list_now: {
-      say: 'Let us do it now. Send the photos of the first place on WhatsApp to {wa}, with what it is, the area and the price, or I can text you the link to list it yourself on makaug.com.',
+      say: 'Let us do it now. Send photos and videos of the first place on WhatsApp to {wa}, with a description: what it is, the area and the price, or I can text you the link to list it yourself on makaug.com.',
       lg: LG.sendNow,
       hi_check: true,
       replies: [['Sending it now ✓', 'listnow_hello'], ['Text me the link', 'listnow_link'], ['Will do it later', 'think']]
@@ -203,7 +203,7 @@ const NEW_AGENTS = {
       replies: [['Sent a property ✓, call in 2 days', 'think_hello'], ['Will send properties later', 'think_will_hi'], ['Call me in 2 days', 'think_nohello'], ['Call me next week', 'think_mon']]
     },
     close_ask: {
-      say: 'Lovely! Let us get your first place up today. Two quick steps: first, send your first property on WhatsApp now to {wa} (photos, what it is, the area and the price), I will stay on the line; then the UGX 50,000 (owners UGX 20,000) by MoMo merchant code {momo}, and send the reference in the same chat. No free trial. Does that work for you?',
+      say: 'Lovely! Let us get your first place up today. Two quick steps: first, send your first property on WhatsApp now to {wa} (photos and videos, with a description: what it is, the area and the price), I will stay on the line; then the UGX 50,000 (owners UGX 20,000) by MoMo merchant code {momo}, and send the reference in the same chat. No free trial. Does that work for you?',
       lg: LG.sendNow + ' ' + LG.pay,
       replies: [['Send a property together now', 'say_hi_now'], ['Paying today ✓', 'signed_today'], ['Will pay tomorrow', 'signed_tomorrow'], ['Pay on a date', 'signed_date'], ['Needs to see it working first', 'see_first'], ['Changed their mind', 'notint']]
     },
@@ -269,7 +269,7 @@ const SAY_HI = {
   start: 'open',
   nodes: {
     open: {
-      say: '{greeting} {name}, how are you doing? It is {caller} from makaug.com, we spoke on {last_call_day}. I am just checking you have our WhatsApp number. Could you send us your first property at {wa} now while we are talking: a few photos, with what it is, the area and the price?',
+      say: '{greeting} {name}, how are you doing? It is {caller} from makaug.com, we spoke on {last_call_day}. I am just checking you have our WhatsApp number. Could you send us your first property at {wa} now while we are talking: photos and videos, with a description: what it is, the area and the price?',
       lg: LG.greeting + ' ' + LG.intro + ' ' + LG.sendNow,
       hi_check: true,
       replies: [['Sends it now ✓ (tap “Arrived on WhatsApp?”)', 'sh_sent'], ['Already sent it', 'sh_already'], ['Not on WhatsApp', 'sh_nowa'], ['Busy / call me later', 'later'], ['No longer interested', 'sh_notint'], ['Something else…', 'sh_other']]

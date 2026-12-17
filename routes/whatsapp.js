@@ -19121,8 +19121,25 @@ function isUgNlisLandVerificationIntent(text = '') {
 // was answered with 600k, 1M and 1.2M homes because the range parsed as
 // nothing at all.)
 function parseBudgetRange(lower = '') {
-  const m = /(?:between\s+)?(?:(usd|\$|ugx|ush|shs?)\s*)?(\d[\d,]*(?:\.\d+)?)\s*(k|m|thousand|million)?\s*(?:-|–|—|to|and|up to)\s*(?:(usd|\$|ugx|ush|shs?)\s*)?(\d[\d,]*(?:\.\d+)?)(?:\s*(k|m|thousand|million))?\b/i.exec(lower);
-  if (!m) return null;
+  // A figure: "350 000" and "350,000" (thousands grouped), "1.5", "200".
+  const FIGURE = String.raw`(\d{1,3}(?:[ ,]\d{3})+(?!\d)|\d[\d,]*(?:\.\d+)?)`;
+  // "350 000 or 400000 per month" (a renter, Dec 2026) is the most they will pay, 400,000;
+  // it was read as 350,000 because "for rent" before the first figure looked like "for 350k".
+  // So "or" joins a range as "to" does. Every candidate is tried, not only the first:
+  // "2 or 3 bedrooms at 350k or 400k" is a count first, then the budget.
+  const rx = new RegExp(String.raw`(?:between\s+)?(?:(usd|\$|ugx|ush|shs?)\s*)?` + FIGURE + String.raw`\s*(k|m|thousand|million)?\s*(?:-|–|—|to|and|or|up to)\s*(?:(usd|\$|ugx|ush|shs?)\s*)?` + FIGURE + String.raw`(?:\s*(k|m|thousand|million))?\b`, 'gi');
+  let m;
+  while ((m = rx.exec(lower)) !== null) {
+    const found = budgetRangeFrom(lower, m);
+    if (found) return found;
+    // Look again from the second figure: "2 or 3 or 4" must not swallow "3 or 4m".
+    rx.lastIndex = Math.max((m.index || 0) + 1, (m.index || 0) + m[0].indexOf(m[5], String(m[1] || '').length + String(m[2] || '').length));
+  }
+  return null;
+}
+
+/** One "low to high" match as a budget range, or null when it is a count, a size or not money. */
+function budgetRangeFrom(lower = '', m = []) {
   const lowSuffix = (m[3] || '').toLowerCase();
   let highSuffix = (m[6] || '').toLowerCase();
   const low = parseNumberToken(m[2], (lowSuffix || highSuffix).toLowerCase());

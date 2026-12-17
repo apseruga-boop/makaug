@@ -1141,7 +1141,7 @@
     var head = '👋 ' + esc(sayHiText('label')) + ': ' + (d ? d.count : '…') + (d ? ' · ' + d.done_today + ' done today · aim ' + d.aim + ' a day, oldest yes first' : '');
     var items = d ? d.items : [];
     return '<details class="mkc-extras" data-mkc-sayhi' + (open ? ' open' : '') + ' style="margin-top:10px;text-align:left"><summary><b>' + head + '</b></summary>'
-      + '<p class="mkc-muted" style="margin:6px 0">' + esc(sayHiText('hint')) + '. Tap the green call button above for the next one; they come in this order. Kindly ask each to send their properties on WhatsApp to ' + esc(boot.whatsapp_display) + ': photos of each, with the area and the price.</p>'
+      + '<p class="mkc-muted" style="margin:6px 0">' + esc(sayHiText('hint')) + '. Tap the green call button above for the next one; they come in this order. Kindly ask each to send their properties on WhatsApp to ' + esc(boot.whatsapp_display) + ': photos and videos of each, with a description (the area and the price).</p>'
       + (items.length ? '<ol style="margin:0;padding-left:34px;max-height:280px;overflow:auto">' + items.map(function (x) { return '<li style="font-size:13px;margin:2px 0"><b>' + esc(x.name || 'No name') + '</b> <span class="mkc-muted">' + esc(x.phone_tail || '') + (x.outcome ? ' · said ' + esc(String(x.outcome).replace(/_/g, ' ')) + ' ' + esc(dayOf(x.said_yes_at)) : ' · callback') + '</span></li>'; }).join('') + '</ol>' : '<p class="mkc-muted">' + (d ? 'Nobody to ask right now. Lovely!' : 'Loading…') + '</p>')
       + '</details>';
   }
@@ -1992,7 +1992,7 @@
     new_agents: 'Goal: sign them up (UGX 50,000 a month) and get their first property on WhatsApp. Close = money.',
     payments: 'Goal: UGX 50,000 paid TODAY by MoMo 27248497, and the reference sent on WhatsApp.',
     retention: 'Goal: keep them paying: renewal by MoMo 27248497, plus new places to list.',
-    say_hi: 'Goal: a warm hello, then they send their first property on WhatsApp to makaug (ideally while you talk): photos, what it is, the area and the price.'
+    say_hi: 'Goal: a warm hello, then they send their first property on WhatsApp to makaug (ideally while you talk): photos and videos, with a description: what it is, the area and the price.'
   };
   function autoStage(steps) {
     if (!S || S.phase === 'shown' || S.phase === 'loading') return 'before';
@@ -2818,7 +2818,7 @@
         + '<li>Agree <b>Today\'s plan</b> with King in the morning and initial it.</li><li>Turn <b>Work mode</b> on. Pick a mode: new agents, payments or keep clients.</li>'
         + '<li>Read the card: where the number came from and its history. Press <b>Call from laptop (Phone Link)</b>.</li>'
         + '<li>Did they answer? Say the "I am taking notes" line, then follow the 6 steps in the script. Objections are under the script.</li>'
-        + '<li>Ask agents to send their properties on WhatsApp to 0780 863 394: photos of each, with the area and the price. The first one sets up their account. Not on WhatsApp yet? Press <b>Text them our WhatsApp number</b>.</li>'
+        + '<li>Ask agents to send their properties on WhatsApp to 0780 863 394: photos and videos of each, with a description (the area and the price). The first one sets up their account. Not on WhatsApp yet? Press <b>Text them our WhatsApp number</b>.</li>'
         + '<li>Want the agent film? Text them the link by SMS. Calls never send films or messages on WhatsApp.</li>'
         + '<li>Money: <b>Send pay link</b> or <b>Send MoMo code</b>; if they say they paid, press <b>They say they paid</b>. Admin confirms.</li>'
         + '<li>End the call, check the wrap-up, always write a <b>next step</b>. Asked not to be called? Pick <b>Don\'t contact again</b>.</li>'
