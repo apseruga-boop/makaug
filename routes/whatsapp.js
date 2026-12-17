@@ -2397,6 +2397,9 @@ function sendCalledAgentWelcomePack(agent = {}, { delayMs = 5000, actor = 'calli
 // "Saved" reply has gone (a burst of photos is answered once it settles). If the server
 // restarts in between, the start-up catch-up sends it (approved, no welcome yet).
 const CALLED_PROPERTY_PACK_DELAY_MS = 2 * 60 * 1000;
+// How long the "your earlier property still needs…" note stays said: after
+// it, a new caption kept behind the same property gets a one-line answer.
+const KEPT_CAPTION_NOTE_QUIET_MS = 30 * 60 * 1000;
 
 /** The approved agent as a posting session keeps them: the same fields as findApprovedAgentByPhone. */
 function calledAgentForSession(agent = {}) {
@@ -7010,6 +7013,10 @@ const EMPLOYEE_INTAKE_MIN_PRICE = 10000;
  */
 function normalizeCaptionPriceNotation(caption = '') {
   return String(caption || '')
+    // "asking price: 200ms with some negotiations" (17 Dec 2026): "ms" is how
+    // many agents write millions. Read as no price, the advert was taken for
+    // the area of the house before it, and its own house was lost.
+    .replace(/(\d)\s*ms\b/gi, '$1m')
     // "This one in kibuli 3 bedrooms at 1,5 million" (10 Dec 2026) went up at
     // 5,000,000 a month: a comma before one digit and a million is a decimal.
     .replace(/(\d),(\d)(?=\s*(?:m|mn|mil|million|millions|bn|b|billion|billions|k)\b)/gi, '$1.$2')
@@ -7404,8 +7411,13 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // bedrooms, so a count of them is the house on it.
   const countsItsOwnBedrooms = /\b\d{1,2}\s*-?\s*(?:bed(?:room)?s?|br)\b/i.test(cleanCaption)
     && !/\b(?:near|next to|opposite|behind|beside|neighbou?ring)\b[^.,\n]{0,30}\b\d{1,2}\s*-?\s*bed/i.test(cleanCaption);
+  // "Land for sale 5 acres & 61 decimals. With house of 2 bedrooms … Price 29.m
+  // per acre" (17 Dec 2026) went live as a 2-bed house for UGX 29,000,000. A
+  // price per acre is the price of land; the house is on it.
+  const pricedPerAcre = /\b(?:per|an?|each|every)\s+acres?\b|\/\s*acres?\b/i.test(cleanCaption);
   if (
     listingType === 'land'
+    && !pricedPerAcre
     && Number(bedroomDraft.bedrooms) >= 1
     && (
       /\b(?:house|home|villa|bungalow|mansion|apartment|flat|townhouse)\b/i.test(cleanCaption)
@@ -17452,11 +17464,22 @@ async function handleEmployeeWhatsappIntake({
           // Keep the new caption rather than asking for it again: refusing it left
           // Brian's Kira, Kyanja and Buwate captions stuck behind one plot.
           rememberEmployeeQueuedSubmission(data, { caption: textCaption, storedMedia: [], inboundMessageId });
+          // Ask about the earlier property once. An agent posting fifteen
+          // properties in an hour (17 Dec 2026) was sent the same "still needs"
+          // note after eight of them, three marked "Here it is again".
+          const noteKey = employeeCaptionHash(pendingCaption);
+          const lastNote = data.kept_caption_note && typeof data.kept_caption_note === 'object' ? data.kept_caption_note : {};
+          const askedRecently = Boolean(noteKey)
+            && lastNote.key === noteKey
+            && Date.now() - Number(lastNote.at || 0) < KEPT_CAPTION_NOTE_QUIET_MS;
+          if (!askedRecently) data.kept_caption_note = { key: noteKey, at: Date.now() };
           await replaceEmployeeSession(phone, currentStep, data);
           return {
             handled: true,
             nextStep: currentStep,
-            message: `Noted — I kept this new caption safe. Your earlier property ${employeeCaptionLabel(pendingCaption)} still needs: ${pendingMissing.join(', ') || 'a corrected caption'}. Reply with just that, for example ${employeeMissingExample(pendingMissing)}, and I will move on to this one. Nothing is live yet.`
+            message: askedRecently
+              ? '✅ Kept this one too. Nothing is live yet.'
+              : `Noted — I kept this new caption safe. Your earlier property ${employeeCaptionLabel(pendingCaption)} still needs: ${pendingMissing.join(', ') || 'a corrected caption'}. Reply with just that, for example ${employeeMissingExample(pendingMissing)}, and I will move on to this one. Nothing is live yet.`
           };
         }
         const propertyInboundMessageId = normalizeInput(data.pending_property_media_message_id) || inboundMessageId;
