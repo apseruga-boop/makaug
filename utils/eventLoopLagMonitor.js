@@ -107,7 +107,10 @@ function startEventLoopLagMonitor({
   const stallTimer = startStallDetector({
     stallMs,
     tickMs: stallTickMs,
-    onStall: (blockedMs) => logger?.warn(formatStallLine(blockedMs, inFlightSummary(8), memoryMb()))
+    onStall: (blockedMs) => {
+      logger?.warn(formatStallLine(blockedMs, inFlightSummary(8), memoryMb()));
+      try { require('./stallProfiler').onStall(blockedMs, logger); } catch (_) { /* never break the monitor */ }
+    }
   });
   return {
     stop() { clearInterval(timer); clearInterval(stallTimer); histogram.disable(); },
