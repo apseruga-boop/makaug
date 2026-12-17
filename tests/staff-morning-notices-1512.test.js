@@ -92,8 +92,8 @@ test('clicking a notice link opens the Calls page and asks the calling screen fo
 
 test('asset versions bumped so browsers load the new scripts', () => {
   const idx = read('index.html');
-  assert.match(idx, /staff-desk\.js\?v=20261216-noticelinks2/);
-  assert.match(idx, /calling-screen\.js\?v=20261215-noticelinks/);
+  assert.match(idx, /staff-desk\.js\?v=20261217-sendprops/);
+  assert.match(idx, /calling-screen\.js\?v=20261217-sendprops/);
 });
 
 test('pinned notice: column added, pinned until the start of Mon 4 Jan 2027 Kampala, inbox copy saved', () => {

@@ -4,7 +4,7 @@
  * Staff desk 3b (Arthur, 21 Nov 2026): the pipeline pages.
  *  - Outcome owed: every dialled call ends with an outcome. Calls left without
  *    one (screen closed, connection lost) must get one before calling again.
- *  - My pipeline: Interested → Said Hi → To close → Paid, one bucket per number
+ *  - My pipeline: Interested → On WhatsApp (was Said Hi) → To close → Paid, one bucket per number
  *    (the furthest stage it reached), from the person's own calls.
  *  - Agents to approve, Owes us money (with Chase), Missed calls.
  * Always one person's own data; phones masked to the last 3 digits except where
@@ -91,7 +91,7 @@ async function lateOutcome(personKey, attemptId, body = {}) {
 // ---------------------------------------------------------------- pipeline --
 
 const STAGES = ['contacted', 'interested', 'said_hi', 'to_close', 'paid'];
-const STAGE_LABELS = { contacted: 'Contacted · text not sent', interested: 'Interested', said_hi: 'Said Hi', to_close: 'To close', paid: 'Paid' };
+const STAGE_LABELS = { contacted: 'Contacted · text not sent', interested: 'Interested', said_hi: 'On WhatsApp', to_close: 'To close', paid: 'Paid' };
 
 /** Furthest stage a number reached (pure, tested). */
 function stageOf(n) {
@@ -138,7 +138,7 @@ async function pipeline(personKey, { days = null } = {}) {
          FROM agents a WHERE a.removed_at IS NULL
           AND RIGHT(REGEXP_REPLACE(COALESCE(NULLIF(a.phone, ''), a.whatsapp, ''), '[^0-9]', '', 'g'), 9) = ANY($1::text[])`, [keys])) {
       const n = by.get(g.k); if (!n) continue;
-      // A profile we opened ourselves on Interested is not a sign-up: it waits for their Hi, then for payment.
+      // A profile we opened ourselves on Interested is not a sign-up: it waits for their first property (or a Hi), then for payment.
       if (g.channel === 'calling_interested' && !g.paid) continue;
       n.signed_up = true; if (g.paid) n.paid = true;
     }

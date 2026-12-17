@@ -56,14 +56,14 @@ const VARIANTS = Object.freeze({
       ['Why I am calling', 'makaug.com is where people in Uganda search for houses, land and rentals. We help agents get those enquiries straight to their phone.'],
       ['Questions', 'Are you an agent or do you own the places? Which areas do you cover? How many places do you have right now?'],
       ['Offer', PRICE_EN],
-      ['Close', 'Shall I sign you up now? Please say "Hi" on WhatsApp to 0780 863 394, and I can text you the link right now. Thank you so much for your time!']
+      ['Close', 'Shall I sign you up now? Please send your properties on WhatsApp to 0780 863 394, and I can text you the link right now. Thank you so much for your time!']
     ],
     lg: [
       ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com. Olina eddakiika bbiri?'],
       ['Lwaki nkubira', 'makaug.com abantu mu Uganda we banoonyeza amayumba, ettaka n\'ebisulo. Tuyamba ba agenti okufuna abaagala okugula oba okupangisa.'],
       ['Ebibuuzo', 'Oli agenti oba ggwe nnannyini? Okola mu bitundu ki? Olina ebifo bimeka kaakano?'],
       ['Ekiweebwayo', PRICE_LG],
-      ['Okumaliriza', 'Nkuwandiise kaakano? Wandiika "Hi" ku WhatsApp ku 0780 863 394, era nsobola okukuweereza link mu SMS kaakano.']
+      ['Okumaliriza', 'Nkuwandiise kaakano? Tuweereze ebifo byo ku WhatsApp ku 0780 863 394, era nsobola okukuweereza link mu SMS kaakano.']
     ]
   },
   found_online: {
@@ -73,14 +73,14 @@ const VARIANTS = Object.freeze({
       ['Why I am calling', 'I saw your place posted online and it looks lovely. People searching makaug.com can already see it, and I want to make sure the enquiries come to you, not someone else.'],
       ['Questions', 'Is it still available? Are you the agent or the owner? Do you have more places we can put up for you?'],
       ['Offer', PRICE_EN + ' With an agent account your places carry your name and your number.'],
-      ['Close', 'Shall I set up your account now? I can text you the link right now, and please say "Hi" on WhatsApp to 0780 863 394. Thank you so much for your time!']
+      ['Close', 'Shall I set up your account now? I can text you the link right now, and please send your properties on WhatsApp to 0780 863 394. Thank you so much for your time!']
     ],
     lg: [
       ['Okulamusa', '{greeting} {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com.'],
       ['Lwaki nkubira', 'Nalabye ekifo kyo ku mutimbagano. Abanoonya ku makaug.com bakiraba, era njagala abakyagala bakutuukeko ggwe.'],
       ['Ebibuuzo', 'Kikyaliwo? Oli agenti oba nnannyini? Olina ebifo ebirala bye tuyinza okuteekako?'],
       ['Ekiweebwayo', PRICE_LG],
-      ['Okumaliriza', 'Nkuggulire akawunti kaakano? Nsobola okukuweereza link mu SMS, era wandiika "Hi" ku WhatsApp ku 0780 863 394.']
+      ['Okumaliriza', 'Nkuggulire akawunti kaakano? Nsobola okukuweereza link mu SMS, era tuweereze ebifo byo ku WhatsApp ku 0780 863 394.']
     ]
   },
   existing_contact: {
@@ -100,19 +100,20 @@ const VARIANTS = Object.freeze({
       ['Okumaliriza', 'Tukuwandiise leero? Nsobola okukikola naawe ku ssimu eno.']
     ]
   },
+  // 17 Dec 2026 (Arthur): the re-call asks for their properties, not a Hi first ("that prolongs the process").
   say_hi: {
-    label: 'Ask to say Hi',
+    label: 'Ask to send properties',
     en: [
       ['Greeting', 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Thank you so much for saying yes when we spoke.'],
-      ['Ask them to say Hi (must)', 'One small thing, please: send "Hi" on WhatsApp to makaug on 0780 863 394, so you can share your properties with us and we can put them up for you. Could you kindly do it now while we talk?', 'hello'],
+      ['Ask them to send their properties (must)', 'One small thing, please: send your properties on WhatsApp to makaug on 0780 863 394: photos of each, with what it is, the area and the price. We put them up for you with your name and number. Could you send the first one now while we talk?', 'hello'],
       ['If they already did', 'Thank you! Sometimes it goes from another number. Please send it from this number so we know it is you.'],
-      ['Close', 'Thank you so much, it was lovely talking to you! Once you say Hi, send the photos, price and area of each place there. Have a wonderful day!']
+      ['Close', 'Thank you so much, it was lovely talking to you! Once the first one is in, send the rest the same way, one property per message. Have a wonderful day!']
     ],
     lg: [
       ['Okulamusa', 'Hi {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com. Webale nnyo okukkiriza bwe twayogera.'],
-      ['Basabe bagambe Hi (kyetaagisa)', 'Ekintu kimu kyokka: wandiika "Hi" ku WhatsApp eri makaug ku 0780 863 394, osobole okutuweereza ebifo byo tubiteeke ku mukutu. Osobola okukikola kati nga twogera?', 'hello'],
-      ['Bwe baba baakikola', 'Webale! Oluusi kiva ku nnamba endala. Kiwandiike okuva ku nnamba eno tumanye nti ggwe.'],
-      ['Okumaliriza', 'Webale nnyo, kibadde kirungi okwogera naawe! Bw\'omala okugamba Hi, tuweereze ebifaananyi, bbeeyi n\'ekitundu kya buli kifo. Beera n\'olunaku olulungi!']
+      ['Basabe baweereze ebifo byabwe (kyetaagisa)', 'Ekintu kimu kyokka: tuweereze ebifo byo ku WhatsApp eri makaug ku 0780 863 394: ebifaananyi bya buli kifo, kiki, kiri wa ne bbeeyi. Tubiteeka ku mukutu n\'erinnya lyo n\'ennamba yo. Osobola okuweereza ekisooka kati nga twogera?', 'hello'],
+      ['Bwe baba baakikola', 'Webale! Oluusi kiva ku nnamba endala. Kiweereze okuva ku nnamba eno tumanye nti ggwe.'],
+      ['Okumaliriza', 'Webale nnyo, kibadde kirungi okwogera naawe! Ekisooka bwe kimala okutuuka, weereza n\'ebirala mu ngeri y\'emu, ekifo kimu mu bubaka bumu. Beera n\'olunaku olulungi!']
     ]
   },
   payment_follow_up: {
@@ -236,13 +237,15 @@ const SALES_KIT = Object.freeze([
 ]);
 
 // Our WhatsApp line (the number on the site header). WhatsApp limits us from
-// messaging first, so the caller asks people to send "Hello" here before anything.
+// messaging first, so people write to us here first: agents send their
+// properties (17 Dec 2026), everyone else says "Hello".
 const WHATSAPP_NUMBER = '+256780863394';
 const WHATSAPP_DISPLAY = '0780 863 394';
 
-// "Ask to say Hi" tab (Arthur, 1 Dec 2026 14:41 UK): people who said yes but have not said Hi on
-// WhatsApp yet. The tab name and the ask in all 9 site languages (non-English: a friendly draft
-// for a native speaker to check). ny = Runyankole, rn = Rukiga, sm = Lusoga, as on the site.
+// "Ask to send properties" tab (was "Ask to say Hi", Arthur 1 Dec 2026; properties since 17 Dec
+// 2026): people who said yes but whose properties have not reached our WhatsApp yet. The tab name
+// and the ask in all 9 site languages (non-English: a friendly draft for a native speaker to
+// check). ny = Runyankole, rn = Rukiga, sm = Lusoga, as on the site. The key stays say_hi.
 // "Call back" (5 Dec 2026): every word of the Call back panel and the incoming-call list, in the 9 site languages.
 // English is the fallback for any missing word. Non-English wording is a draft for native speakers to check.
 const CALLBACK_TEXT = Object.freeze({
@@ -259,54 +262,55 @@ const CALLBACK_TEXT = Object.freeze({
 
 const SAY_HI = Object.freeze({
   label: Object.freeze({
-    en: 'Ask to say Hi',
-    lg: 'Basabe bagambe Hi',
-    sw: 'Waombe waseme Hi',
-    ac: 'Kwa gi guwac Hi',
-    ny: 'Bashabe bagambe Hi',
-    rn: 'Bashabe bagambe Hi',
-    sm: 'Basabe boogere Hi',
-    am: '«Hi» እንዲሉ ይጠይቁ',
-    ar: 'اطلب منهم قول Hi'
+    en: 'Ask to send properties',
+    lg: 'Basabe baweereze ebifo byabwe',
+    sw: 'Waombe watume mali zao',
+    ac: 'Kwa gi gucwal ot ki ngom gi',
+    ny: 'Bashabe bohereze amaju gaabo',
+    rn: 'Bashabe bohereze amaju gaabo',
+    sm: 'Basabe batuweereze ebifo byabwe',
+    am: 'ንብረቶቻቸውን እንዲልኩ ይጠይቁ',
+    ar: 'اطلب منهم إرسال عقاراتهم'
   }),
   hint: Object.freeze({
-    en: 'Said yes, no Hi on WhatsApp yet',
-    lg: 'Bakkirizza, tebannaba kugamba Hi ku WhatsApp',
-    sw: 'Wamekubali, bado hawajasema Hi kwenye WhatsApp',
-    ac: 'Gucwako, pe guwaco Hi i WhatsApp',
-    ny: 'Bakaikiriza, tibakagambire Hi aha WhatsApp',
-    rn: 'Bakaikiriza, tibakagambire Hi aha WhatsApp',
-    sm: 'Bakkiriza, tebannagamba Hi ku WhatsApp',
-    am: 'እሺ ብለዋል፣ በWhatsApp ገና «Hi» አላሉም',
-    ar: 'وافقوا، ولم يرسلوا Hi على واتساب بعد'
+    en: 'Said yes, no properties on WhatsApp yet',
+    lg: 'Bakkirizza, tebannaba kuweereza bifo ku WhatsApp',
+    sw: 'Wamekubali, bado hawajatuma mali kwenye WhatsApp',
+    ac: 'Gucwako, pe gucwalo ot ki ngom i WhatsApp',
+    ny: 'Bakaikiriza, tibakohereize amaju aha WhatsApp',
+    rn: 'Bakaikiriza, tibakohereize amaju aha WhatsApp',
+    sm: 'Bakkiriza, tebannaweereza bifo ku WhatsApp',
+    am: 'እሺ ብለዋል፣ በWhatsApp ገና ንብረት አልላኩም',
+    ar: 'وافقوا، ولم يرسلوا عقارات على واتساب بعد'
   }),
   ask: Object.freeze({
-    en: 'Hi {name}, how are you doing? Hope you\'re well! Please send "Hi" on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + ', so you can share your properties with us. Thank you so much!',
-    lg: 'Oli otya {name}? Nsuubira oli bulungi! Tukusaba owandiike "Hi" ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + ', osobole okutuweereza ebifo byo. Webale nnyo!',
-    sw: 'Habari {name}, hujambo? Natumaini uko salama! Tafadhali tuma "Hi" kwenye WhatsApp kwa makaug kupitia ' + WHATSAPP_DISPLAY + ', ili uweze kutushirikisha mali zako. Asante sana!',
-    ac: 'Itye nining {name}? Wageno ni itye maber! Tim ber i or "Hi" i WhatsApp bot makaug i ' + WHATSAPP_DISPLAY + ', wek i nyut wa ot ki ngom ni. Apwoyo matek!',
-    ny: 'Agandi {name}, ori ota? Nitwesiga ngu ori gye! Twakushaba otuhandiikire "Hi" aha WhatsApp ya makaug aha ' + WHATSAPP_DISPLAY + ', obone kutwoleka eby\'oine. Webare munonga!',
-    rn: 'Agandi {name}, ori ota? Nitwesiga ngu ori gye! Twakushaba otuhandiikire "Hi" aha WhatsApp ya makaug aha ' + WHATSAPP_DISPLAY + ', obone kutwoleka eby\'oine. Webare munonga!',
-    sm: 'Oli otya {name}? Nsuubira oli bulungi! Tukusaba otuwandiikire "Hi" ku WhatsApp ya makaug ku ' + WHATSAPP_DISPLAY + ', osobole okutuwa ebifo byo. Webale inho!',
-    am: 'ሰላም {name}፣ እንደምን ነዎት? ደህና እንደሆኑ ተስፋ እናደርጋለን! ንብረቶችዎን እንዲያጋሩን እባክዎ በWhatsApp ወደ makaug ' + WHATSAPP_DISPLAY + ' «Hi» ይላኩ። በጣም እናመሰግናለን!',
-    ar: 'مرحباً {name}، كيف حالك؟ نتمنى أن تكون بخير! من فضلك أرسل "Hi" على واتساب إلى makaug على ' + WHATSAPP_DISPLAY + '، لتتمكن من مشاركة عقاراتك معنا. شكراً جزيلاً!'
+    en: 'Hi {name}, how are you doing? Hope you\'re well! Please send your properties on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + ': photos of each, with the area and the price, and we will put them up for you. Thank you so much!',
+    lg: 'Oli otya {name}? Nsuubira oli bulungi! Tukusaba otuweereze ebifo byo ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + ': ebifaananyi bya buli kifo, ekitundu ne bbeeyi, tubiteeke ku mukutu. Webale nnyo!',
+    sw: 'Habari {name}, hujambo? Natumaini uko salama! Tafadhali tuma mali zako kwenye WhatsApp kwa makaug kupitia ' + WHATSAPP_DISPLAY + ': picha za kila moja, pamoja na eneo na bei, nasi tutaziweka. Asante sana!',
+    ac: 'Itye nining {name}? Wageno ni itye maber! Tim ber i cwal ot ki ngom ni i WhatsApp bot makaug i ' + WHATSAPP_DISPLAY + ': cal, kabedo ki wel, ci wan wa keto gi. Apwoyo matek!',
+    ny: 'Agandi {name}, ori ota? Nitwesiga ngu ori gye! Twakushaba otwohereze amaju gaawe aha WhatsApp ya makaug aha ' + WHATSAPP_DISPLAY + ': ebishushani, ahu garikuba n\'omuhendo. Webare munonga!',
+    rn: 'Agandi {name}, ori ota? Nitwesiga ngu ori gye! Twakushaba otwohereze amaju gaawe aha WhatsApp ya makaug aha ' + WHATSAPP_DISPLAY + ': ebishushani, ahu garikuba n\'omuhendo. Webare munonga!',
+    sm: 'Oli otya {name}? Nsuubira oli bulungi! Tukusaba otuweereze ebifo byo ku WhatsApp ya makaug ku ' + WHATSAPP_DISPLAY + ': ebifaananyi, ekitundu ne bbeeyi. Webale inho!',
+    am: 'ሰላም {name}፣ እንደምን ነዎት? ደህና እንደሆኑ ተስፋ እናደርጋለን! እባክዎ ንብረቶችዎን በWhatsApp ወደ makaug ' + WHATSAPP_DISPLAY + ' ይላኩ፦ የእያንዳንዱን ፎቶ፣ ቦታውንና ዋጋውን። በጣም እናመሰግናለን!',
+    ar: 'مرحباً {name}، كيف حالك؟ نتمنى أن تكون بخير! من فضلك أرسل عقاراتك على واتساب إلى makaug على ' + WHATSAPP_DISPLAY + ': صور لكل عقار، مع المنطقة والسعر، وسنضعها لك. شكراً جزيلاً!'
   })
 });
 
 
 // Ready texts for the Texts tab. Sent by SMS from the company phone (an sms: link opens the
-// texting app through Phone Link with the number and text filled in). Inbound-first: we ask
-// them to say "Hi" on our WhatsApp; we never send WhatsApp messages or films from calls.
+// texting app through Phone Link with the number and text filled in). Inbound-first: agents and
+// owners send their properties to our WhatsApp (17 Dec 2026), everyone else says "Hi"; we never
+// send WhatsApp messages or films from calls.
 // First-contact texts (Arthur, 22 Nov 2026): warm, short (1–2 SMS), makaug.com in lowercase,
 // English and Luganda. Sent by the caller right after the call. {link} and {area} are filled in
 // for the seeker text by the seeker form; {callback} is the agreed call-back time.
 const FIRST_TEXTS = Object.freeze([
   { key: 'first_agent', label: 'First text: interested agent', kind: 'agent',
-    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Reply Hi to this number (or WhatsApp Hi to " + WHATSAPP_DISPLAY + ") and we'll set up your agent account so you can load your properties. makaug.com/agents",
-    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okumpa obudde! Weereza Hi ku nnamba eno (oba Hi ku WhatsApp " + WHATSAPP_DISPLAY + ") tukuteekere akawunti ya agent otandike okuteeka amayumba go. makaug.com/agents" },
+    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Please send your properties on WhatsApp to " + WHATSAPP_DISPLAY + ": photos of each, with the area and the price. We'll set up your agent account as soon as the first one arrives. makaug.com/agents",
+    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okumpa obudde! Tuweereze ebifo byo ku WhatsApp " + WHATSAPP_DISPLAY + ": ebifaananyi bya buli kifo, ekitundu ne bbeeyi. Ekisooka bwe kinaatuuka tukuggulira akawunti ya agent. makaug.com/agents" },
   { key: 'first_owner', label: 'First text: owner', kind: 'owner',
-    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Reply Hi to this number (or WhatsApp Hi to " + WHATSAPP_DISPLAY + ") and we'll happily help you put your place on makaug.com.",
-    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okumpa obudde! Weereza Hi ku nnamba eno (oba Hi ku WhatsApp " + WHATSAPP_DISPLAY + ") tukuyambe okuteeka ekifo kyo ku makaug.com." },
+    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Please send your place on WhatsApp to " + WHATSAPP_DISPLAY + ": photos, with the area and the price, and we'll happily help you put it on makaug.com.",
+    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okumpa obudde! Tuweereze ekifo kyo ku WhatsApp " + WHATSAPP_DISPLAY + ": ebifaananyi, ekitundu ne bbeeyi, tukuyambe okukiteeka ku makaug.com." },
   { key: 'first_seeker', label: 'First text: looking for a place', kind: 'seeker',
     text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Here are places in {area} for you: {link} . Reply Hi to this number and we'll help you find one.",
     text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo! Laba ebifo mu {area} ebiyinza okukugasa: {link} . Weereza Hi ku nnamba eno tukuyambe okufuna ekifo." },
@@ -322,24 +326,36 @@ const FIRST_TEXT_FOR = Object.freeze({ interested: 'first_agent', signed_up: 'fi
 
 const SMS_TEXTS = Object.freeze([
   ...FIRST_TEXTS,
-  { key: 'say_hi', label: 'Say Hi on WhatsApp', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Please say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + ' and our friendly team will answer you there. Thank you!' },
+  { key: 'say_hi', label: 'Send properties on WhatsApp', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Please send your properties on WhatsApp to ' + WHATSAPP_DISPLAY + ': photos of each, with the area and the price, and our friendly team will put them up for you. Thank you!' },
   { key: 'site_link', label: 'The makaug.com link', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com, where buyers and renters all over Uganda find places. See it here: ' + SITE + ' . Agents UGX 50,000 a month, owners UGX 20,000, by MoMo merchant code ' + MOMO_CODE + '. Questions? Say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + '.' },
   { key: 'seeker_search', label: 'Seeker search link', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Find places to rent here: ' + SITE + '/to-rent and to buy here: ' + SITE + '/for-sale . Say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + ' and we will happily help you find one.' }
 ]);
 const SMS_TEXT_KEYS = new Set(SMS_TEXTS.map((t) => t.key));
 
 // Before a caller can mark a close, every one of these must be ticked.
-// Mandatory in every mode: the caller asks them to WhatsApp "Hello" to makaug.
-// That registers them as a client and makes their number known (WhatsApp only
-// lets us message people who wrote to us first).
+// Mandatory in every mode: the caller asks them to write to makaug on WhatsApp
+// (WhatsApp only lets us message people who wrote to us first). Agents we are
+// signing up send their properties (Arthur, 17 Dec 2026: "rather than tell them
+// to say hi... tell them send properties to this WhatsApp number"); the first
+// one approves a profile opened on an Interested call. Leads, payments and
+// existing agents still say "Hello".
 const HELLO_EN = 'One small favour, please: to be registered as a client and have your number known to us, please send "Hello" on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + '. Could you kindly do it now while we talk? Thank you so much!';
 const HELLO_LG = 'Ekintu ekikulu: okuwandiisibwa nga kasitoma n\'ennamba yo okumanyika gye tuli, wandiika "Hello" ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + '. Osobola okukikola kati nga twogera?';
 const HELLO_CHECK = 'Asked them to WhatsApp "Hello" to makaug on ' + WHATSAPP_DISPLAY + ' (registers them as a client)';
-for (const v of Object.values(VARIANTS)) {
-  for (const [lang, line] of [['en', HELLO_EN], ['lg', HELLO_LG]]) {
+const PROPS_EN = 'One small favour, please: send your properties to makaug on WhatsApp, on ' + WHATSAPP_DISPLAY + ': photos of each, with what it is, the area and the price. As soon as the first one arrives we set up your agent account, and our team checks each property before it goes live. Could you send the first one today? Thank you so much!';
+const PROPS_LG = 'Ekintu kimu: tuweereze ebifo byo ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + ': ebifaananyi bya buli kifo, kiki, kiri wa ne bbeeyi. Ekisooka bwe kinaatuuka tukuggulira akawunti ya agent, era ttiimu yaffe ekebera buli kifo nga tekinnaba kulabika ku mukutu. Osobola okuweereza ekisooka leero? Webale nnyo!';
+const PROPS_CHECK = 'Asked them to send their properties on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + ' (photos of each, what it is, the area and the price)';
+// The calls that sign up agents and owners: their must-ask is their properties.
+const SEND_PROPERTIES_VARIANTS = new Set(['cold_call', 'found_online', 'existing_contact', 'say_hi']);
+for (const [key, v] of Object.entries(VARIANTS)) {
+  const props = SEND_PROPERTIES_VARIANTS.has(key);
+  for (const [lang, line] of [['en', props ? PROPS_EN : HELLO_EN], ['lg', props ? PROPS_LG : HELLO_LG]]) {
     const steps = v[lang];
     if (!Array.isArray(steps) || steps.some((st) => st[2] === 'hello')) continue;
-    steps.splice(Math.max(0, steps.length - 1), 0, [lang === 'en' ? 'Say "Hello" on WhatsApp (must)' : 'Hello ku WhatsApp (kyetaagisa)', line, 'hello']);
+    const title = props
+      ? (lang === 'en' ? 'Send your properties on WhatsApp (must)' : 'Ebifo ku WhatsApp (kyetaagisa)')
+      : (lang === 'en' ? 'Say "Hello" on WhatsApp (must)' : 'Hello ku WhatsApp (kyetaagisa)');
+    steps.splice(Math.max(0, steps.length - 1), 0, [title, line, 'hello']);
   }
 }
 
@@ -347,7 +363,7 @@ const CLOSE_CHECKS = Object.freeze({
   new_agents: [
     'Told the price: UGX 50,000 a month (owners UGX 20,000), no free trial',
     'Gave the MoMo merchant code 27248497',
-    HELLO_CHECK,
+    PROPS_CHECK,
     'Agreed when they send their first places (photos, price, area)',
     'Told them we confirm their payment and account on WhatsApp'
   ],
@@ -359,8 +375,8 @@ const CLOSE_CHECKS = Object.freeze({
     'Told them their places stay live once it is confirmed'
   ],
   say_hi: [
-    HELLO_CHECK,
-    'Told them to send the photos, price and area of each place on WhatsApp after their Hi'
+    PROPS_CHECK,
+    'Told them: one property per message, with its photos, what it is, the area and the price'
   ],
   retention: [
     HELLO_CHECK,
@@ -377,16 +393,16 @@ const CLOSE_CHECKS = Object.freeze({
 const COACH = Object.freeze({
   en: {
     next: 'Next call: {name}', dial: 'Dial the number', answered: 'Did they answer?', yes: 'Yes, they answered', no: 'No answer',
-    script: 'Follow the script: step {n} of {total}', next_step: 'Next step', hi: 'Did you ask them to WhatsApp "Hello" to makaug on {wa}?',
-    hi_why: 'A must on every call: it registers them as a client and makes their number known, so our team can answer them on WhatsApp.', hi_done: 'Asked them to say Hello', hi_no: 'They refused',
+    script: 'Follow the script: step {n} of {total}', next_step: 'Next step', hi: 'Did you ask them to send their properties on WhatsApp to makaug on {wa}?',
+    hi_why: 'A must on every call: once they write to us on WhatsApp our team can answer them there, and an agent\'s first property sets up their account.', hi_done: 'Asked them to send their properties', hi_no: 'They refused',
     end: 'End call', confirm: 'Confirm what happened', save: 'Save and call next', must: 'You must finish this wrap-up before the next call.',
     close_title: 'Key things to remember to close', offline: 'Offline: saving locally', synced: 'Back online: saved', calls: 'Calls', closes: 'Paid', left: 'Left',
     brk: 'Break', exit: 'Exit', add: '+ Add number', report: 'My report', note: 'Note', what: 'What happened?', skip: 'Skip this number', call_next: 'Call next'
   },
   lg: {
     next: 'Essimu eddako: {name}', dial: 'Kuba ennamba', answered: 'Bakwatidde?', yes: 'Yee, bakwatidde', no: 'Tebakwatidde',
-    script: 'Goberera ekiwandiiko: omutendera {n} ku {total}', next_step: 'Omutendera oguddako', hi: 'Obasabye okuwandiika "Hello" ku WhatsApp eri makaug ku {wa}?',
-    hi_why: 'Bwe batuwandiikira "Hi" ku WhatsApp, ttiimu yaffe esobola okubaddamu.', hi_done: 'Mbasabye okugamba Hello', hi_no: 'Bagaanye',
+    script: 'Goberera ekiwandiiko: omutendera {n} ku {total}', next_step: 'Omutendera oguddako', hi: 'Obasabye okutuweereza ebifo byabwe ku WhatsApp eri makaug ku {wa}?',
+    hi_why: 'Bwe batuwandiikira ku WhatsApp, ttiimu yaffe esobola okubaddamu.', hi_done: 'Mbasabye okuweereza ebifo byabwe', hi_no: 'Bagaanye',
     end: 'Malako essimu', confirm: 'Kakasa ekibaddewo', save: 'Tereka oyite essimu eddako', must: 'Olina okumaliriza kino nga tonnaba kukuba ssimu ndala.',
     close_title: 'By\'olina okujjukira okuggalawo', offline: 'Tewali yintaneeti: tuterekera wano', synced: 'Yintaneeti ezze: biterekeddwa', calls: 'Essimu', closes: 'Abakkirizza', left: 'Basigadde',
     brk: 'Wummula', exit: 'Fuluma', add: '+ Yongerako ennamba', report: 'Lipoota yange', note: 'Ebiwandiiko', what: 'Kiki ekibaddewo?', skip: 'Buuka ennamba eno', call_next: 'Kuba essimu eddako'
@@ -398,15 +414,15 @@ const COACH = Object.freeze({
 // site languages. Merged over COACH for the screen; English is the fallback.
 // Non-English: to be checked by a speaker.
 const CALLING_TEXT = Object.freeze({
-  en: { v2_hi_check: "Hi arrived?", v2_hi_yes: "Their Hi has arrived on WhatsApp ✓", v2_hi_no: "No Hi from this number in the last 15 minutes yet. Ask them to check the number.", v2_send_text: "Send text now", v2_text_logged: "Text opened and logged ✓ Press Send in your texting app.", v2_text_warn: "The next step says \"Text them\": the text is not sent yet.", v2_text_skip: "Tap Send text now, or Save again to skip it.", v2_text_none: "No text ready for this number.", v2_pin: "Never ask for their PIN. Payment goes only to MoMo merchant code.", v2_precall: "Before you dial", v2_keep_num: "This number stays on screen. {tab} starts after it.", v2_switch_now: "Switch now", v2_meet_area: "Area to meet", v2_meet_day: "Day that suits them",  no_answer_btn: 'No answer', dials: 'Dials', convos: 'Conversations', cb_due: '{n} callbacks due now', cb_due_one: '1 callback due now', cb_overdue: '{n} from an earlier day', cb_next: 'Next callback {t}', cb_none: 'No callbacks due', resumed: 'Picked up where you left off', mic_title: "Check your microphone (once)", mic_body: "Live notes type what you say after each call. Your browser will ask to use the microphone: tap Allow. Only text is kept, never audio.", mic_allow: "Check my microphone", mic_skip: "Skip, I will type my notes", mic_ok: "The microphone works. You will not be asked again.", mic_denied_msg: "The microphone is blocked, so live notes are off. After each call, tap a note instead.", mic_denied_why: "The microphone is blocked on this laptop, so tap a note after each call.", mic_skipped_why: "You skipped live notes on this laptop, so tap a note after each call.", preset_label: "Tap a note, then add detail:" },
-  lg: { v2_hi_check: "Hi etuuse?", v2_hi_yes: "Hi yaabwe etuuse ku WhatsApp ✓", v2_hi_no: "Tewali Hi okuva ku nnamba eno mu ddakiika 15. Basabe bakebere ennamba.", v2_send_text: "Weereza obubaka kati", v2_text_logged: "Obubaka buggule era buwandiikiddwa ✓ Nyiga Send.", v2_text_warn: "Eky'okukola ekiddako kigamba \"Baweereze obubaka\": tebunnaweerezebwa.", v2_text_skip: "Nyiga Weereza obubaka kati, oba Save nate okubuleka.", v2_text_none: "Tewali bubaka bwetegefu.", v2_pin: "Tobasaba PIN yaabwe. Okusasula kugenda ku MoMo merchant code yokka.", v2_precall: "Nga tonnakuba", v2_keep_num: "Ennamba eno esigala ku screen. {tab} etandika oluvannyuma.", v2_switch_now: "Kyusa kati", v2_meet_area: "Ekifo eky'okusisinkana", v2_meet_day: "Olunaku olubasaanira",  no_answer_btn: 'Tebakwatidde', dials: 'Essimu ezikubiddwa', convos: 'Emboozi', cb_due: "Abantu {n} b'olina okuddamu okukubira kati", cb_due_one: "Omuntu 1 gw'olina okuddamu okukubira kati", cb_overdue: '{n} ku lunaku olwayita', cb_next: 'Okuddamu okukuba okuddako {t}', cb_none: "Tewali w'okuddamu kukubira kati", resumed: "Weeyongeddeyo w'obadde okomye", mic_title: "Kebera microfoni yo (omulundi gumu)", mic_body: "Ebiwandiikibwa ebiramu bikuwandiikira by'oyogera oluvannyuma lwa buli ssimu. Browser ejja kusaba okukozesa microfoni: nyiga Allow. Ebigambo byokka bye bitereka, tebitereka ddoboozi.", mic_allow: "Kebera microfoni yange", mic_skip: "Buuka, nja kuwandiika ebiwandiiko byange", mic_ok: "Microfoni ekola. Tojja kuddamu kubuuzibwa.", mic_denied_msg: "Microfoni ekugiddwa, ebiwandiiko ebiramu bizikiddwa. Oluvannyuma lwa buli ssimu, nyiga ekiwandiiko.", mic_denied_why: "Microfoni ekugiddwa ku laptop eno, nyiga ekiwandiiko oluvannyuma lwa buli ssimu.", mic_skipped_why: "Wabuuse ebiwandiiko ebiramu ku laptop eno, nyiga ekiwandiiko oluvannyuma lwa buli ssimu.", preset_label: "Nyiga ekiwandiiko, olwo oteekeko ebisingawo:" },
-  sw: { v2_hi_check: "Hi imefika?", v2_hi_yes: "Hi yao imefika kwenye WhatsApp ✓", v2_hi_no: "Hakuna Hi kutoka namba hii katika dakika 15. Waombe wakague namba.", v2_send_text: "Tuma ujumbe sasa", v2_text_logged: "Ujumbe umefunguliwa na kurekodiwa ✓ Bonyeza Send.", v2_text_warn: "Hatua inayofuata ni \"Watumie ujumbe\": bado haujatumwa.", v2_text_skip: "Bonyeza Tuma ujumbe sasa, au Save tena kuruka.", v2_text_none: "Hakuna ujumbe tayari.", v2_pin: "Usiwahi kuomba PIN yao. Malipo ni kwa MoMo merchant code tu.", v2_precall: "Kabla ya kupiga", v2_keep_num: "Namba hii inabaki kwenye skrini. {tab} inaanza baada yake.", v2_switch_now: "Badilisha sasa", v2_meet_area: "Eneo la kukutana", v2_meet_day: "Siku inayowafaa",  no_answer_btn: 'Hakupokelewa', dials: 'Simu zilizopigwa', convos: 'Mazungumzo', cb_due: 'Simu {n} za kurudia zinadaiwa sasa', cb_due_one: 'Simu 1 ya kurudia inadaiwa sasa', cb_overdue: '{n} kutoka siku iliyopita', cb_next: 'Simu ijayo ya kurudia {t}', cb_none: 'Hakuna simu za kurudia sasa', resumed: 'Umeendelea ulipoishia', mic_title: "Angalia maikrofoni yako (mara moja)", mic_body: "Maelezo ya moja kwa moja huandika unachosema baada ya kila simu. Kivinjari kitaomba kutumia maikrofoni: bonyeza Ruhusu. Maandishi tu yanahifadhiwa, sauti haihifadhiwi kamwe.", mic_allow: "Angalia maikrofoni yangu", mic_skip: "Ruka, nitaandika maelezo yangu", mic_ok: "Maikrofoni inafanya kazi. Hutaulizwa tena.", mic_denied_msg: "Maikrofoni imezuiwa, kwa hiyo maelezo ya moja kwa moja yamezimwa. Baada ya kila simu, bonyeza maelezo.", mic_denied_why: "Maikrofoni imezuiwa kwenye laptop hii, bonyeza maelezo baada ya kila simu.", mic_skipped_why: "Umeruka maelezo ya moja kwa moja kwenye laptop hii, bonyeza maelezo baada ya kila simu.", preset_label: "Bonyeza maelezo, kisha ongeza undani:" },
-  ach: { v2_hi_check: "Hi otuno?", v2_hi_yes: "Hi gi otuno i WhatsApp ✓", v2_hi_no: "Pe Hi ki i namba man i dakika 15. Peny gi gunen namba.", v2_send_text: "Cwal kwena kombedi", v2_text_logged: "Kwena oyabe ci kicoyo ✓ Dii Send.", v2_text_warn: "Gin ma lubo waco ni \"Cwal kwena\": pe kicwalo.", v2_text_skip: "Dii Cwal kwena kombedi, onyo Save doki me weko.", v2_text_none: "Pe kwena ma oyubbe.", v2_pin: "Pe ipeny PIN gi. Cul obedo i MoMo merchant code keken.", v2_precall: "Ma peya igoyo", v2_keep_num: "Namba man bedo i wang screen. {tab} cako i ngeye.", v2_switch_now: "Lok kombedi", v2_meet_area: "Kabedo me rwatte", v2_meet_day: "Nino ma romo gi",  no_answer_btn: 'Pe gugamo', dials: 'Cim ma ki goyo', convos: 'Lok ma kiloko', cb_due: 'Cim {n} me dwogo goyo tye kombedi', cb_due_one: 'Cim 1 me dwogo goyo tye kombedi', cb_overdue: '{n} ki nino ma okato', cb_next: 'Cim me dwogo goyo ma lubo {t}', cb_none: 'Pe tye cim me dwogo goyo', resumed: 'Imede ka ma iweko iye', mic_title: "Nong maikrofon ni (pi tyen acel)", mic_body: "Coc ma kiwaco i kare nyo ka ki lwongo weko coc ma i lok ma ibino kore ma ki kwero. Browser bi mako kicel me tic ki maikrofon: ti Allow. Coc keken ma ki gwoko, dwan pe ki gwoko.", mic_allow: "Nong maikrofon na", mic_skip: "Kwany, abicoco coc na owa", mic_ok: "Maikrofon tye ka tic. Pe ibi penjo odoco.", mic_denied_msg: "Maikrofon ki gengo, coc ma kiwaco i kare kicimo. Panyi cim ducu, ti i coc ma tye.", mic_denied_why: "Maikrofon ki gengo i laptop man, ti i coc ma tye panyi cim ducu.", mic_skipped_why: "Ikwanyo coc ma kiwaco i kare i laptop man, ti i coc ma tye panyi cim ducu.", preset_label: "Ti i coc, ka i medi ki lok mapol:" },
-  rnynk: { v2_hi_check: "Hi yahika?", v2_hi_yes: "Hi yaabo yahika aha WhatsApp ✓", v2_hi_no: "Tihariho Hi kuruga aha namba egi omu dakiika 15. Bashabe bareebe namba.", v2_send_text: "Ohereze obutumwa hati", v2_text_logged: "Obutumwa bwaguruka kandi bwahandiikwa ✓ Nyiga Send.", v2_text_warn: "Ekirikukurataho nikigira \"Bohereze obutumwa\": tiburikwohereza.", v2_text_skip: "Nyiga Ohereze obutumwa hati, nainga Save kandi okubureka.", v2_text_none: "Tihariho butumwa buteekateekire.", v2_pin: "Otakabashaba PIN yaabo. Okushasura n'aha MoMo merchant code yonka.", v2_precall: "Otakateireire", v2_keep_num: "Namba egi neguma aha screen. {tab} netandika ehanyuma.", v2_switch_now: "Hindura hati", v2_meet_area: "Ahantu h'okubugana", v2_meet_day: "Eizooba eribahikire",  no_answer_btn: 'Tibakwatsire', dials: 'Esimu ezatereirwe', convos: 'Ebiganiiro', cb_due: "Abantu {n} b'okugaruka kuterera hati", cb_due_one: "Omuntu 1 w'okugaruka kuterera hati", cb_overdue: "{n} ab'eizooba eriharaho", cb_next: 'Okugaruka kuterera okukurataho {t}', cb_none: "Tihariho w'okugaruka kuterera hati", resumed: 'Wayongyeireho aha wabaire wahikire', mic_title: "Kebera microphone yawe (omurundi gumwe)", mic_body: "Ebiwandiikwa ebiri omu bwangwa nibikuwandiikira ebi orikugamba hanyuma ya buri ssimu. Browser neyetsa kukozesa microphone: kora ahari Allow. Ebigambo byonka nibiterekwa, eiraka titerekwa.", mic_allow: "Kebera microphone yangye", mic_skip: "Buuka, nanditse ebiwandiiko byangye", mic_ok: "Microphone nekora. Tigaruka kubuzibwa.", mic_denied_msg: "Microphone ekigirwe, ebiwandiikwa ebiri omu bwangwa nibizimwa. Hanyuma ya buri ssimu, kora ahari ekiwandiiko.", mic_denied_why: "Microphone ekigirwe aha laptop egi, kora ahari ekiwandiiko hanyuma ya buri ssimu.", mic_skipped_why: "Waabuuse ebiwandiikwa ebiri omu bwangwa aha laptop egi, kora ahari ekiwandiiko hanyuma ya buri ssimu.", preset_label: "Kora ahari ekiwandiiko, ongyereho ebindi:" },
-  rkg: { v2_hi_check: "Hi yahika?", v2_hi_yes: "Hi yaabo yahika aha WhatsApp ✓", v2_hi_no: "Tihariho Hi kuruga aha namba egi omu dakiika 15. Bashabe bareebe namba.", v2_send_text: "Ohereze obutumwa hati", v2_text_logged: "Obutumwa bwaguruka kandi bwahandiikwa ✓ Nyiga Send.", v2_text_warn: "Ekirikukurataho nikigira \"Bohereze obutumwa\": tiburikwohereza.", v2_text_skip: "Nyiga Ohereze obutumwa hati, nainga Save kandi okubureka.", v2_text_none: "Tihariho butumwa buteekateekire.", v2_pin: "Otakabashaba PIN yaabo. Okushasura n'aha MoMo merchant code yonka.", v2_precall: "Otakateireire", v2_keep_num: "Namba egi neguma aha screen. {tab} netandika ehanyuma.", v2_switch_now: "Hindura hati", v2_meet_area: "Ahantu h'okubugana", v2_meet_day: "Eizooba eribahikire",  no_answer_btn: 'Tibakwasire', dials: 'Esimu ezatereirwe', convos: 'Ebiganiiro', cb_due: "Abantu {n} b'okugaruka kuterera hati", cb_due_one: "Omuntu 1 w'okugaruka kuterera hati", cb_overdue: "{n} ab'eizooba eriharaho", cb_next: 'Okugaruka kuterera okukurataho {t}', cb_none: "Tihariho w'okugaruka kuterera hati", resumed: 'Wayongyeireho aha wabaire wahikire', mic_title: "Kebera microphone yawe (omurundi gumwe)", mic_body: "Ebiwandiikwa ebiri omu bwangwa nibikuwandiikira ebi orikugamba hanyuma ya buri ssimu. Browser neyetsa kukozesa microphone: kora ahari Allow. Ebigambo byonka nibiterekwa, eiraka titerekwa.", mic_allow: "Kebera microphone yangye", mic_skip: "Buuka, nanditse ebiwandiiko byangye", mic_ok: "Microphone nekora. Tigaruka kubuzibwa.", mic_denied_msg: "Microphone ekigirwe, ebiwandiikwa ebiri omu bwangwa nibizimwa. Hanyuma ya buri ssimu, kora ahari ekiwandiiko.", mic_denied_why: "Microphone ekigirwe aha laptop egi, kora ahari ekiwandiiko hanyuma ya buri ssimu.", mic_skipped_why: "Waabuuse ebiwandiikwa ebiri omu bwangwa aha laptop egi, kora ahari ekiwandiiko hanyuma ya buri ssimu.", preset_label: "Kora ahari ekiwandiiko, ongyereho ebindi:" },
-  lus: { v2_hi_check: "Hi etuuse?", v2_hi_yes: "Hi yaabwe etuuse ku WhatsApp ✓", v2_hi_no: "Tewali Hi okuva ku nnamba eno mu ddakiika 15. Basabe bakebere ennamba.", v2_send_text: "Weereza obubaka atyanu", v2_text_logged: "Obubaka buggule era buwandiikiddwa ✓ Nyiga Send.", v2_text_warn: "Ekiddako kigamba \"Baweereze obubaka\": tebunnaweerezebwa.", v2_text_skip: "Nyiga Weereza obubaka atyanu, oba Save nate okubuleka.", v2_text_none: "Tewali bubaka bwetegefu.", v2_pin: "Tobasaba PIN yaabwe. Okusasula kugenda ku MoMo merchant code yokka.", v2_precall: "Nga tonnakuba", v2_keep_num: "Ennamba eno esigala ku screen. {tab} etandika oluvannyuma.", v2_switch_now: "Kyusa atyanu", v2_meet_area: "Ekifo eky'okusisinkana", v2_meet_day: "Olunaku olubasaanira",  no_answer_btn: 'Tebakwaatiddewo', dials: 'Amasimu agakubiddwa', convos: 'Emboozi', cb_due: "Abantu {n} b'olina okwongera okukubira atyanu", cb_due_one: "Omuntu 1 gw'olina okwongera okukubira atyanu", cb_overdue: "{n} ab'olunaku oluyiseewo", cb_next: 'Okwongera okukuba okuddako {t}', cb_none: "Watali w'okwongera kukubira atyanu", resumed: "Weeyongeireyo w'obaddeyo", mic_title: "Kebera microfoni yo (omulundi gumu)", mic_body: "Ebiwandiikibwa ebiramu bikuwandiikira by'oyogera oluvannyuma lwa buli ssimu. Browser ejja kusaba okukozesa microfoni: nyiga Allow. Ebigambo byokka bye bitereka, tebitereka ddoboozi.", mic_allow: "Kebera microfoni yange", mic_skip: "Buuka, nja kuwandiika ebiwandiiko byange", mic_ok: "Microfoni ekola. Tojja kuddamu kubuuzibwa.", mic_denied_msg: "Microfoni ekugiddwa, ebiwandiiko ebiramu bizikiddwa. Oluvannyuma lwa buli ssimu, nyiga ekiwandiiko.", mic_denied_why: "Microfoni ekugiddwa ku laptop eno, nyiga ekiwandiiko oluvannyuma lwa buli ssimu.", mic_skipped_why: "Wabuuse ebiwandiiko ebiramu ku laptop eno, nyiga ekiwandiiko oluvannyuma lwa buli ssimu.", preset_label: "Nyiga ekiwandiiko, olwo oteekeko ebisingawo:" },
-  am: { v2_hi_check: "«Hi» ደርሷል?", v2_hi_yes: "«Hi» በWhatsApp ደርሷል ✓", v2_hi_no: "ባለፉት 15 ደቂቃዎች ከዚህ ቁጥር «Hi» አልደረሰም። ቁጥሩን እንዲያረጋግጡ ይጠይቁ።", v2_send_text: "መልእክት አሁን ላክ", v2_text_logged: "መልእክቱ ተከፍቶ ተመዝግቧል ✓ Send ይጫኑ።", v2_text_warn: "ቀጣዩ እርምጃ «መልእክት ላክላቸው» ነው፤ ገና አልተላከም።", v2_text_skip: "መልእክት አሁን ላክ ይጫኑ፣ ወይም ለመዝለል Save እንደገና ይጫኑ።", v2_text_none: "ዝግጁ መልእክት የለም።", v2_pin: "PIN በፍጹም አይጠይቁ። ክፍያ በMoMo merchant code ብቻ ነው።", v2_precall: "ከመደወልዎ በፊት", v2_keep_num: "ይህ ቁጥር በማያ ገጹ ላይ ይቆያል። {tab} ከዚህ በኋላ ይጀምራል።", v2_switch_now: "አሁን ቀይር", v2_meet_area: "የመገናኛ ቦታ", v2_meet_day: "የሚመቻቸው ቀን",  no_answer_btn: 'አልተመለሰም', dials: 'የተደወሉ', convos: 'ውይይቶች', cb_due: 'አሁን {n} የመልሶ ጥሪዎች ደርሰዋል', cb_due_one: 'አሁን 1 የመልሶ ጥሪ ደርሷል', cb_overdue: '{n} ካለፈው ቀን', cb_next: 'ቀጣይ የመልሶ ጥሪ {t}', cb_none: 'አሁን የመልሶ ጥሪ የለም', resumed: 'ካቆሙበት ቀጥለዋል', mic_title: "ማይክሮፎንዎን ያረጋግጡ (አንድ ጊዜ)", mic_body: "የቀጥታ ማስታወሻ ከእያንዳንዱ ጥሪ በኋላ የሚናገሩትን ይጽፋል። አሳሹ ማይክሮፎን ለመጠቀም ይጠይቃል፤ Allow ይጫኑ። ጽሑፍ ብቻ ይቀመጣል፣ ድምጽ በፍጹም አይቀመጥም።", mic_allow: "ማይክሮፎኔን አረጋግጥ", mic_skip: "ዝለል፣ ማስታወሻዬን በእጅ እጽፋለሁ", mic_ok: "ማይክሮፎኑ ይሰራል። ዳግም አይጠየቁም።", mic_denied_msg: "ማይክሮፎኑ ታግዷል፣ ስለዚህ የቀጥታ ማስታወሻ ጠፍቷል። ከእያንዳንዱ ጥሪ በኋላ አንድ ማስታወሻ ይጫኑ።", mic_denied_why: "ማይክሮፎኑ በዚህ ላፕቶፕ ላይ ታግዷል፣ ከእያንዳንዱ ጥሪ በኋላ አንድ ማስታወሻ ይጫኑ።", mic_skipped_why: "በዚህ ላፕቶፕ ላይ የቀጥታ ማስታወሻን ዘለዋል፣ ከእያንዳንዱ ጥሪ በኋላ አንድ ማስታወሻ ይጫኑ።", preset_label: "ማስታወሻ ይጫኑ፣ ከዚያ ዝርዝር ይጨምሩ፦" },
-  ar: { v2_hi_check: "هل وصلت Hi؟", v2_hi_yes: "وصلت رسالة Hi على واتساب ✓", v2_hi_no: "لم تصل Hi من هذا الرقم خلال 15 دقيقة. اطلب منهم التحقق من الرقم.", v2_send_text: "أرسل الرسالة الآن", v2_text_logged: "فُتحت الرسالة وسُجّلت ✓ اضغط إرسال.", v2_text_warn: "الخطوة التالية «أرسل لهم رسالة»: لم تُرسل بعد.", v2_text_skip: "اضغط أرسل الرسالة الآن، أو احفظ مرة أخرى للتخطي.", v2_text_none: "لا توجد رسالة جاهزة.", v2_pin: "لا تطلب رقمهم السري أبداً. الدفع فقط عبر رمز تاجر MoMo.", v2_precall: "قبل الاتصال", v2_keep_num: "يبقى هذا الرقم على الشاشة. يبدأ {tab} بعده.", v2_switch_now: "بدّل الآن", v2_meet_area: "منطقة اللقاء", v2_meet_day: "اليوم المناسب لهم",  no_answer_btn: 'لا رد', dials: 'مرات الاتصال', convos: 'المحادثات', cb_due: '{n} مكالمات معاودة مستحقة الآن', cb_due_one: 'مكالمة معاودة واحدة مستحقة الآن', cb_overdue: '{n} من يوم سابق', cb_next: 'المعاودة التالية {t}', cb_none: 'لا توجد معاودات مستحقة', resumed: 'تابعت من حيث توقفت', mic_title: "تحقق من الميكروفون (مرة واحدة)", mic_body: "الملاحظات المباشرة تكتب ما تقوله بعد كل مكالمة. سيطلب المتصفح استخدام الميكروفون: اضغط سماح. يُحفظ النص فقط ولا يُحفظ الصوت أبدًا.", mic_allow: "تحقق من الميكروفون", mic_skip: "تخطَّ، سأكتب ملاحظاتي", mic_ok: "الميكروفون يعمل. لن يُطلب منك ذلك مرة أخرى.", mic_denied_msg: "الميكروفون محظور، لذلك الملاحظات المباشرة متوقفة. بعد كل مكالمة اضغط على ملاحظة.", mic_denied_why: "الميكروفون محظور على هذا الحاسوب، لذا اضغط على ملاحظة بعد كل مكالمة.", mic_skipped_why: "تخطيت الملاحظات المباشرة على هذا الحاسوب، لذا اضغط على ملاحظة بعد كل مكالمة.", preset_label: "اضغط على ملاحظة ثم أضف التفاصيل:" }
+  en: { v2_hi_check: "Arrived on WhatsApp?", v2_hi_yes: "Their message has arrived on WhatsApp ✓", v2_hi_no: "Nothing from this number in the last 15 minutes yet. Ask them to check the number.", v2_send_text: "Send text now", v2_text_logged: "Text opened and logged ✓ Press Send in your texting app.", v2_text_warn: "The next step says \"Text them\": the text is not sent yet.", v2_text_skip: "Tap Send text now, or Save again to skip it.", v2_text_none: "No text ready for this number.", v2_pin: "Never ask for their PIN. Payment goes only to MoMo merchant code.", v2_precall: "Before you dial", v2_keep_num: "This number stays on screen. {tab} starts after it.", v2_switch_now: "Switch now", v2_meet_area: "Area to meet", v2_meet_day: "Day that suits them",  no_answer_btn: 'No answer', dials: 'Dials', convos: 'Conversations', cb_due: '{n} callbacks due now', cb_due_one: '1 callback due now', cb_overdue: '{n} from an earlier day', cb_next: 'Next callback {t}', cb_none: 'No callbacks due', resumed: 'Picked up where you left off', mic_title: "Check your microphone (once)", mic_body: "Live notes type what you say after each call. Your browser will ask to use the microphone: tap Allow. Only text is kept, never audio.", mic_allow: "Check my microphone", mic_skip: "Skip, I will type my notes", mic_ok: "The microphone works. You will not be asked again.", mic_denied_msg: "The microphone is blocked, so live notes are off. After each call, tap a note instead.", mic_denied_why: "The microphone is blocked on this laptop, so tap a note after each call.", mic_skipped_why: "You skipped live notes on this laptop, so tap a note after each call.", preset_label: "Tap a note, then add detail:" },
+  lg: { v2_hi_check: "Bituuse ku WhatsApp?", v2_hi_yes: "Obubaka bwabwe butuuse ku WhatsApp ✓", v2_hi_no: "Tewali kituuse okuva ku nnamba eno mu ddakiika 15. Basabe bakebere ennamba.", v2_send_text: "Weereza obubaka kati", v2_text_logged: "Obubaka buggule era buwandiikiddwa ✓ Nyiga Send.", v2_text_warn: "Eky'okukola ekiddako kigamba \"Baweereze obubaka\": tebunnaweerezebwa.", v2_text_skip: "Nyiga Weereza obubaka kati, oba Save nate okubuleka.", v2_text_none: "Tewali bubaka bwetegefu.", v2_pin: "Tobasaba PIN yaabwe. Okusasula kugenda ku MoMo merchant code yokka.", v2_precall: "Nga tonnakuba", v2_keep_num: "Ennamba eno esigala ku screen. {tab} etandika oluvannyuma.", v2_switch_now: "Kyusa kati", v2_meet_area: "Ekifo eky'okusisinkana", v2_meet_day: "Olunaku olubasaanira",  no_answer_btn: 'Tebakwatidde', dials: 'Essimu ezikubiddwa', convos: 'Emboozi', cb_due: "Abantu {n} b'olina okuddamu okukubira kati", cb_due_one: "Omuntu 1 gw'olina okuddamu okukubira kati", cb_overdue: '{n} ku lunaku olwayita', cb_next: 'Okuddamu okukuba okuddako {t}', cb_none: "Tewali w'okuddamu kukubira kati", resumed: "Weeyongeddeyo w'obadde okomye", mic_title: "Kebera microfoni yo (omulundi gumu)", mic_body: "Ebiwandiikibwa ebiramu bikuwandiikira by'oyogera oluvannyuma lwa buli ssimu. Browser ejja kusaba okukozesa microfoni: nyiga Allow. Ebigambo byokka bye bitereka, tebitereka ddoboozi.", mic_allow: "Kebera microfoni yange", mic_skip: "Buuka, nja kuwandiika ebiwandiiko byange", mic_ok: "Microfoni ekola. Tojja kuddamu kubuuzibwa.", mic_denied_msg: "Microfoni ekugiddwa, ebiwandiiko ebiramu bizikiddwa. Oluvannyuma lwa buli ssimu, nyiga ekiwandiiko.", mic_denied_why: "Microfoni ekugiddwa ku laptop eno, nyiga ekiwandiiko oluvannyuma lwa buli ssimu.", mic_skipped_why: "Wabuuse ebiwandiiko ebiramu ku laptop eno, nyiga ekiwandiiko oluvannyuma lwa buli ssimu.", preset_label: "Nyiga ekiwandiiko, olwo oteekeko ebisingawo:" },
+  sw: { v2_hi_check: "Imefika WhatsApp?", v2_hi_yes: "Ujumbe wao umefika kwenye WhatsApp ✓", v2_hi_no: "Hakuna kilichofika kutoka namba hii katika dakika 15. Waombe wakague namba.", v2_send_text: "Tuma ujumbe sasa", v2_text_logged: "Ujumbe umefunguliwa na kurekodiwa ✓ Bonyeza Send.", v2_text_warn: "Hatua inayofuata ni \"Watumie ujumbe\": bado haujatumwa.", v2_text_skip: "Bonyeza Tuma ujumbe sasa, au Save tena kuruka.", v2_text_none: "Hakuna ujumbe tayari.", v2_pin: "Usiwahi kuomba PIN yao. Malipo ni kwa MoMo merchant code tu.", v2_precall: "Kabla ya kupiga", v2_keep_num: "Namba hii inabaki kwenye skrini. {tab} inaanza baada yake.", v2_switch_now: "Badilisha sasa", v2_meet_area: "Eneo la kukutana", v2_meet_day: "Siku inayowafaa",  no_answer_btn: 'Hakupokelewa', dials: 'Simu zilizopigwa', convos: 'Mazungumzo', cb_due: 'Simu {n} za kurudia zinadaiwa sasa', cb_due_one: 'Simu 1 ya kurudia inadaiwa sasa', cb_overdue: '{n} kutoka siku iliyopita', cb_next: 'Simu ijayo ya kurudia {t}', cb_none: 'Hakuna simu za kurudia sasa', resumed: 'Umeendelea ulipoishia', mic_title: "Angalia maikrofoni yako (mara moja)", mic_body: "Maelezo ya moja kwa moja huandika unachosema baada ya kila simu. Kivinjari kitaomba kutumia maikrofoni: bonyeza Ruhusu. Maandishi tu yanahifadhiwa, sauti haihifadhiwi kamwe.", mic_allow: "Angalia maikrofoni yangu", mic_skip: "Ruka, nitaandika maelezo yangu", mic_ok: "Maikrofoni inafanya kazi. Hutaulizwa tena.", mic_denied_msg: "Maikrofoni imezuiwa, kwa hiyo maelezo ya moja kwa moja yamezimwa. Baada ya kila simu, bonyeza maelezo.", mic_denied_why: "Maikrofoni imezuiwa kwenye laptop hii, bonyeza maelezo baada ya kila simu.", mic_skipped_why: "Umeruka maelezo ya moja kwa moja kwenye laptop hii, bonyeza maelezo baada ya kila simu.", preset_label: "Bonyeza maelezo, kisha ongeza undani:" },
+  ach: { v2_hi_check: "Otuno i WhatsApp?", v2_hi_yes: "Kwena gi otuno i WhatsApp ✓", v2_hi_no: "Pe gin mo otuno ki i namba man i dakika 15. Peny gi gunen namba.", v2_send_text: "Cwal kwena kombedi", v2_text_logged: "Kwena oyabe ci kicoyo ✓ Dii Send.", v2_text_warn: "Gin ma lubo waco ni \"Cwal kwena\": pe kicwalo.", v2_text_skip: "Dii Cwal kwena kombedi, onyo Save doki me weko.", v2_text_none: "Pe kwena ma oyubbe.", v2_pin: "Pe ipeny PIN gi. Cul obedo i MoMo merchant code keken.", v2_precall: "Ma peya igoyo", v2_keep_num: "Namba man bedo i wang screen. {tab} cako i ngeye.", v2_switch_now: "Lok kombedi", v2_meet_area: "Kabedo me rwatte", v2_meet_day: "Nino ma romo gi",  no_answer_btn: 'Pe gugamo', dials: 'Cim ma ki goyo', convos: 'Lok ma kiloko', cb_due: 'Cim {n} me dwogo goyo tye kombedi', cb_due_one: 'Cim 1 me dwogo goyo tye kombedi', cb_overdue: '{n} ki nino ma okato', cb_next: 'Cim me dwogo goyo ma lubo {t}', cb_none: 'Pe tye cim me dwogo goyo', resumed: 'Imede ka ma iweko iye', mic_title: "Nong maikrofon ni (pi tyen acel)", mic_body: "Coc ma kiwaco i kare nyo ka ki lwongo weko coc ma i lok ma ibino kore ma ki kwero. Browser bi mako kicel me tic ki maikrofon: ti Allow. Coc keken ma ki gwoko, dwan pe ki gwoko.", mic_allow: "Nong maikrofon na", mic_skip: "Kwany, abicoco coc na owa", mic_ok: "Maikrofon tye ka tic. Pe ibi penjo odoco.", mic_denied_msg: "Maikrofon ki gengo, coc ma kiwaco i kare kicimo. Panyi cim ducu, ti i coc ma tye.", mic_denied_why: "Maikrofon ki gengo i laptop man, ti i coc ma tye panyi cim ducu.", mic_skipped_why: "Ikwanyo coc ma kiwaco i kare i laptop man, ti i coc ma tye panyi cim ducu.", preset_label: "Ti i coc, ka i medi ki lok mapol:" },
+  rnynk: { v2_hi_check: "Yahika aha WhatsApp?", v2_hi_yes: "Obutumwa bwaabo bwahika aha WhatsApp ✓", v2_hi_no: "Tihariho ekyahika kuruga aha namba egi omu dakiika 15. Bashabe bareebe namba.", v2_send_text: "Ohereze obutumwa hati", v2_text_logged: "Obutumwa bwaguruka kandi bwahandiikwa ✓ Nyiga Send.", v2_text_warn: "Ekirikukurataho nikigira \"Bohereze obutumwa\": tiburikwohereza.", v2_text_skip: "Nyiga Ohereze obutumwa hati, nainga Save kandi okubureka.", v2_text_none: "Tihariho butumwa buteekateekire.", v2_pin: "Otakabashaba PIN yaabo. Okushasura n'aha MoMo merchant code yonka.", v2_precall: "Otakateireire", v2_keep_num: "Namba egi neguma aha screen. {tab} netandika ehanyuma.", v2_switch_now: "Hindura hati", v2_meet_area: "Ahantu h'okubugana", v2_meet_day: "Eizooba eribahikire",  no_answer_btn: 'Tibakwatsire', dials: 'Esimu ezatereirwe', convos: 'Ebiganiiro', cb_due: "Abantu {n} b'okugaruka kuterera hati", cb_due_one: "Omuntu 1 w'okugaruka kuterera hati", cb_overdue: "{n} ab'eizooba eriharaho", cb_next: 'Okugaruka kuterera okukurataho {t}', cb_none: "Tihariho w'okugaruka kuterera hati", resumed: 'Wayongyeireho aha wabaire wahikire', mic_title: "Kebera microphone yawe (omurundi gumwe)", mic_body: "Ebiwandiikwa ebiri omu bwangwa nibikuwandiikira ebi orikugamba hanyuma ya buri ssimu. Browser neyetsa kukozesa microphone: kora ahari Allow. Ebigambo byonka nibiterekwa, eiraka titerekwa.", mic_allow: "Kebera microphone yangye", mic_skip: "Buuka, nanditse ebiwandiiko byangye", mic_ok: "Microphone nekora. Tigaruka kubuzibwa.", mic_denied_msg: "Microphone ekigirwe, ebiwandiikwa ebiri omu bwangwa nibizimwa. Hanyuma ya buri ssimu, kora ahari ekiwandiiko.", mic_denied_why: "Microphone ekigirwe aha laptop egi, kora ahari ekiwandiiko hanyuma ya buri ssimu.", mic_skipped_why: "Waabuuse ebiwandiikwa ebiri omu bwangwa aha laptop egi, kora ahari ekiwandiiko hanyuma ya buri ssimu.", preset_label: "Kora ahari ekiwandiiko, ongyereho ebindi:" },
+  rkg: { v2_hi_check: "Yahika aha WhatsApp?", v2_hi_yes: "Obutumwa bwaabo bwahika aha WhatsApp ✓", v2_hi_no: "Tihariho ekyahika kuruga aha namba egi omu dakiika 15. Bashabe bareebe namba.", v2_send_text: "Ohereze obutumwa hati", v2_text_logged: "Obutumwa bwaguruka kandi bwahandiikwa ✓ Nyiga Send.", v2_text_warn: "Ekirikukurataho nikigira \"Bohereze obutumwa\": tiburikwohereza.", v2_text_skip: "Nyiga Ohereze obutumwa hati, nainga Save kandi okubureka.", v2_text_none: "Tihariho butumwa buteekateekire.", v2_pin: "Otakabashaba PIN yaabo. Okushasura n'aha MoMo merchant code yonka.", v2_precall: "Otakateireire", v2_keep_num: "Namba egi neguma aha screen. {tab} netandika ehanyuma.", v2_switch_now: "Hindura hati", v2_meet_area: "Ahantu h'okubugana", v2_meet_day: "Eizooba eribahikire",  no_answer_btn: 'Tibakwasire', dials: 'Esimu ezatereirwe', convos: 'Ebiganiiro', cb_due: "Abantu {n} b'okugaruka kuterera hati", cb_due_one: "Omuntu 1 w'okugaruka kuterera hati", cb_overdue: "{n} ab'eizooba eriharaho", cb_next: 'Okugaruka kuterera okukurataho {t}', cb_none: "Tihariho w'okugaruka kuterera hati", resumed: 'Wayongyeireho aha wabaire wahikire', mic_title: "Kebera microphone yawe (omurundi gumwe)", mic_body: "Ebiwandiikwa ebiri omu bwangwa nibikuwandiikira ebi orikugamba hanyuma ya buri ssimu. Browser neyetsa kukozesa microphone: kora ahari Allow. Ebigambo byonka nibiterekwa, eiraka titerekwa.", mic_allow: "Kebera microphone yangye", mic_skip: "Buuka, nanditse ebiwandiiko byangye", mic_ok: "Microphone nekora. Tigaruka kubuzibwa.", mic_denied_msg: "Microphone ekigirwe, ebiwandiikwa ebiri omu bwangwa nibizimwa. Hanyuma ya buri ssimu, kora ahari ekiwandiiko.", mic_denied_why: "Microphone ekigirwe aha laptop egi, kora ahari ekiwandiiko hanyuma ya buri ssimu.", mic_skipped_why: "Waabuuse ebiwandiikwa ebiri omu bwangwa aha laptop egi, kora ahari ekiwandiiko hanyuma ya buri ssimu.", preset_label: "Kora ahari ekiwandiiko, ongyereho ebindi:" },
+  lus: { v2_hi_check: "Bituuse ku WhatsApp?", v2_hi_yes: "Obubaka bwabwe butuuse ku WhatsApp ✓", v2_hi_no: "Tewali kituuse okuva ku nnamba eno mu ddakiika 15. Basabe bakebere ennamba.", v2_send_text: "Weereza obubaka atyanu", v2_text_logged: "Obubaka buggule era buwandiikiddwa ✓ Nyiga Send.", v2_text_warn: "Ekiddako kigamba \"Baweereze obubaka\": tebunnaweerezebwa.", v2_text_skip: "Nyiga Weereza obubaka atyanu, oba Save nate okubuleka.", v2_text_none: "Tewali bubaka bwetegefu.", v2_pin: "Tobasaba PIN yaabwe. Okusasula kugenda ku MoMo merchant code yokka.", v2_precall: "Nga tonnakuba", v2_keep_num: "Ennamba eno esigala ku screen. {tab} etandika oluvannyuma.", v2_switch_now: "Kyusa atyanu", v2_meet_area: "Ekifo eky'okusisinkana", v2_meet_day: "Olunaku olubasaanira",  no_answer_btn: 'Tebakwaatiddewo', dials: 'Amasimu agakubiddwa', convos: 'Emboozi', cb_due: "Abantu {n} b'olina okwongera okukubira atyanu", cb_due_one: "Omuntu 1 gw'olina okwongera okukubira atyanu", cb_overdue: "{n} ab'olunaku oluyiseewo", cb_next: 'Okwongera okukuba okuddako {t}', cb_none: "Watali w'okwongera kukubira atyanu", resumed: "Weeyongeireyo w'obaddeyo", mic_title: "Kebera microfoni yo (omulundi gumu)", mic_body: "Ebiwandiikibwa ebiramu bikuwandiikira by'oyogera oluvannyuma lwa buli ssimu. Browser ejja kusaba okukozesa microfoni: nyiga Allow. Ebigambo byokka bye bitereka, tebitereka ddoboozi.", mic_allow: "Kebera microfoni yange", mic_skip: "Buuka, nja kuwandiika ebiwandiiko byange", mic_ok: "Microfoni ekola. Tojja kuddamu kubuuzibwa.", mic_denied_msg: "Microfoni ekugiddwa, ebiwandiiko ebiramu bizikiddwa. Oluvannyuma lwa buli ssimu, nyiga ekiwandiiko.", mic_denied_why: "Microfoni ekugiddwa ku laptop eno, nyiga ekiwandiiko oluvannyuma lwa buli ssimu.", mic_skipped_why: "Wabuuse ebiwandiiko ebiramu ku laptop eno, nyiga ekiwandiiko oluvannyuma lwa buli ssimu.", preset_label: "Nyiga ekiwandiiko, olwo oteekeko ebisingawo:" },
+  am: { v2_hi_check: "በWhatsApp ደርሷል?", v2_hi_yes: "መልእክታቸው በWhatsApp ደርሷል ✓", v2_hi_no: "ባለፉት 15 ደቂቃዎች ከዚህ ቁጥር ምንም አልደረሰም። ቁጥሩን እንዲያረጋግጡ ይጠይቁ።", v2_send_text: "መልእክት አሁን ላክ", v2_text_logged: "መልእክቱ ተከፍቶ ተመዝግቧል ✓ Send ይጫኑ።", v2_text_warn: "ቀጣዩ እርምጃ «መልእክት ላክላቸው» ነው፤ ገና አልተላከም።", v2_text_skip: "መልእክት አሁን ላክ ይጫኑ፣ ወይም ለመዝለል Save እንደገና ይጫኑ።", v2_text_none: "ዝግጁ መልእክት የለም።", v2_pin: "PIN በፍጹም አይጠይቁ። ክፍያ በMoMo merchant code ብቻ ነው።", v2_precall: "ከመደወልዎ በፊት", v2_keep_num: "ይህ ቁጥር በማያ ገጹ ላይ ይቆያል። {tab} ከዚህ በኋላ ይጀምራል።", v2_switch_now: "አሁን ቀይር", v2_meet_area: "የመገናኛ ቦታ", v2_meet_day: "የሚመቻቸው ቀን",  no_answer_btn: 'አልተመለሰም', dials: 'የተደወሉ', convos: 'ውይይቶች', cb_due: 'አሁን {n} የመልሶ ጥሪዎች ደርሰዋል', cb_due_one: 'አሁን 1 የመልሶ ጥሪ ደርሷል', cb_overdue: '{n} ካለፈው ቀን', cb_next: 'ቀጣይ የመልሶ ጥሪ {t}', cb_none: 'አሁን የመልሶ ጥሪ የለም', resumed: 'ካቆሙበት ቀጥለዋል', mic_title: "ማይክሮፎንዎን ያረጋግጡ (አንድ ጊዜ)", mic_body: "የቀጥታ ማስታወሻ ከእያንዳንዱ ጥሪ በኋላ የሚናገሩትን ይጽፋል። አሳሹ ማይክሮፎን ለመጠቀም ይጠይቃል፤ Allow ይጫኑ። ጽሑፍ ብቻ ይቀመጣል፣ ድምጽ በፍጹም አይቀመጥም።", mic_allow: "ማይክሮፎኔን አረጋግጥ", mic_skip: "ዝለል፣ ማስታወሻዬን በእጅ እጽፋለሁ", mic_ok: "ማይክሮፎኑ ይሰራል። ዳግም አይጠየቁም።", mic_denied_msg: "ማይክሮፎኑ ታግዷል፣ ስለዚህ የቀጥታ ማስታወሻ ጠፍቷል። ከእያንዳንዱ ጥሪ በኋላ አንድ ማስታወሻ ይጫኑ።", mic_denied_why: "ማይክሮፎኑ በዚህ ላፕቶፕ ላይ ታግዷል፣ ከእያንዳንዱ ጥሪ በኋላ አንድ ማስታወሻ ይጫኑ።", mic_skipped_why: "በዚህ ላፕቶፕ ላይ የቀጥታ ማስታወሻን ዘለዋል፣ ከእያንዳንዱ ጥሪ በኋላ አንድ ማስታወሻ ይጫኑ።", preset_label: "ማስታወሻ ይጫኑ፣ ከዚያ ዝርዝር ይጨምሩ፦" },
+  ar: { v2_hi_check: "هل وصل على واتساب؟", v2_hi_yes: "وصلت رسالتهم على واتساب ✓", v2_hi_no: "لم يصل شيء من هذا الرقم خلال 15 دقيقة. اطلب منهم التحقق من الرقم.", v2_send_text: "أرسل الرسالة الآن", v2_text_logged: "فُتحت الرسالة وسُجّلت ✓ اضغط إرسال.", v2_text_warn: "الخطوة التالية «أرسل لهم رسالة»: لم تُرسل بعد.", v2_text_skip: "اضغط أرسل الرسالة الآن، أو احفظ مرة أخرى للتخطي.", v2_text_none: "لا توجد رسالة جاهزة.", v2_pin: "لا تطلب رقمهم السري أبداً. الدفع فقط عبر رمز تاجر MoMo.", v2_precall: "قبل الاتصال", v2_keep_num: "يبقى هذا الرقم على الشاشة. يبدأ {tab} بعده.", v2_switch_now: "بدّل الآن", v2_meet_area: "منطقة اللقاء", v2_meet_day: "اليوم المناسب لهم",  no_answer_btn: 'لا رد', dials: 'مرات الاتصال', convos: 'المحادثات', cb_due: '{n} مكالمات معاودة مستحقة الآن', cb_due_one: 'مكالمة معاودة واحدة مستحقة الآن', cb_overdue: '{n} من يوم سابق', cb_next: 'المعاودة التالية {t}', cb_none: 'لا توجد معاودات مستحقة', resumed: 'تابعت من حيث توقفت', mic_title: "تحقق من الميكروفون (مرة واحدة)", mic_body: "الملاحظات المباشرة تكتب ما تقوله بعد كل مكالمة. سيطلب المتصفح استخدام الميكروفون: اضغط سماح. يُحفظ النص فقط ولا يُحفظ الصوت أبدًا.", mic_allow: "تحقق من الميكروفون", mic_skip: "تخطَّ، سأكتب ملاحظاتي", mic_ok: "الميكروفون يعمل. لن يُطلب منك ذلك مرة أخرى.", mic_denied_msg: "الميكروفون محظور، لذلك الملاحظات المباشرة متوقفة. بعد كل مكالمة اضغط على ملاحظة.", mic_denied_why: "الميكروفون محظور على هذا الحاسوب، لذا اضغط على ملاحظة بعد كل مكالمة.", mic_skipped_why: "تخطيت الملاحظات المباشرة على هذا الحاسوب، لذا اضغط على ملاحظة بعد كل مكالمة.", preset_label: "اضغط على ملاحظة ثم أضف التفاصيل:" }
 });
 
 /** COACH with CALLING_TEXT laid over it, for every language either has. */
@@ -453,6 +469,7 @@ module.exports = {
   WHATSAPP_DISPLAY,
   CLOSE_CHECKS,
   HELLO_CHECK,
+  PROPS_CHECK,
   COACH,
   CALLING_TEXT,
   coachForScreen,

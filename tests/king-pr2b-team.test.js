@@ -15,7 +15,7 @@ test('lessons: themes and key points come from what was said, the caller pitch i
   assert.deepEqual(l.key_points, ['It is too expensive for me right now.', 'Is this a scam or real?', 'Call me next week please.']);
   assert.ok(l.suggestions.some((s) => /Price came up/.test(s)));
   assert.ok(l.suggestions.some((s) => /no follow-up was set/.test(s)));
-  assert.ok(l.suggestions.some((s) => /say Hi on WhatsApp/.test(s)));
+  assert.ok(l.suggestions.some((s) => /send their properties on WhatsApp the same day/.test(s)));
 });
 
 test('lessons: a follow-up silences the "no follow-up" hint; no notes asks for a mic check', () => {

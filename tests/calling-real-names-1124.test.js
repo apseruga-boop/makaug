@@ -163,7 +163,7 @@ test('a real name is approved on Hi, as before', async () => {
   await withFakes(fake, async (sent) => {
     const hello = await followThrough.onHello({ phone: PHONE, body: 'Hello', via: 'whatsapp', now: new Date('2026-11-24T17:05:00Z') });
     assert.ok(hello.agent);
-    assert.match(hello.message, /^Hi Testa! 👋 Welcome to makaug\.com\. Ronald told us you would say Hi\./);
+    assert.match(hello.message, /^Hi Testa! 👋 Welcome to makaug\.com\. Ronald told us you'd be in touch\./);
     assert.ok(fake.calls.some((c) => /UPDATE agents SET status = 'approved'/.test(c.sql)));
     assert.strictEqual(sent.length, 0);
   });

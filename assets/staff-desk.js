@@ -163,6 +163,7 @@
       '.sd-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:14px}.sd-card h3{font-size:16px;font-weight:900;margin:0 0 10px}',
       '.sd-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}@media(max-width:900px){.sd-kpis{grid-template-columns:repeat(2,1fr)}}',
       '.sd-kpi{display:flex;gap:12px;align-items:center}.sd-kpi .l{font-size:12px;color:#64748b;font-weight:700}.sd-kpi .v{font-size:24px;font-weight:900}.sd-kpi .t{font-size:12px;color:#64748b}',
+      '.sd-table th,.sd-table td{padding:6px 8px;border-top:1px solid #f1f5f9;font-variant-numeric:tabular-nums}.sd-table th{color:#64748b;font-size:12px;font-weight:700;border-top:0}',
       '.sd-grid2{display:grid;grid-template-columns:1.3fr 1fr;gap:12px;margin-bottom:12px}@media(max-width:900px){.sd-grid2{grid-template-columns:1fr}}',
       '.sd-banner{border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px;font-weight:700;font-size:14px}',
       '.sd-chip{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800}.sd-chip.warn{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}',
@@ -370,7 +371,8 @@
       host.innerHTML = '<div class="sd-page" data-sd-home data-sd-king-view><h1 class="sd-h1">Staff desk</h1>' + kingNote()
         + '<div class="sd-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px">'
         + tile('review', 'Agent properties to review', bd.review_agent) + tile('found', 'Found online to review', bd.review_found) + tile('approve', 'Agents to approve', bd.approve)
-        + tile('owes', 'Owes us money', bd.owes) + tile('missed', 'Missed calls', bd.missed) + '</div></div>';
+        + tile('owes', 'Owes us money', bd.owes) + tile('missed', 'Missed calls', bd.missed) + '</div>'
+        + teamCallPropsCard(h.call_properties_team) + '</div>';
       qa('[data-sd-go-tile]', host).forEach(function (b) { b.onclick = function () { go(b.getAttribute('data-sd-go-tile')); }; });
       return;
     }
@@ -402,6 +404,7 @@
       + '<div class="sd-grid2"><div class="sd-card" data-sd-week><div class="sd-row"><h3>This week vs last week</h3><span>' + thisW + ' calls · ' + change(thisW, lastW, 'week') + '</span></div>' + weekChart(wk.this_week, wk.last_week, wk.elapsed_days) + '</div>'
       + '<div class="sd-card" data-sd-month><h3>This month (' + esc(monthName(h.day)) + ')</h3><div class="sd-row"><div><div class="sd-muted" style="font-size:12px">Calls</div><div class="sd-big">' + fmt(mo.calls) + '</div><div style="font-size:12px">' + change(n(mo.calls), n(mo.calls_prev), 'month') + '</div></div><div><div class="sd-muted" style="font-size:12px">Paid</div><div class="sd-big">' + fmt(mo.paid) + '</div><div style="font-size:12px">' + change(n(mo.paid), n(mo.paid_prev), 'month') + '</div></div></div><p class="sd-muted" style="font-size:12px;margin-top:8px">Compared with the same days last month.</p></div></div>'
       + '<div class="sd-grid2"><div class="sd-card"><h3>Today’s checklist</h3><ul class="sd-check" data-sd-checklist>' + check + '</ul></div><div class="sd-card"><h3>Day planner</h3><div class="sd-plan" data-sd-plan>' + plan + '</div></div></div>'
+      + callPropsCard(h.call_properties)
       + recallCard(h.recall)
       + money + '</div>';
     qa('[data-sd-go-calls]', host).forEach(function (b) { b.onclick = function () { go('calls'); }; });
@@ -412,18 +415,62 @@
   }
 
 
-  // Re-call loop (Arthur, 1 Dec 2026): who said yes and has said Hi on WhatsApp, and who has not yet.
-  // Not yet: they come back on your calling screen 24 hours after the call. Last 3 digits only.
+  // Properties from calls (Arthur, 17 Dec 2026): callers ask the agents they ring to send their
+  // properties to our WhatsApp, and see here what came in from their calls, where each one is
+  // (in review, live) and a link once it is live. Last 3 digits only.
+  function propDay(at) { try { return new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kampala' }); } catch (x) { return ''; } }
+  function propStatusChip(x) {
+    var tone = x.status === 'approved' ? 'background:#dcfce7;color:#166534' : (x.status === 'pending' ? 'background:#fef3c7;color:#92400e' : 'background:#f1f5f9;color:#334155');
+    return '<span class="sd-chip" style="' + tone + '">' + esc(x.status_label || x.status || '') + '</span>';
+  }
+  function propItem(x) {
+    return '<li data-sd-callprop="' + esc(x.status || '') + '"><b>' + esc(x.title || 'Property') + '</b> ' + propStatusChip(x)
+      + '<div class="sd-muted" style="font-size:12px">' + esc([x.place, x.price].filter(Boolean).join(' · ')) + '</div>'
+      + '<div class="sd-muted" style="font-size:12px">' + esc(x.agent_name || 'Agent') + ' ' + esc(x.phone_tail || '') + ' · came in ' + esc(propDay(x.created_at)) + (x.ref ? ' · ' + esc(x.ref) : '')
+      + (x.url ? ' · <a href="' + esc(x.url) + '" target="_blank" rel="noopener" style="color:#15603f;font-weight:700">Open listing</a>' : '') + '</div></li>';
+  }
+  function callPropsCard(cp) {
+    if (!cp || !cp.counts) return '';
+    var c = cp.counts;
+    var tiles = '<div class="sd-kpis" data-sd-callprops-counts>' + kpi('Came in today', n(c.today), 0) + kpi('Last 7 days', n(c.week), 0) + kpi('In review', n(c.in_review), 0) + kpi('Live', n(c.live), 0, '', (c.not_approved ? n(c.not_approved) + ' not approved' : '')) + '</div>';
+    var list = (cp.items || []).length
+      ? '<ul class="sd-list">' + cp.items.slice(0, 20).map(propItem).join('') + '</ul>'
+      : '<p class="sd-muted">None yet. When an agent you called sends their properties to our WhatsApp, they show here.</p>';
+    return '<div class="sd-card" data-sd-callprops style="margin-top:12px"><h3>🏠 Properties from your calls (' + n(c.total) + ' in the last ' + n(cp.days || 30) + ' days)</h3>'
+      + '<p class="sd-muted" style="margin:0 0 6px">From the agents you called and logged as a yes: what they sent to our WhatsApp since your call. Ask everyone who says yes to send their properties on WhatsApp to 0780 863 394.</p>'
+      + tiles + list + '</div>';
+  }
+  function teamCallPropsCard(tp) {
+    if (!tp || !tp.counts) return '';
+    var c = tp.counts;
+    var rows = (tp.by_caller || []).map(function (r) {
+      var k = r.counts || {};
+      return '<tr data-sd-callprops-caller="' + esc(r.person_key) + '"><td><b>' + esc(r.person_key) + '</b></td><td>' + n(k.today) + '</td><td>' + n(k.week) + '</td><td>' + n(k.in_review) + '</td><td>' + n(k.live) + '</td><td>' + n(k.agents) + '</td></tr>';
+    }).join('');
+    var table = rows
+      ? '<div style="overflow-x:auto"><table class="sd-table" style="width:100%;border-collapse:collapse;font-size:13px;text-align:left"><thead><tr><th>Caller</th><th>Today</th><th>7 days</th><th>In review</th><th>Live</th><th>Agents</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      : '<p class="sd-muted">No properties from calls yet.</p>';
+    return '<div class="sd-card" data-sd-callprops-team style="margin-top:12px"><h3>🏠 Properties from calls (' + n(c.total) + ' in the last ' + n(tp.days || 30) + ' days)</h3>'
+      + '<p class="sd-muted" style="margin:0 0 6px">Sent to our WhatsApp by agents the team called and logged as a yes. Today ' + n(c.today) + ' · last 7 days ' + n(c.week) + ' · in review ' + n(c.in_review) + ' · live ' + n(c.live) + '.</p>'
+      + table + ((tp.items || []).length ? '<h3 style="margin-top:12px">Latest</h3><ul class="sd-list">' + tp.items.slice(0, 10).map(propItem).join('') + '</ul>' : '') + '</div>';
+  }
+
+  // Re-call loop (Arthur, 1 Dec 2026; properties since 17 Dec 2026): who said yes and sent their
+  // properties (or, for a payment promise, wrote to us), and who has not yet. Not yet: they come
+  // back on your calling screen 24 hours after the call. Last 3 digits only.
   function recallCard(r) {
-    if (!r || !r.counts || !(r.counts.said_hi + r.counts.waiting)) return '';
+    if (!r || !r.counts || !(n(r.counts.sent) + n(r.counts.waiting))) return '';
     var dayOf = function (at) { try { return new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Africa/Kampala' }); } catch (x) { return ''; } };
-    var li = function (x, hi) {
-      return '<li data-sd-recall-item="' + (hi ? 'hi' : 'waiting') + '"><b>' + esc(x.full_name || 'No name') + '</b> <span class="sd-muted">' + esc(x.phone_tail || '') + ' · ' + esc(String(x.outcome || '').replace(/_/g, ' ')) + ' ' + esc(dayOf(x.called_at)) + '</span>'
-        + (hi ? ' <span class="sd-muted">· said Hi ' + esc(dayOf(x.hi_at)) + '</span>' : (x.due ? ' <span style="color:#b45309;font-weight:700">· in 👋 Ask to say Hi now</span>' : ' <span class="sd-muted">· in Ask to say Hi from ' + esc(when(x.due_at)) + '</span>')) + '</li>';
+    var li = function (x, done) {
+      var back = x.sent_property
+        ? ' <span class="sd-muted">· sent ' + (x.properties === 1 ? 'a property' : n(x.properties) + ' properties') + ' ' + esc(dayOf(x.property_at)) + '</span>'
+        : ' <span class="sd-muted">· wrote on WhatsApp ' + esc(dayOf(x.hi_at)) + '</span>';
+      return '<li data-sd-recall-item="' + (done ? 'sent' : 'waiting') + '"><b>' + esc(x.full_name || 'No name') + '</b> <span class="sd-muted">' + esc(x.phone_tail || '') + ' · ' + esc(String(x.outcome || '').replace(/_/g, ' ')) + ' ' + esc(dayOf(x.called_at)) + '</span>'
+        + (done ? back : (x.due ? ' <span style="color:#b45309;font-weight:700">· in 👋 Ask to send properties now</span>' : ' <span class="sd-muted">· in Ask to send properties from ' + esc(when(x.due_at)) + '</span>')) + '</li>';
     };
     return '<div class="sd-grid2" data-sd-recall>'
-      + '<div class="sd-card"><h3>🙌 Said yes and said Hi (' + n(r.counts.said_hi) + ')</h3>' + (r.said_hi.length ? '<ul class="sd-list">' + r.said_hi.map(function (x) { return li(x, true); }).join('') + '</ul>' : '<p class="sd-muted">No one yet. Keep going!</p>') + '</div>'
-      + '<div class="sd-card"><h3>⏳ Said yes, no Hi yet (' + n(r.counts.waiting) + ')</h3><p class="sd-muted" style="margin:0 0 6px">They come back 24 hours after your call in the 👋 Ask to say Hi tab of your calling screen, oldest yes first. Kindly ask them to send “Hi” on WhatsApp.' + (r.counts.due || r.counts.done_today ? ' Today: ' + n(r.counts.due) + ' to ask' + (r.counts.done_today ? ', ' + n(r.counts.done_today) + ' done' : '') + ' (aim ' + n(r.counts.cap) + ' a day).' : '') + '</p>' + (r.waiting.length ? '<ul class="sd-list">' + r.waiting.map(function (x) { return li(x, false); }).join('') + '</ul>' : '<p class="sd-muted">Everyone who said yes has said Hi. Lovely!</p>') + '</div>'
+      + '<div class="sd-card"><h3>🙌 Said yes and came back to us (' + n(r.counts.sent) + ')</h3>' + ((r.sent || []).length ? '<ul class="sd-list">' + r.sent.map(function (x) { return li(x, true); }).join('') + '</ul>' : '<p class="sd-muted">No one yet. Keep going!</p>') + '</div>'
+      + '<div class="sd-card"><h3>⏳ Said yes, no properties yet (' + n(r.counts.waiting) + ')</h3><p class="sd-muted" style="margin:0 0 6px">They come back 24 hours after your call in the 👋 Ask to send properties tab of your calling screen, oldest yes first. Kindly ask them to send their properties on WhatsApp to 0780 863 394.' + (r.counts.due || r.counts.done_today ? ' Today: ' + n(r.counts.due) + ' to ask' + (r.counts.done_today ? ', ' + n(r.counts.done_today) + ' done' : '') + ' (aim ' + n(r.counts.cap) + ' a day).' : '') + '</p>' + ((r.waiting || []).length ? '<ul class="sd-list">' + r.waiting.map(function (x) { return li(x, false); }).join('') + '</ul>' : '<p class="sd-muted">Everyone who said yes has sent their properties. Lovely!</p>') + '</div>'
       + '</div>';
   }
 
@@ -855,13 +902,13 @@
   // internal targets are ever linked; the text itself is shown exactly as written.
   var NOTICE_LINKS = [
     [/^1\.\s*Call backs\b/, 'callbacks'],
-    [/^2\.\s*(?:\uD83D\uDC4B\uFE0F?\s*)?Ask to say Hi\b/, 'say_hi'],
+    [/^2\.\s*(?:\uD83D\uDC4B\uFE0F?\s*)?Ask to (?:say Hi|send properties)\b/, 'say_hi'],
     [/^4\.\s*Weekly agent check-in\b/, 'agent_checkin'],
     [/^5\.\s*Agents who haven't paid\b/, 'payments'],
     // 16 Dec 2026 morning notice layout: the call-backs and say-Hi lines are not
     // numbered, and the check-in and payments items are 2. and 3.
     [/^Call backs due today\b/, 'callbacks'],
-    [/^\uD83D\uDC4B\uFE0F?\s*Ask to say Hi\b/, 'say_hi'],
+    [/^(?:\uD83D\uDC4B\uFE0F?|\uD83C\uDFE0)?\s*Ask to (?:say Hi|send properties)\b/, 'say_hi'],
     [/^2\.\s*Do the Weekly agent check-in\b/, 'agent_checkin'],
     [/^3\.\s*Call agents who haven't paid\b/, 'payments']
   ];

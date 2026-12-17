@@ -66,9 +66,11 @@ test('v2: skip reasons, money-first order, source labels', () => {
   assert.equal(c.sourceKindLabel({ source_kind: 'list', source_label: 'Your list 2026-11-16 · found online' }), 'Found online');
 });
 
-test('v2: "Hello on WhatsApp" is a must in every script and every close checklist', () => {
+test('v2: writing to us on WhatsApp is a must in every script and every close checklist', () => {
   for (const [k, v] of Object.entries(scripts.VARIANTS)) for (const lang of ['en', 'lg']) assert.ok(v[lang].some((st) => st[2] === 'hello'), `${k} ${lang}`);
-  for (const k of ['new_agents', 'payments', 'retention']) assert.ok(scripts.CLOSE_CHECKS[k].some((t) => /Hello/.test(t)), k);
+  // 17 Dec 2026: new agents send their properties; payments and renewals still ask for a Hello.
+  assert.ok(scripts.CLOSE_CHECKS.new_agents.includes(scripts.PROPS_CHECK), 'new_agents');
+  for (const k of ['payments', 'retention']) assert.ok(scripts.CLOSE_CHECKS[k].some((t) => /Hello/.test(t)), k);
 });
 
 test('v2: caller logins are limited to the calling screen on every staff route', () => {
@@ -99,12 +101,13 @@ test('v3: transcript is text only, phone numbers masked, and every call closes t
   assert.equal(c.closesLoop({ key: 'interested' }), false);
 });
 
-test('v4: SMS text names us, our WhatsApp and the Hi ask; shared tools cover the new caller routes only', () => {
+test('v4: SMS text names us, our WhatsApp and the ask for their properties; shared tools cover the new caller routes only', () => {
   const k = require('../services/callingContact');
   for (const lang of ['en', 'lg']) {
     const t = k.smsText(lang, 'ronald');
-    assert.match(t, /makaug\.com/); assert.match(t, /0780 863 394/); assert.match(t, /"Hi"/); assert.match(t, /Ronald/);
+    assert.match(t, /makaug\.com/); assert.match(t, /0780 863 394/); assert.match(t, /Ronald/);
   }
+  assert.match(k.smsText('en', 'ronald'), /Send your properties there/);
   const { isStaffSharedKingTool } = require('../utils/staffSharedKingTools');
   const shared = (p, m) => isStaffSharedKingTool(p, m) || isStaffSharedKingTool({ path: p, method: m });
   assert.ok(shared('/calling/sessions/abc/inbound', 'POST'));

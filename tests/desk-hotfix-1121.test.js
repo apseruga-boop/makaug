@@ -42,7 +42,8 @@ test('scripts are inbound-first and never send WhatsApp messages or films', () =
   const all = JSON.stringify(ROUTES) + JSON.stringify(scripts.VARIANTS || {}) + JSON.stringify(scripts.SMS_TEXTS) + JSON.stringify(scripts.COACH || {});
   assert.doesNotMatch(all, /film|vidiyo|video/i);
   assert.doesNotMatch(all, /I will (send|WhatsApp) you/i);
-  assert.match(JSON.stringify(ROUTES.new_agents), /say \\"Hi\\" on WhatsApp to \{wa\}/);
+  // 17 Dec 2026: their properties to our WhatsApp, not a Hi first.
+  assert.match(JSON.stringify(ROUTES.new_agents), /You send your properties to us on WhatsApp at \{wa\}/);
   assert.equal(scripts.WHATSAPP_DISPLAY, '0780 863 394');
 });
 

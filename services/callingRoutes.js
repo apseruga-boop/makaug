@@ -14,16 +14,18 @@
  *   form:   'seeker' | 'meet' (area + day for a meeting)
  *   text:   true on an end whose next step is "Text them…": the wrap-up shows "Send text now"
  *   checks: true when the path covered every close check (price, MoMo code, Hello...)
- *   hello:  true when they agreed to send "Hello" on WhatsApp
+ *   hello:  true when they sent (or agreed to send) their properties on WhatsApp, or a "Hello"
  * Placeholders: {greeting} {name} {caller} {opener} {momo} {wa}
  */
 
 const WRONG = { end: { outcome: 'wrong_number', note: 'Wrong number' } };
 const DNC = { end: { outcome: 'do_not_contact', note: 'Asked not to be called again' } };
 
-// Every route is inbound-first: we ask them to say "Hi" on our WhatsApp ({wa}) and the team answers
-// there. We never send WhatsApp messages or films from the calls (Arthur, 21 Nov 2026). A text by
-// SMS (the Texts tab, sent from the company phone through Phone Link) is fine.
+// Every route is inbound-first: we ask them to send their properties to our WhatsApp ({wa}) and the
+// team answers there (Arthur, 17 Dec 2026: their properties straight away, not a "Hi" first, which
+// only made it longer; the first property sets up a profile opened on an Interested call). We never
+// send WhatsApp messages or films from the calls (Arthur, 21 Nov 2026). A text by SMS (the Texts
+// tab, sent from the company phone through Phone Link) is fine.
 
 // Script v2 section 12: the short Luganda lines (callers who speak Luganda well correct them; Arthur/Sharon to check).
 const LG = Object.freeze({
@@ -31,7 +33,7 @@ const LG = Object.freeze({
   intro: "Nze {caller} okuva ku makaug.com, omukutu gw'amayumba mu Uganda.",
   who: 'Oli agent, nnannyini kifo, oba okilabirira?',
   value: "Ebifo byo birabika eri abantu bonna abanoonya amayumba, n'erinnya lyo n'ennamba yo. Osasula 50,000 buli mwezi, osobola okuyimiriza mu mwezi gwonna.",
-  hiNow: "Osobola okutuweereza 'Hi' ku WhatsApp kati? Nkulindiridde.",
+  sendNow: 'Osobola okutuweereza ebifo byo ku WhatsApp kati: ebifaananyi, ekitundu ne bbeeyi? Nkulindiridde.',
   pay: 'Osobola okusasula leero ku MoMo merchant code {momo}?',
   callBack: 'Nkukubire ddi? Enkya mu kiseera kino?',
   thanks: "Weebale nnyo! Obeere n'olunaku olulungi.",
@@ -116,27 +118,28 @@ const NEW_AGENTS = {
     },
     angry: angry('pitch_agent'),
     how: {
-      say: 'You say "Hi" to us on WhatsApp at {wa} and send photos, price and area. The team puts them up with your name and number within a day. You can also list them yourself on makaug.com. Shall we send that Hi together now?',
-      lg: LG.value + ' ' + LG.hiNow,
-      replies: [['Yes, send the Hi together now', 'say_hi_now'], ['Sounds good, how do I join?', 'close_ask'], ['Has a place to list right now', 'list_now'], ['Send it on WhatsApp', 'send_wa'], OBJ, ['Let me think about it', 'think']]
+      say: 'You send your properties to us on WhatsApp at {wa}: photos of each, with what it is, the area and the price. The team puts them up with your name and number, usually within a day. You can also list them yourself on makaug.com. Shall we send the first one together now?',
+      lg: LG.value + ' ' + LG.sendNow,
+      replies: [['Yes, sending a property now', 'say_hi_now'], ['Sounds good, how do I join?', 'close_ask'], ['Has a place to list right now', 'list_now'], ['Send it on WhatsApp', 'send_wa'], OBJ, ['Let me think about it', 'think']]
     },
-    // Script v2 section 6: the Hi is sent WHILE we are on the call (124 "will send later", about 9 did).
+    // Script v2 section 6: sent WHILE we are on the call (124 "will send later", about 9 did). Since
+    // 17 Dec 2026 it is their first property, not a Hi.
     say_hi_now: {
-      say: 'Could you open WhatsApp now and send "Hi" to {wa}? I will wait, it takes ten seconds. Tell me when it is sent and I will check it has arrived.',
-      lg: LG.hiNow,
+      say: 'Could you open WhatsApp now and send your first property to {wa}: a few photos, with what it is, the area and the price? I will wait. Tell me when it is sent and I will check it has arrived.',
+      lg: LG.sendNow,
       hi_check: true,
-      replies: [['Sent ✓ (tap “Hi arrived?” to check)', 'hi_done'], ['Not on WhatsApp / owner not on WhatsApp', 'sayhi_nowa'], ['Cannot now (driving, busy)', 'sayhi_cant'], ['Wants details first', 'sayhi_details']]
+      replies: [['Sent ✓ (tap “Arrived on WhatsApp?” to check)', 'hi_done'], ['Not on WhatsApp / owner not on WhatsApp', 'sayhi_nowa'], ['Cannot now (driving, busy)', 'sayhi_cant'], ['Wants details first', 'sayhi_details']]
     },
     hi_done: {
-      say: 'Wonderful, thank you! Let us get your first place up today. The UGX 50,000 (owners UGX 20,000) goes by MoMo merchant code {momo}; send the reference in the same WhatsApp chat. Does that work for you?',
+      say: 'Wonderful, thank you! The team checks it and puts it up with your name and number. The UGX 50,000 (owners UGX 20,000) goes by MoMo merchant code {momo}; send the reference in the same WhatsApp chat. Does that work for you?',
       lg: LG.thanks + ' ' + LG.pay,
       replies: [['Paying today ✓', 'signed_today'], ['Pay on a date', 'signed_date'], ['Needs to see it working first', 'hi_see_first'], ['Changed their mind', 'notint']]
     },
-    // "Send it on WhatsApp" (Arthur, 22 Nov 2026): calls never send on WhatsApp; they say Hi, or we text the link.
+    // "Send it on WhatsApp" (Arthur, 22 Nov 2026): calls never send on WhatsApp; they send us their properties, or we text the link.
     send_wa: {
-      say: 'Happy to! We do not send from calls, so the quickest is you send us "Hi" at {wa} now, then the team replies with everything. If you are not on WhatsApp, I will text you the makaug.com link by SMS.',
-      lg: LG.hiNow,
-      replies: [['Sending the Hi now', 'say_hi_now'], ['No, text me ✓', 'send_wa_ok'], ['Let me think about it', 'think'], ['Not interested', 'notint']]
+      say: 'Happy to! We do not send from calls, so the quickest is you send your properties to us on WhatsApp at {wa} now, and the team replies there with everything. If you are not on WhatsApp, I will text you the makaug.com link by SMS.',
+      lg: LG.sendNow,
+      replies: [['Sending a property now', 'say_hi_now'], ['No, text me ✓', 'send_wa_ok'], ['Let me think about it', 'think'], ['Not interested', 'notint']]
     },
     send_wa_ok: { end: { outcome: 'interested', note: 'Asked for WhatsApp; agreed to get the link by text', next: TEXT_NEXT, when: '24h', text: true } },
     price: {
@@ -146,7 +149,7 @@ const NEW_AGENTS = {
     },
     elsewhere: {
       say: 'Keep them! Many agents list on both. makaug brings buyers to one place and shows your name and number. It is one more door for clients.',
-      replies: [['OK, how do I join?', 'close_ask'], ['Send the Hi now', 'say_hi_now'], ['Price / fees too high', 'price'], ['Send it on WhatsApp', 'send_wa'], ['Let me think about it', 'think'], ['Not interested', 'no_other']]
+      replies: [['OK, how do I join?', 'close_ask'], ['Send a property now', 'say_hi_now'], ['Price / fees too high', 'price'], ['Send it on WhatsApp', 'send_wa'], ['Let me think about it', 'think'], ['Not interested', 'no_other']]
     },
     // Script v2 section 7: pick the objection you heard.
     objections: {
@@ -160,12 +163,12 @@ const NEW_AGENTS = {
     no_money_date: {
       say: 'I understand, money is tight for many people this month. One tenant or one sale pays it back many times. Would it help to start next week, or on a day after payday?',
       lg: LG.pay,
-      replies: [['Start next week', 'nm_week'], ['After payday: pick a date', 'nm_pick'], ['Send the Hi now meanwhile', 'say_hi_now'], ['Still no', 'no_price']]
+      replies: [['Start next week', 'nm_week'], ['After payday: pick a date', 'nm_pick'], ['Send a property now meanwhile', 'say_hi_now'], ['Still no', 'no_price']]
     },
     pay_later_month: {
-      say: 'Thank you for being honest. Shall I note a date and call you then? Meanwhile, send us a Hi so we keep your details ready.',
-      lg: LG.callBack + ' ' + LG.hiNow,
-      replies: [['Sends the Hi now', 'say_hi_now'], ['Note a date', 'plm_pick'], ['Will send a Hi later', 'plm_will_hi'], ['Not interested', 'notint']]
+      say: 'Thank you for being honest. Shall I note a date and call you then? Meanwhile, send us your properties on WhatsApp so we have them ready.',
+      lg: LG.callBack + ' ' + LG.sendNow,
+      replies: [['Sends a property now', 'say_hi_now'], ['Note a date', 'plm_pick'], ['Will send properties later', 'plm_will_hi'], ['Not interested', 'notint']]
     },
     broker_commission: {
       say: 'I hear you. Our plan is a flat UGX 50,000 a month, so there is no commission on your deals at all. Everything you earn stays with you.',
@@ -173,15 +176,15 @@ const NEW_AGENTS = {
     },
     no_properties_now: {
       say: 'No problem! When you get a new place, send it on WhatsApp and we will put it up the same day. Shall I check back in two weeks?',
-      replies: [['Yes, check back in 2 weeks', 'nprop_2w'], ['Sends the Hi now for later', 'say_hi_now'], ['Not interested', 'nprop_notint']]
+      replies: [['Yes, check back in 2 weeks', 'nprop_2w'], ['Has one after all: sending it now', 'say_hi_now'], ['Not interested', 'nprop_notint']]
     },
     trust: {
       say: 'Good question, you should be careful. Have a look at makaug.com now while we talk, and you only pay to our MoMo merchant code {momo} in the name makaug. Nobody will ever ask for your PIN.',
-      replies: [['OK, sending the Hi now', 'say_hi_now'], ['Text me the link', 'trust_text'], ['Still unsure', 'think']]
+      replies: [['OK, sending a property now', 'say_hi_now'], ['Text me the link', 'trust_text'], ['Still unsure', 'think']]
     },
     results: {
       say: 'Clear photos and a good price get the most calls. The team will help you with the photos when you send them on WhatsApp.',
-      replies: [['Sending the Hi now', 'say_hi_now'], ['OK, how do I join?', 'close_ask'], ['Let me think about it', 'think']]
+      replies: [['Sending a property now', 'say_hi_now'], ['OK, how do I join?', 'close_ask'], ['Let me think about it', 'think']]
     },
     meet: {
       form: 'meet',
@@ -189,20 +192,20 @@ const NEW_AGENTS = {
       replies: [['Fine, start by phone', 'close_ask'], ['Still wants to meet (area + day noted)', 'meet_end'], ['Let me think about it', 'think']]
     },
     list_now: {
-      say: 'Let us do it now. Say "Hi" on WhatsApp to {wa} and send the photos, price and area of the first place, or I can text you the link to list it yourself on makaug.com.',
-      lg: LG.hiNow,
+      say: 'Let us do it now. Send the photos of the first place on WhatsApp to {wa}, with what it is, the area and the price, or I can text you the link to list it yourself on makaug.com.',
+      lg: LG.sendNow,
       hi_check: true,
-      replies: [['Saying Hi now ✓', 'listnow_hello'], ['Text me the link', 'listnow_link'], ['Will do it later', 'think']]
+      replies: [['Sending it now ✓', 'listnow_hello'], ['Text me the link', 'listnow_link'], ['Will do it later', 'think']]
     },
     think: {
-      say: 'No problem. Have a look at makaug.com, and say "Hi" on WhatsApp to {wa} with any questions: the team answers there. When shall I call you back?',
-      lg: LG.hiNow + ' ' + LG.callBack,
-      replies: [['Said Hi ✓, call in 2 days', 'think_hello'], ['Will send a Hi later', 'think_will_hi'], ['Call me in 2 days', 'think_nohello'], ['Call me next week', 'think_mon']]
+      say: 'No problem. Have a look at makaug.com, and when you are ready, send your properties on WhatsApp to {wa}: the team answers there, questions too. When shall I call you back?',
+      lg: LG.sendNow + ' ' + LG.callBack,
+      replies: [['Sent a property ✓, call in 2 days', 'think_hello'], ['Will send properties later', 'think_will_hi'], ['Call me in 2 days', 'think_nohello'], ['Call me next week', 'think_mon']]
     },
     close_ask: {
-      say: 'Lovely! Let us get your first place up today. Two quick steps: first, send us a "Hi" on WhatsApp now at {wa}, I will stay on the line; then the UGX 50,000 (owners UGX 20,000) by MoMo merchant code {momo}, and send the reference in the same chat. No free trial. Does that work for you?',
-      lg: LG.hiNow + ' ' + LG.pay,
-      replies: [['Send the Hi together now', 'say_hi_now'], ['Paying today ✓', 'signed_today'], ['Will pay tomorrow', 'signed_tomorrow'], ['Pay on a date', 'signed_date'], ['Needs to see it working first', 'see_first'], ['Changed their mind', 'notint']]
+      say: 'Lovely! Let us get your first place up today. Two quick steps: first, send your first property on WhatsApp now to {wa} (photos, what it is, the area and the price), I will stay on the line; then the UGX 50,000 (owners UGX 20,000) by MoMo merchant code {momo}, and send the reference in the same chat. No free trial. Does that work for you?',
+      lg: LG.sendNow + ' ' + LG.pay,
+      replies: [['Send a property together now', 'say_hi_now'], ['Paying today ✓', 'signed_today'], ['Will pay tomorrow', 'signed_tomorrow'], ['Pay on a date', 'signed_date'], ['Needs to see it working first', 'see_first'], ['Changed their mind', 'notint']]
     },
     notint: {
       say: 'That is fine, thank you for your time. May I ask what would make it useful for you one day?',
@@ -229,16 +232,16 @@ const NEW_AGENTS = {
     referral: { end: { outcome: 'wrong_number', note: 'Not the decision-maker; gave the owner / agent number', next: 'Add their number with ➕ Add number and call them' } },
     caretaker_pass: { end: { outcome: 'call_back', note: 'Caretaker will pass the message to the owner', next: 'Call back to reach the owner', when: '2d' } },
     meet_end: { end: { outcome: 'interested', note: 'Wants to meet before joining', next: 'King to arrange a meeting', when: '2d' } },
-    listnow_hello: { end: { outcome: 'interested', note: 'Has a place to list now; said Hi on WhatsApp', next: 'Check WhatsApp for their Hi and first places, then call back', when: '24h', hello: true } },
+    listnow_hello: { end: { outcome: 'interested', note: 'Has a place to list now; sent it on WhatsApp', next: 'Check their first places came in on WhatsApp, then call back', when: '24h', hello: true } },
     listnow_link: { end: { outcome: 'interested', note: 'Has a place to list now; wants the link by text', next: TEXT_NEXT, when: '24h', text: true } },
-    think_hello: { end: { outcome: 'interested', note: 'Wants to think about it; said Hi on WhatsApp', next: 'Call back to sign them up', when: '2d', hello: true } },
-    think_will_hi: { end: { outcome: 'will_say_hi', note: 'Wants to think about it; will send a Hi later', next: 'Check WhatsApp for their Hi, then call back', when: '2d' } },
-    think_nohello: { end: { outcome: 'interested', note: 'Wants to think about it', next: 'Call back; ask them to say Hi on WhatsApp', when: '2d' } },
-    think_mon: { end: { outcome: 'interested', note: 'Wants to think about it, call next week', next: 'Call back; ask them to say Hi on WhatsApp', when: 'mon' } },
+    think_hello: { end: { outcome: 'interested', note: 'Wants to think about it; sent a property on WhatsApp', next: 'Call back to sign them up', when: '2d', hello: true } },
+    think_will_hi: { end: { outcome: 'will_say_hi', note: 'Wants to think about it; will send their properties on WhatsApp later', next: 'Check WhatsApp for their properties, then call back', when: '2d' } },
+    think_nohello: { end: { outcome: 'interested', note: 'Wants to think about it', next: 'Call back; ask them to send their properties on WhatsApp', when: '2d' } },
+    think_mon: { end: { outcome: 'interested', note: 'Wants to think about it, call next week', next: 'Call back; ask them to send their properties on WhatsApp', when: 'mon' } },
     sayhi_nowa: { end: { outcome: 'interested', note: 'Not on WhatsApp; getting the link by text', next: TEXT_NEXT, when: '24h', text: true } },
-    sayhi_cant: { end: { outcome: 'will_say_hi', note: 'Could not send the Hi now (driving / busy); text sent so the number is saved', next: TEXT_NEXT, when: '24h', text: true } },
+    sayhi_cant: { end: { outcome: 'will_say_hi', note: 'Could not send a property now (driving / busy); text sent so the number is saved', next: TEXT_NEXT, when: '24h', text: true } },
     sayhi_details: { end: { outcome: 'interested', note: 'Wants details first; link by text', next: TEXT_NEXT, when: '24h', text: true } },
-    hi_see_first: { end: { outcome: 'hi_arrived', note: 'Hi arrived on the call; wants to see a place live before paying', next: 'Help them list their first place, then call back', when: '24h', hello: true } },
+    hi_see_first: { end: { outcome: 'hi_arrived', note: 'Their property arrived on the call; wants to see it live before paying', next: 'Help them send the rest, then call back once it is live', when: '24h', hello: true } },
     see_first: { end: { outcome: 'interested', note: 'Wants to see it working before paying', next: 'Call back once their first place is live', when: '24h' } },
     signed_today: { end: { outcome: 'signed_up', note: 'Signed up, paying by MoMo today', next: 'Confirm their first payment by MoMo', checks: true, hello: true } },
     signed_tomorrow: { end: { outcome: 'signed_up', note: 'Signed up, will pay tomorrow', next: 'Confirm their first payment by MoMo', when: '24h', checks: true, hello: true } },
@@ -246,7 +249,7 @@ const NEW_AGENTS = {
     nm_week: { end: { outcome: 'call_back', note: 'No money now; wants to start next week', next: 'Call back to sign them up', when: 'mon' } },
     nm_pick: { end: { outcome: 'call_back', note: 'No money now; call after payday', next: 'Call back to sign them up', when: 'pick' } },
     plm_pick: { end: { outcome: 'call_back', note: 'Will pay next month / next year', next: 'Call back to sign them up', when: 'pick' } },
-    plm_will_hi: { end: { outcome: 'will_say_hi', note: 'Will pay later; will send a Hi so we keep their details', next: 'Check WhatsApp for their Hi, then call back', when: 'pick' } },
+    plm_will_hi: { end: { outcome: 'will_say_hi', note: 'Will pay later; will send their properties on WhatsApp meanwhile', next: 'Check WhatsApp for their properties, then call back', when: 'pick' } },
     nprop_2w: { end: { outcome: 'call_back', note: 'No properties right now; check back in 2 weeks', next: 'Call back: any new places?', when: '2w' } },
     trust_text: { end: { outcome: 'interested', note: 'Worried it is a scam; wants the link by text first', next: TEXT_NEXT, when: '24h', text: true } },
     seeker_link: { end: { outcome: 'seeker_texted', note: 'Looking for a place: home-seeker lead logged, search link texted' } },
@@ -260,15 +263,16 @@ const NEW_AGENTS = {
   }
 };
 
-// Script v2 section 10: the Say-Hi re-call. Everyone here said yes before but no Hi has reached us.
+// Script v2 section 10: the re-call. Everyone here said yes before but none of their properties has
+// reached our WhatsApp yet (17 Dec 2026: their properties, not a Hi).
 const SAY_HI = {
   start: 'open',
   nodes: {
     open: {
-      say: '{greeting} {name}, how are you doing? It is {caller} from makaug.com, we spoke on {last_call_day}. I am just checking you got our WhatsApp number. Could you send us a quick "Hi" at {wa} now while we are talking?',
-      lg: LG.greeting + ' ' + LG.intro + ' ' + LG.hiNow,
+      say: '{greeting} {name}, how are you doing? It is {caller} from makaug.com, we spoke on {last_call_day}. I am just checking you have our WhatsApp number. Could you send us your first property at {wa} now while we are talking: a few photos, with what it is, the area and the price?',
+      lg: LG.greeting + ' ' + LG.intro + ' ' + LG.sendNow,
       hi_check: true,
-      replies: [['Sends it now ✓ (tap “Hi arrived?”)', 'sh_sent'], ['Already sent it', 'sh_already'], ['Not on WhatsApp', 'sh_nowa'], ['Busy / call me later', 'later'], ['No longer interested', 'sh_notint'], ['Something else…', 'sh_other']]
+      replies: [['Sends it now ✓ (tap “Arrived on WhatsApp?”)', 'sh_sent'], ['Already sent it', 'sh_already'], ['Not on WhatsApp', 'sh_nowa'], ['Busy / call me later', 'later'], ['No longer interested', 'sh_notint'], ['Something else…', 'sh_other']]
     },
     sh_other: {
       say: 'Of course. What is it?',
@@ -276,16 +280,16 @@ const SAY_HI = {
     },
     luganda: {
       lang: 'lg',
-      say: '(Switch to Luganda.) ' + LG.greeting + ' ' + LG.intro + ' ' + LG.hiNow,
-      lg: LG.greeting + ' ' + LG.intro + ' ' + LG.hiNow,
+      say: '(Switch to Luganda.) ' + LG.greeting + ' ' + LG.intro + ' ' + LG.sendNow,
+      lg: LG.greeting + ' ' + LG.intro + ' ' + LG.sendNow,
       hi_check: true,
       replies: [['Sends it now ✓', 'sh_sent'], ['Already sent it', 'sh_already'], ['Not on WhatsApp', 'sh_nowa'], ['Busy / call me later', 'later']]
     },
     sh_sent: {
-      say: 'Wonderful, thank you! The team will reply there. Do you have a place we can put up today?',
+      say: 'Wonderful, thank you! The team checks it and puts it up with your name and number, and replies to you there. Do you have more places to send?',
       lg: LG.thanks,
       hi_check: true,
-      replies: [['Yes, has a place to list', 'sh_hi_place'], ['Not right now', 'sh_hi_end'], ['Wants to pay / sign up now', 'sh_hi_pay']]
+      replies: [['Yes, more places to send', 'sh_hi_place'], ['That is all for now', 'sh_hi_end'], ['Wants to pay / sign up now', 'sh_hi_pay']]
     },
     sh_already: {
       say: 'Thank you! Let me check… If it has not reached us yet, could you check the number {wa} and send it once more while we talk?',
@@ -302,10 +306,10 @@ const SAY_HI = {
     wrong: WRONG,
     dnc: DNC,
     angry_hungup: ANGRY_END,
-    sh_hi_place: { end: { outcome: 'hi_arrived', note: 'Hi arrived; has a place to list', next: 'Help them list their first place on WhatsApp', when: '24h', hello: true } },
-    sh_hi_end: { end: { outcome: 'hi_arrived', note: 'Hi arrived; no place to list right now', next: 'Wait for their places on WhatsApp', hello: true } },
-    sh_hi_pay: { end: { outcome: 'hi_arrived', note: 'Hi arrived; wants to sign up and pay', next: 'Confirm their first payment by MoMo', when: '24h', hello: true } },
-    sh_will: { end: { outcome: 'will_say_hi', note: 'Says they sent it; not arrived yet, will check the number', next: 'Check WhatsApp for their Hi, then call back', when: '24h' } },
+    sh_hi_place: { end: { outcome: 'hi_arrived', note: 'Their property arrived; has more places to send', next: 'Check the rest of their places came in on WhatsApp', when: '24h', hello: true } },
+    sh_hi_end: { end: { outcome: 'hi_arrived', note: 'Their property arrived; nothing more to send right now', next: 'Wait for more places on WhatsApp', hello: true } },
+    sh_hi_pay: { end: { outcome: 'hi_arrived', note: 'Their property arrived; wants to sign up and pay', next: 'Confirm their first payment by MoMo', when: '24h', hello: true } },
+    sh_will: { end: { outcome: 'will_say_hi', note: 'Says they sent it; not arrived yet, will check the number', next: 'Check WhatsApp for their properties, then call back', when: '24h' } },
     sh_nowa: { end: { outcome: 'call_back', note: 'Not on WhatsApp; getting the link by text', next: TEXT_NEXT, when: '2d', text: true } },
     sh_no_price: { end: { outcome: 'rejected', note: 'No longer interested: price' } },
     sh_no_other: { end: { outcome: 'rejected', note: 'No longer interested: uses another site' } },
@@ -416,7 +420,7 @@ const RETENTION = {
       replies: [['Renewing now ✓', 'renew_now'], ['Has new places to list', 'new_places'], ['Will renew later', 'renew_later']]
     },
     noclients: {
-      say: 'Let me check your places with you. Good photos and a clear price get more calls. Send new photos on WhatsApp to {wa} (say "Hi" first) and the team will update them.',
+      say: 'Let me check your places with you. Good photos and a clear price get more calls. Send new photos on WhatsApp to {wa} and the team will update them.',
       replies: [['Will send new photos', 'help_photos'], ['Has new places to list', 'new_places'], ['Wants to stop', 'stop']]
     },
     renew_later: {

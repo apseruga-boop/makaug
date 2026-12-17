@@ -261,7 +261,7 @@ function suggestFor(text, name, type) {
     return { kind: 'looking', tip: `Send them matches by text: "Hi${n}, here are places that match: ${link}"`, sms: `Hi${n}, this is MakaUg. Here are places that match what you asked for: ${link}` };
   }
   if (type === 'voice' || type === 'media' || type === 'image' || type === 'video') return { kind: 'media', tip: 'They sent a voice note or photo. Call them to hear what they need.', sms: `Hi${n}, this is MakaUg. We got your message. When is a good time to call you?` };
-  if (/^\W*(hi|hello|hey|hallo|good (morning|afternoon|evening)|oli otya)\W*$/.test(s.trim()) || s.trim().split(/\s+/).length <= 2) return { kind: 'hi', tip: 'They said Hi after a call. Mark "Said Hi" on their call, then text the makaug.com link.', sms: `Hi${n}, thanks for saying hi! Here is MakaUg: makaug.com` };
+  if (/^\W*(hi|hello|hey|hallo|good (morning|afternoon|evening)|oli otya)\W*$/.test(s.trim()) || s.trim().split(/\s+/).length <= 2) return { kind: 'hi', tip: 'They said Hi after a call. An agent or owner: ask them to send their properties on WhatsApp (photos, the area and the price). Anyone else: text the makaug.com link.', sms: `Hi${n}, thanks for saying hi! Here is MakaUg: makaug.com` };
   return { kind: 'other', tip: 'Call them to ask what they need, or text them the makaug.com link.', sms: `Hi${n}, this is MakaUg. We got your message. When is a good time to call you?` };
 }
 function toChat(row) {

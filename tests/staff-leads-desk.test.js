@@ -108,7 +108,7 @@ test('suggested replies follow the rules: matches, said Hi, payments, listing, m
   assert.equal(sl.suggestFor('Hello, do you have 2 bedrooms in Ntinda below 800k?', 'Kato').kind, 'looking');
   assert.match(sl.suggestFor('do you have 2 bedrooms in Ntinda', 'Kato').sms, /makaug\.com\/to-rent\?area=Ntinda/);
   assert.equal(sl.suggestFor('Hi', '').kind, 'hi');
-  assert.match(sl.suggestFor('Hi', '').tip, /Said Hi/);
+  assert.match(sl.suggestFor('Hi', '').tip, /said Hi after a call\. An agent or owner: ask them to send their properties/);
   assert.equal(sl.suggestFor('I paid by MoMo', '').kind, 'paid');
   assert.equal(sl.suggestFor('I want to list my house', '').kind, 'list');
   assert.equal(sl.suggestFor('', '', 'voice').kind, 'media');

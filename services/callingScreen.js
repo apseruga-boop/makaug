@@ -789,7 +789,7 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
   const sayHiKeys = new Set(recall.map((r) => r.phone_key));
   if (task.queue_kind === SAY_HI_KIND) {
     for (const r of recall) {
-      out.push({ phone: r.phone, phone_key: r.phone_key, full_name: r.full_name, source_kind: 'callback', source_label: `${recallLib.RECALL_LABEL_PREFIX} said ${String(r.outcome).replace(/_/g, ' ')} ${kampalaDay(r.called_at)}, no Hi on WhatsApp yet · kindly ask them to send "Hi"`, reason: '', callback: true, recall: true });
+      out.push({ phone: r.phone, phone_key: r.phone_key, full_name: r.full_name, source_kind: 'callback', source_label: `${recallLib.RECALL_LABEL_PREFIX} said ${String(r.outcome).replace(/_/g, ' ')} ${kampalaDay(r.called_at)}, no properties on WhatsApp yet · kindly ask them to send their properties`, reason: '', callback: true, recall: true });
     }
     return out.filter((c) => c.phone_key && c.phone_key.length === 9 && !sandbox.isTestKey(c.phone_key));
   }
@@ -1001,7 +1001,7 @@ function sourceKindLabel(a = {}) {
 // Films were removed from calls on 22 Nov 2026 (#855). Next steps saved before
 // that still say "send the film", so they are shown in today's words.
 const LEGACY_NEXT_STEPS = Object.freeze([
-  [/Wait for their Hello,? then send the film and link/gi, 'Wait for their Hi, then they’re approved and can load properties'],
+  [/Wait for their Hello,? then send the film and link/gi, 'Wait for their properties on WhatsApp: the first one approves them'],
   [/Send the film and link on WhatsApp,? then call back/gi, 'Text them the makaug.com link, then call back'],
   [/send the film and link/gi, 'text them the makaug.com link']
 ]);
@@ -1106,7 +1106,7 @@ async function nextNumber(sessionId, { now = new Date(), preferSubmission = '', 
 function emptyMessage(task) {
   if (task.queue_kind === 'new_agents') return 'No numbers left for this task. Ask your Companion for today\'s list, add your own numbers, or switch task.';
   if (task.queue_kind === 'payments') return 'Nobody left to chase for payment right now. Switch task.';
-  if (task.queue_kind === SAY_HI_KIND) return 'Everyone who said yes has said Hi, or is not due yet. Lovely work! Switch task.';
+  if (task.queue_kind === SAY_HI_KIND) return 'Everyone who said yes has sent their properties, or is not due yet. Lovely work! Switch task.';
   return 'No agents to check in with right now. Switch task.';
 }
 
