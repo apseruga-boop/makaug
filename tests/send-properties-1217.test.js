@@ -70,27 +70,28 @@ test('the re-call tab is "Ask to send properties" in all nine languages', () => 
 
 test('the after-call texts ask them to send their properties to the WhatsApp number', () => {
   const first = Object.fromEntries(scripts.FIRST_TEXTS.map((t) => [t.key, t]));
-  assert.match(first.first_agent.text, /Please send your properties on WhatsApp to 0780 863 394: photos of each, with the area and the price\. We'll set up your agent account as soon as the first one arrives\./);
-  assert.match(first.first_owner.text, /Please send your place on WhatsApp to 0780 863 394/);
+  // Photos and videos, with a description (Arthur, 17 Dec 2026).
+  assert.match(first.first_agent.text, /Please send your properties on WhatsApp to 0780 863 394: photos and videos, with a description \(area, price\)\. We'll set up your agent account when the first one arrives\./);
+  assert.match(first.first_owner.text, /Please send your place on WhatsApp to 0780 863 394: photos and videos, with a description/);
   for (const t of [first.first_agent, first.first_owner]) {
     assert.doesNotMatch(t.text, /Reply Hi|WhatsApp Hi/);
     assert.doesNotMatch(t.text_lg, /Weereza Hi/);
     assert.match(t.text_lg, /Tuweereze/);
-    assert.ok(t.text.length <= 320, `${t.key} stays within two SMS`);
+    assert.ok(t.text.replace('{name}', 'Grace Nakato').replace('{caller}', 'Ronald').length <= 306, `${t.key} stays within two SMS`);
   }
   const sayHi = scripts.SMS_TEXTS.find((t) => t.key === 'say_hi');
   assert.strictEqual(sayHi.label, 'Send properties on WhatsApp');
-  assert.match(sayHi.text, /Please send your properties on WhatsApp to 0780 863 394/);
-  assert.match(require('../services/callingContact').smsText('en', 'ronald'), /Send your properties there: photos of each, with the area and the price/);
-  assert.match(require('../services/callingContact').smsText('lg', 'ronald'), /Tuweereze ebifo byo eyo/);
+  assert.match(sayHi.text, /Please send your properties on WhatsApp to 0780 863 394: photos and videos of each, with a description/);
+  assert.match(require('../services/callingContact').smsText('en', 'ronald'), /Send your properties there: photos and videos of each, with a description \(the area and the price\)/);
+  assert.match(require('../services/callingContact').smsText('lg', 'ronald'), /Tuweereze ebifo byo eyo: ebifaananyi ne vidiyo/);
 });
 
 test('the call script asks for the first property while they talk, with the same steps and outcomes', () => {
   const na = ROUTES.new_agents.nodes;
-  assert.match(na.say_hi_now.say, /send your first property to \{wa\}: a few photos, with what it is, the area and the price\?/);
+  assert.match(na.say_hi_now.say, /send your first property to \{wa\}: photos and videos, with a description: what it is, the area and the price\?/);
   assert.strictEqual(na.say_hi_now.hi_check, true);
   assert.ok(na.say_hi_now.replies[0][0].includes(`“${scripts.CALLING_TEXT.en.v2_hi_check}”`), 'the reply names the button as it is');
-  assert.match(na.how.say, /You send your properties to us on WhatsApp at \{wa\}/);
+  assert.match(na.how.say, /You send your properties to us on WhatsApp at \{wa\}: photos and videos of each, with a description/);
   assert.match(na.close_ask.say, /send your first property on WhatsApp now to \{wa\}/);
   const sh = ROUTES.say_hi.nodes;
   assert.match(sh.open.say, /Could you send us your first property at \{wa\} now while we are talking/);
@@ -361,13 +362,13 @@ test('the staff desk shows the properties from each caller\'s calls, and King se
   assert.match(read('services/staffDesk.js'), /call_properties: await require\('\.\/callingProperties'\)\.forCaller\(pk, \{ now \}\)\.catch\(\(\) => null\)/);
   assert.match(read('routes/staffDesk.js'), /call_properties_team: await teamCallProperties\(\)/);
   assert.match(read('index.html'), /staff-desk\.js\?v=20261217-sendprops/);
-  assert.match(read('index.html'), /calling-screen\.js\?v=20261217-sendprops/);
+  assert.match(read('index.html'), /calling-screen\.js\?v=20261217-photosvideos/);
 });
 
 test('the calling screen asks for properties in its own words too', () => {
   const screen = read('assets/calling-screen.js');
   assert.match(screen, /return t\[l\] \|\| t\.en \|\| \(kind === 'label' \? 'Ask to send properties' : ''\);/);
-  assert.match(screen, /Kindly ask each to send their properties on WhatsApp to ' \+ esc\(boot\.whatsapp_display\) \+ ': photos of each, with the area and the price\./);
+  assert.match(screen, /Kindly ask each to send their properties on WhatsApp to ' \+ esc\(boot\.whatsapp_display\) \+ ': photos and videos of each, with a description \(the area and the price\)\./);
   assert.match(screen, /new_agents: 'Goal: sign them up \(UGX 50,000 a month\) and get their first property on WhatsApp\. Close = money\.'/);
   assert.match(screen, /var waStep = \['new_agents', 'say_hi'\]\.indexOf\(S\.task\) >= 0 \? 'Properties on WhatsApp' : 'WhatsApp "Hello"';/);
   assert.match(screen, /\/hello\|\\bhi\\b\|propert\|whatsapp\|sending it\|sends it\|arrived\/i\.test\(x\[0\]\)/);
@@ -389,4 +390,39 @@ test('migration 299 changes words only, keeps every key, backs up and can be rol
   assert.doesNotMatch(sql, /DELETE |INSERT INTO|call_attempts/i);
   assert.match(rb, /UPDATE call_tasks t\n\s+SET name = b\.name, description = b\.description, checklist = b\.checklist, outcomes = b\.outcomes\n\s+FROM call_tasks_299_backup b WHERE b\.key = t\.key;/);
   assert.match(rb, /DELETE FROM schema_migrations WHERE filename = '299_send_properties_labels\.sql';/);
+});
+
+test('photos and videos, with a description, wherever callers look (Arthur, 17 Dec 2026)', () => {
+  for (const key of ['cold_call', 'found_online', 'existing_contact', 'say_hi']) {
+    const ask = scripts.VARIANTS[key].en.find((st) => st[2] === 'hello')[1];
+    assert.match(ask, /photos and videos of each, with a description: what it is, the area and the price/, key);
+    assert.match(scripts.VARIANTS[key].lg.find((st) => st[2] === 'hello')[1], /ebifaananyi ne vidiyo bya buli kifo/, key);
+  }
+  assert.match(scripts.PROPS_CHECK, /\(photos and videos of each, with a description: what it is, the area and the price\)$/);
+  for (const [lang, text] of Object.entries(scripts.SAY_HI.ask)) assert.match(text, /video|vidiyo|ቪዲዮ|فيديو/i, lang);
+  assert.match(ROUTES.new_agents.nodes.list_now.say, /Send photos and videos of the first place on WhatsApp to \{wa\}, with a description/);
+  assert.match(ROUTES.say_hi.nodes.open.say, /photos and videos, with a description: what it is, the area and the price\?/);
+  assert.match(require('../services/callingRoutes').LG.sendNow, /ebifaananyi ne vidiyo/);
+  assert.match(followThrough.welcomeText('Testa', 'Ronald'), /Send them here: photos and videos of each, with a description: what it is, the area and the price, one property per message\./);
+  const sql = read('db/migrations/300_photos_and_videos_labels.sql');
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS call_tasks_300_backup AS/);
+  assert.match(sql, /photos and videos of each, with a description: what it is, the area and the price\.'\n WHERE key = 'say_hi';/);
+  assert.doesNotMatch(sql, /"key":/);
+  assert.doesNotMatch(sql, /DELETE |INSERT INTO|call_attempts/i);
+  assert.match(read('scripts/rollback-300-photos-and-videos-labels.sql'), /DELETE FROM schema_migrations WHERE filename = '300_photos_and_videos_labels\.sql';/);
+});
+
+test('a budget given as two figures with "or" is up to the larger one', () => {
+  const route = require('../routes/whatsapp').__test;
+  const read2 = (text) => route.extractNaturalSearchFilters(text, {}, 'any', {}).maxBudgetUgx;
+  // Before, "for rent" ahead of the first figure made it look like "for 350k".
+  assert.strictEqual(read2('house for rent in Najjera 350 000 or 400000 per month'), 400000);
+  assert.strictEqual(read2('350 000 or 400000'), 400000);
+  assert.strictEqual(read2('300k or 350'), 350000);
+  assert.strictEqual(read2('2 or 3 bedrooms at 350k or 400k'), 400000);
+  assert.strictEqual(read2('2 or 3 bedrooms'), 0);
+  assert.strictEqual(read2('house in kira 500k or less'), 500000);
+  assert.strictEqual(read2('UGX 500,000 or nearest offer'), 500000);
+  assert.strictEqual(read2('150k-200k'), 200000);
+  assert.strictEqual(read2('2025-2026'), 0);
 });

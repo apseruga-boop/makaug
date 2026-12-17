@@ -148,7 +148,9 @@ test('from 17:00 on Wednesday the usual banners are back, exactly as they were',
       .replace(/\n  \/\/ Christmas 2026 house banners[\s\S]*?\n    : "";/, '')
       .replace('<picture>${xmasStillSources}', '<picture>')
       .split('?v=xmas-20261214').join('?v=house-banners-20261023');
-    assert.equal(withoutXmas(withoutTribute(fn)), withoutTribute(was));
+    // Main has had the Christmas banners since #1040, so they come out of both sides too:
+    // otherwise this compared main's Christmas banner with this file's banner without one.
+    assert.equal(withoutXmas(withoutTribute(fn)), withoutXmas(withoutTribute(was)));
     const ensure = (text) => text.slice(text.indexOf('function ensureRevenuePlacements()'), text.indexOf('async function hydrateRevenuePlacementCatalog()'));
     assert.equal(ensure(source), ensure(main.stdout), 'placements are put on the page as before');
   }

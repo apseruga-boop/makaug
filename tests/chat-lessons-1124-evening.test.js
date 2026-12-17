@@ -74,7 +74,7 @@ test('the hello after a call says hello, and the welcome pack follows a few seco
     // 17 Dec 2026: callers ask for their properties, so the hello asks for them too.
     'Hi Testco! 👋 Welcome to makaug.com. Ronald told us you\'d be in touch.',
     '',
-    'Your agent account is ready, with 3 free days to load your places. Send them here: photos or a short video of each, with what it is, the area and the price, one property per message. Your welcome is on its way: your page, the agent terms and a one-minute video on how to post.'
+    'Your agent account is ready, with 3 free days to load your places. Send them here: photos and videos of each, with a description: what it is, the area and the price, one property per message. Your welcome is on its way: your page, the agent terms and a one-minute video on how to post.'
   ].join('\n'));
 
   const admin = require('../routes/admin');

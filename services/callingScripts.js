@@ -105,13 +105,13 @@ const VARIANTS = Object.freeze({
     label: 'Ask to send properties',
     en: [
       ['Greeting', 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Thank you so much for saying yes when we spoke.'],
-      ['Ask them to send their properties (must)', 'One small thing, please: send your properties on WhatsApp to makaug on 0780 863 394: photos of each, with what it is, the area and the price. We put them up for you with your name and number. Could you send the first one now while we talk?', 'hello'],
+      ['Ask them to send their properties (must)', 'One small thing, please: send your properties on WhatsApp to makaug on 0780 863 394: photos and videos of each, with a description: what it is, the area and the price. We put them up for you with your name and number. Could you send the first one now while we talk?', 'hello'],
       ['If they already did', 'Thank you! Sometimes it goes from another number. Please send it from this number so we know it is you.'],
       ['Close', 'Thank you so much, it was lovely talking to you! Once the first one is in, send the rest the same way, one property per message. Have a wonderful day!']
     ],
     lg: [
       ['Okulamusa', 'Hi {name}, oli otya? Nsuubira oli bulungi! Nze {caller} okuva ku makaug.com. Webale nnyo okukkiriza bwe twayogera.'],
-      ['Basabe baweereze ebifo byabwe (kyetaagisa)', 'Ekintu kimu kyokka: tuweereze ebifo byo ku WhatsApp eri makaug ku 0780 863 394: ebifaananyi bya buli kifo, kiki, kiri wa ne bbeeyi. Tubiteeka ku mukutu n\'erinnya lyo n\'ennamba yo. Osobola okuweereza ekisooka kati nga twogera?', 'hello'],
+      ['Basabe baweereze ebifo byabwe (kyetaagisa)', 'Ekintu kimu kyokka: tuweereze ebifo byo ku WhatsApp eri makaug ku 0780 863 394: ebifaananyi ne vidiyo bya buli kifo, n\'okunnyonnyola: kiki, kiri wa ne bbeeyi. Tubiteeka ku mukutu n\'erinnya lyo n\'ennamba yo. Osobola okuweereza ekisooka kati nga twogera?', 'hello'],
       ['Bwe baba baakikola', 'Webale! Oluusi kiva ku nnamba endala. Kiweereze okuva ku nnamba eno tumanye nti ggwe.'],
       ['Okumaliriza', 'Webale nnyo, kibadde kirungi okwogera naawe! Ekisooka bwe kimala okutuuka, weereza n\'ebirala mu ngeri y\'emu, ekifo kimu mu bubaka bumu. Beera n\'olunaku olulungi!']
     ]
@@ -284,15 +284,15 @@ const SAY_HI = Object.freeze({
     ar: 'وافقوا، ولم يرسلوا عقارات على واتساب بعد'
   }),
   ask: Object.freeze({
-    en: 'Hi {name}, how are you doing? Hope you\'re well! Please send your properties on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + ': photos of each, with the area and the price, and we will put them up for you. Thank you so much!',
-    lg: 'Oli otya {name}? Nsuubira oli bulungi! Tukusaba otuweereze ebifo byo ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + ': ebifaananyi bya buli kifo, ekitundu ne bbeeyi, tubiteeke ku mukutu. Webale nnyo!',
-    sw: 'Habari {name}, hujambo? Natumaini uko salama! Tafadhali tuma mali zako kwenye WhatsApp kwa makaug kupitia ' + WHATSAPP_DISPLAY + ': picha za kila moja, pamoja na eneo na bei, nasi tutaziweka. Asante sana!',
-    ac: 'Itye nining {name}? Wageno ni itye maber! Tim ber i cwal ot ki ngom ni i WhatsApp bot makaug i ' + WHATSAPP_DISPLAY + ': cal, kabedo ki wel, ci wan wa keto gi. Apwoyo matek!',
-    ny: 'Agandi {name}, ori ota? Nitwesiga ngu ori gye! Twakushaba otwohereze amaju gaawe aha WhatsApp ya makaug aha ' + WHATSAPP_DISPLAY + ': ebishushani, ahu garikuba n\'omuhendo. Webare munonga!',
-    rn: 'Agandi {name}, ori ota? Nitwesiga ngu ori gye! Twakushaba otwohereze amaju gaawe aha WhatsApp ya makaug aha ' + WHATSAPP_DISPLAY + ': ebishushani, ahu garikuba n\'omuhendo. Webare munonga!',
-    sm: 'Oli otya {name}? Nsuubira oli bulungi! Tukusaba otuweereze ebifo byo ku WhatsApp ya makaug ku ' + WHATSAPP_DISPLAY + ': ebifaananyi, ekitundu ne bbeeyi. Webale inho!',
-    am: 'ሰላም {name}፣ እንደምን ነዎት? ደህና እንደሆኑ ተስፋ እናደርጋለን! እባክዎ ንብረቶችዎን በWhatsApp ወደ makaug ' + WHATSAPP_DISPLAY + ' ይላኩ፦ የእያንዳንዱን ፎቶ፣ ቦታውንና ዋጋውን። በጣም እናመሰግናለን!',
-    ar: 'مرحباً {name}، كيف حالك؟ نتمنى أن تكون بخير! من فضلك أرسل عقاراتك على واتساب إلى makaug على ' + WHATSAPP_DISPLAY + ': صور لكل عقار، مع المنطقة والسعر، وسنضعها لك. شكراً جزيلاً!'
+    en: 'Hi {name}, how are you doing? Hope you\'re well! Please send your properties on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + ': photos and videos of each, with a description (the area and the price), and we will put them up for you. Thank you so much!',
+    lg: 'Oli otya {name}? Nsuubira oli bulungi! Tukusaba otuweereze ebifo byo ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + ': ebifaananyi ne vidiyo bya buli kifo, n\'okunnyonnyola (ekitundu ne bbeeyi), tubiteeke ku mukutu. Webale nnyo!',
+    sw: 'Habari {name}, hujambo? Natumaini uko salama! Tafadhali tuma mali zako kwenye WhatsApp kwa makaug kupitia ' + WHATSAPP_DISPLAY + ': picha na video za kila moja, pamoja na maelezo (eneo na bei), nasi tutaziweka. Asante sana!',
+    ac: 'Itye nining {name}? Wageno ni itye maber! Tim ber i cwal ot ki ngom ni i WhatsApp bot makaug i ' + WHATSAPP_DISPLAY + ': cal ki video, ki lok i kome (kabedo ki wel), ci wan wa keto gi. Apwoyo matek!',
+    ny: 'Agandi {name}, ori ota? Nitwesiga ngu ori gye! Twakushaba otwohereze amaju gaawe aha WhatsApp ya makaug aha ' + WHATSAPP_DISPLAY + ': ebishushani na vidiyo, ahu garikuba n\'omuhendo. Webare munonga!',
+    rn: 'Agandi {name}, ori ota? Nitwesiga ngu ori gye! Twakushaba otwohereze amaju gaawe aha WhatsApp ya makaug aha ' + WHATSAPP_DISPLAY + ': ebishushani na vidiyo, ahu garikuba n\'omuhendo. Webare munonga!',
+    sm: 'Oli otya {name}? Nsuubira oli bulungi! Tukusaba otuweereze ebifo byo ku WhatsApp ya makaug ku ' + WHATSAPP_DISPLAY + ': ebifaananyi ne vidiyo, ekitundu ne bbeeyi. Webale inho!',
+    am: 'ሰላም {name}፣ እንደምን ነዎት? ደህና እንደሆኑ ተስፋ እናደርጋለን! እባክዎ ንብረቶችዎን በWhatsApp ወደ makaug ' + WHATSAPP_DISPLAY + ' ይላኩ፦ የእያንዳንዱን ፎቶና ቪዲዮ ከመግለጫ ጋር (ቦታውንና ዋጋውን)። በጣም እናመሰግናለን!',
+    ar: 'مرحباً {name}، كيف حالك؟ نتمنى أن تكون بخير! من فضلك أرسل عقاراتك على واتساب إلى makaug على ' + WHATSAPP_DISPLAY + ': صور وفيديوهات لكل عقار، مع وصف (المنطقة والسعر)، وسنضعها لك. شكراً جزيلاً!'
   })
 });
 
@@ -306,11 +306,11 @@ const SAY_HI = Object.freeze({
 // for the seeker text by the seeker form; {callback} is the agreed call-back time.
 const FIRST_TEXTS = Object.freeze([
   { key: 'first_agent', label: 'First text: interested agent', kind: 'agent',
-    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Please send your properties on WhatsApp to " + WHATSAPP_DISPLAY + ": photos of each, with the area and the price. We'll set up your agent account as soon as the first one arrives. makaug.com/agents",
-    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okumpa obudde! Tuweereze ebifo byo ku WhatsApp " + WHATSAPP_DISPLAY + ": ebifaananyi bya buli kifo, ekitundu ne bbeeyi. Ekisooka bwe kinaatuuka tukuggulira akawunti ya agent. makaug.com/agents" },
+    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Please send your properties on WhatsApp to " + WHATSAPP_DISPLAY + ": photos and videos, with a description (area, price). We'll set up your agent account when the first one arrives. makaug.com/agents",
+    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okumpa obudde! Tuweereze ebifo byo ku WhatsApp " + WHATSAPP_DISPLAY + ": ebifaananyi ne vidiyo, n\'okunnyonnyola (ekitundu, bbeeyi). Ekisooka bwe kinaatuuka tukuggulira akawunti ya agent. makaug.com/agents" },
   { key: 'first_owner', label: 'First text: owner', kind: 'owner',
-    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Please send your place on WhatsApp to " + WHATSAPP_DISPLAY + ": photos, with the area and the price, and we'll happily help you put it on makaug.com.",
-    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okumpa obudde! Tuweereze ekifo kyo ku WhatsApp " + WHATSAPP_DISPLAY + ": ebifaananyi, ekitundu ne bbeeyi, tukuyambe okukiteeka ku makaug.com." },
+    text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Please send your place on WhatsApp to " + WHATSAPP_DISPLAY + ": photos and videos, with a description (area, price), and we'll happily help you put it on makaug.com.",
+    text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo okumpa obudde! Tuweereze ekifo kyo ku WhatsApp " + WHATSAPP_DISPLAY + ": ebifaananyi ne vidiyo, n\'okunnyonnyola (ekitundu, bbeeyi), tukuyambe okukiteeka ku makaug.com." },
   { key: 'first_seeker', label: 'First text: looking for a place', kind: 'seeker',
     text: "Hi {name}, how are you doing? Hope you're well! It's {caller} from makaug.com, thanks so much for your time! Here are places in {area} for you: {link} . Reply Hi to this number and we'll help you find one.",
     text_lg: "Gyebale {name}, oli otya? Nsuubira oli bulungi! Nze {caller} ow'e makaug.com. Webale nnyo! Laba ebifo mu {area} ebiyinza okukugasa: {link} . Weereza Hi ku nnamba eno tukuyambe okufuna ekifo." },
@@ -326,7 +326,7 @@ const FIRST_TEXT_FOR = Object.freeze({ interested: 'first_agent', signed_up: 'fi
 
 const SMS_TEXTS = Object.freeze([
   ...FIRST_TEXTS,
-  { key: 'say_hi', label: 'Send properties on WhatsApp', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Please send your properties on WhatsApp to ' + WHATSAPP_DISPLAY + ': photos of each, with the area and the price, and our friendly team will put them up for you. Thank you!' },
+  { key: 'say_hi', label: 'Send properties on WhatsApp', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Please send your properties on WhatsApp to ' + WHATSAPP_DISPLAY + ': photos and videos of each, with a description (the area and the price), and our friendly team will put them up for you. Thank you!' },
   { key: 'site_link', label: 'The makaug.com link', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com, where buyers and renters all over Uganda find places. See it here: ' + SITE + ' . Agents UGX 50,000 a month, owners UGX 20,000, by MoMo merchant code ' + MOMO_CODE + '. Questions? Say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + '.' },
   { key: 'seeker_search', label: 'Seeker search link', text: 'Hi {name}, how are you doing? Hope you\'re well! It is {caller} from makaug.com. Find places to rent here: ' + SITE + '/to-rent and to buy here: ' + SITE + '/for-sale . Say "Hi" on WhatsApp to ' + WHATSAPP_DISPLAY + ' and we will happily help you find one.' }
 ]);
@@ -342,9 +342,9 @@ const SMS_TEXT_KEYS = new Set(SMS_TEXTS.map((t) => t.key));
 const HELLO_EN = 'One small favour, please: to be registered as a client and have your number known to us, please send "Hello" on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + '. Could you kindly do it now while we talk? Thank you so much!';
 const HELLO_LG = 'Ekintu ekikulu: okuwandiisibwa nga kasitoma n\'ennamba yo okumanyika gye tuli, wandiika "Hello" ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + '. Osobola okukikola kati nga twogera?';
 const HELLO_CHECK = 'Asked them to WhatsApp "Hello" to makaug on ' + WHATSAPP_DISPLAY + ' (registers them as a client)';
-const PROPS_EN = 'One small favour, please: send your properties to makaug on WhatsApp, on ' + WHATSAPP_DISPLAY + ': photos of each, with what it is, the area and the price. As soon as the first one arrives we set up your agent account, and our team checks each property before it goes live. Could you send the first one today? Thank you so much!';
-const PROPS_LG = 'Ekintu kimu: tuweereze ebifo byo ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + ': ebifaananyi bya buli kifo, kiki, kiri wa ne bbeeyi. Ekisooka bwe kinaatuuka tukuggulira akawunti ya agent, era ttiimu yaffe ekebera buli kifo nga tekinnaba kulabika ku mukutu. Osobola okuweereza ekisooka leero? Webale nnyo!';
-const PROPS_CHECK = 'Asked them to send their properties on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + ' (photos of each, what it is, the area and the price)';
+const PROPS_EN = 'One small favour, please: send your properties to makaug on WhatsApp, on ' + WHATSAPP_DISPLAY + ': photos and videos of each, with a description: what it is, the area and the price. As soon as the first one arrives we set up your agent account, and our team checks each property before it goes live. Could you send the first one today? Thank you so much!';
+const PROPS_LG = 'Ekintu kimu: tuweereze ebifo byo ku WhatsApp eri makaug ku ' + WHATSAPP_DISPLAY + ': ebifaananyi ne vidiyo bya buli kifo, n\'okunnyonnyola: kiki, kiri wa ne bbeeyi. Ekisooka bwe kinaatuuka tukuggulira akawunti ya agent, era ttiimu yaffe ekebera buli kifo nga tekinnaba kulabika ku mukutu. Osobola okuweereza ekisooka leero? Webale nnyo!';
+const PROPS_CHECK = 'Asked them to send their properties on WhatsApp to makaug on ' + WHATSAPP_DISPLAY + ' (photos and videos of each, with a description: what it is, the area and the price)';
 // The calls that sign up agents and owners: their must-ask is their properties.
 const SEND_PROPERTIES_VARIANTS = new Set(['cold_call', 'found_online', 'existing_contact', 'say_hi']);
 for (const [key, v] of Object.entries(VARIANTS)) {
@@ -376,7 +376,7 @@ const CLOSE_CHECKS = Object.freeze({
   ],
   say_hi: [
     PROPS_CHECK,
-    'Told them: one property per message, with its photos, what it is, the area and the price'
+    'Told them: one property per message, with its photos and videos and a description: what it is, the area and the price'
   ],
   retention: [
     HELLO_CHECK,

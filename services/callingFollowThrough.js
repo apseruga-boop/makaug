@@ -123,7 +123,7 @@ function welcomeText(name, caller) {
   return [
     `Hi ${name}! 👋 Welcome to makaug.com. ${sentenceStart(caller)} told us you'd be in touch.`,
     '',
-    `Your agent account is ready, with ${FREE_DAYS} free days to load your places. Send them here: photos or a short video of each, with what it is, the area and the price, one property per message. Your welcome is on its way: your page, the agent terms and a one-minute video on how to post.`
+    `Your agent account is ready, with ${FREE_DAYS} free days to load your places. Send them here: photos and videos of each, with a description: what it is, the area and the price, one property per message. Your welcome is on its way: your page, the agent terms and a one-minute video on how to post.`
   ].join('\n');
 }
 
