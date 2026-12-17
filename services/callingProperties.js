@@ -10,8 +10,9 @@
  * list, Signed up, Will send properties, Property arrived). Its properties are the ones that
  * reached us from that number after the first yes: under the agent profile linked to it
  * (the prospect's profile, or an agent on that number), or listed with that number as the
- * lister's phone. A number belongs to the caller of its latest yes, so nothing is counted for
- * two callers.
+ * lister's phone. Listings we found online and posted ourselves (is_found_online) and launch
+ * tests are never counted: they were not sent to us. A number belongs to the caller of its
+ * latest yes, so nothing is counted for two callers.
  *
  * Read only. Phone numbers: the last 3 digits only.
  */
@@ -51,7 +52,10 @@ function hitsSql(nums = 'nums', since = "'-infinity'::timestamptz") {
     ),
     recent AS MATERIALIZED (
       SELECT pr.id, pr.agent_id, pr.extra_fields->>'broker_agent_id' AS broker_id, ${PHONE_TAIL('pr.lister_phone')} AS lister_k
-        FROM properties pr WHERE pr.created_at >= ${since}
+        FROM properties pr
+       WHERE pr.created_at >= ${since}
+         -- Found online (we listed their post) or a launch test: not something they sent us.
+         AND pr.is_found_online IS NOT TRUE AND pr.is_launch_test IS NOT TRUE
     ),
     hits AS (
       SELECT ag.phone_key, r.id FROM ag JOIN recent r ON r.agent_id = ag.id
