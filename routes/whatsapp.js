@@ -7370,7 +7370,9 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // Seeta rentals, 26 Oct 2026), so income phrases are set aside before the
   // price scan — but only when another figure is left to read. An income with
   // no asking price beside it is still the only number the agent gave.
-  const withoutEarnings = cleanCaption.replace(/\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earning|making|collects?|collecting|returns?)\s*(?:of|is|at|:)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|per month|monthly|\/month|a month)?\s*\)?/gi, ' ');
+  const withoutEarnings = cleanCaption.replace(/\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earning|making|collects?|collecting|returns?)\s*(?:of|is|at|:|\.|-)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|per month|monthly|\/month|a month)?\s*\)?/gi, ' ');
+  // "12 units of 1 bedroom income. 11m @ 1.2bn" (16 Dec 2026) went live at
+  // UGX 11,000,000: a full stop or dash may sit between the income and its figure.
   // "Monthly rent: $1000 … Selling at 325m, 335m and 365m" (16 Dec 2026, 12:09
   // in Kampala): condos for sale went to review at USD 1,000, the rent each one
   // fetches. In an advert for a sale, the rent is what the property earns.
@@ -7391,7 +7393,11 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // listing went live at UGX 5. parseListingPriceDraft already applies the sanity floor and
   // understands the m/k/bn suffixes, so only trust the fragment when it clears that floor.
   const priceSource = listingPriceSourceFragment(priceScanCaption);
-  const priceSourceMetadata = priceSource ? propertyPriceMetadata(priceSource, { usdMagnitudeWritten: USD_WITH_MAGNITUDE.test(priceSource) }) : null;
+  // "💰 *Asking Price:* $10,000,000 USD" (a hotel on Lumumba Avenue, 16 Dec
+  // 2026) went live at UGX 10,000,000. A figure written between a dollar sign
+  // and "USD" is dollars, however large.
+  const usdWrittenTwice = /(?:us\s*)?\$\s*\d[\d,]*(?:\.\d+)?\s*(?:usd|us\s*dollars?)\b/i.test(cleanCaption);
+  const priceSourceMetadata = priceSource ? propertyPriceMetadata(priceSource, { usdMagnitudeWritten: USD_WITH_MAGNITUDE.test(priceSource) || usdWrittenTwice }) : null;
   const priceSourceUsable = Boolean(
     priceSourceMetadata
     && priceSourceMetadata.supported
@@ -7786,6 +7792,9 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
     }
     if (byName.size === 1) {
       ambiguousPlaceName = normalizeInput(locationResolution.candidates[0]?.name || locationResolution.candidates[0]?.area || '');
+      // "a permanent water source of river Nile" (16 Dec 2026): Nile is a ward
+      // in two districts we know, and the land in Nwoya went live "in Nile".
+      if (AREA_CANDIDATE_STOPWORDS.has(ambiguousPlaceName.toLowerCase())) ambiguousPlaceName = '';
     }
     const uniqueNames = [...byName.entries()].filter(([, list]) => list.length === 1);
     if (uniqueNames.length === 1) {
@@ -8018,7 +8027,9 @@ function ambiguousPlaceBesideDistrict(caption = '', district = '') {
   if (resolved?.status !== 'ambiguous' || !Array.isArray(resolved.candidates)) return '';
   const names = new Set(resolved.candidates.map((candidate) => normalizeInput(candidate?.name || candidate?.area || '').toLowerCase()).filter(Boolean));
   if (names.size !== 1) return '';
-  return normalizeInput(resolved.candidates[0].name || resolved.candidates[0].area || '');
+  const name = normalizeInput(resolved.candidates[0].name || resolved.candidates[0].area || '');
+  // "river Nile" (16 Dec 2026) is not an area beside Nwoya.
+  return AREA_CANDIDATE_STOPWORDS.has(name.toLowerCase()) ? '' : name;
 }
 
 // Words that turn up beside a place name but are not one.
@@ -8072,6 +8083,14 @@ function recognisedAreaInDistrict(caption = '', district = '') {
 }
 
 const AREA_CANDIDATE_STOPWORDS = new Set([
+  // 16 Dec 2026: "in the Albertine region of kitugum and Lamwo districts" went
+  // live as land "in Districts", "a permanent water source of river Nile …
+  // Nwoya district" as land "in Nile", and "LUMUMBA AVENUE, KAMPALA" as a
+  // hotel "in Avenue". A district, a region, a river and a kind of street
+  // are never the area.
+  'district', 'districts', 'region', 'regions', 'subcounty', 'county', 'parish', 'ward', 'division',
+  'avenue', 'street', 'lane', 'drive', 'crescent', 'river', 'rivers', 'nile', 'lake', 'swamp',
+  'square', 'miles', 'hectare', 'hectares', 'hotel', 'prestigious', 'prime',
   // 10 Dec 2026: "Also this at 300k$ …" went live as a house "in Also", and
   // "at aprica of 27m" (a price of 27m) was asked "which district Aprica is
   // in". Words that join adverts, and the price misspelt, are never places.

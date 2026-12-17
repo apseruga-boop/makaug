@@ -75,3 +75,38 @@ test('the "still needs" note for one waiting property is sent once in half an ho
   assert.match(block, /askedRecently\s*\n?\s*\? '✅ Kept this one too\. Nothing is live yet\.'/);
   assert.match(block, /if \(!askedRecently\) data\.kept_caption_note = \{ key: noteKey, at: Date\.now\(\) \};/);
 });
+
+test('a commercial building on a titled plot is a building, not commercial land', () => {
+  const { normalizeCommercialPropertyType } = require('../utils/commercialClassification');
+  assert.strictEqual(normalizeCommercialPropertyType('', { text: 'BANK SALE!!!!!!!! Commercial Building On Quick Sale Location: Ntinda - Kampala. Strategically located & fully Occupied. Seated On 35Decimals Asking Price; $5m USD Slightly Negotiable Monthly Revenue; $57000K USD Per month Private Mailo land title On table.' }), 'other');
+  assert.strictEqual(normalizeCommercialPropertyType('', { text: '4 storey office building for sale in Kololo on 20 decimals' }), 'office');
+  assert.strictEqual(normalizeCommercialPropertyType('', { text: 'Commercial plot for sale in Mukono 50 decimals with land title' }), 'commercial_land');
+  assert.strictEqual(normalizeCommercialPropertyType('', { text: '2 acres of land for sale in Namanve industrial area' }), 'commercial_land');
+});
+
+// 16 Dec 2026, an agent's evening batch: four of its listings went live wrong.
+const HOTEL = "*A PRESTIGIOUS HOTEL FOR QUICK SALE – LUMUMBA AVENUE, KAMPALA* 🏨\n\nPrime commercial hospitality asset.\n\n📍 *Location:* Lumumba Avenue,\n\nKampala city\n\n📐 *Land Size:* 50 Decimals\n📜 *Title:* Leasehold\n⏳ *Tenure:* 99-Year Lease\n💸 *Monthly Revenue:* UGX 214M / Month\n💰 *Asking Price:* $10,000,000 USD *(Slightly Negotiable)*";
+
+test('a price written between "$" and "USD" is dollars, however large', () => {
+  const facts = employeePropertyFacts(HOTEL, {});
+  assert.strictEqual(Number(facts.priceMetadata.price_original), 10000000);
+  assert.strictEqual(facts.priceMetadata.price_original_currency, 'USD');
+  assert(!/^avenue$/i.test(String(facts.locationPatch.area || '')), 'a kind of street is not the area');
+  const { normalizeCommercialPropertyType } = require('../utils/commercialClassification');
+  assert.strictEqual(normalizeCommercialPropertyType('', { text: HOTEL }), 'hospitality');
+  assert.strictEqual(normalizeCommercialPropertyType('', { text: 'Land for sale near Speke Resort Munyonyo 20 decimals' }), 'commercial_land');
+});
+
+test('"income. 11m @ 1.2bn" is priced at 1.2bn', () => {
+  const facts = employeePropertyFacts('Apartments for sale at Kira\n\nWakiso district\n\ntitled on 16 decimals 12 units of 1 bedroom income. 11m @ 1.2bn slightly negotiable', {});
+  assert.strictEqual(Number(facts.price), 1200000000);
+});
+
+test('"river Nile" and "Lamwo districts" are not areas', () => {
+  const nile = employeePropertyFacts('91 square miles of land on sale, fertile with a permanent water source of river Nile and other different rivers. Location; northern Uganda, Nwoya district. Tenure; leasehold titled. Asking price per acre;3m/', {});
+  assert.strictEqual(nile.locationPatch.district, 'Nwoya');
+  assert(!nile.locationPatch.area, 'the area is asked for, not guessed');
+  const lamwo = employeePropertyFacts('308 square miles on sale located in the Albertine region of\nkitugum and Lamwo districts\n\nwith three rivers passing through the land. Asking price per acre:2m negotiable', {});
+  assert.strictEqual(lamwo.locationPatch.district, 'Lamwo');
+  assert(!lamwo.locationPatch.area);
+});

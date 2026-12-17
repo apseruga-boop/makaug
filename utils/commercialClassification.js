@@ -145,7 +145,17 @@ function normalizeCommercialPropertyType(value, options = {}) {
   if (aliases[explicit] && !['commercial', 'commercial_space'].includes(explicit)) return aliases[explicit];
 
   const text = compactText(value, options.text, options.title, options.description).toLowerCase();
-  if (/\b(commercial land|commercial plot|land|plots?|acre|acres|decimal|decimals)\b/.test(text)) return 'commercial_land';
+  if (/\b(commercial land|commercial plot)\b/.test(text)) return 'commercial_land';
+  // "Commercial Building On Quick Sale … Seated On 35Decimals … Private Mailo
+  // land title" (17 Dec 2026) was filed as commercial land, and the agent wrote
+  // back "Commercial building not land". The plot under a building, and the
+  // title to it, are not what is for sale.
+  // A hotel on 50 decimals is a hotel (16 Dec 2026, Lumumba Avenue). A place
+  // named as a landmark ("near Speke Resort") is not what is on offer.
+  const plotWords = text.replace(/\b(?:private\s+)?(?:mailo\s+|freehold\s+|leasehold\s+)?land\s+titles?\b/g, ' ');
+  const subjectText = plotWords.replace(/\b(?:near|opposite|next\s+to|behind|beside|close\s+to|adjacent\s+to|off|along)\s+[^,.;\n]{0,40}/g, ' ');
+  const aBuilding = /\b(?:building|buildings|plaza|arcade|storey|storeyed|storied|floors|shopping (?:complex|centre|center|mall)|hotel|lodge|guest ?house|resort)\b/.test(subjectText);
+  if (!aBuilding && /\b(land|plots?|acre|acres|decimal|decimals)\b/.test(plotWords)) return 'commercial_land';
   if (/\b(warehouse|industrial|factory|workshop|storage|depot|logistics|distribution centre|distribution center)\b/.test(text)) return 'warehouse_industrial';
   if (/\b(office|business centre|business center|coworking|co-working)\b/.test(text)) return 'office';
   if (/\b(hotel|hospitality|restaurant|lodge|guest house|guesthouse|leisure|bar|resort)\b/.test(text)) return 'hospitality';
