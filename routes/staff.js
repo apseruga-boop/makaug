@@ -4,6 +4,7 @@ const express = require('express');
 const db = require('../config/database');
 const reviewQueueSplit = require('../utils/reviewQueueSplit');
 const logger = require('../config/logger');
+const { trackWork } = require('../utils/eventLoopLagMonitor');
 const { changeStaffPropertyImage, addStaffPropertyImages, removeStaffPropertyVideo, moveOrSwapStaffPropertyVideo } = require('../services/staffPropertyMediaService');
 const { requireStaffAccess } = require('../middleware/auth');
 const { cleanText, isValidEmail, isValidPhone } = require('../middleware/validation');
@@ -372,6 +373,7 @@ function runStaffSourceIntakeJob(jobId, runner) {
   setImmediate(async () => {
     const job = staffSourceIntakeJobs.get(jobId);
     if (!job) return;
+    const done = trackWork('job staff_source_intake');
     job.status = 'running';
     job.startedAt = new Date().toISOString();
     job.message = 'Source intake is running in the background.';
@@ -388,6 +390,7 @@ function runStaffSourceIntakeJob(jobId, runner) {
       job.message = 'Source intake failed. Check the error before retrying.';
       logger.warn('Staff source intake background job failed', { job_id: jobId, message: job.error });
     } finally {
+      done();
       pruneStaffSourceIntakeJobs();
     }
   });

@@ -24,6 +24,7 @@ const { spawn } = require('child_process');
 const { pipeline } = require('stream/promises');
 const { Readable } = require('stream');
 const logger = require('../config/logger');
+const { trackWork } = require('../utils/eventLoopLagMonitor');
 
 const OCR_PENDING = 'ocr pending';
 const STATUS_PENDING = 'pending';
@@ -1165,11 +1166,16 @@ let jobTail = Promise.resolve();
 function runExclusive(task, options = {}) {
   const run = jobTail.then(async () => {
     throwIfOcrExpired(options);
+    const done = trackWork('job video_caption_ocr');
     try {
       return await task();
     } finally {
-      killLiveChildren();
-      await terminateJsWorker();
+      try {
+        killLiveChildren();
+        await terminateJsWorker();
+      } finally {
+        done();
+      }
     }
   });
   jobTail = run.then(() => {}, () => {});
