@@ -330,6 +330,7 @@ test('properties from calls: who sent what since the call, counted once, last 3 
     assert.deepStrictEqual(calls[0].params[1], callProps.CALL_YES);
     assert.match(calls[0].sql, /a\.outcome = ANY\(\$2::text\[\]\)/);
     assert.match(calls[0].sql, /pr\.created_at >= n\.since/, 'only what came after the call');
+    assert.match(calls[0].sql, /AND pr\.is_found_online IS NOT TRUE AND pr\.is_launch_test IS NOT TRUE/, 'never what we found online and posted ourselves');
     assert.doesNotMatch(calls[0].sql, /INSERT|UPDATE|DELETE/i);
     assert.deepStrictEqual(mine.counts, { total: 3, today: 1, week: 2, in_review: 1, live: 1, not_approved: 1, agents: 2 });
     assert.strictEqual(mine.items[0].title, 'House for sale in Kira');
