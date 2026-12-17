@@ -83,7 +83,7 @@ test('calling screen: Call now is always shown; live notes failing is a calm amb
 test('old "send the film" next steps are shown in today\'s words', () => {
   const c = require('../services/callingScreen');
   assert.equal(c.currentWording('Callback set by you (interested): Wait for their Hello, then send the film and link'),
-    'Callback set by you (interested): Wait for their Hi, then they’re approved and can load properties');
+    'Callback set by you (interested): Wait for their properties on WhatsApp: the first one approves them');
   assert.equal(c.currentWording('Send the film and link on WhatsApp, then call back'), 'Text them the makaug.com link, then call back');
   assert.equal(c.currentWording('Call back'), 'Call back');
   const p = c.present({ id: 'x', phone: '0700000123', source_label: 'Callback set by you (interested): Wait for their Hello, then send the film and link', reason: '' }, {}, [{ at: '2026-11-21T08:00:00Z', next_text: 'Wait for their Hello, then send the film and link' }]);

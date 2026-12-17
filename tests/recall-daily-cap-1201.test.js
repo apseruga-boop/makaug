@@ -58,7 +58,7 @@ test('recallBoard: all 112 due are listed (the 50 is the day\'s aim on the Ask t
     assert.equal(countSql.params[3], 'say_hi');
     assert.equal(new Date(countSql.params[2]).toISOString(), '2026-11-30T21:00:00.000Z');
     for (const c of calls) assert.doesNotMatch(c.sql, /INSERT|UPDATE|DELETE/i);
-    assert.deepEqual(recall.publicBoard(b).counts, { said_hi: 0, waiting: 112, due: 112, cap: 50, done_today: 7 });
+    assert.deepEqual(recall.publicBoard(b).counts, { sent: 0, waiting: 112, due: 112, cap: 50, done_today: 7 });
   });
 });
 
@@ -67,7 +67,8 @@ test('screen queue uses the capped list and the label the done-today count looks
   assert.match(src, /recallLib\.recallBoard\(personKey, \{ now \}\)\)\.due/);
   assert.match(src, /source_label: `\$\{recallLib\.RECALL_LABEL_PREFIX\} said/);
   const sd = read('assets/staff-desk.js');
-  assert.match(sd, /Said yes and said Hi \(' \+ n\(r\.counts\.said_hi\) \+ '\)/, 'said-Hi card unchanged');
-  assert.match(sd, /Ask to say Hi tab of your calling screen, oldest yes first/);
-  assert.match(read('index.html'), /staff-desk\.js\?v=20261201-sayhi1/);
+  // 17 Dec 2026: a yes to listing is done by their first property (tests/send-properties-1217.test.js).
+  assert.match(sd, /Said yes and came back to us \(' \+ n\(r\.counts\.sent\) \+ '\)/);
+  assert.match(sd, /Ask to send properties tab of your calling screen, oldest yes first/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=2026\d{4}-[a-z0-9]+/);
 });

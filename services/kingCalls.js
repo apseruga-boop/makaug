@@ -49,9 +49,9 @@ function extractLessons({ text = '', note = '', nextStep = '', outcome = '', fla
   const lessons = [];
   if (flags.includes('no_transcript')) lessons.push('No live notes on this call: check the mic before calling.');
   if (themes.includes('price')) lessons.push('Price came up: lead with what one client is worth before the UGX 50,000.');
-  if (themes.includes('trust')) lessons.push('Trust came up: offer a live listing link and the WhatsApp Hello.');
+  if (themes.includes('trust')) lessons.push('Trust came up: offer a live listing link, then ask for their first property on WhatsApp.');
   if (themes.includes('timing') && !nextStep) lessons.push('They asked for later but no follow-up was set.');
-  if (outcome === 'interested' || outcome === 'signed_up') lessons.push('Interested: get them to say Hi on WhatsApp the same day.');
+  if (outcome === 'interested' || outcome === 'signed_up') lessons.push('Interested: get them to send their properties on WhatsApp the same day.');
   return { themes, key_points: points, suggestions: lessons };
 }
 

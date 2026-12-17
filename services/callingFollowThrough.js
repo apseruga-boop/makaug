@@ -6,10 +6,12 @@
  * 1. "Interested" on a new-agents call: the caller types the name the person wants
  *    shown and confirms the number. That opens (or links) a pending agent profile
  *    under that name, and the Outreach prospect row.
- * 2. They say "Hi" (on WhatsApp, or by SMS to the company phone when its forwarder
- *    sends texts to /api/money-sms/inbound): matched by number, greeted by that name,
- *    marked Said Hi on the call, and approved with 3 free days to load their places
- *    (the same free-period offer King's Approve gives).
+ * 2. They send their first property to our WhatsApp (Arthur, 17 Dec 2026: callers ask
+ *    for the properties straight away, not a "Hi" first, which only made it longer), or
+ *    they say "Hi" (on WhatsApp, or by SMS to the company phone when its forwarder sends
+ *    texts to /api/money-sms/inbound): matched by number, greeted by that name, marked on
+ *    the call, and approved with 3 free days to load their places (the same free-period
+ *    offer King's Approve gives). The property itself is saved for review as any agent's.
  * 3. A follow-up call is due the next day at 09:00 Kampala. No answer brings it back
  *    every 2 days (callingRules.autoRetryAt) until Paid or a final no.
  *
@@ -84,7 +86,7 @@ async function provisionInterested(attempt, { name, phone, caller = '', outcomeL
        VALUES ($1, $1, $2, 'not_registered', 2147483647, $3, $3, '{}'::text[], '{}'::text[], FALSE, FALSE, 'pending', $4, $5, $1, $6)
        RETURNING *`,
       [shown, `CALL-${crypto.randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`, e164, CHANNEL,
-        `[CALLING_INTERESTED] Opened when ${by} logged ${outcomeLabel} on a call. Approved by itself when they say Hi from this number (3 free days to load places). ID still to check.`, by]))[0];
+        `[CALLING_INTERESTED] Opened when ${by} logged ${outcomeLabel} on a call. Approved by itself when their first property (or a Hi) comes from this number (3 free days to load places). ID still to check.`, by]))[0];
     created = true;
   } else if (agent.status === 'pending' && names.nameProblem(agent.full_name) && !names.nameProblem(shown)) {
     // Opened earlier under a name that isn't theirs ("tiktok.com"): the real one replaces it (24 Nov 2026).
@@ -119,9 +121,24 @@ const sentenceStart = (text) => { const t = String(text || ''); return t.charAt(
 
 function welcomeText(name, caller) {
   return [
-    `Hi ${name}! 👋 Welcome to makaug.com. ${sentenceStart(caller)} told us you would say Hi.`,
+    `Hi ${name}! 👋 Welcome to makaug.com. ${sentenceStart(caller)} told us you'd be in touch.`,
     '',
-    `Your agent account is ready, with ${FREE_DAYS} free days to load your places. Your welcome is on its way: your page, the agent terms and a one-minute video on how to post.`
+    `Your agent account is ready, with ${FREE_DAYS} free days to load your places. Send them here: photos or a short video of each, with what it is, the area and the price, one property per message. Your welcome is on its way: your page, the agent terms and a one-minute video on how to post.`
+  ].join('\n');
+}
+
+/**
+ * The welcome when their first property is what reached us (17 Dec 2026): by name, with
+ * the caller who rang them. The film on what makaug does for agents follows, then the
+ * usual "Saved" reply for the property, then the welcome pack (their page, the agent
+ * terms, how to post). welcomeComing: false when their welcome pack has gone before.
+ */
+function propertyWelcomeText(name, caller, { welcomeComing = true } = {}) {
+  return [
+    `Hi ${name}! 👋 Welcome to makaug.com, and thank you for sending your properties. ${sentenceStart(caller)} told us they were coming.`,
+    '',
+    `Your agent account is ready, with ${FREE_DAYS} free days to load your places. Our team checks each property before it goes live, and I'll confirm each one here.`
+      + (welcomeComing ? ' Your page, the agent terms and a one-minute video on how to post follow shortly.' : '')
   ].join('\n');
 }
 
@@ -155,6 +172,34 @@ async function onHello({ phone = '', body = '', via = 'whatsapp', conversationCo
   return approveCalledAgent({ agent, key, via, now });
 }
 
+/**
+ * Their first property reached our WhatsApp (17 Dec 2026): callers now ask the agents
+ * they ring to send their properties here, not to say Hi first. From a number logged
+ * Interested on a call (a pending calling profile) it approves them as a Hi does, by
+ * the name on their WhatsApp when the one on file isn't theirs; with no real name
+ * anywhere they get a kind hello and wait for the caller. The property is saved for
+ * review by the usual agent intake either way.
+ * Returns { agent, name, caller, message } | { held: true, agent: null, message } | null.
+ */
+async function onFirstProperty({ phone = '', via = 'whatsapp_property', conversationControl = null, whatsappName = '', now = new Date() } = {}) {
+  const key = tail9(phone);
+  if (key.length !== 9) return null;
+  const control = conversationControl || {};
+  if (['off', 'copilot'].includes(String(control.ai_mode || '').toLowerCase())) return null;
+  const agent = (await rows(
+    `SELECT * FROM agents WHERE removed_at IS NULL AND status = 'pending' AND agent_application_channel = $2
+        AND (RIGHT(REGEXP_REPLACE(COALESCE(whatsapp, ''), '[^0-9]', '', 'g'), 9) = $1 OR RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 9) = $1)
+      ORDER BY created_at DESC LIMIT 1`, [key, CHANNEL]))[0];
+  if (!agent) return null;
+  if (names.nameProblem(agent.full_name)) {
+    const fromWhatsapp = names.nameFromWhatsApp(whatsappName) || names.nameFromWhatsApp(await names.storedWhatsappName(key));
+    if (!fromWhatsapp) return holdForName({ agent, key, via, now, property: true });
+    const renamed = await renameProfile({ agent, key, name: fromWhatsapp, by: 'whatsapp_name' });
+    return approveCalledAgent({ agent: renamed, key, via, now, property: true });
+  }
+  return approveCalledAgent({ agent, key, via, now, property: true });
+}
+
 /** A kind hello for someone whose name we do not have yet. */
 function heldHelloText(caller) {
   const who = sentenceStart(caller);
@@ -165,12 +210,22 @@ function heldHelloText(caller) {
   ].join('\n');
 }
 
+/** The same, when their first property is what reached us: it is saved, and the caller finishes the set-up. */
+function heldPropertyText(caller) {
+  const who = sentenceStart(caller);
+  return [
+    `Hi! 👋 Welcome to makaug.com, and thank you for sending your properties. ${who} told us they were coming.`,
+    '',
+    `${who} will be in touch shortly to finish setting up your agent account. Meanwhile each property you send here is saved for our team to check.`
+  ].join('\n');
+}
+
 /**
  * Their Hi, kept until the caller has their name: noted on the call and the
  * prospect, the caller told on their dashboard (once in 12 hours), and a kind
  * hello back. Returns { held: true, agent: null, message }.
  */
-async function holdForName({ agent, key, via = 'whatsapp', now = new Date() } = {}) {
+async function holdForName({ agent, key, via = 'whatsapp', now = new Date(), property = false } = {}) {
   const call = (await rows(
     `SELECT id, person_key FROM call_attempts
       WHERE phone_key = $1 AND status = 'done' AND outcome = ANY($2::text[]) ORDER BY COALESCE(wrapped_at, shown_at) DESC LIMIT 1`,
@@ -194,14 +249,14 @@ async function holdForName({ agent, key, via = 'whatsapp', now = new Date() } = 
       .catch((error) => logger.warn('Caller not told about a Hi waiting for a name', { error: error.message }));
   }
   logger.info('Calling: said Hi, held for a real name', { agent_id: agent.id, via });
-  return { held: true, agent: null, caller, message: again ? '' : heldHelloText(caller) };
+  return { held: true, agent: null, caller, message: again ? '' : (property ? heldPropertyText(caller) : heldHelloText(caller)) };
 }
 
 /**
  * Approve a profile opened on a call, with the free days to load their places:
  * on their Hi, or when the caller saves the real name of one whose Hi waited.
  */
-async function approveCalledAgent({ agent, key, via = 'whatsapp', now = new Date() } = {}) {
+async function approveCalledAgent({ agent, key, via = 'whatsapp', now = new Date(), property = false } = {}) {
   const call = (await rows(
     `SELECT id, person_key, callback_at, checklist FROM call_attempts
       WHERE phone_key = $1 AND status = 'done' AND outcome = ANY($2::text[]) ORDER BY COALESCE(wrapped_at, shown_at) DESC LIMIT 1`,
@@ -213,26 +268,35 @@ async function approveCalledAgent({ agent, key, via = 'whatsapp', now = new Date
         fee_offer_mode = 'free_period', fee_offer_reason = $3, fee_offer_until = $4::date, fee_offer_by = 'calling', fee_offer_at = NOW(),
         paid_until = GREATEST(COALESCE(paid_until, $4::date), $4::date), contact_phone_verified_at = COALESCE(contact_phone_verified_at, NOW()), updated_at = NOW()
       WHERE id = $1 AND status = 'pending' RETURNING *`,
-    [agent.id, `Said Hi after a call with ${caller}`, `Said Hi (${via}) after an Interested call: ${FREE_DAYS} free days to load places`, until]))[0];
+    [agent.id,
+      property ? `Sent their first property after a call with ${caller}` : `Said Hi after a call with ${caller}`,
+      property ? `First property on WhatsApp after an Interested call: ${FREE_DAYS} free days to load places` : `Said Hi (${via}) after an Interested call: ${FREE_DAYS} free days to load places`,
+      until]))[0];
   if (!approved) return null;
   if (call) {
     const followUp = rules.kampalaNineAm(now, 1);
     await db.query(
       `UPDATE call_attempts
-          SET checklist = COALESCE(checklist, '{}'::jsonb) || jsonb_build_object('asked_hello', 'auto', 'said_hi_at', $2::text, 'said_hi_via', $3::text),
+          SET checklist = COALESCE(checklist, '{}'::jsonb) || jsonb_build_object('asked_hello', 'auto', 'said_hi_at', $2::text, 'said_hi_via', $3::text)
+                || CASE WHEN $6::boolean THEN jsonb_build_object('sent_property_at', $2::text) ELSE '{}'::jsonb END,
               callback_at = CASE WHEN callback_at IS NULL OR callback_at > $4::timestamptz THEN $4::timestamptz ELSE callback_at END,
-              next_step = CASE WHEN callback_at IS NULL OR callback_at > $4::timestamptz THEN 'Said Hi: help them load their first property' ELSE next_step END
-        WHERE id = $1`, [call.id, now.toISOString(), via, followUp]);
+              next_step = CASE WHEN callback_at IS NULL OR callback_at > $4::timestamptz THEN $5::text ELSE next_step END
+        WHERE id = $1`, [call.id, now.toISOString(), via, followUp,
+        property ? 'Sent their first property: help them load the rest' : 'Said Hi: help them load their first property', property]);
   }
   await db.query(
     `UPDATE agent_prospects SET status = CASE WHEN status IN ('pitched', 'interested') THEN 'approved' ELSE status END, agent_id = COALESCE(agent_id, $2),
-        metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('said_hi_at', $3::text, 'said_hi_via', $4::text), updated_at = NOW()
-      WHERE phone_key = $1`, [key, approved.id, now.toISOString(), via]).catch(() => null);
+        metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('said_hi_at', $3::text, 'said_hi_via', $4::text)
+          || CASE WHEN $5::boolean THEN jsonb_build_object('sent_property_at', $3::text) ELSE '{}'::jsonb END, updated_at = NOW()
+      WHERE phone_key = $1`, [key, approved.id, now.toISOString(), via, property]).catch(() => null);
   await db.query(`INSERT INTO audit_logs (actor_id, action, details) VALUES ('calling', 'calling_said_hi_approved', $1::jsonb)`,
-    [JSON.stringify({ agent_id: approved.id, via, attempt_id: call ? call.id : null, free_until: until, phone_tail: key.slice(-3) })]).catch(() => null);
+    [JSON.stringify({ agent_id: approved.id, via, property, attempt_id: call ? call.id : null, free_until: until, phone_tail: key.slice(-3) })]).catch(() => null);
   const name = clean(require('./agentNameService').agentGreetingName(approved, ''), 60) || 'there';
-  logger.info('Calling: said Hi, agent approved', { agent_id: approved.id, via });
-  return { agent: approved, name, caller, free_until: until, message: welcomeText(name, caller) };
+  logger.info(property ? 'Calling: first property, agent approved' : 'Calling: said Hi, agent approved', { agent_id: approved.id, via });
+  return {
+    agent: approved, name, caller, free_until: until,
+    message: property ? propertyWelcomeText(name, caller, { welcomeComing: !approved.welcome_sent_at }) : welcomeText(name, caller)
+  };
 }
 
 function httpError(status, message) { return Object.assign(new Error(message), { status }); }
@@ -317,4 +381,4 @@ async function openMissedSignups({ days = 14 } = {}) {
   return opened;
 }
 
-module.exports = { CHANNEL, FREE_DAYS, looksLikeHello, cleanShownName, provisionInterested, openMissedSignups, onHello, welcomeText, heldHelloText, holdForName, approveCalledAgent, renameProfile, fixProfileName };
+module.exports = { CHANNEL, FREE_DAYS, looksLikeHello, cleanShownName, provisionInterested, openMissedSignups, onHello, onFirstProperty, welcomeText, propertyWelcomeText, heldHelloText, heldPropertyText, holdForName, approveCalledAgent, renameProfile, fixProfileName };

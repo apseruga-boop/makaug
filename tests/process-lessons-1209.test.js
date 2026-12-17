@@ -185,7 +185,8 @@ test('a name given in Agent 007 for a profile saved as "Unnamed" does what Name 
 });
 
 test('an agent still waiting for approval posts as an agent, and their voice notes go to a person', () => {
-  const opening = source.slice(source.indexOf('// shops in Kiwawu with their photos and video.'), source.indexOf('// shops in Kiwawu with their photos and video.') + 1200);
+  // 17 Dec 2026: a called agent's first property approves them in between (tests/send-properties-1217.test.js).
+  const opening = source.slice(source.indexOf('// shops in Kiwawu with their photos and video.'), source.indexOf('// shops in Kiwawu with their photos and video.') + 2400);
   assert.match(opening, /await findApprovedAgentByPhone\(phone\) \|\| await findPendingAgentByPhone\(phone\)/);
   assert.match(opening, /identity_followup_required: true, agent_profile_pending: true/);
   const voice = source.slice(source.indexOf('// team heard it. A voice note from an agent still waiting for approval'), source.indexOf('// team heard it. A voice note from an agent still waiting for approval') + 700);

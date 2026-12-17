@@ -28,13 +28,14 @@ test('the tab name and the ask are in all 9 site languages; the script opens war
     assert.deepEqual(Object.keys(scripts.SAY_HI[kind]).sort(), ['ac', 'am', 'ar', 'en', 'lg', 'ny', 'rn', 'sm', 'sw'], kind);
     for (const v of Object.values(scripts.SAY_HI[kind])) assert.ok(String(v).trim().length > 4);
   }
-  assert.equal(scripts.SAY_HI.label.en, 'Ask to say Hi');
-  for (const v of Object.values(scripts.SAY_HI.ask)) { assert.match(v, /\{name\}/); assert.match(v, /Hi/); assert.match(v, /0780 863 394/); }
+  // 17 Dec 2026: the tab asks for their properties, not a Hi (tests/send-properties-1217.test.js).
+  assert.equal(scripts.SAY_HI.label.en, 'Ask to send properties');
+  for (const v of Object.values(scripts.SAY_HI.ask)) { assert.match(v, /\{name\}/); assert.match(v, /0780 863 394/); }
   const en = scripts.VARIANTS.say_hi.en;
   assert.match(en[0][1], /^Hi \{name\}, how are you doing\? Hope you're well!/);
-  assert.ok(en.some((st) => st[2] === 'hello' && /send "Hi" on WhatsApp to makaug/.test(st[1]) && /share your properties/.test(st[1])));
-  assert.equal(en.filter((st) => st[2] === 'hello').length, 1, 'no second Hello step added');
-  assert.ok(scripts.CLOSE_CHECKS.say_hi.includes(scripts.HELLO_CHECK));
+  assert.ok(en.some((st) => st[2] === 'hello' && /send your properties on WhatsApp to makaug/.test(st[1])));
+  assert.equal(en.filter((st) => st[2] === 'hello').length, 1, 'no second must-ask added');
+  assert.ok(scripts.CLOSE_CHECKS.say_hi.includes(scripts.PROPS_CHECK));
 });
 
 test('eligibility: a yes 24h+ ago with no Hi (any task) is on the tab; no-answer and parking rules hold', () => {

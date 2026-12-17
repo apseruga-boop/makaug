@@ -104,6 +104,8 @@ async function home(personKey, { now = new Date() } = {}) {
     profile_missing: prof.missing,
     low_list: await calling.freshLeft(pk, { now }).catch(() => null),
     recall: await recallLib.recallBoard(pk, { now }).then(recallLib.publicBoard).catch(() => null),
+    // Properties from this caller's calls (17 Dec 2026): what the agents they called sent to our WhatsApp.
+    call_properties: await require('./callingProperties').forCaller(pk, { now }).catch(() => null),
     money: money ? { earned_ugx: num(money.earned_ugx), due_next_payday_ugx: num(money.due_next_payday_ugx), next_payday: money.next_payday, rate_pct: num(money.rate_pct) } : null
   };
 }

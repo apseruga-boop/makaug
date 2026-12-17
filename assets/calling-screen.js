@@ -911,7 +911,8 @@
     var fs = q('[data-mkc-fs]', el); if (fs) fs.onclick = function (e) { e.preventDefault(); document.documentElement.requestFullscreen().catch(function () {}); };
   }
   var MODE_LABEL = { new_agents: 'Get new agents', payments: 'Get payments in', retention: 'Client retention' };
-  // "Ask to say Hi" (Arthur, 1 Dec 2026): the tab name follows the screen language, else the site language (9 languages).
+  // "Ask to send properties" (was "Ask to say Hi", Arthur 1 Dec 2026; properties since 17 Dec 2026): the tab name
+  // follows the screen language, else the site language (9 languages). The key stays say_hi.
   function siteLang() {
     var l = '';
     try { l = localStorage.getItem('makaug_lang') || ''; } catch (e) { l = ''; }
@@ -921,7 +922,7 @@
   function sayHiText(kind) {
     var t = (boot && boot.say_hi && boot.say_hi[kind]) || {};
     var l = S && S.lang && S.lang !== 'en' ? S.lang : siteLang();
-    return t[l] || t.en || (kind === 'label' ? 'Ask to say Hi' : '');
+    return t[l] || t.en || (kind === 'label' ? 'Ask to send properties' : '');
   }
   // ---- Call back (Arthur, 5 Dec 2026): every word comes from boot.callback_text (9 languages, English fallback).
   function cbT(k, vars) {
@@ -1129,7 +1130,7 @@
     }, function (e) { if (S) { S.phase = isNetErr(e) ? 'offline_wait' : 'error'; S.error = e.message; if (S.phase === 'offline_wait') setNet(true); renderNum(); } });
   }
   function loadCounts() { if (!S) return; loadWaiting(); api('/counts?person_key=' + encodeURIComponent(S.person)).then(function (c) { if (S) { S.counts = c; renderTop(); } }, function () {}); if (S.task === 'say_hi') loadSayHi(); }
-  // "Ask to say Hi" list: everyone in this tab, oldest yes first (names and the last 3 digits only).
+  // "Ask to send properties" list: everyone in this tab, oldest yes first (names and the last 3 digits only).
   function loadSayHi() {
     if (!S) return;
     api('/say-hi?person_key=' + encodeURIComponent(S.person)).then(function (d) { if (!S) return; S.sayHi = d; var box = q('[data-mkc-sayhi]'); if (box) box.outerHTML = sayHiListHtml(box.hasAttribute('open')); }, function () {});
@@ -1140,7 +1141,7 @@
     var head = '👋 ' + esc(sayHiText('label')) + ': ' + (d ? d.count : '…') + (d ? ' · ' + d.done_today + ' done today · aim ' + d.aim + ' a day, oldest yes first' : '');
     var items = d ? d.items : [];
     return '<details class="mkc-extras" data-mkc-sayhi' + (open ? ' open' : '') + ' style="margin-top:10px;text-align:left"><summary><b>' + head + '</b></summary>'
-      + '<p class="mkc-muted" style="margin:6px 0">' + esc(sayHiText('hint')) + '. Tap the green call button above for the next one; they come in this order. Kindly ask each to send “Hi” on WhatsApp to ' + esc(boot.whatsapp_display) + ' to share their properties.</p>'
+      + '<p class="mkc-muted" style="margin:6px 0">' + esc(sayHiText('hint')) + '. Tap the green call button above for the next one; they come in this order. Kindly ask each to send their properties on WhatsApp to ' + esc(boot.whatsapp_display) + ': photos of each, with the area and the price.</p>'
       + (items.length ? '<ol style="margin:0;padding-left:34px;max-height:280px;overflow:auto">' + items.map(function (x) { return '<li style="font-size:13px;margin:2px 0"><b>' + esc(x.name || 'No name') + '</b> <span class="mkc-muted">' + esc(x.phone_tail || '') + (x.outcome ? ' · said ' + esc(String(x.outcome).replace(/_/g, ' ')) + ' ' + esc(dayOf(x.said_yes_at)) : ' · callback') + '</span></li>'; }).join('') + '</ol>' : '<p class="mkc-muted">' + (d ? 'Nobody to ask right now. Lovely!' : 'Loading…') + '</p>')
       + '</details>';
   }
@@ -1257,7 +1258,7 @@
     var c = d.context || {}; var h = d.history || [];
     var tags = '<span class="tag">' + esc(c.source_kind_label || 'Number') + '</span>'
       + (c.money ? '<span class="tag ' + (c.money === 'Likely to pay' ? 'hot' : c.money === 'Warm' ? 'warm' : '') + '">' + esc(c.money) + '</span>' : '')
-      + (c.said_hello ? '<span class="tag hello">Said Hello ✓</span>' : '<span class="tag nohello">No Hello yet</span>')
+      + (c.said_hello ? '<span class="tag hello">Wrote on WhatsApp ✓</span>' : '<span class="tag nohello">Not on WhatsApp with us yet</span>')
       + '<span class="tag nohello">' + (c.calls_before ? 'Called ' + c.calls_before + '× before' : 'First call') + '</span>'
       + (c.skips_before ? '<span class="tag nohello">Skipped ' + c.skips_before + '×</span>' : '');
     if (!full) return '<div class="mkc-ctx" style="padding:6px 10px">' + tags + '</div>';
@@ -1270,7 +1271,7 @@
       + (posted ? '<div class="mkc-posted" data-mkc-posted><b>What they posted:</b> ' + esc(posted) + '</div>' : '')
       + (c.last_call ? '<div style="font-size:14px;margin-top:4px;background:#fff7ed;border-radius:8px;padding:6px 8px"><b>Last call:</b> ' + esc(kDayTime(c.last_call.at)) + ' · ' + esc(c.last_call.by === S.person ? 'you' : personName(c.last_call.by)) + ' · <b>' + esc(String(c.last_call.outcome || '').replace(/_/g, ' ')) + '</b>' + (c.last_call.note ? ' – ' + esc(c.last_call.note) : '') + (c.last_call.next_text ? '<div><b>Next step set:</b> ' + esc(c.last_call.next_text) + '</div>' : '') + (c.last_call.summary ? '<div class="mkc-muted">Call notes: ' + esc(c.last_call.summary) + '</div>' : '') + '</div>' : '')
       + (c.best_time ? '<div style="font-size:13px;margin-top:4px">⏰ <b>Best time:</b> ' + (c.best_time.label ? esc(c.best_time.label) + ' · answered ' + c.best_time.answered + ' of ' + c.best_time.tries + ' calls' : 'no answer yet in ' + c.best_time.tries + ' tries (tried at ' + esc(c.best_time.missed_hours.map(function (h) { return pad(h) + ':00'; }).join(', ')) + ') – try another time of day') + '</div>' : '')
-      + (c.said_hello ? '<div class="mkc-good" style="font-size:13px">Sent us Hello on WhatsApp ' + esc(kDayTime(c.said_hello.at)) + '</div>' : '')
+      + (c.said_hello ? '<div class="mkc-good" style="font-size:13px">Wrote to us on WhatsApp ' + esc(kDayTime(c.said_hello.at)) + '</div>' : '')
       + (list ? '<div style="font-size:12px;font-weight:900;margin-top:6px;color:#334155">HISTORY (newest first)</div><ol>' + list + '</ol>' : '<div class="mkc-muted" style="font-size:13px;margin-top:4px">No earlier calls to this number. First time.</div>')
       + '</div>';
   }
@@ -1578,7 +1579,7 @@
     if (/how much|price|cost|expensive|50,?000/.test(t)) pts.push('asked about the price');
     if (/momo|merchant|pay|paid|money/.test(t)) pts.push('talked about payment');
     if (/video|film|link/.test(t)) pts.push('wants the link');
-    if (/hello|whatsapp/.test(t) || c.hi) pts.push('agreed to say Hello on WhatsApp');
+    if (/hello|whatsapp|propert/.test(t) || c.hi) pts.push('agreed to send their properties on WhatsApp');
     var m = t.match(/(\d+)\s+(houses|places|plots|rentals|listings|properties|apartments)/); if (m) pts.push('has ' + m[1] + ' ' + m[2]);
     if (/wrong number|don'?t know (you|makaug)|who is this/.test(t) && has('wrong_number')) out = 'wrong_number';
     else if (/stop calling|don'?t call|never call/.test(t) && has('do_not_contact')) out = 'do_not_contact';
@@ -1635,7 +1636,9 @@
   function coachBar() {
     var c = S.coach || {};
     var at = S.phase === 'shown' ? 0 : S.phase === 'calling' ? (c.answered === null ? 1 : (c.hi === null ? 2 : 3)) : 4;
-    var labels = [T('dial'), T('answered'), T('script', { n: '', total: '' }).replace(/[:：].*$/, ''), 'WhatsApp "Hello"', T('confirm')];
+    // New agents send their properties on WhatsApp (17 Dec 2026); the other calls still ask for a Hello.
+    var waStep = ['new_agents', 'say_hi'].indexOf(S.task) >= 0 ? 'Properties on WhatsApp' : 'WhatsApp "Hello"';
+    var labels = [T('dial'), T('answered'), T('script', { n: '', total: '' }).replace(/[:：].*$/, ''), waStep, T('confirm')];
     return '<div class="mkc-coach">' + labels.map(function (l, i) { return '<span class="' + (i < at ? 'done' : i === at ? 'now' : '') + '">' + (i + 1) + '. ' + esc(l) + '</span>'; }).join('') + '</div>';
   }
   function currentVariant(task) {
@@ -1649,13 +1652,13 @@
     return (V[S.lang] || V.en || []).slice(1); // the greeting is said before "did they answer"
   }
   var NEXT_CHIPS = {
-    new_agents: ['Call back', 'Text them the makaug.com link, then call back', 'Wait for their Hi on WhatsApp, then call', 'Confirm their first payment by MoMo', 'King to decide'],
+    new_agents: ['Call back', 'Text them the makaug.com link, then call back', 'Wait for their properties on WhatsApp, then call', 'Confirm their first payment by MoMo', 'King to decide'],
     payments: ['Chase payment: check MoMo for UGX 50,000', 'Call back', 'Text them the MoMo code', 'King to decide'],
     retention: ['Call back', 'Help them list new places', 'Chase the renewal payment', 'King to decide'],
-    say_hi: ['Wait for their Hi on WhatsApp, then help them list', 'Call back', 'King to decide']
+    say_hi: ['Wait for their properties on WhatsApp, then help them send the rest', 'Call back', 'King to decide']
   };
   var NOTE_CHIPS = {
-    interested: ['Wants the link first', 'Will sign up this week', 'Will say Hi and send places on WhatsApp', 'Asked about price'],
+    interested: ['Wants the link first', 'Will sign up this week', 'Will send their places on WhatsApp', 'Asked about price'],
     call_back: ['Busy, call later', 'Driving', 'Asked to call tomorrow', 'In a meeting'],
     rejected: ['Not interested', 'Price too high', 'Uses another site', 'Not an agent'],
     signed_up: ['Signed up, paying by MoMo today', 'Signed up, will pay tomorrow'],
@@ -1701,7 +1704,7 @@
   function routePath() { return (S.route && S.route.path || []).map(function (x) { return x.label; }).join(' → '); }
   function defaultNext(task, o) {
     if (!o || o.close || o.terminal || o.key === 'no_answer') return '';
-    if (task && task.key === 'say_hi') return o.key === 'call_back' ? 'Call back' : 'Wait for their Hi on WhatsApp, then help them list';
+    if (task && task.key === 'say_hi') return o.key === 'call_back' ? 'Call back' : 'Wait for their properties on WhatsApp, then help them send the rest';
     if (o.key === 'promised') return 'Chase payment: check MoMo for UGX 50,000';
     if (o.key === 'will_list' || o.key === 'needs_help') return 'Help them list new places';
     if (o.key === 'interested') return 'Text them the makaug.com link (Texts tab), then call back';
@@ -1735,14 +1738,14 @@
       // Never pre-filled with "tiktok.com" or "Unnamed" (24 Nov 2026).
       if (w.shownName == null) w.shownName = nameProblem(a.name) ? '' : (a.name || '');
       var tailNum = a.phone_masked || ('•••' + String(a.phone || '').replace(/\D/g, '').slice(-3));
-      f += '<div class="f wide" data-mkc-interested><label>' + (needsName(task, o) ? 'Their name, as they want it shown <small>(we greet them with it when they say Hi)</small>' : 'Their name <small>(we don\'t have it: ' + esc(nameProblem(a.name)) + ')</small>') + '</label><input class="mkc-input" data-mkc-shownname autocomplete="off" placeholder="Ask them: what name should we put on your makaug page?" value="' + esc(w.shownName) + '">'
+      f += '<div class="f wide" data-mkc-interested><label>' + (needsName(task, o) ? 'Their name, as they want it shown <small>(we greet them with it when their first property arrives on WhatsApp)</small>' : 'Their name <small>(we don\'t have it: ' + esc(nameProblem(a.name)) + ')</small>') + '</label><input class="mkc-input" data-mkc-shownname autocomplete="off" placeholder="Ask them: what name should we put on your makaug page?" value="' + esc(w.shownName) + '">'
         + '<div class="mkc-namehint" data-mkc-namehint>' + nameHint(w.shownName) + '</div>'
         + (needsName(task, o) ? '<label class="mkc-confirm" style="display:flex;gap:8px;align-items:center;margin-top:6px;font-weight:700"><input type="checkbox" data-mkc-phoneok' + (w.phoneOk ? ' checked' : '') + '> I read the number back to them: <b>' + esc(tailNum) + '</b> is right</label>' : '') + '</div>';
     }
     if (o.key !== 'no_answer') {
       var mustType = noteMustBeTyped(o);
       f += '<div class="f wide' + (mustType ? ' mkc-note-must' : '') + '" data-mkc-notebox><label>' + (mustType ? '📝 What did they say? <small>(a few words: live notes are off)</small>' : 'Note') + '</label>'
-        + '<textarea class="mkc-input" rows="' + (mustType ? 3 : 2) + '" data-mkc-note placeholder="e.g. Has 3 rentals in Ntinda, will say Hi tonight">' + esc(w.note) + '</textarea>'
+        + '<textarea class="mkc-input" rows="' + (mustType ? 3 : 2) + '" data-mkc-note placeholder="e.g. Has 3 rentals in Ntinda, will send them tonight">' + esc(w.note) + '</textarea>'
         + (mustType ? '<div class="mkc-chips" data-mkc-presets><span class="mkc-muted" style="font-size:12px">' + esc(T('preset_label')) + '</span>' + presetNotes(o).map(function (t, i) { return '<button type="button" class="mkc-chip" data-mkc-preset="' + i + '">' + esc(t) + '</button>'; }).join('') + '</div>' : '')
         + '</div>';
     }
@@ -1753,7 +1756,7 @@
     html += '<div class="mkc-wrapgrid">' + f + '</div>';
     if (o.spoke && needsText(w)) html += '<div class="mkc-tpl" data-mkc-sendtext style="background:' + (w.checklist.text_sent ? '#f0fdf4;border-color:#bbf7d0' : '#fff7ed;border-color:#fed7aa') + '"><b>' + esc(w.checklist.text_sent ? T('v2_text_logged') : T('v2_text_warn')) + '</b><div class="mkc-row" style="margin-top:6px"><button type="button" class="mkc-btn sm go" data-mkc-textnow>✉️ ' + esc(T('v2_send_text')) + '</button></div></div>';
     if (o.spoke && !o.close) html += '<button type="button" class="mkc-hello sm' + (w.checklist.hi_arrived ? ' on' : '') + '" data-mkc-hicheck>' + (w.checklist.hi_arrived ? '✓ ' : '👋 ') + esc(T('v2_hi_check')) + '</button>';
-    if (o.spoke && !o.close) html += '<button type="button" class="mkc-hello sm' + (w.checklist.asked_hello ? ' on' : '') + '" data-mkc-hello>' + (w.checklist.asked_hello ? '✓' : '☐') + ' Asked them to say “Hello” on WhatsApp to ' + esc(boot.whatsapp_display) + '</button>';
+    if (o.spoke && !o.close) html += '<button type="button" class="mkc-hello sm' + (w.checklist.asked_hello ? ' on' : '') + '" data-mkc-hello>' + (w.checklist.asked_hello ? '✓' : '☐') + ' ' + (task && ['new_agents', 'say_hi'].indexOf(task.key) >= 0 ? 'Asked them to send their properties on WhatsApp to ' : 'Asked them to say “Hello” on WhatsApp to ') + esc(boot.whatsapp_display) + '</button>';
     if (TX && TX.text) html += '<details class="mkc-muted" style="font-size:12px"><summary>Live notes (' + TX.text.split(/\s+/).length + ' words, no audio kept)</summary>' + esc(TX.text.slice(0, 1200)) + '</details>';
     return html + '<div data-mkc-wraperr></div><div class="mkc-row" style="flex-wrap:nowrap;gap:6px"><button type="button" class="mkc-btn go mkc-call mkc-save" style="flex:1" data-mkc-save>✓ Save &amp; call next ›</button></div></div>';
   }
@@ -1835,7 +1838,7 @@
     // Script v2: a "Text them…" ending warns once when the text was not sent; Save again skips it.
     if (!err && o && o.spoke && needsText(w) && !w.checklist.text_sent && !w.textWarned) { w.textWarned = true; err = T('v2_text_warn') + ' ' + T('v2_text_skip'); }
     if (!err && o && needsText(w) && !w.checklist.text_sent) w.checklist.text_skipped = true;
-    if (!err && noteMustBeTyped(o) && (!w.typed || noteIsShort(w.note))) err = 'Live notes are off, so type a few words about what they said (e.g. “has 3 rentals, will say Hi tonight”).';
+    if (!err && noteMustBeTyped(o) && (!w.typed || noteIsShort(w.note))) err = 'Live notes are off, so type a few words about what they said (e.g. “has 3 rentals, will send them tonight”).';
     if (!err && (needsName(task, o) || nameRequired(task, o))) {
       var givenName = String(w.shownName || '').trim();
       var givenProblem = nameProblem(givenName);
@@ -1924,7 +1927,7 @@
   function callSummaryHtml(L) {
     var bits = ['<b>' + esc(L.label || String(L.outcome).replace(/_/g, ' ')) + '</b>'];
     if (L.talk_s != null) bits.push(esc(clock(L.talk_s * 1000)) + ' on the call');
-    if (L.hi) bits.push('asked for Hello ✓');
+    if (L.hi) bits.push('asked them to write on WhatsApp ✓');
     return '<div class="mkc-panel" style="padding:8px 10px;margin-bottom:8px;background:#f8fafc" data-mkc-callsum><div style="font-size:12px;font-weight:900;color:#475569">📝 Call summary · ' + esc(L.name || 'Last number') + ' ' + esc('•••' + String(L.phone || '').replace(/\D/g, '').slice(-3)) + '</div>'
       + '<div style="font-size:13px">' + bits.join(' · ') + '</div>'
       + (L.note ? '<div style="font-size:13px">“' + esc(L.note) + '”</div>' : '')
@@ -1986,10 +1989,10 @@
     return i === 0 && ctx.opener ? t + ' ' + ctx.opener : t;
   }
   var GOAL = {
-    new_agents: 'Goal: sign them up (UGX 50,000 a month) and get “Hello” on WhatsApp. Close = money.',
+    new_agents: 'Goal: sign them up (UGX 50,000 a month) and get their first property on WhatsApp. Close = money.',
     payments: 'Goal: UGX 50,000 paid TODAY by MoMo 27248497, and the reference sent on WhatsApp.',
     retention: 'Goal: keep them paying: renewal by MoMo 27248497, plus new places to list.',
-    say_hi: 'Goal: a warm hello, then they send “Hi” on WhatsApp to makaug (ideally while you talk) so they can share their properties.'
+    say_hi: 'Goal: a warm hello, then they send their first property on WhatsApp to makaug (ideally while you talk): photos, what it is, the area and the price.'
   };
   function autoStage(steps) {
     if (!S || S.phase === 'shown' || S.phase === 'loading') return 'before';
@@ -2092,7 +2095,7 @@
         r.path.push({ from: r.node, to: x[1], label: x[0] }); r.node = x[1];
         var n = R.nodes[r.node]; r.end = n && n.end ? n.end : null;
         if (n && n.lang) S.lang = n.lang; // "Speak Luganda, please": the rest of the call in Luganda
-        if (/hello|\bhi\b/i.test(x[0]) && /✓/.test(x[0])) { S.wrap.checklist.asked_hello = true; S.wrap.checklist.wa_hi = true; }
+        if (/hello|\bhi\b|propert|whatsapp|sending it|sends it|arrived/i.test(x[0]) && /✓/.test(x[0])) { S.wrap.checklist.asked_hello = true; S.wrap.checklist.wa_hi = true; }
         ev('route', r.node); renderScript();
       };
     });
@@ -2203,7 +2206,7 @@
       html += textsHtml(a, ctx);
     } else {
       // For the caller to learn from. We never send films or WhatsApp messages from calls.
-      html += '<p class="mkc-muted">Films and cards to learn from. We never send WhatsApp messages or films from calls: ask them to say “Hi” on WhatsApp to ' + esc(boot.whatsapp_display) + ', and use <b>Texts</b> for an SMS.</p>' + boot.sales_kit.map(function (k) {
+      html += '<p class="mkc-muted">Films and cards to learn from. We never send WhatsApp messages or films from calls: ask them to send their properties on WhatsApp to ' + esc(boot.whatsapp_display) + ', and use <b>Texts</b> for an SMS.</p>' + boot.sales_kit.map(function (k) {
         return '<div class="mkc-kit"><div><b>' + esc(k.title) + '</b><div class="mkc-muted">' + esc(k.lang) + ' · ' + esc(k.kind) + '</div></div><div class="mkc-row" style="flex-wrap:nowrap">'
           + (k.url ? '<a class="mkc-btn sm" target="_blank" rel="noopener" data-mkc-kit="' + esc(k.key) + '" href="' + esc(k.url) + '">Watch</a>' : '') + '</div></div>';
       }).join('');
@@ -2366,7 +2369,7 @@
         + (t.blocked ? '<div class="mkc-bad" style="font-weight:900;margin-top:8px">⛔ Do not contact · since ' + esc(kDayTime(t.blocked.at)) + ' by ' + esc(personName(t.blocked.by)) + (t.blocked.reason ? ' – ' + esc(t.blocked.reason) : '') + ' (only King can remove)</div>' : '')
         + '<div class="mkc-nudge" style="margin-top:8px">Pick up here: ' + esc(t.pick_up) + '</div>'
         + (t.decision && (t.decision.decision || t.decision.next_action) ? '<div class="mkc-tpl"><b>King\'s decision:</b> ' + esc(t.decision.decision || '') + (t.decision.next_action ? ' · next: ' + esc(t.decision.next_action) : '') + (t.decision.due ? ' by ' + esc(String(t.decision.due).slice(0, 10)) : '') + '</div>' : '')
-        + (t.said_hello ? '<div class="mkc-good" style="font-weight:900">Said Hello ✓ on WhatsApp ' + esc(kDayTime(t.said_hello.at)) + ' (registered as a client)</div>' : '<div class="mkc-muted">Has not said Hello on WhatsApp yet.</div>')
+        + (t.said_hello ? '<div class="mkc-good" style="font-weight:900">Wrote to us on WhatsApp ✓ ' + esc(kDayTime(t.said_hello.at)) + '</div>' : '<div class="mkc-muted">Has not written to us on WhatsApp yet.</div>')
         + ((t.skips || []).length ? '<div class="mkc-muted">Skipped ' + t.skips.length + '×: ' + t.skips.map(function (k) { return esc(kDayTime(k.at)) + ' ' + esc(personName(k.by)) + ' – ' + esc(k.reason || ''); }).join(' · ') + '</div>' : '')
         + (wa ? '<div class="mkc-muted">' + esc(wa) + '</div>' : '') + outreach
         + (t.sms || []).map(function (x) { return '<div class="mkc-muted">' + esc(kDayTime(x.at)) + ' · ✉️ SMS sent (' + esc(smsLabel(x)) + ') by ' + esc(personName(x.by)) + '</div>'; }).join('')
@@ -2753,7 +2756,7 @@
     if (!c) return '<div class="mkc-pay" data-mkc-contact><span class="mkc-muted">✉️ …</span></div>';
     var sms = function (lang, label) { return '<a class="mkc-btn sm" style="text-decoration:none" href="' + esc(smsHref(a.phone, c.sms_text[lang])) + '" data-sms="' + lang + '">' + label + '</a>'; };
     // We never send WhatsApp messages or films from calls (Arthur, 21 Nov 2026): no video request here.
-    var v = c.hello && c.hello.at ? '<div class="mkc-good" style="margin-top:6px;font-weight:800">✅ They said Hi on WhatsApp ' + esc(kDayTime(c.hello.at)) + '</div>' : '<div class="mkc-muted" style="margin-top:6px">Ask them to say “Hi” on WhatsApp to ' + esc(boot.whatsapp_display) + '.</div>';
+    var v = c.hello && c.hello.at ? '<div class="mkc-good" style="margin-top:6px;font-weight:800">✅ They wrote to us on WhatsApp ' + esc(kDayTime(c.hello.at)) + '</div>' : '<div class="mkc-muted" style="margin-top:6px">Ask them to send their properties on WhatsApp to ' + esc(boot.whatsapp_display) + '.</div>';
     return '<div class="mkc-pay" data-mkc-contact style="background:#f8fafc"><div class="mkc-row" style="justify-content:space-between"><b>✉️ Text them our WhatsApp number</b><span class="mkc-muted">' + (c.sms.length ? 'SMS sent ' + esc(kDayTime(c.sms[0].at)) : 'from the company SIM') + '</span></div>'
       + '<div class="mkc-row" style="margin-top:6px">' + sms('en', 'SMS in English') + sms('lg', 'SMS mu Luganda') + '<button type="button" class="mkc-btn sm ghost" data-smscopy>Copy text</button></div>' + v + '<div data-cerr></div></div>';
   }
@@ -2815,7 +2818,7 @@
         + '<li>Agree <b>Today\'s plan</b> with King in the morning and initial it.</li><li>Turn <b>Work mode</b> on. Pick a mode: new agents, payments or keep clients.</li>'
         + '<li>Read the card: where the number came from and its history. Press <b>Call from laptop (Phone Link)</b>.</li>'
         + '<li>Did they answer? Say the "I am taking notes" line, then follow the 6 steps in the script. Objections are under the script.</li>'
-        + '<li>Ask them to WhatsApp "Hi" to 0780 863 394. Not on WhatsApp yet? Press <b>Text them our WhatsApp number</b>.</li>'
+        + '<li>Ask agents to send their properties on WhatsApp to 0780 863 394: photos of each, with the area and the price. The first one sets up their account. Not on WhatsApp yet? Press <b>Text them our WhatsApp number</b>.</li>'
         + '<li>Want the agent film? Text them the link by SMS. Calls never send films or messages on WhatsApp.</li>'
         + '<li>Money: <b>Send pay link</b> or <b>Send MoMo code</b>; if they say they paid, press <b>They say they paid</b>. Admin confirms.</li>'
         + '<li>End the call, check the wrap-up, always write a <b>next step</b>. Asked not to be called? Pick <b>Don\'t contact again</b>.</li>'

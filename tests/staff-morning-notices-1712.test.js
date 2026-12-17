@@ -80,5 +80,5 @@ test('15 Dec numbered lines still link as before', () => {
 });
 
 test('staff desk script version bumped so browsers load the new link rules', () => {
-  assert.match(read('index.html'), /staff-desk\.js\?v=20261216-noticelinks2/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=20261217-sendprops/);
 });

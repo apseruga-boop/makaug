@@ -33,16 +33,23 @@ test('recallBoard: said Hi after the call vs not; due after 24h; WhatsApp is onl
     { id: 'a2', phone_key: '700000222', phone: '+256700000222', full_name: 'Betty', person_key: 'ronald', task_key: 'new_agents', outcome: 'promised', at: ago(5) },
     { id: 'a3', phone_key: '700000333', phone: '+256700000333', full_name: 'Carol', person_key: 'ronald', task_key: 'new_agents', outcome: 'interested', at: ago(40) }
   ];
-  await withDb((sql) => (/FROM call_attempts/.test(sql) ? latest : [{ k: '700000333', at: ago(20) }, { k: '700000222', at: ago(50) }]), async (calls) => {
+  // 17 Dec 2026: a yes to listing is done by their first property (Carol's came 20 hours ago);
+  // a payment promise by any WhatsApp message since the call (Betty's Hi came before it).
+  await withDb((sql) => {
+    if (/FROM call_attempts/.test(sql)) return latest;
+    if (/WITH nums AS/.test(sql)) return [{ k: '700000333', at: ago(20), n: 1, ats: [ago(20)] }];
+    return [{ k: '700000333', at: ago(20) }, { k: '700000222', at: ago(50) }];
+  }, async (calls) => {
     const b = await recall.recallBoard('ronald', { now: NOW });
-    assert.deepEqual(b.said_hi.map((x) => x.full_name), ['Carol']);
+    assert.deepEqual(b.sent.map((x) => x.full_name), ['Carol']);
     assert.deepEqual(b.waiting.map((x) => x.full_name), ['Amos', 'Betty'], 'a Hi from before the call does not count');
     assert.deepEqual(b.due.map((x) => x.full_name), ['Amos']);
-    assert.equal(calls.length, 3, 'latest calls, WhatsApp Hi, re-calls done today (daily cap)');
+    assert.equal(calls.length, 4, 'latest calls, WhatsApp, their properties, re-calls done today (daily cap)');
     assert.match(calls[1].sql, /FROM whatsapp_messages WHERE direction = 'inbound'/);
+    assert.match(calls[2].sql, /WITH nums AS/);
     for (const c of calls) assert.doesNotMatch(c.sql, /INSERT|UPDATE|DELETE/i);
     const pub = recall.publicBoard(b);
-    assert.deepEqual(pub.counts, { said_hi: 1, waiting: 2, due: 1, cap: 50, done_today: 0 });
+    assert.deepEqual(pub.counts, { sent: 1, waiting: 2, due: 1, cap: 50, done_today: 0 });
     assert.equal(pub.waiting[0].phone_tail, '•••111');
     assert.ok(!JSON.stringify(pub).includes('700000111'), 'no full numbers on the home page');
   });
@@ -61,11 +68,11 @@ test('eligibility: a due re-call beats a later follow-up date; not before 24 hou
   assert.equal(calling.eligibility(hist(30, 'rejected'), task, { now: NOW, recall: true }).ok, false);
 });
 
-test('home shows who said Hi vs not, last 3 digits only, no sending', () => {
+test('home shows who sent their properties vs not, last 3 digits only, no sending', () => {
   const sd = read('assets/staff-desk.js');
   assert.match(sd, /data-sd-recall/);
-  assert.match(sd, /Said yes and said Hi/);
-  assert.match(sd, /Said yes, no Hi yet/);
+  assert.match(sd, /Said yes and came back to us/);
+  assert.match(sd, /Said yes, no properties yet/);
   assert.match(read('services/staffDesk.js'), /recall: await recallLib\.recallBoard\(pk, \{ now \}\)\.then\(recallLib\.publicBoard\)/);
   const src = read('services/callingRecall.js');
   assert.doesNotMatch(src, /wa\.me|sendMessage|sendText|\/send-sms|INSERT INTO/i);

@@ -181,7 +181,7 @@ function digestBody(items = []) {
     '',
     ...lines,
     '',
-    'Please get each one\'s real name, or their business name, with a quick call or WhatsApp, and type it in on the calling screen: 🧹 Housekeeping → Name to fix. Anyone who says Hi before that gets a kind hello and waits; they are approved, with their welcome, the moment you save the name.',
+    'Please get each one\'s real name, or their business name, with a quick call or WhatsApp, and type it in on the calling screen: 🧹 Housekeeping → Name to fix. Anyone who sends a property (or says Hi) before that gets a kind hello and waits, with their property saved for review; they are approved, with their welcome, the moment you save the name.',
     '',
     'On the calling list, a number with no real name (tiktok.com and the like) is flagged on its call card: ask who you are speaking with. A call that goes on (interested, a call back…) can\'t be saved without their name.'
   ];
@@ -229,7 +229,7 @@ async function sendDailyDigest({ dbc = db, now = new Date(), hub = require('./te
 /** The title of the note that one of them said Hi, by the last three digits. */
 const saidHiTitle = (agent = {}) => `Said Hi, needs a name: ${maskPhoneLast3(agent.whatsapp || agent.phone || '')}`;
 
-/** When one of them says Hi before their name is fixed: the caller is told on their dashboard. */
+/** When one of them sends a property or says Hi before their name is fixed: the caller is told on their dashboard. */
 async function tellCallerSaidHi({ agent = {}, personKey = '', via = 'whatsapp', at = new Date(), hub = require('./teamHub') } = {}) {
   const people = await hub.staffPeople();
   const userId = (people.find((p) => p.person_key && p.person_key === String(personKey || '')) || {}).user_id || '';
@@ -241,9 +241,11 @@ async function tellCallerSaidHi({ agent = {}, personKey = '', via = 'whatsapp', 
     kind: 'note',
     title: saidHiTitle(agent),
     body: [
-      `The agent on ${tail} said Hi on ${via === 'sms' ? 'SMS' : 'WhatsApp'} at ${when}, but their profile is under "${agent.full_name}", which isn't their name.`,
+      via === 'whatsapp_property'
+        ? `The agent on ${tail} sent their first property on WhatsApp at ${when}, but their profile is under "${agent.full_name}", which isn't their name.`
+        : `The agent on ${tail} said Hi on ${via === 'sms' ? 'SMS' : 'WhatsApp'} at ${when}, but their profile is under "${agent.full_name}", which isn't their name.`,
       '',
-      'They got a kind hello and are waiting. Get their real name, or their business name, with a quick call or WhatsApp, and type it in on the calling screen: 🧹 Housekeeping → Name to fix. They are approved, with their welcome, the moment you save it.'
+      `They got a kind hello and are waiting${via === 'whatsapp_property' ? ', with their property saved for review' : ''}. Get their real name, or their business name, with a quick call or WhatsApp, and type it in on the calling screen: 🧹 Housekeeping → Name to fix. They are approved, with their welcome, the moment you save it.`
     ].join('\n')
   }, { actor: 'King' });
 }

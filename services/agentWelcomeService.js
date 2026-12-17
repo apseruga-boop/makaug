@@ -105,6 +105,16 @@ async function countAgentListings(agentId) {
   return toInt(result.rows[0]?.total);
 }
 
+async function countAgentListingsInReview(agentId) {
+  const result = await safe(db.query(
+    `SELECT COUNT(*)::int AS total FROM properties p
+     WHERE (p.agent_id::text = $1::text OR COALESCE(p.extra_fields, '{}'::jsonb)->>'broker_agent_id' = $1::text)
+       AND p.status = 'pending'`,
+    [agentId]
+  ), { rows: [] });
+  return toInt(result.rows[0]?.total);
+}
+
 async function buildWelcomePack(agentId) {
   const agent = await ensureAgentNumber(await fetchAgent(agentId));
   if (!agent) {
@@ -112,11 +122,12 @@ async function buildWelcomePack(agentId) {
     error.status = 404;
     throw error;
   }
-  const [stats, listings] = await Promise.all([computePlatformStats(), countAgentListings(agent.id)]);
+  const [stats, listings, inReview] = await Promise.all([computePlatformStats(), countAgentListings(agent.id), countAgentListingsInReview(agent.id)]);
   return {
     agent,
     stats,
     listings,
+    in_review: inReview,
     profile_url: agentProfileUrl(agent),
     share_card_url: shareCardUrl(agent)
   };
@@ -340,19 +351,23 @@ function feeLabel() {
  * The first message: approved, and what to do, in the order it is quickest to do it.
  * payment: 'follows' when the payment message is the last of the three, '' when nothing is due now.
  */
-function buildApprovedMessage({ agent = {}, listings = 0 } = {}, { payment = '', termsAccepted = false } = {}) {
+function buildApprovedMessage({ agent = {}, listings = 0, in_review: inReviewCount = 0 } = {}, { payment = '', termsAccepted = false } = {}) {
   const docs = require('./listingDocsService');
   const first = agentGreetingName(agent, '');
   const live = toInt(listings);
+  // Properties they sent that are still with our team (17 Dec 2026: an agent called by our
+  // team is approved by their first property, so their welcome comes after it).
+  const inReview = toInt(inReviewCount);
   const trial = trialTerms(agent);
   const lines = [`✅ *You are approved${first ? `, ${first}` : ''}. Welcome to makaug.*`, ''];
   if (agent.makaug_agent_number) lines.push(`Your agent ID: *${agent.makaug_agent_number}*`);
   lines.push(`Your page: ${agentProfileUrl(agent)}`);
   if (live) lines.push(`You already have ${nfmt(live)} ${live === 1 ? 'property' : 'properties'} live on it.`);
+  if (inReview) lines.push(`${inReview === 1 ? 'The property you sent is' : `The ${nfmt(inReview)} properties you sent are`} with our team for review.`);
 
   const steps = [];
   if (!termsAccepted) steps.push(`Reply *AGREE* to accept the agent terms: ${docs.docUrls('agent_terms').pdf}`);
-  steps.push(`Send your ${live ? 'next' : 'first'} property: photos or a short video, with what it is, the exact area and the price. The one-minute video below shows how.`);
+  steps.push(`Send your ${live || inReview ? 'next' : 'first'} property: photos or a short video, with what it is, the exact area and the price. The one-minute video below shows how.`);
   if (payment === 'follows' && !trial) steps.push(`Pay your plan, ${feeLabel()} a month. How to pay is in the last message below.`);
   const count = ['', 'One thing', 'Two things', 'Three things'][steps.length];
   lines.push('', `*${count} to do, in this chat:*`);

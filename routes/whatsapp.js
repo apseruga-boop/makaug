@@ -2382,16 +2382,81 @@ async function withTimeout(promise, timeoutMs, fallbackValue = null, label = 'op
  * how-to film) went at 17:05, and only because the site restarted then; King's
  * Approve sends it, the Hi did not. It goes a few seconds after the hello now.
  */
-function sendCalledAgentWelcomePack(agent = {}, { delayMs = 5000 } = {}) {
+function sendCalledAgentWelcomePack(agent = {}, { delayMs = 5000, actor = 'calling_hello' } = {}) {
   if (!agent?.id) return;
   const timer = setTimeout(() => {
     deferWhatsappWork('called agent welcome pack', () => require('./admin').runAgentApprovalFollowUps({
-      agentId: agent.id,
-      wasApproved: true,
-      actor: 'calling_hello'
+      agentId: agent.id, wasApproved: true, actor
     }));
   }, delayMs);
   timer.unref?.();
+}
+
+// After a called agent's first property the welcome pack waits until the property's
+// "Saved" reply has gone (a burst of photos is answered once it settles). If the server
+// restarts in between, the start-up catch-up sends it (approved, no welcome yet).
+const CALLED_PROPERTY_PACK_DELAY_MS = 2 * 60 * 1000;
+
+/** The approved agent as a posting session keeps them: the same fields as findApprovedAgentByPhone. */
+function calledAgentForSession(agent = {}) {
+  const pick = ['id', 'makaug_agent_number', 'full_name', 'greeting_name', 'company_name', 'phone', 'whatsapp', 'email', 'fee_exempt', 'profile_photo_url'];
+  return { ...Object.fromEntries(pick.filter((key) => agent[key] !== undefined).map((key) => [key, agent[key]])), status: 'approved' };
+}
+
+/**
+ * A pending agent's first property (17 Dec 2026). When the number was logged Interested
+ * on a call, they are approved (services/callingFollowThrough.onFirstProperty) and get,
+ * in this order: the welcome by name with the caller who rang them; the film on what
+ * makaug does for agents (never twice: explainerVideoOnce); then, from the intake, the
+ * usual "Saved" reply for this property; then the welcome pack. With no real name on
+ * file or on WhatsApp they get a kind hello and wait for the caller, and the property is
+ * still saved for review under their pending profile.
+ * Returns what onFirstProperty returned, or null when this is not a called agent.
+ */
+async function welcomeCalledAgentOnFirstProperty({ phone, runtime = {} } = {}) {
+  const result = await require('../services/callingFollowThrough').onFirstProperty({
+    phone,
+    via: 'whatsapp_property',
+    conversationControl: runtime.conversationControl || null,
+    whatsappName: normalizeInput(runtime.whatsappName || runtime.contactName || '')
+  });
+  if (!result) return null;
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (result.agent) {
+    try { agentByPhoneCache.delete(agentPhoneKey(phone)); } catch (_error) { /* best effort */ }
+  }
+  if (result.message) {
+    await queueWhatsappWebBridgeMessage({
+      recipient: digits,
+      text: result.message,
+      source: 'whatsapp_runtime',
+      actorId: 'calling',
+      metadata: {
+        message_kind: result.agent ? 'calling_property_welcome' : 'calling_property_held',
+        agent_id: result.agent?.id || null,
+        reply_dedupe_key: `calling_property_welcome:${result.agent?.id || 'held'}:${digits}:${new Date().toISOString().slice(0, 10)}`
+      }
+    }).catch((error) => logger.warn('Called agent welcome not queued:', error.message || String(error)));
+  }
+  if (result.agent) {
+    // In line, so the film is in the queue ahead of this property's "Saved" reply.
+    await explainerVideoOnce({ phone: digits, kind: 'agent', lang: runtime.language || '' })
+      .catch((error) => logger.warn('Called agent film not queued:', error.message || String(error)));
+    sendCalledAgentWelcomePack(result.agent, { delayMs: CALLED_PROPERTY_PACK_DELAY_MS, actor: 'calling_property' });
+    deferWhatsappWork('called agent first property intent log', () => logIntent({
+      userPhone: phone,
+      waMessageId: '',
+      detectedIntent: 'agent_registration',
+      confidence: 1,
+      language: runtime.language || 'en',
+      currentStep: 'employee_property_media',
+      rawText: '',
+      transcript: null,
+      entities: { via: 'calling_first_property', agent_id: result.agent.id },
+      modelUsed: 'calling_first_property'
+    }));
+  }
+  return result;
 }
 
 function deferWhatsappWork(label, task) {
@@ -15487,7 +15552,19 @@ async function handleEmployeeWhatsappIntake({
       // customer menu. Somebody we already know as an agent, still waiting for
       // approval, posts as an agent: saved for staff review under their
       // profile, the way an approved agent's property is.
-      const selfAgent = await findApprovedAgentByPhone(phone) || await findPendingAgentByPhone(phone);
+      let selfAgent = await findApprovedAgentByPhone(phone) || await findPendingAgentByPhone(phone);
+      // 17 Dec 2026 (Arthur): callers now ask the agents they ring to send their properties
+      // here, not to say Hi first ("that prolongs the process"). The first property from a
+      // number logged Interested on a call approves them there and then: a welcome by name,
+      // the film on what makaug does for agents, this property's "Saved" reply, then the
+      // welcome pack (welcomeCalledAgentOnFirstProperty).
+      if (selfAgent && selfAgent.status === 'pending') {
+        const welcomed = await welcomeCalledAgentOnFirstProperty({ phone, runtime }).catch((error) => {
+          logger.warn('Called agent first-property welcome failed:', error.message || String(error));
+          return null;
+        });
+        if (welcomed?.agent) selfAgent = calledAgentForSession(welcomed.agent);
+      }
       if (selfAgent) {
         const freshData = selfAgent.status === 'approved'
           ? agentSelfIntakeSessionData(selfAgent)
@@ -30000,31 +30077,36 @@ async function sendStaffPayLink({
 }
 
 function queueExplainerVideoOnce({ phone, kind, lang = '' }) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!EXPLAINER_VIDEOS[kind] || digits.length < 9 || IS_SOUTH_AFRICA) return;
+  deferWhatsappWork(`WhatsApp ${kind} explainer video`, () => explainerVideoOnce({ phone, kind, lang }));
+}
+
+/** The explainer film, at most once in 30 days per number and kind. Resolves when it is queued (or skipped). */
+async function explainerVideoOnce({ phone, kind, lang = '' }) {
   const video = EXPLAINER_VIDEOS[kind];
   // Somebody the assistant is already answering in Luganda or Swahili gets the film in it too.
   const filmLang = filmLanguages.filmLanguage(lang);
   const digits = String(phone || '').replace(/\D/g, '');
-  if (!video || digits.length < 9 || IS_SOUTH_AFRICA) return;
-  deferWhatsappWork(`WhatsApp ${kind} explainer video`, async () => {
-    const recent = await db.query(
-      `SELECT 1 FROM audit_logs WHERE action = 'explainer_video_sent' AND details->>'phone' = $1 AND details->>'kind' = $2 AND created_at > NOW() - INTERVAL '30 days' LIMIT 1`,
-      [digits, kind]).catch(() => ({ rows: [] }));
-    if (recent.rows.length) return;
-    if (kind === 'lister') {
-      const agent = await db.query(
-        `SELECT 1 FROM agents WHERE status = 'approved' AND removed_at IS NULL AND RIGHT(regexp_replace(COALESCE(whatsapp, phone, ''), '\\D', '', 'g'), 9) = $1 LIMIT 1`, [digits.slice(-9)]).catch(() => ({ rows: [] }));
-      if (agent.rows.length) return;
-    }
-    await db.query(`INSERT INTO audit_logs (actor_id, action, details) VALUES ('whatsapp', 'explainer_video_sent', $1::jsonb)`, [JSON.stringify({ phone: digits, kind, ...(filmLang ? { lang: filmLang } : {}) })]);
-    await queueWhatsappWebBridgeMessage({
-      recipient: digits,
-      text: filmLanguages.filmCaption(kind, filmLang, { ownerFee: controlRoom.ownerFeeLabel() }) || video.caption,
-      mediaUrl: `${HOME_URL}${filmLanguages.filmPath(video.path, filmLang)}`,
-      mediaType: 'video',
-      source: 'whatsapp_runtime',
-      actorId: 'system',
-      metadata: { message_kind: `explainer_video_${kind}`, reply_dedupe_key: `explainer:${kind}:${digits}` }
-    });
+  if (!video || digits.length < 9 || IS_SOUTH_AFRICA) return null;
+  const recent = await db.query(
+    `SELECT 1 FROM audit_logs WHERE action = 'explainer_video_sent' AND details->>'phone' = $1 AND details->>'kind' = $2 AND created_at > NOW() - INTERVAL '30 days' LIMIT 1`,
+    [digits, kind]).catch(() => ({ rows: [] }));
+  if (recent.rows.length) return null;
+  if (kind === 'lister') {
+    const agent = await db.query(
+      `SELECT 1 FROM agents WHERE status = 'approved' AND removed_at IS NULL AND RIGHT(regexp_replace(COALESCE(whatsapp, phone, ''), '\\D', '', 'g'), 9) = $1 LIMIT 1`, [digits.slice(-9)]).catch(() => ({ rows: [] }));
+    if (agent.rows.length) return null;
+  }
+  await db.query(`INSERT INTO audit_logs (actor_id, action, details) VALUES ('whatsapp', 'explainer_video_sent', $1::jsonb)`, [JSON.stringify({ phone: digits, kind, ...(filmLang ? { lang: filmLang } : {}) })]);
+  return queueWhatsappWebBridgeMessage({
+    recipient: digits,
+    text: filmLanguages.filmCaption(kind, filmLang, { ownerFee: controlRoom.ownerFeeLabel() }) || video.caption,
+    mediaUrl: `${HOME_URL}${filmLanguages.filmPath(video.path, filmLang)}`,
+    mediaType: 'video',
+    source: 'whatsapp_runtime',
+    actorId: 'system',
+    metadata: { message_kind: `explainer_video_${kind}`, reply_dedupe_key: `explainer:${kind}:${digits}` }
   });
 }
 
@@ -33836,7 +33918,12 @@ async function processInboundRuntimeUnlocked({
       describedWaiting: sendOrder.describedWaiting(whatsappLineKey(phone)),
       // Photos, videos and documents still waiting behind it (23 Nov 2026).
       mediaWaiting: typeof sendOrder.mediaWaiting === 'function' ? sendOrder.mediaWaiting(whatsappLineKey(phone)) : 0,
-      contactName
+      contactName,
+      // A called agent's first property (17 Dec 2026): the name on their WhatsApp, the
+      // language we answer them in (for the film) and whether the assistant may answer.
+      whatsappName: normalizeInput(inboundMetadata.push_name || '') || contactName,
+      language: sessionLang,
+      conversationControl
     },
     inboundMessageId,
     session: sessionForMessage
@@ -36464,6 +36551,10 @@ module.exports.__test = {
   isCourtesyOnly,
   handoffAckIsQuiet,
   sendCalledAgentWelcomePack,
+  welcomeCalledAgentOnFirstProperty,
+  calledAgentForSession,
+  explainerVideoOnce,
+  CALLED_PROPERTY_PACK_DELAY_MS,
   settleHeldMediaBySenderTime,
   bringEmployeeCaptionForward,
   holdEmployeeUnassignedMedia,
