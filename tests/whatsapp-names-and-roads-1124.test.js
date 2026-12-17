@@ -111,7 +111,7 @@ test('their Hi under "tiktok.com" from a WhatsApp profile with a real name: gree
     const hello = await followThrough.onHello({ phone: PHONE, body: 'Hello', via: 'whatsapp', whatsappName: 'Testa Faith Love  💕 🌹', now: new Date('2026-11-24T18:30:00Z') });
     assert.ok(hello.agent, 'approved');
     assert.ok(!hello.held);
-    assert.match(hello.message, /^Hi Testa Faith Love! 👋 Welcome to makaug\.com\. Ronald told us you would say Hi\./);
+    assert.match(hello.message, /^Hi Testa Faith Love! 👋 Welcome to makaug\.com\. Ronald told us you'd be in touch\./);
     assert.strictEqual(fake.state.fullName, 'Testa Faith Love');
     assert.ok(fake.calls.some((c) => /UPDATE agent_prospects SET full_name = \$2/.test(c.sql) && c.params[1] === 'Testa Faith Love'), 'the call list takes it too');
     assert.ok(fake.calls.some((c) => /INSERT INTO audit_logs/.test(c.sql) && /"from_whatsapp":true/.test(String(c.params[1]))));

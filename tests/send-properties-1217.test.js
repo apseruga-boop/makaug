@@ -372,3 +372,20 @@ test('the calling screen asks for properties in its own words too', () => {
   assert.match(screen, /\/hello\|\\bhi\\b\|propert\|whatsapp\|sending it\|sends it\|arrived\/i\.test\(x\[0\]\)/);
   assert.doesNotMatch(screen, /Ask them to WhatsApp "Hi" to 0780 863 394/);
 });
+
+test('migration 299 changes words only, keeps every key, backs up and can be rolled back', () => {
+  const sql = read('db/migrations/299_send_properties_labels.sql');
+  const rb = read('scripts/rollback-299-send-properties-labels.sql');
+  assert.match(sql, /SET LOCAL lock_timeout = '3s';/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS call_tasks_299_backup AS\n\s+SELECT key, name, description, checklist, outcomes, NOW\(\) AS backed_up_at FROM call_tasks WHERE key IN \('new_agents', 'say_hi'\);/);
+  assert.match(sql, /SET name = 'Ask to send properties'/);
+  assert.match(sql, /WHERE key = 'say_hi' AND name = 'Ask to say Hi';/);
+  assert.match(sql, /WHEN o->>'key' = 'hi_arrived' THEN o \|\| '\{"label":"Property arrived ✓"\}'::jsonb/);
+  assert.match(sql, /WHEN o->>'key' = 'will_say_hi' THEN o \|\| '\{"label":"Will send properties later"\}'::jsonb/);
+  assert.match(sql, /WHERE t\.key IN \('new_agents', 'say_hi'\)/);
+  // Labels only: no key is renamed, no row added or removed, no call touched.
+  assert.doesNotMatch(sql, /"key":/);
+  assert.doesNotMatch(sql, /DELETE |INSERT INTO|call_attempts/i);
+  assert.match(rb, /UPDATE call_tasks t\n\s+SET name = b\.name, description = b\.description, checklist = b\.checklist, outcomes = b\.outcomes\n\s+FROM call_tasks_299_backup b WHERE b\.key = t\.key;/);
+  assert.match(rb, /DELETE FROM schema_migrations WHERE filename = '299_send_properties_labels\.sql';/);
+});
