@@ -426,3 +426,16 @@ test('a budget given as two figures with "or" is up to the larger one', () => {
   assert.strictEqual(read2('150k-200k'), 200000);
   assert.strictEqual(read2('2025-2026'), 0);
 });
+
+test('the spoken closing lines and the not-now answers ask for photos and videos too', () => {
+  const src = read('services/callingScripts.js');
+  for (const line of [
+    "Shall I sign you up now? Please send your properties on WhatsApp to 0780 863 394: photos and videos of each, with a description.",
+    "please send your properties on WhatsApp to 0780 863 394: photos and videos of each, with a description. Thank you so much for your time!",
+    "Tuweereze ebifo byo ku WhatsApp ku 0780 863 394: ebifaananyi ne vidiyo bya buli kifo, n\\'okunnyonnyola. Era nsobola",
+    "tuweereze ebifo byo ku WhatsApp ku 0780 863 394: ebifaananyi ne vidiyo bya buli kifo, n\\'okunnyonnyola.']"
+  ]) assert(src.includes(line), line.slice(0, 60));
+  const routes = read('services/callingRoutes.js');
+  assert(routes.includes('Meanwhile, send us your properties on WhatsApp, photos and videos of each with a description, so we have them ready.'));
+  assert(routes.includes('send your properties on WhatsApp to {wa}: photos and videos of each, with a description. The team answers there'));
+});

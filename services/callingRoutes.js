@@ -166,7 +166,7 @@ const NEW_AGENTS = {
       replies: [['Start next week', 'nm_week'], ['After payday: pick a date', 'nm_pick'], ['Send a property now meanwhile', 'say_hi_now'], ['Still no', 'no_price']]
     },
     pay_later_month: {
-      say: 'Thank you for being honest. Shall I note a date and call you then? Meanwhile, send us your properties on WhatsApp so we have them ready.',
+      say: 'Thank you for being honest. Shall I note a date and call you then? Meanwhile, send us your properties on WhatsApp, photos and videos of each with a description, so we have them ready.',
       lg: LG.callBack + ' ' + LG.sendNow,
       replies: [['Sends a property now', 'say_hi_now'], ['Note a date', 'plm_pick'], ['Will send properties later', 'plm_will_hi'], ['Not interested', 'notint']]
     },
@@ -198,7 +198,7 @@ const NEW_AGENTS = {
       replies: [['Sending it now ✓', 'listnow_hello'], ['Text me the link', 'listnow_link'], ['Will do it later', 'think']]
     },
     think: {
-      say: 'No problem. Have a look at makaug.com, and when you are ready, send your properties on WhatsApp to {wa}: the team answers there, questions too. When shall I call you back?',
+      say: 'No problem. Have a look at makaug.com, and when you are ready, send your properties on WhatsApp to {wa}: photos and videos of each, with a description. The team answers there, questions too. When shall I call you back?',
       lg: LG.sendNow + ' ' + LG.callBack,
       replies: [['Sent a property ✓, call in 2 days', 'think_hello'], ['Will send properties later', 'think_will_hi'], ['Call me in 2 days', 'think_nohello'], ['Call me next week', 'think_mon']]
     },
