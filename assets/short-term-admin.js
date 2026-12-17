@@ -24,6 +24,14 @@
     king: { stage: 'king_review', counts: {}, listings: [], open: {} }
   };
 
+  // Review sheets already drawn, keyed which + ':' + id. renderDesk rebuilds the
+  // whole queue, so without this, opening a second stay redrew the first one's
+  // sheet as "Loading the review sheet…" and nothing ever filled it again.
+  var sheetCache = {};
+  var sheetSeq = {};
+  function sheetKey(which, id) { return (which === 'king' ? 'king' : 'staff') + ':' + id; }
+  function forgetSheet(which, id) { delete sheetCache[sheetKey(which, id)]; }
+
   function deskState(which) {
     return desks[which === 'king' ? 'king' : 'staff'];
   }
@@ -210,7 +218,7 @@
       + '<button type="button" class="st-btn" data-st-desk-open="' + esc(id) + '" data-st-desk-which="' + which + '">'
       + (deskState(which).open[id] ? 'Close' : 'Open') + '</button>'
       + '</div>'
-      + (deskState(which).open[id] ? '<div class="st-desk-body" data-st-desk-body="' + esc(id) + '">Loading the review sheet…</div>' : '')
+      + (deskState(which).open[id] ? '<div class="st-desk-body" data-st-desk-body="' + esc(id) + '">' + (sheetCache[sheetKey(which, id)] || 'Loading the review sheet…') + '</div>' : '')
       + '</article>';
   }
 
@@ -460,23 +468,40 @@
         }).join('') + '</ul>'
         : '<p class="st-desk-meta">Nothing yet.</p>')
       + '</div></div>';
+    sheetCache[sheetKey(which, id)] = body.innerHTML;
   }
 
-  function openReviewSheet(id, which) {
-    var desk = deskState(which);
-    desk.open[id] = !desk.open[id];
-    renderDesk(which);
-    if (!desk.open[id]) return;
-    api('/staff/listings/' + encodeURIComponent(id) + '/review')
+  function fetchReviewSheet(id, which) {
+    var key = sheetKey(which, id);
+    var seq = (sheetSeq[key] || 0) + 1;
+    sheetSeq[key] = seq;
+    return api('/staff/listings/' + encodeURIComponent(id) + '/review')
       .then(function (payload) {
+        // A reply for a sheet that was closed, or superseded by a newer load, is dropped.
+        if (sheetSeq[key] !== seq || !deskState(which).open[id]) return;
         var row = findListing(id);
         if (row && payload.listing) row.do_not_message = payload.listing.do_not_message === true;
         renderReviewSheet(id, which, payload);
       })
       .catch(function (error) {
+        if (sheetSeq[key] !== seq) return;
+        // Not cached, so a later redraw never restores a stale error.
         var body = document.querySelector('[data-st-desk-body="' + id + '"]');
-        if (body) body.innerHTML = '<p class="st-desk-warn">' + esc(error.message) + '</p>';
+        if (body) {
+          body.innerHTML = '<p class="st-desk-warn">' + esc(error.message || 'The review sheet could not be loaded.')
+            + ' <button type="button" class="st-btn" data-st-desk-retry="' + esc(id) + '" data-st-desk-which="' + esc(which) + '">Try again</button></p>';
+        }
       });
+  }
+
+  function openReviewSheet(id, which) {
+    var desk = deskState(which);
+    desk.open[id] = !desk.open[id];
+    if (!desk.open[id]) forgetSheet(which, id);
+    renderDesk(which);
+    if (!desk.open[id]) return;
+    // Other open sheets keep what was drawn (or are filled by their own pending load).
+    return fetchReviewSheet(id, which);
   }
 
   function collectChecklist(id) {
@@ -507,6 +532,7 @@
 
     return api(path, { method: 'POST', body: body }).then(function (payload) {
       deskState(which).open[id] = false;
+      forgetSheet(which, id);
       if (typeof window.toast === 'function') {
         window.toast(payload.note || ('Moved to ' + ((payload.listing && payload.listing.moderation_stage) || 'the next stage')));
       }
@@ -775,6 +801,14 @@
     var viewIdBtn = e.target.closest('[data-st-view-id]');
     if (viewIdBtn) {
       loadIdentityDocument(viewIdBtn.getAttribute('data-st-view-id'));
+      return;
+    }
+    var retryBtn = e.target.closest('[data-st-desk-retry]');
+    if (retryBtn) {
+      var retryId = retryBtn.getAttribute('data-st-desk-retry');
+      var retryBody = document.querySelector('[data-st-desk-body="' + retryId + '"]');
+      if (retryBody) retryBody.innerHTML = 'Loading the review sheet…';
+      fetchReviewSheet(retryId, retryBtn.getAttribute('data-st-desk-which') || 'staff');
       return;
     }
     var openBtn = e.target.closest('[data-st-desk-open]');
