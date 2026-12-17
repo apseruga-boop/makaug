@@ -224,7 +224,7 @@ async function updateListingFacts(db, listingId, body, actor = {}) {
            beds = COALESCE($10::int, beds),
            bathrooms = COALESCE($11::int, bathrooms),
            max_guests = COALESCE($12::int, max_guests),
-           base_nightly_ugx = COALESCE($13::bigint, base_nightly_ugx),
+           base_nightly_ugx = CASE WHEN $19::text = 'poa' THEN 0 ELSE COALESCE($13::bigint, base_nightly_ugx) END,
            cleaning_fee_ugx = COALESCE($14::bigint, cleaning_fee_ugx),
            min_nights = COALESCE($15::int, min_nights),
            host_name = $16,
@@ -380,6 +380,18 @@ function assertFoundOnlinePublicRule(listing) {
   throw moderationError('A stay found online needs a price and a specific location before it can go live.', 400, fixes);
 }
 
+// The review sheet counts a found-online stay's photos from its media rows
+// (saved TikTok covers on media.makaug.com included). Approve used to call the
+// same check without those rows, so a stay whose one photo is a saved cover
+// showed "1 photo" on the desk but was refused with "no photos" (ST-000090).
+async function loadListingMediaForPhotoCheck(client, listingId) {
+  const result = await client.query(
+    `SELECT url FROM st_listing_media WHERE listing_id = $1::uuid`,
+    [listingId]
+  );
+  return result.rows;
+}
+
 async function loadListingForReview(client, listingId) {
   const result = await client.query(
     `SELECT l.*, COALESCE(m.photo_count, 0)::int AS photo_count
@@ -454,7 +466,7 @@ async function applyStaffDecision(db, listingId, { action, checklist, reason, no
         );
       }
       assertFoundOnlinePublicRule(listing);
-      if (usableShortStayPhotoCount(listing) === 0) {
+      if (usableShortStayPhotoCount(listing, await loadListingMediaForPhotoCheck(client, listingId)) === 0) {
         throw moderationError(
           'This listing has no photos, so it cannot go live.',
           400,
@@ -574,7 +586,7 @@ async function applyKingDecision(db, listingId, { action, checklist, overrides, 
         );
       }
       assertFoundOnlinePublicRule(listing);
-      if (usableShortStayPhotoCount(listing) === 0) {
+      if (usableShortStayPhotoCount(listing, await loadListingMediaForPhotoCheck(client, listingId)) === 0) {
         throw moderationError(
           'This listing has no photos. Send it back rather than publishing it.',
           400,

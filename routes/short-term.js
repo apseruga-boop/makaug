@@ -1197,6 +1197,11 @@ router.get('/staff/listings/:id/review', requireStaffAccess, async (req, res) =>
         source: row.source,
         found_online_label: row.extra_fields && row.extra_fields.found_online_label ? row.extra_fields.found_online_label : null,
         do_not_message: doNotMessage,
+        // The desk shows a blank price box and "POA" on the card from this flag.
+        // Without it a saved POA came back as the old number after a reload.
+        extra_fields: {
+          price_on_application: Boolean(row.extra_fields && (row.extra_fields.price_on_application === true || row.extra_fields.price_on_application === 'true'))
+        },
         // The King should know whether a host filled this in or a colleague
         // typed it. A staff-assisted listing has not had an independent first
         // pair of eyes on it.
@@ -1269,6 +1274,9 @@ router.post('/staff/listings/:id/facts', requireStaffAccess, async (req, res) =>
         host_name: updated.host_name,
         host_phone: updated.host_phone,
         base_nightly_ugx: Number(updated.base_nightly_ugx || 0),
+        extra_fields: {
+          price_on_application: Boolean(updated.extra_fields && (updated.extra_fields.price_on_application === true || updated.extra_fields.price_on_application === 'true'))
+        },
         moderation_stage: updated.moderation_stage,
         do_not_message: listingDoNotMessage(updated)
       }

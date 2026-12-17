@@ -1033,7 +1033,7 @@ test('king_facts_confirmed is only written from the approved stage', () => {
 
 test('the King cannot publish a listing with no photos', () => {
   assert.ok(
-    /usableShortStayPhotoCount\(listing\) === 0[\s\S]{0,200}throw moderationError/.test(moderationSource),
+    /usableShortStayPhotoCount\(listing(?:, await loadListingMediaForPhotoCheck\(client, listingId\))?\) === 0[\s\S]{0,200}throw moderationError/.test(moderationSource),
     'approving a listing with zero usable photos must be refused'
   );
 });
