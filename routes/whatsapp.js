@@ -2324,6 +2324,30 @@ function asksToBeCalled(text = '') {
   return Boolean(said) && said.length <= 200 && CALL_REQUEST.test(said);
 }
 
+/*
+ * Somebody returning a call from our team (18 Dec 2026, 10:16 in Kampala): "Good
+ * morning This is Fourvins apartments, you had called earlier and wasn't able to
+ * hear you" was answered with a search for an apartment. A call our team made
+ * is for whoever made it: they are told, and call back.
+ */
+const RETURNS_OUR_CALL = /\byou\s+(?:had\s+|have\s+|just\s+|earlier\s+)?(?:called|rang|phoned|tried\s+(?:to\s+)?(?:call|reach)(?:ing)?(?:\s+me)?)\b|\b(?:i\s+)?(?:missed|saw|have)\s+(?:a\s+|your\s+|the\s+)?(?:missed\s+)?call\s+from\s+(?:you|this\s+number|makaug)\b|\bi\s+missed\s+your\s+call\b|\b(?:someone|somebody)\s+(?:from\s+(?:here|this\s+number|makaug)\s+)?(?:called|rang)\s+me\b|\bwho\s+(?:called|was\s+calling|rang)\s+(?:me|this\s+number)?\b|\b(?:mwa|wa|olu)?nkubidde\b|\bwankubira\b|\bmwankubira\b/i;
+
+function returnsOurCall(text = '') {
+  const said = normalizeInput(text);
+  return Boolean(said) && said.length <= 300 && RETURNS_OUR_CALL.test(said);
+}
+
+function callBackReply(lang) {
+  const code = resolveLangCode(lang);
+  const messages = {
+    en: "📞 Thank you for getting back to us 🙏 Someone from our team called you. I've told them, and they'll call you back on this number. We call between 9am and 6pm.",
+    lg: '📞 Weebale okutuddamu 🙏 Omu ku ttiimu yaffe yakukubidde. Mmutegeezezza, era ajja kukukubira ku namba eno. Tukuba essimu wakati wa 9am ne 6pm.',
+    sw: '📞 Asante kwa kurudi kwetu 🙏 Mtu wa timu yetu alikupigia. Nimemwambia, na atakupigia tena kwenye namba hii. Tunapiga simu kati ya saa 3 asubuhi na saa 12 jioni.'
+  };
+  messages.sm = messages.lg;
+  return messages[code] || messages.en;
+}
+
 function callRequestReply(lang) {
   const code = resolveLangCode(lang);
   const messages = {
@@ -34642,7 +34666,7 @@ async function processInboundRuntimeUnlocked({
     && !['off', 'copilot'].includes(String(conversationControl?.ai_mode || '').toLowerCase())
     // "Changed your mind? Reply MENU", said after not understanding them twice
     // as well (10 Dec 2026: Humble's MENU got nothing).
-    && ['asked_for_person', 'not_understood_twice'].includes(conversationControl?.metadata?.needs_person_reason)
+    && ['asked_for_person', 'not_understood_twice', 'returned_our_call'].includes(conversationControl?.metadata?.needs_person_reason)
     && /^(?:menu|main menu|home|start)$/i.test(normalizeInput(effectiveBody))) {
     await safeConversationControl(phone, {
       status: 'open',
@@ -34719,6 +34743,32 @@ async function processInboundRuntimeUnlocked({
     if (talkingAgent && await agentTalkIsForAPerson({ phone, agent: talkingAgent, said: effectiveBody })) {
       return { message: '', nextStep: sessionStep };
     }
+  }
+
+  // Somebody returning a call from our team goes to whoever called (returnsOurCall).
+  if (!transcriptRecord?.text && !isTeamNumber(phone)
+    && ASSISTANT_FREE_STEPS.has(String(sessionStep || '').trim().toLowerCase())
+    && returnsOurCall(effectiveBody)) {
+    const summary = normalizeInput(effectiveBody).slice(0, 300);
+    await safeConversationControl(phone, {
+      status: 'needs_human',
+      priority: 'high',
+      category: 'support',
+      last_summary: summary,
+      metadata: { needs_person_reason: 'returned_our_call', needs_person_at: new Date().toISOString() }
+    }, 'whatsapp_returned_our_call');
+    // Ronald calls most of them, whether or not he is on the alert list.
+    const caller = agentHelpContact();
+    deferWhatsappWork('returned-call alert', () => require('../services/leadDeskService').alertTeamConversationNeedsPerson(db, {
+      phone,
+      contactName,
+      summary,
+      reason: 'Returning a call from our team. Please call them back',
+      language: languageDisplayName(activeLang),
+      extraRecipients: caller.digits ? [caller.digits] : []
+    }));
+    await updateSession(phone, { current_step: sessionStep, current_intent: 'support' });
+    return { message: callBackReply(activeLang), nextStep: sessionStep };
   }
 
   if (!transcriptRecord?.text && customerGivingUp(effectiveBody) && ASSISTANT_FREE_STEPS.has(String(sessionStep || '').trim().toLowerCase())) {
@@ -36594,6 +36644,8 @@ module.exports.__test = {
   advertUnitBlock,
   advertRentalRooms,
   advertBlockFor,
+  returnsOurCall,
+  callBackReply,
   advertCommercialBuilding,
   agentContactLineOnly,
   missingOnlyTheArea,
