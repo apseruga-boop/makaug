@@ -88,7 +88,9 @@ const DETAILED_LOCATIONS = [
   { name: 'Namasuba', district: 'Wakiso', lat: 0.258, lng: 32.558, aliases: ['Namasuba', 'Namasuba Ndejje', 'Ndejje Namasuba'] },
   { name: 'Ndejje', district: 'Wakiso', lat: 0.244, lng: 32.553 },
   { name: 'Lubugumu', district: 'Wakiso', lat: 0.239, lng: 32.554 },
-  { name: 'Seguku', district: 'Wakiso', lat: 0.247, lng: 32.555, aliases: ['Seguku', 'Sseguku'] },
+  // "10UNITS!! 4M MONTHLY SSEGUKUKATALE ON 12DECIMALS" (17 Dec 2026): Seguku
+  // Katale, the trading centre, written as one word.
+  { name: 'Seguku', district: 'Wakiso', lat: 0.247, lng: 32.555, aliases: ['Seguku', 'Sseguku', 'Seguku Katale', 'Sseguku Katale', 'Segukukatale', 'Ssegukukatale'] },
   { name: 'Kira', district: 'Wakiso', level: 'city', lat: 0.3978, lng: 32.6414, aliases: ['Kira', 'Kiira', 'Kira Town', 'Kiira Town', 'Kira Municipality'] },
   { name: 'Namugongo', district: 'Wakiso', lat: 0.363, lng: 32.636 },
   { name: 'Kireka', district: 'Wakiso', lat: 0.347, lng: 32.649 },

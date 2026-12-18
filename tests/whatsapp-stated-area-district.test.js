@@ -84,7 +84,8 @@ test('a district with nothing beside it is still not enough', () => {
   ]) {
     const patch = facts(caption).locationPatch;
     assert.strictEqual(patch.area, undefined, `"${caption}" names no area, so none may be invented`);
-    assert.ok(missing(caption).includes('exact area and district'));
+    // The area is asked for: on its own, or by name when the district is given (18 Dec 2026).
+    assert.ok(missing(caption).some((item) => item === 'exact area and district' || /^which area of .+ it is in$/.test(item)), caption);
   }
 });
 

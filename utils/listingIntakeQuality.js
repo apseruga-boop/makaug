@@ -67,8 +67,19 @@ function preferEachPlotPrice(text = '', amount = 0) {
 // an acre for 85M, and went live as 85M an acre: a part of an acre is a size.
 const PART_OF_AN_ACRE = /\b(?:(?:a\s+|one\s+)?half|(?:a\s+|one\s+)?quarter|three\s+quarters?|(?:a\s+|one\s+)?third|two\s+thirds?)\s+(?:of\s+)?an?\s+acres?\b|\b(?:half|quarter)[\s-]acres?\b/gi;
 
+// "6 units , each unit has 3 bedrooms … Price is ugx. 600m" and "3 self
+// contained bedrooms each … on 1.5 acres … 570m" (17 and 18 Dec 2026) went to
+// review at "a plot" and "an acre": that "each" says what every unit or quarter
+// is, not what one costs.
+function withoutDescriptiveEach(text = '') {
+  return String(text || '')
+    .replace(/\beach\s+(?:unit|apartment|flat|room|house|home|block|one)s?\s+(?:has|have|having|with|comprises|comprising|contains|containing|consists|is|of)\b/gi, ' ')
+    .replace(/\beach\b(?=[^.\n]{0,25}\bbed(?:\s*rooms?|rooms?|s)?\b)/gi, ' ')
+    .replace(/(\bbed(?:\s*rooms?|rooms?|s)?\b[^.\n\d]{0,12})\beach\b/gi, '$1 ');
+}
+
 function unitPriceQuote(text = '') {
-  const raw = String(text || '').replace(PART_OF_AN_ACRE, ' ');
+  const raw = withoutDescriptiveEach(String(text || '').replace(PART_OF_AN_ACRE, ' '));
   const perAcre = /\b(?:per|each|an|a|\/)\s*acres?\b|\bacres?\s+(?:each|apiece)\b|\/acre\b/i.test(raw);
   const perPlot = /\b(?:per|each)\s+plots?\b|\bplots?\s+(?:each|apiece)\b|\/plot\b|\bper\s+unit\b/i.test(raw);
   const bareEach = /\b(?:each|apiece|a\s?piece)\b/i.test(raw);
@@ -307,4 +318,5 @@ module.exports = {
   stripPlotDimensions,
   unitPriceQuote,
   videoIdFromText,
+  withoutDescriptiveEach,
 };

@@ -258,7 +258,8 @@ test('asking to be called is heard, in Luganda as in English, and said back in t
 });
 
 test('MENU gives the assistant back after "I did not understand you twice", as that reply says', () => {
-  assert.match(source, /\['asked_for_person', 'not_understood_twice'\]\.includes\(conversationControl\?\.metadata\?\.needs_person_reason\)/);
+  // Other reasons a chat went to a person may share it (returned_our_call, 18 Dec 2026).
+  assert.match(source, /\['asked_for_person', 'not_understood_twice'(?:, '[a-z_]+')*\]\.includes\(conversationControl\?\.metadata\?\.needs_person_reason\)/);
 });
 
 test('"Boss" after "Hi" is courtesy, not something not understood', () => {

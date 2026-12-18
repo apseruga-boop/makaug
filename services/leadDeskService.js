@@ -1480,6 +1480,24 @@ async function alertTeamConversationNeedsPerson(db, { phone = '', contactName = 
 }
 
 /**
+ * A voice note the assistant could not make out (17 Dec 2026). They were asked
+ * to type it, and the assistant still answers them; somebody who understands
+ * them should listen to it.
+ */
+async function alertTeamUnclearVoiceNote(db, { phone = '', contactName = '', heard = '', language = '', extraRecipients = [] } = {}) {
+  if (!teamRecipients(extraRecipients).length) return { skipped: 'no_recipients' };
+  const digits = String(phone || '').replace(/\D+/g, '');
+  const body = [
+    '🎙️ *A voice note the assistant could not make out*',
+    `${text(contactName, 'Unknown')}${digits ? ` · +${digits}` : ''}${language ? ` · ${language}` : ''}`,
+    heard ? `What it heard: "${String(heard).replace(/\s+/g, ' ').trim().slice(0, 300)}"` : '',
+    'We asked them to type it. Please listen to it in the WhatsApp inbox and reply to them there.',
+    digits ? `Reply: https://wa.me/${digits} · ${siteUrl()}/admin (WhatsApp inbox)` : `${siteUrl()}/admin (WhatsApp inbox)`
+  ].filter(Boolean).join('\n');
+  return holdOrSendToTeam(db, { conversationPhone: digits, body, type: 'whatsapp_unclear_voice', kind: 'needs_person', extraRecipients });
+}
+
+/**
  * Someone rang the makaug WhatsApp number and nobody picked up. Arthur and
  * Ronald hear at once — a caller wants a person, so this never waits for the
  * morning round-up.
@@ -1587,6 +1605,7 @@ async function sendDeferredPropertyAlerts(db, { force = false, send = sendToTeam
        FROM properties
       WHERE extra_fields ? 'team_alert_deferred'
         AND NOT (extra_fields->'team_alert_deferred' ? 'sent_at')
+        AND COALESCE(extra_fields->'team_alert_deferred'->>'kind', '') <> 'submitted_batch'
         AND created_at >= NOW() - INTERVAL '3 days'
       ORDER BY created_at ASC
       LIMIT 20`
@@ -1642,6 +1661,148 @@ async function sendDeferredPropertyAlerts(db, { force = false, send = sendToTeam
     }
   }
   return { sent: count, results };
+}
+
+/*
+ * One note per agent every half hour (18 Dec 2026). An agent posted about
+ * sixty properties on 17 Dec, and Arthur, Ronald, Sharon and Zam were each
+ * sent a "New property from … — waiting for review" for every one of them:
+ * about 240 messages from the makaug number in a day. The first property of
+ * a run still goes at once; the ones after it, within half an hour of the
+ * last note about that agent, wait and go together.
+ */
+function agentAlertBatchMs() {
+  const configured = Number(process.env.LEAD_DESK_AGENT_BATCH_MS || 30 * 60_000);
+  return Math.max(60_000, Number.isFinite(configured) ? configured : 30 * 60_000);
+}
+
+async function lastAgentAlertAt(db, agentId = '') {
+  if (!/^[0-9a-f-]{36}$/i.test(String(agentId || ''))) return null;
+  const row = (await db.query(
+    `SELECT MAX((extra_fields->>'team_alert_sent_at')::timestamptz) AS at
+       FROM properties
+      WHERE agent_id = $1::uuid
+        AND extra_fields ? 'team_alert_sent_at'
+        AND created_at >= NOW() - INTERVAL '2 days'`,
+    [agentId]
+  ).catch(() => ({ rows: [] }))).rows[0];
+  return row && row.at ? new Date(row.at) : null;
+}
+
+async function markAgentAlertSent(db, propertyIds = []) {
+  const ids = propertyIds.filter((id) => /^[0-9a-f-]{36}$/i.test(String(id || '')));
+  if (!ids.length) return;
+  await db.query(
+    `UPDATE properties
+        SET extra_fields = COALESCE(extra_fields, '{}'::jsonb) || jsonb_build_object('team_alert_sent_at', NOW()::text)
+      WHERE id = ANY($1::uuid[])`,
+    [ids]
+  ).catch(() => null);
+}
+
+async function holdOrBatchAgentAlert(db, { propertyId = '', agentId = '', agentName = '', body = '', extraRecipients = [], send = sendToTeam } = {}) {
+  if (!text(body)) return { skipped: 'no_body' };
+  // Quiet hours: held for the morning message, as before.
+  if (inQuietHours() || !/^[0-9a-f-]{36}$/i.test(String(propertyId || '')) || !/^[0-9a-f-]{36}$/i.test(String(agentId || ''))) {
+    const outcome = await holdOrSendToTeam(db, { propertyId, body, type: 'agent_property_submitted', kind: 'submitted', extraRecipients });
+    if (outcome.sent) await markAgentAlertSent(db, [propertyId]);
+    return outcome;
+  }
+  const last = await lastAgentAlertAt(db, agentId);
+  const windowMs = agentAlertBatchMs();
+  if (last && Date.now() - last.getTime() < windowMs) {
+    const batchAfter = new Date(last.getTime() + windowMs).toISOString();
+    await db.query(
+      `UPDATE properties
+          SET extra_fields = COALESCE(extra_fields, '{}'::jsonb)
+            || jsonb_build_object('team_alert_deferred', jsonb_build_object(
+                 'body', $2::text,
+                 'extra_recipients', $3::jsonb,
+                 'kind', 'submitted_batch',
+                 'agent_id', $4::text,
+                 'agent_name', $5::text,
+                 'batch_after', $6::text,
+                 'deferred_at', NOW()::text
+               ))
+        WHERE id = $1`,
+      [propertyId, body, JSON.stringify(extraRecipients), agentId, text(agentName, 'an agent'), batchAfter]
+    );
+    return { deferred: true, batched: true, propertyId, batchAfter };
+  }
+  const results = await send(db, body, 'agent_property_submitted', { extraRecipients });
+  if (results.some((r) => ['queued', 'sent', 'simulated'].includes(r.status))) await markAgentAlertSent(db, [propertyId]);
+  return { sent: true, results };
+}
+
+function agentBatchHeader(count = 0, agentName = '') {
+  const n = Number(count) || 0;
+  return `🏠 *${n} more ${n === 1 ? 'property' : 'properties'} from ${text(agentName, 'an agent')} — waiting for review*`;
+}
+
+async function sendAgentAlertBatches(db, { force = false, send = sendToTeam } = {}) {
+  if (!force && inQuietHours()) return { skipped: 'quiet_hours' };
+  const due = await db.query(
+    `SELECT id, inquiry_reference, created_at, status, extra_fields->'team_alert_deferred' AS deferred
+       FROM properties
+      WHERE extra_fields->'team_alert_deferred'->>'kind' = 'submitted_batch'
+        AND NOT (extra_fields->'team_alert_deferred' ? 'sent_at')
+        AND created_at >= NOW() - INTERVAL '3 days'
+        AND ($1::boolean OR COALESCE((extra_fields->'team_alert_deferred'->>'batch_after')::timestamptz, NOW()) <= NOW())
+      ORDER BY created_at ASC
+      LIMIT 60`,
+    [Boolean(force)]
+  ).catch(() => ({ rows: [] }));
+  const rows = due.rows.filter((row) => row.deferred && typeof row.deferred === 'object' && text(row.deferred.body));
+  if (!rows.length) return { sent: 0 };
+  // A property staff have already reviewed needs no note: it is marked sent, unlisted.
+  const reviewed = rows.filter((row) => row.status && String(row.status).toLowerCase() !== 'pending').map((row) => row.id);
+  if (reviewed.length) {
+    await db.query(
+      `UPDATE properties
+          SET extra_fields = jsonb_set(extra_fields, '{team_alert_deferred,sent_at}', to_jsonb(NOW()::text))
+        WHERE id = ANY($1::uuid[])`,
+      [reviewed]
+    ).catch(() => null);
+  }
+  const waiting = rows.filter((row) => !reviewed.includes(row.id));
+  if (!waiting.length) return { sent: 0, reviewed: reviewed.length };
+  const groups = new Map();
+  waiting.forEach((row) => {
+    const key = text(row.deferred.agent_id, 'unknown');
+    groups.set(key, [...(groups.get(key) || []), row]);
+  });
+  let sent = 0;
+  const outcomes = [];
+  for (const group of groups.values()) {
+    const extraRecipients = [...new Set(group.flatMap((row) => (Array.isArray(row.deferred.extra_recipients) ? row.deferred.extra_recipients : [])
+      .map((value) => String(value || '').replace(/\D+/g, '')).filter(Boolean)))];
+    if (!teamRecipients(extraRecipients).length) continue;
+    const lines = [agentBatchHeader(group.length, group[0].deferred.agent_name), ''];
+    group.forEach((row, index) => {
+      const item = withListingLinks(String(row.deferred.body).trim(), { ...row, source: 'property' })
+        .replace(/^🏠 \*New property from [^\n]*\n?/, '')
+        .replace(/^Agent: .*$/m, '')
+        .replace(/\n{2,}/g, '\n')
+        .trim();
+      lines.push(`${index + 1}. ${item}`, '');
+    });
+    const agentLine = String(group[0].deferred.body || '').match(/^Agent: .*$/m);
+    if (agentLine) lines.push(agentLine[0]);
+    const results = await send(db, lines.join('\n').trim(), 'agent_property_submitted_batch', { extraRecipients });
+    outcomes.push(...results);
+    if (results.some((r) => ['queued', 'sent', 'simulated'].includes(r.status))) {
+      const ids = group.map((row) => row.id);
+      await db.query(
+        `UPDATE properties
+            SET extra_fields = jsonb_set(extra_fields, '{team_alert_deferred,sent_at}', to_jsonb(NOW()::text))
+          WHERE id = ANY($1::uuid[])`,
+        [ids]
+      );
+      await markAgentAlertSent(db, ids);
+      sent += group.length;
+    }
+  }
+  return { sent, results: outcomes };
 }
 
 /** One reminder per request that passes the target without going to an agent. */
@@ -1710,6 +1871,7 @@ async function tickLeadDesk(db) {
     await sendNewLeadAlerts(db).catch((error) => logger.warn('Lead desk new-lead alert failed', { error: error.message }));
     await sendOverdueReminders(db).catch((error) => logger.warn('Lead desk reminder failed', { error: error.message }));
     await sendDeferredPropertyAlerts(db).catch((error) => logger.warn('Lead desk overnight property alert failed', { error: error.message }));
+    await sendAgentAlertBatches(db).catch((error) => logger.warn('Lead desk agent alert batch failed', { error: error.message }));
     const reportHour = Math.max(0, Math.min(23, Number(process.env.LEAD_DESK_REPORT_HOUR || 7)));
     if (kampalaHour() === reportHour) {
       // Claim today's report before sending, so a slow send, a failed log or
@@ -1795,8 +1957,13 @@ module.exports = {
   sendOverdueReminders,
   sendDeferredPropertyAlerts,
   holdOrSendToTeam,
+  holdOrBatchAgentAlert,
+  sendAgentAlertBatches,
+  agentBatchHeader,
+  agentAlertBatchMs,
   alertTeamListingRejected,
   alertTeamConversationNeedsPerson,
+  alertTeamUnclearVoiceNote,
   alertTeamMissedCall,
   missedCallWho,
   kampalaWhen,
