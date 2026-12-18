@@ -134,7 +134,7 @@ test('a district we matched survives even when no area is found', () => {
   assert.strictEqual(patch.district, 'Nwoya');
   assert.ok(!patch.area, 'the area is genuinely unknown and must not be guessed');
   assert.deepStrictEqual(employeePropertyMissing(facts('8000 acres of Fertile Farmland for Sale in Nwoya District at 2.5m per acre')),
-    ['exact area and district'], 'so intake asks for it rather than publishing a district-only listing');
+    ['which area of Nwoya it is in'], 'so intake asks for the area rather than publishing a district-only listing');
 });
 
 test('explicit districts are read, made-up ones are not', () => {

@@ -827,9 +827,10 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
   // Mpigi district; OSM village node 9658394244 "Jjeza B", 0.3605090,
   // 32.2769710, about 5 km off Mityana Road). Same key (mpigi:jjeza), so one
   // row with Jeza as an alias. No source puts a Jeza inside Mityana district.
+  // "along mityana road jezza" (17 Dec 2026): Jezza is how agents spell it too.
   {
     name: 'Jjeza', district: 'Mpigi', town: 'Muduma', level: 'parish',
-    aliases: ['Jjeza', 'JJEZA', 'Jeza', 'Jeza Mpigi', 'Jjeza Mpigi', 'Jeza Mityana Road', 'Jjeza Mityana Road'],
+    aliases: ['Jjeza', 'JJEZA', 'Jeza', 'Jezza', 'Jjezza', 'Jeza Mpigi', 'Jjeza Mpigi', 'Jezza Mpigi', 'Jeza Mityana Road', 'Jjeza Mityana Road', 'Jezza Mityana Road'],
     lat: 0.3605, lng: 32.2770,
     source: 'makaug_verified_location_override'
   },

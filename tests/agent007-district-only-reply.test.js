@@ -21,7 +21,8 @@ test('a district-only reply merged into the waiting caption resolves the distric
   assert.strictEqual(facts.locationPatch.district, 'Mukono');
   assert(facts.locationPatch.canonical_location_id);
   assert(!facts.locationPatch.area);
-  assert.deepStrictEqual(employeePropertyMissing(facts), ['exact area and district']);
+  // The district is given, so only the area is asked for (18 Dec 2026).
+  assert.deepStrictEqual(employeePropertyMissing(facts), ['which area of Mukono it is in']);
 });
 
 test('the intake accepts the district as the answer instead of asking again', () => {

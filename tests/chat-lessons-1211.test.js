@@ -82,7 +82,8 @@ test('a question about a video is answered, honestly', () => {
 test('"Wakiso land-title" names no place: the area is asked for', () => {
   const facts = t.employeePropertyFacts('Wakiso land-title 50x100ft on road 45m negotiating available', {});
   assert.notStrictEqual(facts.locationPatch.area, 'Land-title');
-  assert.deepStrictEqual(t.employeePropertyMissing(facts), ['exact area and district']);
+  // Wakiso was given, so only the area is asked for (18 Dec 2026).
+  assert.deepStrictEqual(t.employeePropertyMissing(facts), ['which area of Wakiso it is in']);
   assert.strictEqual(t.statedAreaBesideDistrict('Wakiso land-title plot', { district: 'Wakiso' }), '');
   // A place written with a dash is still a place.
   assert.strictEqual(t.statedAreaBesideDistrict('Wakiso Replayville-East plot', { district: 'Wakiso' }), 'Replayville-east');
