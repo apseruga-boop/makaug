@@ -9426,11 +9426,19 @@ function employeeBatchDuplicateLines(data = {}) {
 function bestCaptionFromOnScreenText(rawText = '', data = {}) {
   const lines = String(rawText || '').split(/\n+/).map((line) => line.replace(/\s+/g, ' ').trim()).filter((line) => line.length >= 8);
   const candidates = [];
+  // The same words come back from many frames; each is read once (18 Dec
+  // 2026: reading five videos' words held the site for 170 s). Repeats still
+  // count as votes below, as before.
+  const read = new Map();
   const consider = (text) => {
     const clean = normalizeInput(text).slice(0, 300);
     if (clean.length < 12) return;
-    const facts = employeePropertyFacts(clean, data);
-    if (employeePropertyMissing(facts).length) return;
+    if (!read.has(clean)) {
+      const facts = employeePropertyFacts(clean, data);
+      read.set(clean, employeePropertyMissing(facts).length ? null : facts);
+    }
+    const facts = read.get(clean);
+    if (!facts) return;
     candidates.push({ text: clean, facts });
   };
   lines.forEach((line, index) => {
@@ -36440,7 +36448,29 @@ async function importForwardedAdvert({ phone, agent, group, inboundMessageId }) 
   return { property_id: propertyId, media_stored: storedMedia.length, listing_type: facts.listingType, price: facts.price, area: facts.locationPatch?.area, district: facts.locationPatch?.district };
 }
 
+/**
+ * A group for words staff read off the video itself (19 Dec 2026): a broker
+ * sent five videos whose adverts were written on the picture ("munyonyo
+ * mulungu hse at 120m shs. 50 by 80 ft"), with no caption message, and all
+ * five went onto the plot he had described just before. Staff type what the
+ * video says; it is read exactly as a caption would be.
+ */
+function forwardedAdvertGroupFromText(text = '', media = []) {
+  const caption = normalizeInput(foldAdvertText(text));
+  const facts = employeePropertyFacts(caption, {});
+  return {
+    caption,
+    caption_message_id: (media[0] && media[0].message_id) || '',
+    caption_at: (media[0] && media[0].at) || null,
+    facts,
+    missing: employeePropertyMissing(facts),
+    media,
+    typed_by_staff: true
+  };
+}
+
 module.exports.groupForwardedAdverts = groupForwardedAdverts;
+module.exports.forwardedAdvertGroupFromText = forwardedAdvertGroupFromText;
 module.exports.settleAgentWaitingAdvertsForPhone = settleAgentWaitingAdvertsForPhone;
 // King's Remove agent: stop treating the number as an agent at once, not in five minutes.
 module.exports.forgetAgentPhone = (phone) => { try { agentByPhoneCache.delete(agentPhoneKey(phone)); } catch (_e) { /* best effort */ } };

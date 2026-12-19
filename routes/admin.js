@@ -10716,12 +10716,18 @@ router.post('/whatsapp/conversations/:phone/import-forwarded-adverts', async (re
       grouped.orphans.forEach((m) => mediaById.set(m.message_id, m));
       groups = req.body.groups.map((spec) => {
         const base = captionsById.get(spec.caption_message_id);
-        if (!base || !base.caption) return null;
         const media = (spec.media_message_ids || []).map((id) => mediaById.get(id)).filter((m) => m && m.url);
         // What staff would answer if the assistant had asked — "Wakiso" for a
         // plot whose caption names Lutembe and no district. It goes under the
         // caption the way an agent's own reply does, so the same reading applies.
         const answer = cleanText(spec.answer || spec.district || '').slice(0, 120);
+        if (!base || !base.caption) {
+          // No caption message: the words written on the video, typed by staff
+          // (caption_text), for those videos only.
+          const typed = cleanText(spec.caption_text || '').slice(0, 1000);
+          if (!typed || !media.length) return null;
+          return { ...whatsapp.forwardedAdvertGroupFromText(typed, media), ...(answer ? { answer } : {}) };
+        }
         return { ...base, media, ...(answer ? { answer } : {}) };
       }).filter(Boolean);
     }
