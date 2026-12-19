@@ -475,6 +475,14 @@ function notifyIndexNowOnStatusChange(current = {}, listing = {}, nextStatus = '
   if (nextStatus !== 'approved' && current.status !== 'approved') return;
   if (nextStatus === current.status) return;
   require('../services/indexNowService').notifyListing({ ...current, ...listing });
+  if (nextStatus === 'approved') {
+    const approvedId = listing.id || current.id;
+    if (approvedId) {
+      require('../services/leadDeskService').onListingApproved(db, approvedId).catch((err) => {
+        logger.warn('Lead desk auto-match on listing approval failed', { property_id: approvedId, error: err.message });
+      });
+    }
+  }
 }
 
 function clearPublicPropertiesCache(reason = 'public_inventory_changed') {

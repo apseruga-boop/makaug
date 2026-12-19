@@ -218,9 +218,52 @@ async function notifyClientsOfReferral(db, { agent, need, overrideText = '', pre
  * Registered, approved agents with a WhatsApp/phone, best match for the area
  * first (districts covered, then where their live listings are).
  */
-async function listReferralAgents(db, { area = '', search = '', limit = 200 } = {}) {
+const WANT_LABELS = Object.freeze({
+  rent: 'Rent',
+  sale: 'Sale',
+  buy: 'Sale',
+  land: 'Land',
+  commercial: 'Commercial',
+  student: 'Student'
+});
+
+function buildAgentMatchSummary(row = {}, { area = '', want = '' } = {}) {
+  const parts = [];
+  const cleanWant = text(want).toLowerCase();
+  const types = Array.isArray(row.primary_types) ? row.primary_types.filter(Boolean) : [];
+  if (cleanWant && cleanWant !== 'any') {
+    if (Number(row.live_for_want || 0) > 0) {
+      parts.push(WANT_LABELS[cleanWant] || cleanWant);
+    } else if (types.length) {
+      parts.push(`${types.slice(0, 2).map((t) => WANT_LABELS[t] || t).join('/')} only`);
+    }
+  } else if (types.length) {
+    parts.push(types.slice(0, 2).map((t) => WANT_LABELS[t] || t).join('/'));
+  }
+  if (area && (row.covers_area || Number(row.live_in_area || 0) > 0)) {
+    parts.push(area);
+  }
+  if (Number(row.live_listings || 0) > 0) {
+    parts.push(`${Number(row.live_listings)} live`);
+  }
+  if (row.in_7d_window) {
+    parts.push('active 7d');
+  } else {
+    parts.push('quiet >7d');
+  }
+  return parts.join(' · ');
+}
+
+async function listReferralAgents(db, { area = '', want = '', budget = null, search = '', limit = 200 } = {}) {
   const needle = text(area).toLowerCase();
+  const rawWant = text(want).toLowerCase();
+  const cleanWant = rawWant === 'buy' ? 'sale' : (['rent', 'sale', 'land', 'commercial', 'student'].includes(rawWant) ? rawWant : '');
+  const budgetNum = Number(budget);
+  const cleanBudget = Number.isFinite(budgetNum) && budgetNum > 0 ? Math.round(budgetNum) : null;
   const query = text(search).toLowerCase();
+  const windowDays = (() => {
+    try { return require('./whatsappWebBridgeService').wroteWithinDays(); } catch (_e) { return 7; }
+  })();
   const result = await db.query(
     `SELECT
        a.id, a.full_name, a.company_name, a.makaug_agent_number,
@@ -230,6 +273,14 @@ async function listReferralAgents(db, { area = '', search = '', limit = 200 } = 
        COALESCE(a.verified_badge, FALSE) AS verified_badge,
        COALESCE(live.n, 0)::int AS live_listings,
        COALESCE(live.in_area, 0)::int AS live_in_area,
+       COALESCE(live.for_want, 0)::int AS live_for_want,
+       COALESCE(live.for_want_in_area, 0)::int AS live_for_want_in_area,
+       COALESCE(live.in_budget, 0)::int AS live_in_budget,
+       COALESCE(live.primary_types, '{}'::text[]) AS primary_types,
+       (li.last_inbound_at IS NOT NULL AND li.last_inbound_at >= NOW() - INTERVAL '${windowDays} days') AS in_7d_window,
+       li.last_inbound_at,
+       COALESCE(ref.answered, 0)::int AS referrals_answered,
+       COALESCE(ref.total, 0)::int AS referrals_total,
        (
          $1 <> '' AND EXISTS (
            SELECT 1 FROM UNNEST(COALESCE(a.districts_covered, '{}'::text[])) d
@@ -239,21 +290,73 @@ async function listReferralAgents(db, { area = '', search = '', limit = 200 } = 
      FROM agents a
      LEFT JOIN LATERAL (
        SELECT COUNT(*) AS n,
-              COUNT(*) FILTER (WHERE $1 <> '' AND (LOWER(COALESCE(p.area, '')) = $1 OR LOWER(COALESCE(p.district, '')) = $1)) AS in_area
+              COUNT(*) FILTER (WHERE $1 <> '' AND (LOWER(COALESCE(p.area, '')) = $1 OR LOWER(COALESCE(p.district, '')) = $1 OR LOWER(COALESCE(p.area, '')) LIKE '%' || $1 || '%')) AS in_area,
+              COUNT(*) FILTER (WHERE $3 <> '' AND (LOWER(COALESCE(p.listing_type, '')) = $3 OR ($3 = 'student' AND LOWER(COALESCE(p.listing_type, '')) IN ('student', 'students')))) AS for_want,
+              COUNT(*) FILTER (WHERE $1 <> '' AND $3 <> ''
+                AND (LOWER(COALESCE(p.area, '')) = $1 OR LOWER(COALESCE(p.district, '')) = $1 OR LOWER(COALESCE(p.area, '')) LIKE '%' || $1 || '%')
+                AND (LOWER(COALESCE(p.listing_type, '')) = $3 OR ($3 = 'student' AND LOWER(COALESCE(p.listing_type, '')) IN ('student', 'students')))) AS for_want_in_area,
+              COUNT(*) FILTER (WHERE $4::bigint IS NOT NULL AND p.price > 0
+                AND COALESCE(NULLIF(p.price_currency, ''), 'UGX') = 'UGX'
+                AND ($3 = '' OR LOWER(COALESCE(p.listing_type, '')) = $3)
+                AND p.price BETWEEN ($4::bigint * 0.35) AND ($4::bigint * 1.5)) AS in_budget,
+              ARRAY(
+                SELECT t.lt FROM (
+                  SELECT LOWER(COALESCE(p2.listing_type, '')) AS lt, COUNT(*) AS cnt
+                    FROM properties p2
+                   WHERE p2.agent_id = a.id AND LOWER(COALESCE(p2.status, '')) = 'approved' AND COALESCE(p2.listing_type, '') <> ''
+                   GROUP BY 1 ORDER BY cnt DESC LIMIT 3
+                ) t
+              ) AS primary_types
          FROM properties p
         WHERE p.agent_id = a.id AND LOWER(COALESCE(p.status, '')) = 'approved'
      ) live ON TRUE
+     LEFT JOIN LATERAL (
+       SELECT MAX(wm.created_at) AS last_inbound_at
+         FROM whatsapp_messages wm
+        WHERE wm.direction = 'inbound'
+          AND wm.message_type <> 'call'
+          AND RIGHT(REGEXP_REPLACE(wm.user_phone, '\\D', '', 'g'), 9)
+            = RIGHT(REGEXP_REPLACE(COALESCE(NULLIF(a.whatsapp, ''), a.phone, ''), '\\D', '', 'g'), 9)
+     ) li ON TRUE
+     LEFT JOIN LATERAL (
+       SELECT COUNT(*) AS total,
+              COUNT(*) FILTER (WHERE r.response <> 'awaiting') AS answered
+         FROM demand_lead_referrals r
+        WHERE r.agent_id = a.id
+     ) ref ON TRUE
      WHERE ${registeredAgentSql('a')}
+       AND a.removed_at IS NULL
+       AND a.billing_suspended_at IS NULL
        AND LENGTH(REGEXP_REPLACE(COALESCE(NULLIF(a.whatsapp, ''), a.phone, ''), '\\D', '', 'g')) >= 9
        AND ($2 = '' OR LOWER(a.full_name) LIKE '%' || $2 || '%' OR LOWER(COALESCE(a.company_name, '')) LIKE '%' || $2 || '%')
-     ORDER BY covers_area DESC, live_in_area DESC, live_listings DESC, a.full_name ASC
-     LIMIT $3`,
-    [needle, query, Math.min(Math.max(Number(limit) || 200, 1), 500)]
+     ORDER BY
+       (COALESCE(live.for_want_in_area, 0) > 0) DESC,
+       (($1 <> '' AND (COALESCE(live.in_area, 0) > 0 OR EXISTS (
+           SELECT 1 FROM UNNEST(COALESCE(a.districts_covered, '{}'::text[])) d
+            WHERE LOWER(d) = $1 OR $1 LIKE '%' || LOWER(d) || '%' OR LOWER(d) LIKE '%' || $1 || '%'
+         ))) AND ($3 = '' OR COALESCE(live.for_want, 0) > 0 OR COALESCE(live.n, 0) = 0)) DESC,
+       (li.last_inbound_at IS NOT NULL AND li.last_inbound_at >= NOW() - INTERVAL '${windowDays} days') DESC,
+       (COALESCE(live.for_want, 0) > 0) DESC,
+       covers_area DESC,
+       live_in_area DESC,
+       live_in_budget DESC,
+       live_listings DESC,
+       a.full_name ASC
+     LIMIT $5`,
+    [needle, query, cleanWant, cleanBudget, Math.min(Math.max(Number(limit) || 200, 1), 500)]
   );
-  return result.rows.map((row) => ({
-    ...row,
-    match: row.covers_area || row.live_in_area > 0
-  }));
+  return result.rows.map((row) => {
+    const areaFit = Boolean(row.covers_area || Number(row.live_in_area || 0) > 0);
+    const wantFit = !cleanWant || Number(row.live_for_want || 0) > 0 || Number(row.live_listings || 0) === 0;
+    const match = areaFit && wantFit;
+    return {
+      ...row,
+      area_fit: areaFit,
+      want_fit: wantFit,
+      match,
+      match_summary: buildAgentMatchSummary(row, { area: text(area), want: cleanWant })
+    };
+  });
 }
 
 /** Does this agent cover the area (districts covered, or live listings there)? */
@@ -279,7 +382,7 @@ async function loadReferralAgent(db, agentId) {
     `SELECT a.id, a.full_name, a.company_name, a.makaug_agent_number,
             COALESCE(NULLIF(a.whatsapp, ''), a.phone) AS whatsapp
        FROM agents a
-      WHERE a.id = $1::uuid AND ${registeredAgentSql('a')}
+      WHERE a.id = $1::uuid AND ${registeredAgentSql('a')} AND a.removed_at IS NULL AND a.billing_suspended_at IS NULL
       LIMIT 1`,
     [agentId]
   );

@@ -28947,7 +28947,7 @@ function renderLeadDesk() {
       : `<span class="text-[11px] text-gray-400">Not sent yet</span>`;
     const ids = g.leads.map((l) => String(l.id));
     const unsentIds = g.leads.filter((l) => !l.first_sent_at).map((l) => String(l.id));
-    const referArg = adminLeadReferralArg({ kind: "desk", lead_ids: unsentIds.length ? unsentIds : ids, area: g.area || "", label: `${g.people} ${g.people === 1 ? "person" : "people"} — ${LEAD_DESK_WANT_LABEL[g.want] || g.want}${g.area ? ` in ${g.area}` : ""}` });
+    const referArg = adminLeadReferralArg({ kind: "desk", lead_ids: unsentIds.length ? unsentIds : ids, area: g.area || "", want: g.want || "", budget: g.budget_max || "", label: `${g.people} ${g.people === 1 ? "person" : "people"} — ${LEAD_DESK_WANT_LABEL[g.want] || g.want}${g.area ? ` in ${g.area}` : ""}` });
     const removeArg = adminLeadReferralArg({ ids, label: `${g.asks} request${g.asks === 1 ? "" : "s"} — ${LEAD_DESK_WANT_LABEL[g.want] || g.want}${g.area ? ` in ${g.area}` : ""}` });
     const rowTone = g.overdue ? "bg-red-50" : g.matches ? "bg-emerald-50" : "";
     return `<tr class="border-t border-gray-200 align-top ${rowTone}">
@@ -28962,13 +28962,29 @@ function renderLeadDesk() {
       <td class="py-2 pr-3 whitespace-nowrap text-xs">${adminEscape(budget)}</td>
       <td class="py-2 pr-3">${leadDeskSourceBadges(g.sources)}</td>
       <td class="py-2 pr-3 text-xs text-gray-700 max-w-[280px]">${said ? `“${adminEscape(String(said).slice(0, 140))}${String(said).length > 140 ? "…" : ""}”` : `<span class="text-gray-400">No message</span>`}<div class="text-[11px] text-gray-500 mt-1">Last asked ${adminEscape(leadDeskAgo(g.last_asked_at))}</div></td>
-      <td class="py-2 pr-3">${due}${g.matches ? `<div class="mt-1"><span class="inline-block rounded-full bg-emerald-600 text-white text-[11px] font-bold px-2 py-0.5">Property found (${g.matches})</span></div>` : ""}</td>
+      <td class="py-2 pr-3">
+        ${due}
+        <div class="mt-1 flex flex-wrap gap-1">
+          ${g.in_7d_window_count > 0
+            ? `<span class="inline-block rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 whitespace-nowrap">In 7d window</span>`
+            : `<span class="inline-block rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 whitespace-nowrap">Outside 7d — call/SMS</span>`}
+          ${g.has_duplicate_buyer ? `<span class="inline-block rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold px-2 py-0.5 whitespace-nowrap">Repeat buyer</span>` : ""}
+        </div>
+        ${g.matches && g.first_match
+          ? `<div class="mt-1"><button type="button" onclick="openLeadDeskMatch('${adminAttr(g.first_match.lead_id)}', '${adminAttr(g.first_match.listing_id)}')" class="inline-block rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-2.5 py-0.5 cursor-pointer">Property found (${g.matches}) ▸</button></div>`
+          : (g.matches ? `<div class="mt-1"><span class="inline-block rounded-full bg-emerald-600 text-white text-[11px] font-bold px-2 py-0.5">Property found (${g.matches})</span></div>` : "")}
+      </td>
       <td class="py-2 pr-3">${response}</td>
       <td class="py-2 pr-3 whitespace-nowrap">
         ${leadDeskState.view === "archived"
           ? `<button type="button" onclick='restoreLeadDesk(${adminLeadReferralArg(ids)})' class="rounded-lg border border-gray-300 text-xs font-bold px-3 py-1.5">Restore</button>`
-          : `<button type="button" onclick='openLeadReferral(${referArg})' class="rounded-lg bg-gray-900 hover:bg-gray-700 text-white text-xs font-bold px-3 py-1.5">${g.unsent ? "Send to agent" : "Send again"}</button>
-             <button type="button" onclick='openLeadDeskRemove(${removeArg})' class="rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-bold px-2.5 py-1.5 ml-1" title="Remove from the desk">Remove</button>`}
+          : `<div class="flex flex-wrap items-center gap-1">
+              ${g.matches && g.first_match
+                ? `<button type="button" onclick="openLeadDeskMatch('${adminAttr(g.first_match.lead_id)}', '${adminAttr(g.first_match.listing_id)}')" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-1.5">Send to client</button>`
+                : (g.matches_notified > 0 ? `<span class="inline-block rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold px-2.5 py-1">✓ Sent to client</span>` : "")}
+              <button type="button" onclick='openLeadReferral(${referArg})' class="rounded-lg bg-gray-900 hover:bg-gray-700 text-white text-xs font-bold px-3 py-1.5">${g.unsent ? "Send to agent" : "Send again"}</button>
+              <button type="button" onclick='openLeadDeskRemove(${removeArg})' class="rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-bold px-2.5 py-1.5" title="Remove from the desk">Remove</button>
+            </div>`}
       </td>
     </tr>
     ${opened ? `<tr class="${rowTone}"><td colspan="9" class="pb-4 pr-3">${renderLeadDeskPeople(g)}</td></tr>` : ""}`;
@@ -28989,6 +29005,9 @@ function renderLeadDesk() {
       ${select("source", [["", "All sources"], ["whatsapp", "WhatsApp"], ["website_form", "Website form"], ["property_finder", "Property finder"], ["student", "Student finder"], ["ask_ai", "Ask AI"]])}
       ${select("want", [["", "Any want"], ["rent", "To rent"], ["sale", "To buy"], ["land", "Land"], ["commercial", "Commercial"], ["student", "Student"], ["any", "Not specified"]])}
       <span class="flex-1"></span>
+      ${Number(s.eligible_matches_to_send) > 0
+        ? `<button type="button" id="lead-desk-send-all-btn" onclick="sendAllEligibleLeadDeskMatches()" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-black px-3 py-1.5">Send all new matches (${adminEscape(s.eligible_matches_to_send)})</button>`
+        : ""}
       <button type="button" onclick="openLeadDeskReport()" class="rounded-lg border border-gray-300 bg-white text-xs font-bold px-3 py-1.5">Daily report</button>
       <button type="button" onclick="downloadLeadDeskCsv()" class="rounded-lg border border-gray-300 bg-white text-xs font-bold px-3 py-1.5">Download CSV</button>
       <button type="button" onclick="openLeadDeskRemoveOlder()" class="rounded-lg border border-red-200 bg-white text-red-700 text-xs font-bold px-3 py-1.5">Remove old…</button>
@@ -29022,7 +29041,15 @@ function renderLeadDeskPeople(g) {
           <div class="font-bold text-gray-900">${adminEscape(l.name || "No name given")}</div>
           <div class="text-xs mt-0.5">${l.phone ? `<a href="${adminAttr(wa)}" target="_blank" rel="noopener" class="text-green-700 font-bold">${adminEscape(leadDeskPhone(l.phone))}</a>` : ""}${l.email ? ` <span class="text-gray-500">· ${adminEscape(l.email)}</span>` : ""}</div>
         </div>
-        <span class="inline-block rounded-full ${srcTone} text-[11px] font-bold px-2 py-0.5">${adminEscape(srcLabel)}</span>
+        <div class="flex flex-col items-end gap-1">
+          <span class="inline-block rounded-full ${srcTone} text-[11px] font-bold px-2 py-0.5">${adminEscape(srcLabel)}</span>
+          ${l.in_7d_window
+            ? `<span class="inline-block rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5">In 7d window</span>`
+            : `<span class="inline-block rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5">Outside 7d — call/SMS</span>`}
+          ${Number(l.duplicate_count || 1) > 1
+            ? `<span class="inline-block rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold px-2 py-0.5">Repeat buyer (${adminEscape(l.duplicate_count)})</span>`
+            : ""}
+        </div>
       </div>
       <div class="text-xs text-gray-600 mt-2">Asked ${adminEscape(new Date(l.asked_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}${l.budget ? ` · budget up to ${adminEscape(leadDeskMoney(l.budget))}` : ""}${l.bedrooms ? ` · ${adminEscape(l.bedrooms)} bed` : ""}</div>
       ${l.message ? `<div class="text-sm text-gray-800 mt-2 bg-gray-50 rounded-lg p-2">“${adminEscape(l.message)}”</div>` : ""}
@@ -29068,7 +29095,7 @@ async function setLeadDeskResponse(referralId, response) {
 
 // A small reusable dialog: an editable message, an optional preview to my
 // WhatsApp, and the real send.
-function openLeadDeskCompose({ title, intro = "", endpoint, body = {}, sendLabel = "Send", allowPreview = true, onDone }) {
+function openLeadDeskCompose({ title, intro = "", endpoint, body = {}, sendLabel = "Send", allowPreview = true, onDryRun, onDone }) {
   let modal = document.getElementById("lead-desk-compose");
   if (!modal) {
     modal = document.createElement("div");
@@ -29100,7 +29127,7 @@ function openLeadDeskCompose({ title, intro = "", endpoint, body = {}, sendLabel
   const status = document.getElementById("lead-desk-compose-status");
   const area = document.getElementById("lead-desk-compose-text");
   apiRequest(endpoint, { method: "POST", headers: adminAuthHeaders(), body: { ...body, dry_run: true } })
-    .then((r) => { area.value = r?.data?.text || ""; status.textContent = ""; })
+    .then((r) => { area.value = r?.data?.text || ""; status.textContent = ""; if (typeof onDryRun === "function") onDryRun(r?.data || {}, modal); })
     .catch((error) => { status.textContent = error?.message || "Could not prepare the message."; });
   const send = async (preview) => {
     const previewTo = (document.getElementById("lead-desk-compose-preview")?.value || "").trim();
@@ -29133,13 +29160,93 @@ function closeLeadDeskCompose() {
   if (modal) { modal.classList.add("hidden"); modal.classList.remove("flex"); }
 }
 
+async function sendAllEligibleLeadDeskMatches() {
+  const btn = document.getElementById("lead-desk-send-all-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "Sending…"; }
+  try {
+    const res = await apiRequest("/api/admin/lead-desk/notify-all-matches", {
+      method: "POST",
+      headers: adminAuthHeaders(),
+      body: {}
+    });
+    const d = res?.data || {};
+    toast(`Sent ${Number(d.sent || 0)} match${Number(d.sent || 0) === 1 ? "" : "es"}${Number(d.skipped_outside_7d || 0) ? ` · ${d.skipped_outside_7d} outside 7d window (call/SMS)` : ""}.`);
+    loadLeadDesk({ quick: true });
+  } catch (error) {
+    toast(error?.message || "Could not send matches.");
+    if (btn) { btn.disabled = false; btn.textContent = "Send all new matches"; }
+  }
+}
+
+function renderLeadDeskOutside7dFallback(modal, fallback, { leadId, listingId }) {
+  const status = document.getElementById("lead-desk-compose-status");
+  const sendBtn = document.getElementById("lead-desk-compose-send");
+  const area = document.getElementById("lead-desk-compose-text");
+  if (area && fallback.text && !area.value) area.value = fallback.text;
+  if (sendBtn) sendBtn.classList.add("hidden");
+  let box = document.getElementById("lead-desk-outside-7d-box");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "lead-desk-outside-7d-box";
+    box.className = "mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2";
+    status?.parentNode?.insertBefore(box, status);
+  }
+  const phone = fallback.phone || "";
+  const email = fallback.email || "";
+  const days = Number(fallback.wrote_within_days || 7);
+  box.innerHTML = `
+    <div class="font-black text-amber-900">Outside ${days}-day WhatsApp window — do not WhatsApp</div>
+    <p>This client hasn’t messaged makaug on WhatsApp in the last ${days} days, so Meta would block our number. Use SMS, Call or Email below, then mark them contacted.</p>
+    <div class="flex flex-wrap gap-2 pt-1">
+      <button type="button" id="lead-desk-copy-script" class="rounded-lg bg-gray-900 hover:bg-gray-700 text-white px-3 py-1.5 font-bold">Copy SMS / Call script</button>
+      ${phone ? `<a href="${adminAttr(fallback.sms_url || `sms:${phone}`)}" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white px-3 py-1.5 font-bold">Open SMS (${adminEscape(phone)})</a>` : ""}
+      ${phone ? `<a href="${adminAttr(fallback.tel_url || `tel:${phone}`)}" class="rounded-lg border border-gray-300 bg-white text-gray-900 px-3 py-1.5 font-bold">Call ${adminEscape(phone)}</a>` : ""}
+      ${email ? `<a href="mailto:${adminAttr(email)}?subject=${encodeURIComponent("Property match on makaug.com")}&body=${encodeURIComponent(area?.value || fallback.text || "")}" class="rounded-lg border border-gray-300 bg-white text-gray-900 px-3 py-1.5 font-bold">Email</a>` : ""}
+      <button type="button" id="lead-desk-mark-contacted" class="rounded-lg bg-blue-700 hover:bg-blue-600 text-white px-3 py-1.5 font-black">Mark contacted (call/SMS)</button>
+    </div>`;
+  const copyBtn = document.getElementById("lead-desk-copy-script");
+  if (copyBtn) {
+    copyBtn.onclick = async () => {
+      const txt = area?.value || fallback.text || "";
+      try { await navigator.clipboard.writeText(txt); toast("Copied SMS / Call script."); }
+      catch (_e) { area?.select(); document.execCommand("copy"); toast("Copied SMS / Call script."); }
+    };
+  }
+  const markBtn = document.getElementById("lead-desk-mark-contacted");
+  if (markBtn) {
+    markBtn.onclick = async () => {
+      markBtn.disabled = true;
+      markBtn.textContent = "Saving…";
+      try {
+        await apiRequest(`/api/admin/lead-desk/${encodeURIComponent(leadId)}/contacted`, {
+          method: "POST",
+          headers: adminAuthHeaders(),
+          body: { listing_id: listingId, channel: "sms" }
+        });
+        toast("Marked contacted (call/SMS).");
+        closeLeadDeskCompose();
+        loadLeadDesk({ quick: true });
+      } catch (err) {
+        markBtn.disabled = false;
+        markBtn.textContent = "Mark contacted (call/SMS)";
+        if (status) status.textContent = err?.message || "Could not mark contacted.";
+      }
+    };
+  }
+}
+
 function openLeadDeskMatch(leadId, listingId) {
   openLeadDeskCompose({
     title: "Tell the client a property has come up",
-    intro: "This goes from the makaug WhatsApp number to the person who asked. Check it, preview it if you like, then send.",
+    intro: "Inside the 7-day WhatsApp window this sends from makaug WhatsApp. Outside 7 days, use the Call/SMS fallback so Meta doesn’t block our number.",
     endpoint: `/api/admin/lead-desk/${encodeURIComponent(leadId)}/notify-match`,
     body: { listing_id: listingId },
     sendLabel: "Send to client",
+    onDryRun: (data, modal) => {
+      if (data && data.outside_7d_window) {
+        renderLeadDeskOutside7dFallback(modal, data, { leadId, listingId });
+      }
+    },
     onDone: () => { toast("Sent to the client."); loadLeadDesk(); }
   });
 }
@@ -29738,17 +29845,21 @@ async function openLeadReferral(state = {}) {
   select.innerHTML = `<option value="">Loading agents…</option>`;
   try {
     const area = state.area && !/^anywhere$/i.test(state.area) ? state.area : "";
-    const response = await apiRequest(`/api/admin/lead-referrals/agents?area=${encodeURIComponent(area)}`, { headers: adminAuthHeaders() });
+    const refParams = new URLSearchParams();
+    if (area) refParams.set("area", area);
+    if (state.want && state.want !== "any") refParams.set("want", state.want);
+    if (state.budget) refParams.set("budget", String(state.budget));
+    const response = await apiRequest(`/api/admin/lead-referrals/agents?${refParams.toString()}`, { headers: adminAuthHeaders() });
     const agents = Array.isArray(response?.data) ? response.data : [];
     if (!agents.length) {
       select.innerHTML = `<option value="">No approved agents with a WhatsApp number yet</option>`;
       return;
     }
-    const option = (a) => `<option value="${adminAttr(a.id)}">${adminEscape(a.full_name)}${a.company_name && String(a.company_name).trim().toLowerCase() !== String(a.full_name).trim().toLowerCase() ? ` — ${adminEscape(a.company_name)}` : ""}${a.match ? " ★ covers this area" : ""}${a.live_listings ? ` (${a.live_listings} live)` : ""}</option>`;
+    const option = (a) => `<option value="${adminAttr(a.id)}">${adminEscape(a.full_name)}${a.company_name && String(a.company_name).trim().toLowerCase() !== String(a.full_name).trim().toLowerCase() ? ` — ${adminEscape(a.company_name)}` : ""}${a.match ? " ★" : ""}${a.match_summary ? ` · ${adminEscape(a.match_summary)}` : (a.live_listings ? ` (${a.live_listings} live)` : "")}</option>`;
     const matched = agents.filter((a) => a.match);
     const others = agents.filter((a) => !a.match);
     select.innerHTML = `<option value="">Choose an agent…</option>`
-      + (matched.length ? `<optgroup label="Covers this area">${matched.map(option).join("")}</optgroup>` : "")
+      + (matched.length ? `<optgroup label="Best fit (area + type)">${matched.map(option).join("")}</optgroup>` : "")
       + `<optgroup label="${matched.length ? "Other approved agents" : "Approved agents"}">${others.map(option).join("")}</optgroup>`;
   } catch (error) {
     select.innerHTML = `<option value="">Could not load agents</option>`;
