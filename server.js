@@ -3258,6 +3258,17 @@ function scheduleStartupDataRepairs() {
     } catch (error) {
       logger.warn('Split multi-plot listings fix 242 skipped:', error.message || String(error));
     }
+    // Map-pin cleanup approved by Arthur on 19 Dec 2026: exactly the 160
+    // reviewed pin repairs, batch map-pin-cleanup-2026-12-19, backed up first.
+    try {
+      const { runMapPinCleanup20261219 } = require('./scripts/run-map-pin-cleanup-20261219');
+      const pinCleanup = await runMapPinCleanup20261219(db, { logger });
+      if (pinCleanup && !pinCleanup.skipped && (pinCleanup.updated || pinCleanup.stopped_early)) {
+        logger.info('Map-pin cleanup 2026-12-19 finished a pass', pinCleanup);
+      }
+    } catch (error) {
+      logger.warn('Map-pin cleanup 2026-12-19 skipped:', error.message || String(error));
+    }
   }, staggeredBootDelay('startup_data_repairs'));
   timer.unref?.();
 }
