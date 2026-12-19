@@ -388,10 +388,12 @@ assert(copilotSource.includes('isResolvableWhatsappCallChatKey(normalizedChatKey
 assert(copilotSource.includes("'call-card',\n    normalizedChatKey"), 'repeated DOM scans must share a semantic call-card cooldown key');
 assert(copilotSource.includes("snapshot.timestampLabel || row.timestampLabel || ''"), 'call-card IDs must use stable timestamps');
 assert(!copilotSource.includes("snapshot.messageId || snapshot.mediaFingerprint || ''\n  );"), 'call-card IDs must not depend on unstable DOM row fingerprints');
-assert(routeSource.includes('Properties received: ${batchCounts.propertiesShared}'), 'completion must report the shared count');
+assert(routeSource.includes('Properties received: ${propertiesReceived}'), 'completion must report the shared count');
 assert(routeSource.includes('Newly sent to staff review: ${batchCounts.propertiesSetUp}'), 'completion must report the newly submitted count');
-assert(routeSource.includes('Already in staff review (duplicate copies skipped): ${batchCounts.duplicatesSkipped}'), 'completion must explain that duplicate matches are already in review');
-assert(routeSource.includes('Total confirmed in staff review: ${propertiesConfirmedInReview}'), 'completion must report the total confirmed review inventory');
+// 19 Dec 2026: what is already on makaug is named, live or in review, and
+// "pending" is said only when something new went to review.
+assert(routeSource.includes('Already on makaug (copies skipped): ${found.count}'), 'completion must say how many were already on makaug');
+assert(routeSource.includes("'Status: nothing new was sent for review.'"), 'completion must not call copies of live listings pending');
 assert(routeSource.includes('reconcileEmployeeBatchReviewRecords'), 'completion must reconcile retry-created duplicate review records');
 assert(routeSource.includes('whatsapp_employee_recovery_duplicate_rejected'), 'recovery duplicates must be auditable and remain non-live');
 assert(routeSource.includes('properties_shared_count: 0'), 'ordered history recovery must recount the actual batch instead of reusing stale totals');
@@ -1124,8 +1126,7 @@ const originalGetClient = db.getClient;
   assert.match(completed.message, /Batch complete for Francis Isabirye/);
   assert.match(completed.message, /Properties received: 3/);
   assert.match(completed.message, /Newly sent to staff review: 1/);
-  assert.match(completed.message, /Already in staff review \(duplicate copies skipped\): 1/);
-  assert.match(completed.message, /Total confirmed in staff review: 2/);
+  assert.match(completed.message, /Already on makaug \(copies skipped\): 1/);
   assert.match(completed.message, /Could not be processed: 1/);
   assert.match(completed.message, /has not been notified yet/);
   assert.match(completed.message, /pending moderator approval, not live/);
@@ -1213,11 +1214,11 @@ const originalGetClient = db.getClient;
   assert.equal(duplicateOnlyCompletion.nextStep, 'main_menu');
   assert.equal(duplicateOnlyCompletion.batchComplete, true);
   assert.equal(duplicateOnlyCompletion.pendingAgentNotification, null);
-  assert.match(duplicateOnlyCompletion.message, /Batch checked — 5 properties are already in staff review/);
+  assert.match(duplicateOnlyCompletion.message, /Batch checked — nothing new to save: all 5 are already on makaug/);
   assert.match(duplicateOnlyCompletion.message, /Newly sent to staff review: 0/);
-  assert.match(duplicateOnlyCompletion.message, /Already in staff review \(duplicate copies skipped\): 5/);
-  assert.match(duplicateOnlyCompletion.message, /Total confirmed in staff review: 5/);
-  assert.match(duplicateOnlyCompletion.message, /pending moderator approval, not live/);
+  assert.match(duplicateOnlyCompletion.message, /Already on makaug \(copies skipped\): 5/);
+  assert.match(duplicateOnlyCompletion.message, /Status: nothing new was sent for review\./);
+  assert.doesNotMatch(duplicateOnlyCompletion.message, /pending moderator approval/);
 
   sessionRow = {
     phone: '+447757773202',
