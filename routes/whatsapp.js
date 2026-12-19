@@ -20141,6 +20141,12 @@ function isUgNlisLandVerificationIntent(text = '') {
 // saved search can carry it. (6 Nov 2026: a single-room brief at 150k-200k
 // was answered with 600k, 1M and 1.2M homes because the range parsed as
 // nothing at all.)
+const MONTH_NAME = String.raw`(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may(?!\s+be\b)|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`;
+// "24th", "1st", or a day with its month after it: "24 Dec", "24 to 30 December".
+const DAY_OF_MONTH_AFTER = new RegExp(String.raw`^(?:st|nd|rd|th)\b|^\s*(?:(?:-|–|to|and|till|until)\s*\d{1,2}(?:st|nd|rd|th)?\s*)?(?:of\s+)?` + MONTH_NAME + String.raw`\b`, 'i');
+// "Dec 24", "December 24".
+const MONTH_BEFORE_DAY = new RegExp(String.raw`\b` + MONTH_NAME + String.raw`\.?\s*$`, 'i');
+
 function parseBudgetRange(lower = '') {
   // A figure: "350 000" and "350,000" (thousands grouped), "1.5", "200".
   const FIGURE = String.raw`(\d{1,3}(?:[ ,]\d{3})+(?!\d)|\d[\d,]*(?:\.\d+)?)`;
@@ -20262,6 +20268,15 @@ function parseBudget(text) {
     const suffix = (m[3] || '').toLowerCase();
     const amount = parseNumberToken(m[2], suffix);
     if (!amount) continue;
+    // "From 24th" (19 Dec 2026, 20:46 in Kampala): asked whether it was a short
+    // stay or a monthly rent, a renter answered with the day she needs it and
+    // was shown homes "to rent from USh 24,000/month". A day of the month
+    // ("24th", "1st Jan", "Dec 24", "24 to 30 Dec") is a date, not money.
+    if (!suffix && !curA && !curB && !m[0].includes('$') && Number.isInteger(amount) && amount >= 1 && amount <= 31) {
+      const rightAfter = lower.slice((m.index || 0) + m[0].length, (m.index || 0) + m[0].length + 24);
+      const rightBefore = lower.slice(Math.max(0, (m.index || 0) - 12), m.index || 0);
+      if (DAY_OF_MONTH_AFTER.test(rightAfter) || MONTH_BEFORE_DAY.test(rightBefore)) continue;
+    }
 
     const currency = curA || curB || (m[0].includes('$') ? 'usd' : (IS_SOUTH_AFRICA ? 'zar' : 'ugx'));
     const start = Math.max(0, (m.index || 0) - 28);
