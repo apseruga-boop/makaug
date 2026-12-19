@@ -46,6 +46,11 @@ const DETAILED_LOCATIONS = [
   // 2026: "Plot for sale masanafu 40m" was not placed, the agent was asked for
   // the area twice, and the plot went live as "Land for sale in Rubaga".
   { name: 'Masanafu', district: 'Kampala', town: 'Rubaga', level: 'neighborhood', lat: 0.33, lng: 32.532, aliases: ['Masanafu', 'Masanaafu', 'Masanafu Rubaga', 'Masanafu Lubaga'] },
+  // Lugala, one of Rubaga Division's neighbourhoods (Wikipedia's list of
+  // them). Approximate pin amid Masanafu, Lungujja, Busega and Namungoona.
+  // 18 Dec 2026: "Siz self contained singles … Location: Lugala Kampala
+  // district" went live in Buikwe, the only Lugala we knew of.
+  { name: 'Lugala', district: 'Kampala', town: 'Rubaga', level: 'neighborhood', lat: 0.32, lng: 32.532, aliases: ['Lugala', 'Lugala Rubaga', 'Lugala Lubaga', 'Lugala Kampala'] },
   { name: 'Mengo', district: 'Kampala', lat: 0.306, lng: 32.557, aliases: ['Mengo', 'Mmengo'] },
   { name: 'Lungujja', district: 'Kampala', lat: 0.302, lng: 32.548 },
   { name: 'Kasubi', district: 'Kampala', lat: 0.333, lng: 32.555 },
