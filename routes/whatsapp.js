@@ -4741,11 +4741,31 @@ function isReviewableOwnerForwardCaption(caption = '') {
   return hasProperty && hasTransactionOrPrice;
 }
 
+/*
+ * 19 Dec 2026, 15:24 in Kampala: "House at kololo. 4bedrooms ... Price: $2500
+ * per month." went live as a house for sale at USD 2,500. An advert that opens
+ * with the building was only let when it said "for rent". A price by the
+ * month is a rent too, when nothing says it is sold and no other price stands
+ * beside it ("450m, rent 1.5m per month" is a sale and the rent it fetches).
+ * What a property earns ("generates 2.7m monthly") is not its price.
+ */
+const MONTHLY_PRICE = /(?:(?:ugx|ushs?\.?|shs?\.?|usd|us\$|\$)\s*)?\b\d[\d,.]*\s*(?:k|m|mn|million)?\s*(?:ugx|ushs?|shs?|usd|dollars?)?\s*(?:per\s+month|a\s+month|monthly|\/\s*month|\/\s*mo\b|p\/m)/i;
+const ANOTHER_MONEY_FIGURE = /(?:ugx|ushs?|shs?|usd|us\$|\$)\s*\d|\b\d[\d,.]*\s*(?:m|mn|million|bn|billion|ugx|ushs?|shs?|usd)\b/i;
+
+function captionLetsTheBuilding(clean = '') {
+  const text = String(clean || '');
+  if (/\b(?:for sale|on sale|selling)\b/i.test(text) || SOLD_AT_PRICE.test(text)) return false;
+  if (/\b(?:for rent|to let|to rent)\b/i.test(text)) return true;
+  const priced = text.replace(INCOME_FIGURE, ' ');
+  if (!MONTHLY_PRICE.test(priced)) return false;
+  return !ANOTHER_MONEY_FIGURE.test(priced.replace(new RegExp(MONTHLY_PRICE.source, 'gi'), ' '));
+}
+
 function ownerForwardListingType(caption = '', parsed = {}) {
   const clean = normalizeInput(caption).toLowerCase();
   // An apartment block that also mentions its plot size is still the building.
   if (isApartmentBlockText(clean)) {
-    if (/\b(?:for rent|to let|to rent)\b/i.test(clean) && !/\b(?:for sale|on sale|selling)\b/i.test(clean)) return 'rent';
+    if (captionLetsTheBuilding(clean)) return 'rent';
     return 'sale';
   }
   // What the advert says it is, before what it stands on (25 Nov 2026): "Those
@@ -4755,7 +4775,7 @@ function ownerForwardListingType(caption = '', parsed = {}) {
   const subject = clean.match(BUILDING_SUBJECT);
   if (subject) {
     if (subject[1]) return 'commercial';
-    if (/\b(?:for rent|to let|to rent)\b/i.test(clean) && !/\b(?:for sale|on sale|selling)\b/i.test(clean)) return 'rent';
+    if (captionLetsTheBuilding(clean)) return 'rent';
     return 'sale';
   }
   const inferred = normalizeListingType(parsed.listing_type || '');
