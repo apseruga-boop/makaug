@@ -56,9 +56,39 @@ function whatsappListingTypeLabel(row = {}) {
   return labels[normalizedListingType(row)] || labels.sale;
 }
 
+const COUNT_WORDS = Object.freeze({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 });
+
+/**
+ * What a place is, from the words its own post opens with, when the listing
+ * has no type or bedrooms of its own: "Single rooms in kireka self contained
+ * available …" is a self-contained single room. 19 Dec 2026: a renter asking
+ * for a house in Kireka at 400k was sent ten lines of "Property, Kireka", and
+ * could not tell the single rooms from the two-bedroom. '' when it does not say.
+ */
+function homeKindFromWords(row = {}) {
+  const text = `${cleanText(row.title)} ${cleanText(row.description).slice(0, 200)}`.toLowerCase();
+  if (!text.trim()) return '';
+  const selfContained = /\bself[\s-]*contain(?:ed)?\b/.test(text);
+  const room = text.match(/\b(single|double)\s+rooms?\b/);
+  if (room) return `${selfContained ? 'Self-contained ' : ''}${room[1]} room`.replace(/^\w/, (first) => first.toUpperCase());
+  const beds = text.match(/\b(\d|one|two|three|four|five|six)\s*-?\s*bed(?:room)?s?\b/);
+  if (beds) {
+    const count = Number(beds[1]) || COUNT_WORDS[beds[1]] || 0;
+    if (count > 0) return `${count}-bedroom ${/\b(?:apartment|flat)s?\b/.test(text) ? 'apartment' : (/\b(?:house|bungalow)s?\b/.test(text) ? 'house' : 'home')}`;
+  }
+  if (/\bstudio\b/.test(text)) return 'Studio';
+  if (/\bbed[\s-]?sitters?\b/.test(text)) return 'Bedsitter';
+  return '';
+}
+
 function generatedWhatsappTitle(row = {}) {
   const area = cleanText(row.area || row.district || ACTIVE_TENANT.countryName);
   const type = normalizedListingType(row);
+  const ownType = cleanText(row.property_type).toLowerCase();
+  const kind = (type === 'rent' || type === 'sale') && !Number(row.bedrooms) && (!ownType || /^(?:property|properties|other|residential)$/.test(ownType))
+    ? homeKindFromWords(row)
+    : '';
+  if (kind) return `${kind} ${type === 'rent' ? 'for rent' : 'for sale'} in ${area}`;
   if (type === 'rent') return `Property for rent in ${area}`;
   if (type === 'student') return `Student accommodation in ${area}`;
   if (type === 'commercial') return `Commercial property in ${area}`;
