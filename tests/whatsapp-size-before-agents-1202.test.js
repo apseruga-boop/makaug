@@ -11,6 +11,12 @@
  * first, ours first among them; one bedroom more goes under "Close to what you
  * asked for" ahead of the rest, and two or more bedrooms more go last.
  *
+ * 19 Dec 2026 (Arthur: "agent properties first, where we clearly show these
+ * are from our agents ... and these are from found online"): the size asked
+ * still decides which ten make the list and their order inside each source,
+ * but the list is shown by source, our agents' first, each with what was
+ * asked before "Close to what you asked for".
+ *
  * Every name and number here is made up.
  */
 process.env.NODE_ENV = 'test';
@@ -58,12 +64,15 @@ test('the size asked for first, from every source; one more next; much bigger la
   assert.ok(sorted.filter((row) => !row.close_match).every((row) => row.total_count === 3), 'the heading counts the two-bedroom ones');
 
   const list = card.buildWhatsappPropertySearchReply(card.orderRowsForList(sorted), { location: 'Kyanja', searchType: 'rent' });
-  assert.match(list, /🔎 \*3 homes to rent in Kyanja\*/);
-  const at = (text) => list.indexOf(text);
-  assert.ok(at('👔 *From makaug agents*') < at('🏠 *Listed with makaug*'));
-  assert.ok(at('🌐 *Found online*') < at('➕ *Close to what you asked for*'), 'every two-bedroom one before anything bigger');
+  assert.match(list, /🔎 \*3 homes to rent in Kyanja\* and 4 close to what you asked/);
+  const at = (text, from = 0) => list.indexOf(text, from);
+  const [agents, listed, online] = card.SOURCE_SECTIONS.map((section) => at(section.title));
+  assert.ok(agents > 0 && agents < listed && listed < online, 'our agents first, then listed with makaug, then found online');
+  assert.ok(at('2-bed home', agents) < at(card.CLOSE_MATCHES_TITLE, agents) && at(card.CLOSE_MATCHES_TITLE, agents) < listed,
+    'our two-bedroom one first, then our bigger ones under "Close to what you asked for"');
+  assert.ok(at('2-bed home', online) < at(card.CLOSE_MATCHES_TITLE, online), 'and the same inside found online');
   const numbered = [...list.matchAll(/\*(\d+)\.\* (\d)-bed home/g)].map((match) => Number(match[2]));
-  assert.deepStrictEqual(numbered, [2, 2, 2, 3, 2, 5, 5]);
+  assert.deepStrictEqual(numbered, [2, 3, 5, 2, 2, 2, 5]);
 });
 
 test('a list with none of the size asked, a list for no size, and a list of other sizes are left as they were', () => {
@@ -77,7 +86,7 @@ test('a list with none of the size asked, a list for no size, and a list of othe
   assert.deepStrictEqual(route.sizeAskedFirst([]), []);
 });
 
-test('the close ones fill the list around the much bigger homes, not after them', async () => {
+test('the close ones of the size asked make the list before the much bigger homes; ours are shown first', async () => {
   const found = [home(2, { tier: 2 }), home(5, { tier: 0 }), home(5, { tier: 0 }), home(6, { tier: 0 }), home(5, { tier: 2 }), home(5, { tier: 1 }), home(4, { tier: 0 }), home(5, { tier: 0 }), home(7, { tier: 2 }), home(5, { tier: 0 })];
   const near = (n, beds) => ({ id: `e0000${n}00-0000-4000-8000-000000000000`, title: `${beds}-bed near`, listing_type: 'rent', area: 'Kisaasi', district: 'Kampala', bedrooms: beds, price: 1000000, distance_km: 1.2 });
   const deps = {
@@ -90,6 +99,16 @@ test('the close ones fill the list around the much bigger homes, not after them'
   assert.deepStrictEqual(close, [[2, 'nearby'], [2, 'nearby'], [3, 'nearby']], 'ten found in Kyanja, but only one of them the size asked: the same size close by is still looked for, nearest size first');
   const shown = card.orderRowsForList(route.sizeAskedFirst(filled));
   assert.strictEqual(shown.length, 10);
-  assert.deepStrictEqual(shown.slice(0, 4).map((row) => [row.bedrooms, row.close_match || '']), [[2, ''], [2, 'nearby'], [2, 'nearby'], [3, 'nearby']]);
-  assert.ok(shown.slice(4).every((row) => row.close_match === 'much_bigger'));
+  // Which ten: the one of the size asked, the three close by, then six much
+  // bigger, ours first at that level (the much bigger ones found online and
+  // listed with us are left off).
+  assert.strictEqual(shown.filter((row) => !row.close_match).length, 1);
+  assert.deepStrictEqual(shown.filter((row) => row.close_match === 'nearby').map((row) => row.bedrooms), [2, 2, 3]);
+  const muchBigger = shown.filter((row) => row.close_match === 'much_bigger');
+  assert.strictEqual(muchBigger.length, 6);
+  assert.ok(muchBigger.every((row) => card.listSectionTier(row) === 0), 'ours');
+  // How they are shown: ours first, then the rest by where they came from.
+  const tiers = shown.map((row) => card.listSectionTier(row));
+  assert.deepStrictEqual(tiers, [...tiers].sort((a, b) => a - b));
+  assert.deepStrictEqual(shown.slice(6).map((row) => [row.bedrooms, row.close_match || '']), [[2, 'nearby'], [2, 'nearby'], [3, 'nearby'], [2, '']]);
 });

@@ -25478,10 +25478,16 @@ async function withAgentsOnTheList(text = '') {
     if (agents.length >= AGENTS_UNDER_A_LIST) break;
   }
   if (!agents.length) return clean;
-  // The question under a list stays the last thing on it: the agents go above it.
+  // The question under a list stays the last thing on it, and the found-online
+  // terms the last word before it (19 Dec 2026): the agents go above both.
   const asked = RENT_OR_BUY_CLOSINGS.find((line) => clean.endsWith(`\n\n${line}`));
-  const closing = asked ? `\n\n${asked}` : '';
-  const body = closing ? clean.slice(0, -closing.length) : clean;
+  let closing = asked ? `\n\n${asked}` : '';
+  let body = closing ? clean.slice(0, -closing.length) : clean;
+  const terms = body.lastIndexOf('\n\n⚠️ *Found online* means ');
+  if (terms >= 0) {
+    closing = `${body.slice(terms)}${closing}`;
+    body = body.slice(0, terms);
+  }
   const host = HOME_URL.replace(/\/+$/, '').replace(/^https?:\/\//i, '');
   const shortLinks = require('../services/agentShortLink');
   const lines = ['', AGENTS_ON_THE_LIST_TITLE];
@@ -29196,8 +29202,8 @@ function searchResultsLinkType(searchType = 'any', rows = []) {
 
 function formatPropertySearchMessage(lang, rows, location, searchType, { linkArea = '', bedsAsked = 0 } = {}) {
   void lang;
-  // The order they are shown in (the size asked first, then our agents' first)
-  // is the order their numbers go by.
+  // The order they are shown in (our agents' first, then listed with us, then
+  // found online; in each, the size asked first) is the order their numbers go by.
   rows = orderRowsForList(sizeAskedFirst(rows, { bedsAsked }));
   recordResultList(rows);
   // "24 homes to rent along Gayaza Road", not "in along Gayaza Road".

@@ -11,6 +11,9 @@
  * 2. A renter asked for two bedrooms, then "Around Namasuba". Under "Here is
  *    what I have for a 2-bedroom home to rent" the list opened with our agents'
  *    five- and three-bedroom houses; the two-bedroom ones came after them.
+ *    19 Dec 2026: our agents come first again (Arthur's rule), but their
+ *    bigger homes sit under "Close to what you asked for", and the heading
+ *    counts the size asked.
  *
  * No name or number here is real.
  */
@@ -23,6 +26,7 @@ const path = require('node:path');
 
 const db = require('../config/database');
 const t = require('../routes/whatsapp').__test;
+const cards = require('../services/whatsappPropertyCardService');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'routes', 'whatsapp.js'), 'utf8');
 
@@ -90,7 +94,10 @@ test('close by, the size asked comes first, and says how many of that size there
   }
 });
 
-test('"Around Namasuba" for two bedrooms: the two-bedroom homes first, the bigger ones under "Close to what you asked for"', async () => {
+test('"Around Namasuba" for two bedrooms: our agents first, their bigger homes under "Close to what you asked for"; the two-bedroom homes first in the next section', async () => {
+  // 19 Dec 2026: Arthur: "agent properties first, where we clearly show these
+  // are from our agents ... and these are from found online". The size asked
+  // still decides the order inside each source, and the heading still counts it.
   const originalQuery = db.query;
   db.query = async () => ({ rows: AROUND.map((row) => ({ ...row })) });
   let near;
@@ -101,12 +108,19 @@ test('"Around Namasuba" for two bedrooms: the two-bedroom homes first, the bigge
   }
   const rows = near.rows.map((row) => ({ ...row, proximity_header: 'within 2 miles of Namasuba' }));
   const list = t.formatPropertySearchMessage('en', rows, 'Namasuba', 'rent', { bedsAsked: 2 });
-  assert.match(list, /🔎 \*2 homes to rent within 2 miles of Namasuba\*/, 'the heading counts the size asked');
-  const first = list.indexOf('*1.*');
-  assert.match(list.slice(first, first + 40), /2 bedrooms/);
-  const close = list.indexOf('Close to what you asked for');
-  assert.ok(close > list.indexOf('*2.*'), 'both two-bedroom homes come before the close ones');
-  assert.ok(list.indexOf('5 bedrooms') > list.indexOf('3 bedrooms'), 'five bedrooms last');
+  assert.match(list, /🔎 \*2 homes to rent within 2 miles of Namasuba\* and 3 close to what you asked/, 'the heading counts the size asked, then the close ones');
+  const agents = list.indexOf(cards.SOURCE_SECTIONS[0].title);
+  const online = list.indexOf(cards.SOURCE_SECTIONS[2].title);
+  assert.ok(agents > 0 && online > agents, 'our agents first, then found online');
+  const agentsPart = list.slice(agents, online);
+  assert.ok(agentsPart.indexOf('Close to what you asked for') > 0 && agentsPart.indexOf('Close to what you asked for') < agentsPart.indexOf('*1.*'),
+    'the agents\' bigger homes are labelled close');
+  assert.ok(agentsPart.indexOf('5 bedrooms') > agentsPart.indexOf('3 bedrooms'), 'five bedrooms after three');
+  const onlinePart = list.slice(online);
+  assert.match(onlinePart.slice(onlinePart.indexOf('*3.*'), onlinePart.indexOf('*3.*') + 30), /2 bedrooms/);
+  assert.match(onlinePart.slice(onlinePart.indexOf('*4.*'), onlinePart.indexOf('*4.*') + 30), /2 bedrooms/);
+  assert.ok(onlinePart.indexOf('Close to what you asked for') > onlinePart.indexOf('*4.*'), 'both two-bedroom homes before the close one found online');
+  assert.ok(list.trimEnd().endsWith(cards.foundOnlineTermsLine()), 'and the found-online terms');
 });
 
 test('rows that do not say the size asked are still put in order when the search does', () => {

@@ -99,12 +99,12 @@ test('each line says whether it is to rent or for sale, when the search did not 
   assert.strictEqual(any, [
     '🔎 *4 properties in Masaka*',
     '',
-    '👔 *From makaug agents*',
+    cards.SOURCE_SECTIONS[0].title,
     '*1.* 4-bed house, Masaka',
     '    *USh 900K a month* · to rent',
     `    👔 Kato Daniel · makaug.com/p/${codeOf(1)}`,
     '',
-    '🏠 *Listed with makaug*',
+    cards.SOURCE_SECTIONS[1].title,
     '*2.* 3-bed house, Masaka',
     '    *USh 180M* · for sale',
     `    makaug.com/p/${codeOf(2)}`,
@@ -117,7 +117,9 @@ test('each line says whether it is to rent or for sale, when the search did not 
     '    *USh 320M* · for sale',
     `    makaug.com/p/${codeOf(4)}`,
     '',
-    'Tap a link for the photos, the map and who to contact.'
+    'Tap a link for the photos, the map and who to contact.',
+    '',
+    cards.foundOnlineTermsLine()
   ].join('\n'));
   // A search that did not say which says it on every line, even when all it found is to rent.
   const onlyRentals = cards.buildWhatsappPropertySearchReply([MASAKA[0], MASAKA[2]], { location: 'Masaka', searchType: 'any' });
@@ -149,7 +151,7 @@ test('"a house in Masaka" is shown the houses in Masaka at once, and asked rent 
     assert.strictEqual(lines[0], 'Here is what I have for a house:');
     assert.strictEqual(lines[1], '🔎 *4 properties in Masaka*');
     // Ours from makaug agents, then what was listed with us, then what we found online.
-    const order = ['👔 *From makaug agents*', '🏠 *Listed with makaug*', '🌐 *Found online* · found across the web by our search, not posted or checked by us'].map((title) => reply.indexOf(title));
+    const order = cards.SOURCE_SECTIONS.map((section) => reply.indexOf(section.title));
     assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
     assert.strictEqual((reply.match(/ · (?:to rent|for sale)$/gm) || []).length, 4, 'every line says which it is');
     assert.strictEqual(lines[lines.length - 1], 'To *rent* or to *buy*? Tell me, with your budget, and I will narrow it down.');
@@ -237,11 +239,14 @@ test('the agents go between the list and the question, which stays the last thin
   shortLinks.clearAgentShortLinkCache();
   await withFakeDb(database, async () => {
     const sent = await route.withAgentsOnTheList(asked);
+    // The agents, then the found-online terms, then the question (19 Dec 2026).
     assert.ok(sent.endsWith([
       'Tap a link for the photos, the map and who to contact.',
       '',
       '👔 *The agents on this list, and their pages*',
       'Kato Daniel — makaug.com/a/kato',
+      '',
+      cards.foundOnlineTermsLine(),
       '',
       'To *rent* or to *buy*? Tell me, with your budget, and I will narrow it down.'
     ].join('\n')), sent);
