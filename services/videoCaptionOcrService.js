@@ -111,7 +111,7 @@ function killLiveChildren() {
   liveChildren.clear();
 }
 
-function runProcess(file, args, { timeoutMs = 15000, env = null } = {}) {
+function runProcess(file, args, { timeoutMs = 15000, env = null, children = liveChildren } = {}) {
   return new Promise((resolve, reject) => {
     const nice = niceBinary();
     const useNice = Boolean(nice) && /ffmpeg|tesseract/i.test(path.basename(file));
@@ -121,7 +121,7 @@ function runProcess(file, args, { timeoutMs = 15000, env = null } = {}) {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, OMP_THREAD_LIMIT: '1', ...(env || {}) }
     });
-    liveChildren.add(child);
+    children.add(child);
     const stdout = [];
     const stderr = [];
     let settled = false;
@@ -133,7 +133,7 @@ function runProcess(file, args, { timeoutMs = 15000, env = null } = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      liveChildren.delete(child);
+      children.delete(child);
       if (error) reject(error);
       else resolve(value);
     };
@@ -1037,6 +1037,201 @@ async function ocrPropertyVideosJob(property, { signal, deadline } = {}) {
   return { text: combineOcrText(texts), frameCount: frames, videoCount: urls.length };
 }
 
+/**
+ * The words on a video's first frame, from the picture the WhatsApp bridge
+ * sends with the video (19 Dec 2026). A broker sent five videos with their
+ * adverts written on the picture and no caption ("munyonyo mulungu hse at
+ * 120m shs. 50 by 80 ft"); all five went onto the plot he had described
+ * before them. Agents' advert videos show their words from the first frame.
+ *
+ * White words over a field or a wall read badly as they are, so the frame is
+ * read twice: as it is (enlarged), and with only its white, unsaturated
+ * pixels kept, black on white. '' when nothing readable comes back. One
+ * picture, no download; the same one-at-a-time lane as the video checks.
+ */
+const POSTER_MIN_BYTES = 1500;
+const POSTER_MAX_BYTES = 4 * 1024 * 1024;
+const POSTER_READ_HEIGHT = 1100;
+
+async function posterImagesForOcr(bytes, deps = {}) {
+  const sharp = deps.sharp || require('sharp');
+  const meta = await sharp(bytes).metadata();
+  const height = Number(meta.height) || 0;
+  const width = Number(meta.width) || 0;
+  if (!height || !width) return null;
+  const scale = height < POSTER_READ_HEIGHT ? Math.min(3, POSTER_READ_HEIGHT / height) : 1;
+  const targetWidth = Math.max(1, Math.round(width * scale));
+  const plain = await sharp(bytes).rotate().resize({ width: targetWidth, kernel: 'lanczos3' }).png().toBuffer();
+  const { data, info } = await sharp(bytes).rotate().resize({ width: targetWidth, kernel: 'lanczos3' })
+    .removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const words = Buffer.alloc(info.width * info.height, 255);
+  for (let pixel = 0, at = 0; pixel < words.length; pixel += 1, at += info.channels) {
+    const r = data[at];
+    const g = data[at + 1];
+    const b = data[at + 2];
+    const high = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    const low = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    if (low > 185 && high - low < 45) words[pixel] = 0;
+  }
+  const isolated = await sharp(words, { raw: { width: info.width, height: info.height, channels: 1 } })
+    .median(3).png().toBuffer();
+  return { plain, isolated };
+}
+
+/**
+ * The lines of a poster reading that look like an advert's words: a price, a
+ * plot size, or mostly words we know. A bright sky or a white wall reads as
+ * lines of noise ("2 Weer wt,") above the words, and judged as a whole the
+ * good lines failed with them.
+ */
+// The agent's number on the picture ("+256701640746", or "074.253924" with a
+// digit lost) is not part of the property; buyers see his number on his page
+// and on every listing.
+const POSTER_PHONE = /(?:\+\s*256|\b256|\b0)\s*7\d(?:[\s.-]?\d){5,7}\b/g;
+// "SOby80-67m": a plot size's 5 and 0 read as S and O.
+const POSTER_SIZE = /\b([0-9SOo]{2,3})(\s*by\s*)([0-9SOo]{2,3})\b/gi;
+
+function posterSizeDigits(side = '') {
+  const digits = /^[Ss]\d\d$/.test(side) ? side.slice(1) : side;
+  return digits.replace(/[Ss]/g, '5').replace(/[Oo]/g, '0');
+}
+
+// Specks read off the scenery around the words: "«ff", "¥:", "°", "__".
+function posterLineText(line = '') {
+  return String(line || '')
+    .replace(POSTER_PHONE, ' ')
+    .replace(POSTER_SIZE, (all, left, by, right) => (/\d/.test(left + right) ? `${posterSizeDigits(left)}${by}${posterSizeDigits(right)}` : all))
+    .replace(/[^A-Za-z0-9\s.,:;'’&()/@$%+#-]/g, ' ')
+    .replace(/(^|\s)[.,:;'’&()/@%+#-]+(?=\s|$)/g, ' ')
+    .replace(/[\s,:;&(/@+#-]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function readablePosterLines(text = '') {
+  return String(text || '').split(/\n+/).map(posterLineText).filter((line) => {
+    if (line.length < 4) return false;
+    const lower = line.toLowerCase();
+    if (/\d+(?:\.\d+)?\s*(?:m|mn|bn|b|k|million|millions|billion|billions)\b|\b(?:ugx|ush|shs|usd)\s*\d|\d\s*(?:ugx|ush|shs|usd)\b|\$\s*\d/.test(lower)) return true;
+    if (/\b\d{2,4}\s*(?:by|x|\*)\s*\d{2,4}\b|\b\d+(?:\.\d+)?\s*(?:acres?|decimals?|ft|feet)\b/.test(lower)) return true;
+    const tokens = lower.match(/[a-z]{2,}/g) || [];
+    if (tokens.length < 2) return false;
+    const known = tokens.filter((token) => OCR_KNOWN_WORDS.has(token)).length;
+    if (known >= 1 && known / tokens.length >= 0.3) return true;
+    // Words we do not list, written plainly ("munyonyo mulungu hse at"):
+    // two of four letters or more, little else on the line.
+    const letters = (lower.match(/[a-z]/g) || []).length;
+    const others = lower.replace(/[a-z0-9\s.,]/g, '').length;
+    const long = tokens.filter((token) => token.length >= 4).length;
+    const average = tokens.reduce((sum, token) => sum + token.length, 0) / tokens.length;
+    return long >= 2 && average >= 3.5 && others <= Math.max(1, letters * 0.1);
+  }).join('\n');
+}
+
+/**
+ * { text, readings }: each reading's advert-like lines, the cleaner one
+ * (white words kept on their own) first, and both together as `text`. Empty
+ * when the picture is missing, too small or too big, or nothing reads.
+ */
+async function readPosterWordsJob(dataUrl, { deadline, deps = {} } = {}) {
+  const none = { text: '', readings: [] };
+  const match = /^data:image\/(?:jpe?g|png|webp);base64,([a-z0-9+/=\s]+)$/i.exec(String(dataUrl || ''));
+  if (!match) return none;
+  const bytes = Buffer.from(match[1], 'base64');
+  if (bytes.length < POSTER_MIN_BYTES || bytes.length > POSTER_MAX_BYTES) return none;
+  throwIfOcrExpired({ deadline });
+  const images = await posterImagesForOcr(bytes, deps);
+  if (!images) return none;
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'makaug-poster-ocr-'));
+  const texts = [];
+  try {
+    for (const [name, image] of [['isolated', images.isolated], ['plain', images.plain]]) {
+      throwIfOcrExpired({ deadline });
+      const file = path.join(dir, `${name}.png`);
+      await fsp.writeFile(file, image);
+      try {
+        // Each reading is judged on its own: the leaves and walls in the plain
+        // one can bury good words from the other in noise.
+        const read = readablePosterLines(await (deps.recognize || recognizePoster)(file));
+        if (read) texts.push(read);
+      } catch (error) {
+        if (error.code === 'OCR_TIMEOUT') throw error;
+      }
+    }
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+  return { text: combineOcrText(texts), readings: texts };
+}
+
+// A video's picture is read in a lane of its own, with its own OCR worker. The
+// first video of a burst starts the full check of its new listing's video
+// (up to 45 s in the lane above), and the next video's picture must not wait
+// behind it: it would miss its turn and go onto the first one's listing.
+const posterChildren = new Set();
+const POSTER_WORKER_IDLE_MS = 60000;
+let posterTail = Promise.resolve();
+let posterWorker = null;
+let posterWorkerIdle = null;
+
+async function recognizePoster(imagePath) {
+  const cli = await tesseractCliAvailable();
+  if (cli) {
+    const result = await runProcess(cli, [imagePath, 'stdout', '-l', 'eng', '--psm', '6', '--oem', '1'], {
+      timeoutMs: FRAME_TIMEOUT_MS(),
+      children: posterChildren
+    });
+    return result.stdout || '';
+  }
+  if (posterWorkerIdle) {
+    clearTimeout(posterWorkerIdle);
+    posterWorkerIdle = null;
+  }
+  if (!posterWorker) {
+    const { createWorker } = require('tesseract.js');
+    const starting = createWorker('eng', 1, {
+      cachePath: path.join(os.tmpdir(), 'makaug-tesseract'),
+      errorHandler: () => {}
+    }).then(async (worker) => {
+      await worker.setParameters({ tessedit_pageseg_mode: '6' });
+      return worker;
+    });
+    posterWorker = starting;
+    starting.catch(() => { if (posterWorker === starting) posterWorker = null; });
+  }
+  const worker = await posterWorker;
+  const result = await worker.recognize(imagePath);
+  return result?.data?.text || '';
+}
+
+// Kept a minute between the videos of a burst, then let go.
+function restPosterWorker() {
+  if (!posterWorker || posterWorkerIdle) return;
+  posterWorkerIdle = setTimeout(() => {
+    const resting = posterWorker;
+    posterWorker = null;
+    posterWorkerIdle = null;
+    if (resting) resting.then((worker) => worker.terminate()).catch(() => {});
+  }, POSTER_WORKER_IDLE_MS);
+  if (typeof posterWorkerIdle.unref === 'function') posterWorkerIdle.unref();
+}
+
+function readPosterWords(dataUrl, options = {}) {
+  const deadline = options.deadline || Date.now() + 20000;
+  const run = posterTail.then(async () => {
+    throwIfOcrExpired({ deadline });
+    const done = trackWork('job video_poster_words');
+    try {
+      return await readPosterWordsJob(dataUrl, { ...options, deadline });
+    } finally {
+      restPosterWorker();
+      done();
+    }
+  });
+  posterTail = run.then(() => {}, () => {});
+  return run;
+}
+
 function ocrVideoFile(videoPath, options = {}) {
   return runExclusive(() => ocrVideoFileJob(videoPath, options), options);
 }
@@ -1269,6 +1464,9 @@ module.exports = {
   saveVideoCaptionRecord,
   ocrVideoFile,
   ocrPropertyVideos,
+  readPosterWords,
+  readablePosterLines,
+  posterImagesForOcr,
   videoUrlsFromProperty,
   ocrableVideoUrls,
   isExternalVideoPage,

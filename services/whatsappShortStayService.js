@@ -120,6 +120,20 @@ function isListShortStayRequest(text) {
   return HOST_PLACE.test(t) && !GUEST_WORDS.test(t);
 }
 
+/**
+ * An agent's advert for a place let by the night ("DAAD Home is an air bnb on
+ * Gayaza Zirobwe rd …", 19 Dec 2026), which was asked "rent or sale?" twice.
+ * Not a guest asking, and not a guest house for sale.
+ */
+function looksLikeShortStayAdvert(text) {
+  const t = clean(text, 600);
+  // "Book now" is an advert's word; "I need" and "my budget" are a guest's.
+  return Boolean(t)
+    && SHORT_STAY_WORDS.test(t)
+    && !/\b(?:for sale|on sale|selling|sell|sold)\b/i.test(t)
+    && !/\b(?:looking for|i need|we need|find me|my budget|budget is)\b/i.test(t);
+}
+
 /** "Short stay" on its own: it could be a host or a guest, so ask. */
 function isBareShortStayKeyword(text) {
   return /^(SHORT STAYS?|SHORTSTAYS?|SHORT TERM STAYS?|SHORT TERM|AIRBNB|AIR BNB|BNB)$/.test(normaliseCommand(text));
@@ -803,14 +817,19 @@ async function handleShortStayWhatsapp(input = {}, overrides = {}) {
     };
   }
 
-  async function startFlow({ agent = null, fromMenu = false } = {}) {
+  async function startFlow({ agent = null, fromMenu = false, carried = '' } = {}) {
     if (!deps.intakeEnabled()) {
       return reply(`Short-stay listings are not open on WhatsApp yet. You can list on the website: ${siteUrl(env)}/list-property?type=short_stay`, 'main_menu', null);
     }
     const known = agent || await findApprovedAgent(db, phone).catch(() => null);
+    // The advert they had sent as a post ("DAAD Home is an air bnb on Gayaza
+    // Zirobwe rd …"): only its place is kept. Its rooms and prices may be
+    // several stays, each asked for in the flow.
+    const carriedPlace = carried ? prefillFromText(carried, deps.resolveLocation) : {};
     let fresh = {
       started_at: new Date(nowMs).toISOString(),
       whatsapp_is_ugandan: isUgandanNumber(phone),
+      ...(carriedPlace.district && carriedPlace.area ? { district: carriedPlace.district, area: carriedPlace.area } : {}),
       ...prefillFromText(text, deps.resolveLocation)
     };
     if (known) {
@@ -866,14 +885,27 @@ async function handleShortStayWhatsapp(input = {}, overrides = {}) {
     // existing intake (an agent's "posting my airbnb" with photos stays a post).
     const restingStep = inFlowStep ? 'main_menu' : String(step || '');
     const resting = ENTRY_STEPS.has(restingStep);
+    // An approved agent posting their own stock, told their Airbnb goes on
+    // Short stays (19 Dec 2026): their SHORT STAY starts it, from the posting
+    // chat. Never a batch staff are sending for somebody else.
+    const agentPosting = restingStep === 'employee_property_media'
+      && sessionData.whatsapp_agent_self_intake === true
+      && sessionData.agent_profile_pending !== true;
     const fromListingMenu = restingStep === 'listing_type' && (/^6\b/.test(text) || SHORT_STAY_WORDS.test(text));
-    const explicit = resting && !hasMedia && isListShortStayRequest(text);
-    const bare = resting && !hasMedia && isBareShortStayKeyword(text);
+    // "We have a guest house for sale" is a property for sale, not a stay.
+    const explicit = (resting || (agentPosting && !/\b(?:for sale|on sale|selling|sell|sold)\b/i.test(text)))
+      && !hasMedia && isListShortStayRequest(text);
+    const bare = (resting || agentPosting) && !hasMedia && isBareShortStayKeyword(text);
     const agentMenuFive = !hasMedia && text === '5' && ['main_menu', 'greeting', 'submitted', ''].includes(restingStep);
     if (!fromListingMenu && !explicit && !bare && !agentMenuFive) return passOn();
     if (agentMenuFive) {
       const agent = await findApprovedAgent(db, phone).catch(() => null);
       return agent ? startFlow({ agent }) : passOn();
+    }
+    if (agentPosting) {
+      const agent = await findApprovedAgent(db, phone).catch(() => null);
+      if (!agent) return passOn();
+      return startFlow({ agent, carried: clean(sessionData.pending_property_caption, 400) });
     }
     if (bare) {
       const agent = await findApprovedAgent(db, phone).catch(() => null);
@@ -1178,6 +1210,7 @@ module.exports = {
   isAnsweringShortStay,
   isListShortStayRequest,
   isBareShortStayKeyword,
+  looksLikeShortStayAdvert,
   parseOwnership,
   parseRoomsGuests,
   parseCount,

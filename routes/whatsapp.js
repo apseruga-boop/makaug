@@ -7714,6 +7714,21 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   if (!listingType && Number(bedroomDraft.bedrooms) >= 1 && Number(price) > 100000000) {
     listingType = 'sale';
   }
+  // "matugga kalasa house at 13.5m shs last price. on 105 by 35 ft." (words on
+  // a broker's video, 18 Dec 2026) was asked "rent or sale?". A house with its
+  // plot measured and a price of millions, and no word of rent, is for sale.
+  if (
+    !listingType
+    && /\b(?:house|home|bungalow|villa|mansion|townhouse)\b/i.test(cleanCaption)
+    && (
+      /\b\d{2,4}\s*(?:by|x|\*)\s*\d{2,4}\b/i.test(cleanCaption)
+      || /\b\d+(?:\.\d+)?\s*(?:decimals?|acres?|hectares?)\b/i.test(cleanCaption)
+    )
+    && Number(price) >= 5000000
+    && !/\b(?:rent|rental|rentals|to let|tenants?|per month|a month|monthly|p\.?m)\b|\/\s*(?:month|mo)\b/i.test(cleanCaption)
+  ) {
+    listingType = 'sale';
+  }
   // "50 by 100 at 35m located at nsagu along natete nakawuka road" — 30 Sep
   // 2026, the seventh advert in Ronald's burst. A plot measured in feet or
   // decimals, with a price and no building, is a land listing; this caption said
@@ -9493,6 +9508,160 @@ function bestCaptionFromOnScreenText(rawText = '', data = {}) {
   return candidates[0];
 }
 
+/**
+ * The advert written on a video's first frame (19 Dec 2026), from the poster
+ * reader's readings, the cleaner one first. A picture carries one advert, so
+ * its lines are read together: "House for sale at / kawanda city plot /
+ * 50by50-62m" read line by line gave its shortest complete line, a plot, and
+ * dropped the house. A first or last line of specks (no figure, no property
+ * word, no place) is left off when the price stays the same. null when no
+ * reading names a type, a place and a price, or two readings disagree on it.
+ */
+function advertFromPosterReadings(readings = [], data = {}) {
+  const complete = (text) => {
+    const clean = normalizeInput(String(text || '').replace(/\s+/g, ' ')).slice(0, 300);
+    if (clean.length < 12) return null;
+    const facts = employeePropertyFacts(clean, data);
+    return employeePropertyMissing(facts).length ? null : { text: clean, facts };
+  };
+  // Specks read as letters: a word with no vowel ("vsy") or a letter three
+  // times over ("tooo"). A village we do not know ("kirolo kabaale") is words.
+  const specks = (line) => {
+    const tokens = line.toLowerCase().match(/[a-z]+/g) || [];
+    const odd = tokens.filter((token) => !/[aeiou]/.test(token) || /(.)\1\1/.test(token)).length;
+    return !tokens.length || odd * 3 >= tokens.length;
+  };
+  // A place we know has a district; "Tule" in "Tule, tooo vsy" is read as a
+  // place nobody knows, and names nothing.
+  const namesNothing = (line) => !/\d/.test(line)
+    && specks(line)
+    && !looksLikePropertyCaption(line)
+    && !normalizeInput(employeePropertyFacts(line, data).locationPatch?.district || '');
+  const list = (Array.isArray(readings) ? readings : [readings]).map((reading) => String(reading || '')).filter(Boolean);
+  const found = [];
+  for (const reading of list) {
+    let lines = reading.split(/\n+/).map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    let whole = complete(lines.join(' '));
+    if (!whole) continue;
+    for (let trimmed = true; trimmed && lines.length > 1;) {
+      trimmed = false;
+      for (const [rest, dropped] of [[lines.slice(1), lines[0]], [lines.slice(0, -1), lines[lines.length - 1]]]) {
+        if (!namesNothing(dropped)) continue;
+        // Specks can hide what the advert opens with ("Tule, tooo vsy House for
+        // sale at …" read as land): left off, the rest is read again.
+        const shorter = complete(rest.join(' '));
+        if (shorter && Number(shorter.facts.price) === Number(whole.facts.price)) {
+          lines = rest;
+          whole = shorter;
+          trimmed = true;
+          break;
+        }
+      }
+    }
+    found.push(whole);
+  }
+  if (!found.length) {
+    for (const reading of list) {
+      const best = bestCaptionFromOnScreenText(reading, data);
+      if (best) found.push(best);
+    }
+  }
+  if (!found.length) return null;
+  // The same picture read two ways, with two prices ("50by50-67m" and
+  // "50by50 (7m"): which is right cannot be told, and the video goes on as
+  // a video with no words.
+  if (found.some((entry) => Number(entry.facts.price) !== Number(found[0].facts.price))) return null;
+  return found[0];
+}
+
+// Captions read off a video's first frame, by chat, until the property they
+// describe is saved: the moderator is told to check them against the video.
+const POSTER_CAPTION_TTL_MS = 2 * 60 * 60 * 1000;
+const VIDEO_WORDS_SAVED_NOTE = '🎬 I read the details from the words on your video. Our team checks every figure against the video before it goes live.';
+const posterCaptionsByChat = new Map();
+// Compared letters and figures only, however the caption was tidied on the way.
+const posterCaptionKey = (text) => normalizeInput(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+function rememberPosterCaption(phone, text, reading = '') {
+  const key = agentPhoneKey(phone) || normalizeInput(phone);
+  if (!key || !posterCaptionKey(text)) return;
+  const now = Date.now();
+  const kept = (posterCaptionsByChat.get(key) || []).filter((entry) => now - entry.at < POSTER_CAPTION_TTL_MS).slice(-19);
+  kept.push({ text: posterCaptionKey(text), reading: String(reading || '').slice(0, 1200), at: now });
+  posterCaptionsByChat.set(key, kept);
+  if (posterCaptionsByChat.size > 500) posterCaptionsByChat.delete(posterCaptionsByChat.keys().next().value);
+}
+
+/** The first-frame reading behind this caption, taken off the list; '' when it was typed. */
+function takePosterCaption(phone, caption = '') {
+  const key = agentPhoneKey(phone) || normalizeInput(phone);
+  const list = posterCaptionsByChat.get(key);
+  const said = posterCaptionKey(caption);
+  if (!list || !said) return '';
+  const index = list.findIndex((entry) => Date.now() - entry.at < POSTER_CAPTION_TTL_MS && said.includes(entry.text));
+  if (index < 0) return '';
+  const [entry] = list.splice(index, 1);
+  if (!list.length) posterCaptionsByChat.delete(key);
+  return entry.reading || entry.text;
+}
+
+/**
+ * A captionless video from somebody posting properties, whose first frame
+ * shows a whole advert: that advert, read as the video's caption. null when
+ * it is anything else, or the picture cannot be read in time.
+ *
+ * 18 Dec 2026, 12:35 in Kampala: a broker sent five videos with their adverts
+ * written on the picture ("munyonyo mulungu hse at 120m shs. 50 by 80 ft")
+ * and no caption. All five went onto the plot he had described before them,
+ * and three of the properties were never saved. A video sent while a
+ * description waits for its photos, or in a batch staff say is one property,
+ * still goes with that property, as before.
+ */
+async function captionFromVideoPoster({ phone, session = {}, step = '', metadata = {}, mediaType = '' } = {}) {
+  if (String(process.env.WHATSAPP_VIDEO_WORDS || '').toLowerCase() === 'off') return null;
+  const isVideo = mediaType === 'video' || mediaType.startsWith('video/') || /^video\//i.test(String(metadata.mime || ''));
+  const poster = String(metadata.video_poster_data_url || '').trim();
+  if (!isVideo || !poster || metadata.video_poster_readable === false) return null;
+  const data = session?.session_data || {};
+  const posting = EMPLOYEE_INTAKE_STEPS.includes(step) && data.whatsapp_employee_intake === true;
+  if (posting && (normalizeInput(data.pending_property_caption) || employeeOnePropertyStaffBatch(data))) return null;
+  let factsData = data;
+  if (!posting) {
+    const agent = await findApprovedAgentByPhone(phone) || await findPendingAgentByPhone(phone);
+    if (!agent) return null;
+    factsData = agentSelfIntakeSessionData(agent);
+  }
+  let ocr = null;
+  try {
+    ocr = require('../services/videoCaptionOcrService');
+  } catch (_) {
+    return null;
+  }
+  if (typeof ocr.readPosterWords !== 'function') return null;
+  const waitMs = Math.max(3000, Number(process.env.WHATSAPP_VIDEO_WORDS_TIMEOUT_MS || 15000) || 15000);
+  const read = await withTimeout(
+    withTrackedWork('wa video_poster_words', () => ocr.readPosterWords(poster, { deadline: Date.now() + waitMs - 500 }))
+      .catch((error) => {
+        if (error?.code !== 'OCR_TIMEOUT') logger.warn('Video first-frame words could not be read', { error: error.message || String(error) });
+        return null;
+      }),
+    waitMs,
+    null,
+    'WhatsApp video first-frame words'
+  );
+  if (!read || !read.readings?.length) return null;
+  const advert = advertFromPosterReadings(read.readings, factsData);
+  if (!advert) return null;
+  rememberPosterCaption(phone, advert.text, read.text);
+  logger.info('Video first-frame words read as its caption', {
+    phone_end: String(phone || '').slice(-3),
+    chars: advert.text.length,
+    listing_type: advert.facts.listingType,
+    price: Number(advert.facts.price) || 0
+  });
+  return advert;
+}
+
 // Tracked so an event_loop_stall names video text reading while it runs.
 function captionPendingVideosFromOnScreenText(input) {
   return withTrackedWork('wa video_text_reading', () => captionPendingVideosFromOnScreenTextUntracked(input));
@@ -10712,6 +10881,25 @@ async function createEmployeeReviewProperty({
     try { scheduleVideoCaptionOcr(propertyId); } catch (scheduleError) {
       logger.warn('Video caption OCR schedule failed', { property_id: propertyId, error: scheduleError?.message });
     }
+  }
+  // Its caption was read from the words on a video's first frame
+  // (captionFromVideoPoster). Words read off a picture can be misread, so the
+  // moderator is told where these facts came from, as for words read at COMPLETE.
+  const posterReading = takePosterCaption(phone, caption);
+  if (posterReading) sessionData.last_create_from_video_words = true;
+  else delete sessionData.last_create_from_video_words;
+  if (posterReading) {
+    await db.query(
+      `UPDATE properties
+          SET moderation_notes = CONCAT_WS(E'\n', NULLIF(moderation_notes, ''), $2::text),
+              extra_fields = COALESCE(extra_fields, '{}'::jsonb) || $3::jsonb
+        WHERE id = $1`,
+      [
+        propertyId,
+        'Caption read from the words on the video\'s first frame (no WhatsApp caption). Check price, place and type against the video before approving.',
+        JSON.stringify({ caption_source: 'video_first_frame', video_on_screen_text: posterReading.slice(0, 1200) })
+      ]
+    ).catch((error) => logger.warn('Could not flag a property read from a video\'s first frame', { error: error.message }));
   }
   return propertyId;
 }
@@ -12100,6 +12288,71 @@ function noteAgentTalkedPrices(phone = '') {
   agentMarketTalkAt.set(key, Date.now());
 }
 
+// "Iam Mukasa Joseph operating in Kampala city ." (19 Dec 2026, a new agent's
+// first morning) was thanked as "musa", the name on his WhatsApp, and his page
+// kept it. An agent saying who they are, while their page shows a stand-in, is
+// giving us the name for it.
+const SELF_INTRODUCTION = /^\s*(?:(?:hi|hello|hey|good\s+(?:morning|afternoon|evening))[\s,.!]+)?(?:i\s*am|iam|i'?m|im|am|my\s+names?\s+(?:is|are))\s+(.+)$/i;
+const AFTER_A_NAME = /^(?:operating|operate|operates|from|in|at|with|based|working|work|an?|the|agent|agents|broker|realtor|dealer|dealing|selling|sell|of|and|here|there|your|ur|calling|located|staying|sir|madam|please|pliz|plz|by|for|on|to|coming|going|sending|waiting|ready|fine|ok|okay|interested|also|still|just|very|so|sorry|sure|done|back|glad|happy|busy|new|tomorrow)$/i;
+// "I am Blue Wave Property": a business's name, which has its own way in (businessIntroductionReply).
+const IN_A_BUSINESS_NAME = /^(?:real|estates?|property|properties|company|co|ltd|limited|realtors|realty|homes|housing|investments?|enterprises?|agency|agencies|group|holdings|developers?|ventures?|consults?|consultants?|solutions|services|school|hotel|lodge|apartments)$/i;
+const NAME_CORRECTION_MS = 30 * 60 * 1000;
+
+/** "Mukasa Joseph" from "Iam Mukasa Joseph 07… operating in Kampala", or ''. */
+function selfIntroducedName(text = '') {
+  const said = SELF_INTRODUCTION.exec(normalizeInput(text).replace(/\s+/g, ' '));
+  if (!said) return '';
+  const words = [];
+  for (const token of said[1].split(' ')) {
+    if (/\d/.test(token)) break;
+    const word = token.replace(/^[^\p{L}]+|[^\p{L}'’-]+$/gu, '');
+    if (IN_A_BUSINESS_NAME.test(word)) return '';
+    if (!word || AFTER_A_NAME.test(word) || !/^\p{L}[\p{L}'’-]*$/u.test(word)) break;
+    words.push(word);
+    if (/[,.;:!?]$/.test(token) || words.length === 4) break;
+  }
+  if (words.length < 2 || words.some((word) => word.length < 2)) return '';
+  return require('../services/callingNames').nameFromWhatsApp(words.join(' '));
+}
+
+/** A page under a WhatsApp name or a placeholder: one word, or all in small letters ("musa"). */
+function agentPageNameIsStandIn(agent = {}) {
+  const name = normalizeInput(agent.full_name);
+  if (!name) return true;
+  if (require('../services/callingNames').nameProblem(name)) return true;
+  return !/\s/.test(name) || name === name.toLowerCase();
+}
+
+/**
+ * The agent's page renamed to the name they just gave, when it showed a
+ * stand-in, or they gave a name a few minutes ago and are putting it right
+ * ("Iam Mukas Joseph", then "Iam Mukasa Joseph"). The reply, or '' to go on as before.
+ */
+async function agentSelfIntroductionReply({ phone = '', data = {}, cleanBody = '', step = 'employee_property_media' } = {}) {
+  const agent = data.agent || {};
+  if (!agent.id || isTeamNumber(phone) || data.whatsapp_agent_self_intake !== true) return '';
+  const name = selfIntroducedName(cleanBody);
+  if (!name) return '';
+  const current = normalizeInput(agent.full_name);
+  const correcting = Date.now() - (Date.parse(data.agent_named_self_at || '') || 0) < NAME_CORRECTION_MS;
+  if (current.toLowerCase() === name.toLowerCase()) return '';
+  if (!correcting && !agentPageNameIsStandIn(agent)) return '';
+  let fixed = null;
+  try {
+    fixed = await require('../services/callingFollowThrough').fixProfileName({ agentId: agent.id, name, by: 'agent_self_introduction' });
+  } catch (error) {
+    logger.warn('Agent page name from a self-introduction not saved', { error: error.message || String(error) });
+    return '';
+  }
+  const shown = normalizeInput(fixed?.name || name);
+  data.agent = { ...agent, full_name: shown, greeting_name: shown };
+  data.agent_named_self_at = new Date().toISOString();
+  await replaceEmployeeSession(phone, step || 'employee_property_media', data).catch((error) => {
+    logger.warn('Agent session not updated after a self-introduction', { error: error.message || String(error) });
+  });
+  return `👍 Thank you, ${shown.split(' ')[0]}! Your makaug page now shows your name: *${shown}*.`;
+}
+
 async function agentUnplacedReply({ phone = '', data = {}, cleanBody = '' } = {}) {
   const agent = data.agent || {};
   const feeAnswer = agentFeeQuestionReply(agent, cleanBody);
@@ -12549,6 +12802,17 @@ const AGENT_MISSING_PHRASES = new Map([
   ['price', 'the *price*'],
   ['exact area and district', 'the *area and district* — e.g. Kira, Wakiso']
 ]);
+
+/** An approved agent's advert for a place let by the night: how it goes on Short stays. */
+function agentShortStayAdvertReply() {
+  return [
+    '🏨 This sounds like a *short stay*: a place let by the night. Short stays go on makaug\'s *Short stays*, where guests look for a place by the night, and they are included in your agent plan.',
+    '',
+    'To put it up, reply *SHORT STAY*. I will ask a few questions (the place, the rooms, the price a night) and for a few photos. If the rooms are let separately, each can go up as its own short stay with its own price.',
+    '',
+    'If it is for rent by the month or for sale instead, just reply *rent* or *sale*.'
+  ].join('\n');
+}
 
 function agentMissingPhrases(missing = []) {
   return missing.map((item) => {
@@ -13686,6 +13950,17 @@ function agentPendingNotice(data = {}) {
         '',
         'No need to send the document again.'
       ].join('\n');
+    }
+    // "DAAD Home is an air bnb on Gayaza Zirobwe rd …" (19 Dec 2026) was asked
+    // twice whether it was for rent or for sale. A place let by the night goes
+    // on Short stays, which their plan includes; SHORT STAY starts it here.
+    if (
+      missing.includes('sale/rent/land/commercial/student type')
+      && data.whatsapp_agent_self_intake === true
+      && data.agent_profile_pending !== true
+      && shortStayWhatsapp.looksLikeShortStayAdvert(item.caption)
+    ) {
+      return agentShortStayAdvertReply();
     }
     return [
       `📝 Got your ${mediaWords(item.media) || 'photos'} for ${agentAdvertLabel(item.caption, data, { article: 'the' })}.`,
@@ -17588,6 +17863,9 @@ async function handleEmployeeWhatsappIntake({
             return { handled: true, nextStep: currentStep, message: renamed };
           }
         }
+        // "Iam Mukasa Joseph operating in Kampala city" names their page (agentSelfIntroductionReply).
+        const introduced = await agentSelfIntroductionReply({ phone, data, cleanBody, step: currentStep });
+        if (introduced) return { handled: true, nextStep: currentStep, message: introduced };
       }
       // An agent's question to us is not a property (23 Nov 2026): "Is it a
       // mistake or they really want something of 150k", about a renter's
@@ -18574,6 +18852,9 @@ async function handleEmployeeWhatsappIntake({
           ? takeAgentTooLargeLine(phone, caption, { place: facts.locationPatch?.area || facts.locationPatch?.district || '' })
           : '';
         const savedNotes = tooLargeLine ? [tooLargeLine] : [];
+        // Its details were read from the words on the video (captionFromVideoPoster).
+        if (data.last_create_from_video_words === true) savedNotes.push(VIDEO_WORDS_SAVED_NOTE);
+        delete data.last_create_from_video_words;
         // More of the agent's photos are already in line: the "Saved" waits for
         // them, so it counts them all (23 Nov 2026).
         const earlierHeld = data.whatsapp_agent_self_intake === true ? releaseAgentSavedReply(data, { force: true }) : '';
@@ -33910,6 +34191,23 @@ async function processInboundRuntimeUnlocked({
     if (transcriptRecord?.text) effectiveBody = transcriptRecord.text;
   }
 
+  // An agent's captionless video whose first frame shows a whole advert is
+  // read with that advert as its caption (captionFromVideoPoster).
+  let posterAdvert = null;
+  if (!effectiveBody && !isAudioNote && effectiveMediaUrl && inboundMetadata.video_poster_data_url) {
+    posterAdvert = await captionFromVideoPoster({
+      phone,
+      session: sessionForMessage,
+      step: sessionStep,
+      metadata: inboundMetadata,
+      mediaType: normalizedMediaType
+    }).catch((error) => {
+      logger.warn('Video first-frame caption check failed:', error.message || String(error));
+      return null;
+    });
+    if (posterAdvert?.text) effectiveBody = posterAdvert.text;
+  }
+
   const fileNeverCame = inboundMetadata.media_missing === true && !effectiveMediaUrl && !sharedLocation;
   const messageType = sharedLocation
     ? 'location'
@@ -33927,6 +34225,7 @@ async function processInboundRuntimeUnlocked({
       provider,
       body: loggedBodyIsIdAnswer ? shortStayWhatsapp.redactIdNumbers(body) : body,
       effectiveBody: loggedBodyIsIdAnswer ? shortStayWhatsapp.redactIdNumbers(effectiveBody) : effectiveBody,
+      ...(posterAdvert ? { effectiveBodySource: 'video_first_frame' } : {}),
       mediaUrl: effectiveMediaUrl,
       mediaType: normalizedMediaType,
       sharedLocation,
@@ -37079,6 +37378,14 @@ module.exports.__test = {
   normalizeCaptionPriceNotation,
   parseEmployeeBedroomDraft,
   bestCaptionFromOnScreenText,
+  advertFromPosterReadings,
+  captionFromVideoPoster,
+  rememberPosterCaption,
+  takePosterCaption,
+  selfIntroducedName,
+  agentPageNameIsStandIn,
+  agentSelfIntroductionReply,
+  agentShortStayAdvertReply,
   employeeBatchDuplicateLines,
   captionPendingVideosFromOnScreenText,
   employeeLandSize,
