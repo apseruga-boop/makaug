@@ -21,6 +21,7 @@
  * Phones are only ever shown as the last three digits.
  */
 
+const { dateTimeFormat } = require('../utils/dateTimeFormatCache');
 const { parseCompanionCsv } = require('../utils/companionCsv');
 const db = require('../config/database');
 const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
@@ -79,7 +80,8 @@ const REFUSED_LABELS = Object.freeze({
 function kampalaDay(value = new Date()) {
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  // A formatter made once (utils/dateTimeFormatCache): this runs for every row.
+  return dateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
 
 function dayToUtc(day) {
@@ -678,10 +680,17 @@ async function getDashboard({ now = new Date() } = {}) {
 
   // Who did what, per person per day (last 14 days).
   const activityDays = listDays(addDays(today, -13), today);
+  // Each row's Kampala day, worked out once. It used to be worked out again for
+  // every person on every one of the 14 days: about a million and a half
+  // dates for one load, which froze the site (18 Dec 2026).
+  const eventDay = events.map((e) => kampalaDay(e.created_at));
+  const signedUpDay = sends.map((s) => (s.signed_up_at ? kampalaDay(s.signed_up_at) : ''));
+  const paidDay = sends.map((s) => (s.paid_at ? kampalaDay(s.paid_at) : ''));
+  const addedDay = lists.map((l) => kampalaDay(l.added_at));
   const activity = activityDays.map((day) => ({
     day,
     people: people.map((person) => {
-      const ev = events.filter((e) => e.person_key === person.key && kampalaDay(e.created_at) === day);
+      const ev = events.filter((e, index) => e.person_key === person.key && eventDay[index] === day);
       const sentList = sends.filter((s) => s.person_key === person.key && s.day === day);
       return {
         key: person.key,
@@ -690,9 +699,9 @@ async function getDashboard({ now = new Date() } = {}) {
         not_answered: ev.filter((e) => e.kind === 'outcome' && e.outcome === 'no_answer').length,
         outcomes: ev.filter((e) => e.kind === 'outcome').length,
         spoke: ev.filter((e) => e.kind === 'outcome' && SPOKE_OUTCOMES.has(e.outcome)).length,
-        signed_up: sends.filter((s) => s.person_key === person.key && s.signed_up_at && kampalaDay(s.signed_up_at) === day).length,
-        paid: sends.filter((s) => s.person_key === person.key && s.paid_at && kampalaDay(s.paid_at) === day).length,
-        numbers_added: lists.filter((l) => l.person_key === person.key && l.accepted && kampalaDay(l.added_at) === day).length,
+        signed_up: sends.filter((s, index) => s.person_key === person.key && s.signed_up_at && signedUpDay[index] === day).length,
+        paid: sends.filter((s, index) => s.person_key === person.key && s.paid_at && paidDay[index] === day).length,
+        numbers_added: lists.filter((l, index) => l.person_key === person.key && l.accepted && addedDay[index] === day).length,
         blocked: ev.filter((e) => e.kind === 'blocked').length
       };
     })

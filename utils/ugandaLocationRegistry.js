@@ -46,6 +46,11 @@ const DETAILED_LOCATIONS = [
   // 2026: "Plot for sale masanafu 40m" was not placed, the agent was asked for
   // the area twice, and the plot went live as "Land for sale in Rubaga".
   { name: 'Masanafu', district: 'Kampala', town: 'Rubaga', level: 'neighborhood', lat: 0.33, lng: 32.532, aliases: ['Masanafu', 'Masanaafu', 'Masanafu Rubaga', 'Masanafu Lubaga'] },
+  // Lugala, one of Rubaga Division's neighbourhoods (Wikipedia's list of
+  // them). Approximate pin amid Masanafu, Lungujja, Busega and Namungoona.
+  // 18 Dec 2026: "Siz self contained singles … Location: Lugala Kampala
+  // district" went live in Buikwe, the only Lugala we knew of.
+  { name: 'Lugala', district: 'Kampala', town: 'Rubaga', level: 'neighborhood', lat: 0.32, lng: 32.532, aliases: ['Lugala', 'Lugala Rubaga', 'Lugala Lubaga', 'Lugala Kampala'] },
   { name: 'Mengo', district: 'Kampala', lat: 0.306, lng: 32.557, aliases: ['Mengo', 'Mmengo'] },
   { name: 'Lungujja', district: 'Kampala', lat: 0.302, lng: 32.548 },
   { name: 'Kasubi', district: 'Kampala', lat: 0.333, lng: 32.555 },
@@ -1110,6 +1115,272 @@ function editSimilarity(left = '', right = '') {
   return longest ? 1 - (levenshteinDistance(a, b) / longest) : 0;
 }
 
+// ---- Fuzzy place suggestions, measured once (19 Dec 2026) -----------------
+// The stall profiler has named this file in every long freeze since 17 Dec:
+// 22-45 s while an agent sent a batch on the evening of 18 Dec, and a 170 s
+// one at 12:35 UTC that day. For each of the ~11,600 places, every alias was
+// compared with every typed needle, and each comparison normalised both
+// strings again, built two trigram sets and ran a whole edit-distance table
+// with an array spread per row: 200-500 ms a call here, seconds on the
+// server, several calls for one message. The numbers below are the ones the
+// old code produced (tests/place-suggestions-fast-1219.test.js compares the
+// two on a corpus of queries); trigrams are kept per alias, and a place that
+// can only be kept by the fuzzy bar has only the pairs that can reach it
+// measured in full.
+const FUZZY_SUGGESTION_MIN = 0.72;
+const GRAM_ALPHABET = 37; // ' ', a-z, 0-9: all a normalised key can hold
+let useReferenceFuzzy = false;
+
+function gramCharIndex(code) {
+  if (code === 32) return 0;
+  if (code >= 97 && code <= 122) return code - 96;
+  if (code >= 48 && code <= 57) return code - 21;
+  return -1;
+}
+
+// The distinct trigrams of a normalised key as numbers, in a Uint16Array, or
+// null when the key holds a character outside the alphabet (never for a
+// normalised key; the caller then falls back to trigramSimilarity).
+function gramCodes(key) {
+  const padded = `  ${key} `;
+  const seen = new Set();
+  for (let index = 0; index <= padded.length - 3; index += 1) {
+    const a = gramCharIndex(padded.charCodeAt(index));
+    const b = gramCharIndex(padded.charCodeAt(index + 1));
+    const c = gramCharIndex(padded.charCodeAt(index + 2));
+    if (a < 0 || b < 0 || c < 0) return null;
+    seen.add(((a * GRAM_ALPHABET) + b) * GRAM_ALPHABET + c);
+  }
+  return Uint16Array.from(seen);
+}
+
+// Which letters a key uses, as two bit masks (' ' and a-z, then 0-9), or
+// null outside the alphabet. A letter one key has and the other lacks costs
+// at least one edit, which rules most pairs out without the table.
+function letterMasks(key) {
+  let low = 0;
+  let high = 0;
+  for (let index = 0; index < key.length; index += 1) {
+    const letter = gramCharIndex(key.charCodeAt(index));
+    if (letter < 0) return null;
+    if (letter < 27) low |= (1 << letter); else high |= (1 << (letter - 27));
+  }
+  return { low, high };
+}
+
+function bitCount(value) {
+  let bits = value - ((value >>> 1) & 0x55555555);
+  bits = (bits & 0x33333333) + ((bits >>> 2) & 0x33333333);
+  return (((bits + (bits >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24;
+}
+
+// No edit script between the two keys is shorter than this.
+function editLowerBound(needle, alias) {
+  const lengthGap = Math.abs(needle.key.length - alias.key.length);
+  if (!needle.letters || !alias.letters) return lengthGap;
+  const onlyNeedle = bitCount(needle.letters.low & ~alias.letters.low) + bitCount(needle.letters.high & ~alias.letters.high);
+  const onlyAlias = bitCount(alias.letters.low & ~needle.letters.low) + bitCount(alias.letters.high & ~needle.letters.high);
+  return Math.max(lengthGap, onlyNeedle, onlyAlias);
+}
+
+function fuzzyKeyInfo(value = '') {
+  const key = normalizeLocationKey(value);
+  const codes = gramCodes(key);
+  return {
+    value,
+    key,
+    codes,
+    gramSet: codes ? new Set(codes) : null,
+    gramCount: codes ? codes.length : 0,
+    letters: letterMasks(key)
+  };
+}
+
+const entryFuzzyKeyCache = new WeakMap();
+// An entry's normalised aliases with their trigrams, worked out once.
+function entryFuzzyKeys(entry, aliasKeys) {
+  let infos = entryFuzzyKeyCache.get(entry);
+  if (!infos) {
+    infos = aliasKeys.map((alias) => ({ alias, ...fuzzyKeyInfo(alias) }));
+    entryFuzzyKeyCache.set(entry, infos);
+  }
+  return infos;
+}
+
+// A typed needle's trigrams as a lookup table, borrowed for one call and
+// handed back clean, so a comparison is an array read rather than a hash.
+const GRAM_TABLE_SIZE = GRAM_ALPHABET * GRAM_ALPHABET * GRAM_ALPHABET;
+const spareGramTables = [];
+function lendGramTable(needle) {
+  if (!needle.codes) return needle;
+  const table = spareGramTables.pop() || new Uint8Array(GRAM_TABLE_SIZE);
+  for (let index = 0; index < needle.codes.length; index += 1) table[needle.codes[index]] = 1;
+  return { ...needle, gramTable: table };
+}
+function returnGramTable(needle) {
+  if (!needle.gramTable) return;
+  for (let index = 0; index < needle.codes.length; index += 1) needle.gramTable[needle.codes[index]] = 0;
+  if (spareGramTables.length < 64) spareGramTables.push(needle.gramTable);
+  needle.gramTable = null;
+}
+
+function sharedGrams(needle, alias) {
+  const codes = alias.codes;
+  let overlap = 0;
+  if (needle.gramTable) {
+    const table = needle.gramTable;
+    for (let index = 0; index < codes.length; index += 1) overlap += table[codes[index]];
+  } else {
+    for (let index = 0; index < codes.length; index += 1) {
+      if (needle.gramSet.has(codes[index])) overlap += 1;
+    }
+  }
+  return overlap;
+}
+
+function trigramScore(needle, alias) {
+  if (!needle.codes || !alias.codes) return trigramSimilarity(needle.key, alias.key);
+  if (!needle.gramCount || !alias.gramCount) return 0;
+  return (2 * sharedGrams(needle, alias)) / (needle.gramCount + alias.gramCount);
+}
+
+// trigramScore when it can be at least floor; -1 once it plainly cannot.
+function trigramScoreAtLeast(needle, alias, floor) {
+  if (!needle.codes || !alias.codes || !needle.gramTable) {
+    const score = trigramScore(needle, alias);
+    return score >= floor ? score : -1;
+  }
+  if (!needle.gramCount || !alias.gramCount) return -1;
+  const codes = alias.codes;
+  const table = needle.gramTable;
+  // Shared trigrams needed, a hair low so rounding can never drop a pair.
+  const needed = (floor * (needle.gramCount + alias.gramCount)) / 2 - 1e-9;
+  let overlap = 0;
+  for (let index = 0; index < codes.length; index += 1) {
+    overlap += table[codes[index]];
+    if (overlap + (codes.length - index - 1) < needed) return -1;
+  }
+  const score = (2 * overlap) / (needle.gramCount + alias.gramCount);
+  return score >= floor ? score : -1;
+}
+
+let editRow = new Int32Array(64);
+function editRowFor(length) {
+  if (editRow.length < length + 1) editRow = new Int32Array(length + 1);
+  return editRow;
+}
+
+// levenshteinDistance for two normalised keys: the same table, one row kept.
+function editDistance(a, b) {
+  if (!a) return b.length;
+  if (!b) return a.length;
+  const columns = b.length;
+  const row = editRowFor(columns);
+  for (let column = 0; column <= columns; column += 1) row[column] = column;
+  for (let line = 1; line <= a.length; line += 1) {
+    let diagonal = row[0];
+    row[0] = line;
+    const letter = a.charCodeAt(line - 1);
+    for (let column = 1; column <= columns; column += 1) {
+      const above = row[column];
+      let value = row[column - 1] + 1;
+      if (above + 1 < value) value = above + 1;
+      const swap = diagonal + (letter === b.charCodeAt(column - 1) ? 0 : 1);
+      if (swap < value) value = swap;
+      row[column] = value;
+      diagonal = above;
+    }
+  }
+  return row[columns];
+}
+
+// The exact distance when it is at most limit, otherwise limit + 1. Only the
+// band of the table within limit of the diagonal can hold such a path.
+function editDistanceWithin(a, b, limit) {
+  const lines = a.length;
+  const columns = b.length;
+  if (Math.abs(lines - columns) > limit) return limit + 1;
+  if (!lines) return columns;
+  if (!columns) return lines;
+  const over = limit + 1;
+  const row = editRowFor(columns);
+  for (let column = 0; column <= columns; column += 1) row[column] = column <= limit ? column : over;
+  for (let line = 1; line <= lines; line += 1) {
+    const from = Math.max(1, line - limit);
+    const to = Math.min(columns, line + limit);
+    let diagonal = row[from - 1];
+    row[from - 1] = from - 1 === 0 && line <= limit ? line : over;
+    let lowest = row[from - 1];
+    const letter = a.charCodeAt(line - 1);
+    for (let column = from; column <= to; column += 1) {
+      const above = row[column];
+      let value = row[column - 1] + 1;
+      if (above + 1 < value) value = above + 1;
+      const swap = diagonal + (letter === b.charCodeAt(column - 1) ? 0 : 1);
+      if (swap < value) value = swap;
+      if (value > over) value = over;
+      row[column] = value;
+      diagonal = above;
+      if (value < lowest) lowest = value;
+    }
+    if (lowest > limit) return over;
+  }
+  return Math.min(row[columns], over);
+}
+
+// Math.max(trigramSimilarity, editSimilarity) for one pair, as before.
+function fuzzyPairScore(needle, alias) {
+  const trigram = trigramScore(needle, alias);
+  const longest = Math.max(needle.key.length, alias.key.length);
+  return Math.max(trigram, longest ? 1 - (editDistance(needle.key, alias.key) / longest) : 0);
+}
+
+// The pair the old code put first (highest score, earliest pair on a tie).
+// With a floor, only a pair scoring at least the floor can be returned and
+// the others are not measured in full; the score of a returned pair is exact.
+function bestFuzzyPair(needles, aliases, floor = 0) {
+  let best;
+  for (const needle of needles) {
+    for (const alias of aliases) {
+      let score;
+      if (!floor) {
+        score = fuzzyPairScore(needle, alias);
+      } else {
+        const longest = Math.max(needle.key.length, alias.key.length);
+        if (!longest) continue;
+        const gramCeiling = needle.codes && alias.codes && needle.gramCount && alias.gramCount
+          ? (2 * Math.min(needle.gramCount, alias.gramCount)) / (needle.gramCount + alias.gramCount)
+          : 1;
+        const limit = Math.floor((1 - floor) * longest) + 1;
+        const distance = editLowerBound(needle, alias) > limit
+          ? limit + 1
+          : editDistanceWithin(needle.key, alias.key, limit);
+        if (distance <= limit) {
+          const edit = 1 - (distance / longest);
+          score = gramCeiling <= edit ? edit : Math.max(trigramScore(needle, alias), edit);
+        } else {
+          // The edit similarity is below the floor here, so only the trigram
+          // score can keep the pair.
+          if (gramCeiling < floor) continue;
+          score = trigramScoreAtLeast(needle, alias, floor);
+        }
+        if (score < floor) continue;
+      }
+      if (best === undefined || score > best.score) best = { alias: alias.alias, score };
+    }
+  }
+  return best;
+}
+
+// The old code, kept so the tests can hold the two side by side.
+function referenceBestFuzzyPair(needles, aliasKeys) {
+  const fuzzyPairs = needles.flatMap((needle) => aliasKeys.map((alias) => ({
+    alias,
+    score: Math.max(trigramSimilarity(needle, alias), editSimilarity(needle, alias))
+  })));
+  return fuzzyPairs.sort((left, right) => right.score - left.score)[0];
+}
+
 const SUGGESTION_FUZZY_MAX_CHARS = 60;
 const SUGGESTION_TYPED_MAX_CHARS = 120;
 const entryAliasKeyCache = new WeakMap();
@@ -1179,6 +1450,18 @@ function canonicalLocationSuggestions(rawQuery = '', counts = new Map(), limit =
     && !(attempt.noise_stripped && normalizeDistrict(attempt.value))
   ));
   const typedQuery = query.length <= SUGGESTION_TYPED_MAX_CHARS;
+  // Prefix/contains/fuzzy only for something that looks like a typed place
+  // (up to SUGGESTION_TYPED_MAX_CHARS); a long message only matches exactly
+  // or as free text. None of this depends on the place, so it is worked out
+  // once a call rather than once for each of the ~11,600 places.
+  const comparableNeedles = typedQuery ? searchableAttempts.map((attempt) => attempt.normalized) : [];
+  // Fuzzy matching is for a typed place name. A whole message (2,000
+  // characters of an agent bot's greeting) used to be edit-distanced against
+  // every alias of all 11,400 places: 260 s of CPU on the only web core, the
+  // 10 Oct 09:24 stall (C4). Long needles only match exactly / as free text.
+  const fuzzyNeedles = comparableNeedles.filter((needle) => needle.length <= SUGGESTION_FUZZY_MAX_CHARS);
+  const fuzzyEligible = fuzzyNeedles.some((needle) => needle.length >= 5);
+  const fuzzyNeedleInfos = useReferenceFuzzy ? [] : fuzzyNeedles.map(fuzzyKeyInfo).map(lendGramTable);
   const scoreEntry = (entry) => {
     const aliasKeys = entryAliasKeys(entry);
     const exactAttemptIndex = attempts.findIndex((attempt) => (
@@ -1190,34 +1473,37 @@ function canonicalLocationSuggestions(rawQuery = '', counts = new Map(), limit =
     const resolutionExact = exactResolution.status === 'matched'
       && resolutionCandidateKeys.has(entry.key);
     const exact = exactAttemptIndex >= 0 || resolutionExact;
-    const freeTextMatches = aliasKeys
-      .flatMap((alias, aliasIndex) => (freeTextByNormalized.get(alias) || []).map((attempt) => ({ attempt, aliasIndex })))
-      .sort((left, right) => (
+    // The same list as before, built only for a place a free-text attempt
+    // names (most places: none).
+    let freeTextMatches = [];
+    for (let aliasIndex = 0; aliasIndex < aliasKeys.length; aliasIndex += 1) {
+      const named = freeTextByNormalized.get(aliasKeys[aliasIndex]);
+      if (named) named.forEach((attempt) => freeTextMatches.push({ attempt, aliasIndex }));
+    }
+    if (freeTextMatches.length > 1) {
+      freeTextMatches = freeTextMatches.sort((left, right) => (
         right.attempt.token_count - left.attempt.token_count
         || left.attempt.position - right.attempt.position
       ));
+    }
     const freeTextMatch = !exact ? freeTextMatches[0] : null;
-    // Prefix/contains/fuzzy only for something that looks like a typed place
-    // (up to SUGGESTION_TYPED_MAX_CHARS); a long message only matches exactly
-    // or as free text.
-    const comparableNeedles = typedQuery ? searchableAttempts.map((attempt) => attempt.normalized) : [];
     const prefix = !exact && !freeTextMatch && comparableNeedles.some((needle) => aliasKeys.some((alias) => alias.startsWith(needle)));
     const contains = !exact && !freeTextMatch && comparableNeedles.some((needle) => aliasKeys.some((alias) => alias.includes(needle)));
-    // Fuzzy matching is for a typed place name. A whole message (2,000
-    // characters of an agent bot's greeting) used to be edit-distanced against
-    // every alias of all 11,400 places: 260 s of CPU on the only web core, the
-    // 10 Oct 09:24 stall (C4). Long needles only match exactly / as free text.
-    const fuzzyNeedles = comparableNeedles.filter((needle) => needle.length <= SUGGESTION_FUZZY_MAX_CHARS);
-    const fuzzyPairs = fuzzyNeedles.flatMap((needle) => aliasKeys.map((alias) => ({
-      alias,
-      score: Math.max(trigramSimilarity(needle, alias), editSimilarity(needle, alias))
-    })));
-    const bestFuzzy = fuzzyPairs.sort((left, right) => right.score - left.score)[0];
+    const otherMatch = exact || Boolean(freeTextMatch) || prefix || contains;
+    let bestFuzzy;
+    if (useReferenceFuzzy) {
+      bestFuzzy = referenceBestFuzzyPair(fuzzyNeedles, aliasKeys);
+    } else if (otherMatch) {
+      bestFuzzy = bestFuzzyPair(fuzzyNeedleInfos, entryFuzzyKeys(entry, aliasKeys));
+    } else {
+      // Kept only at the fuzzy bar, so only pairs that can reach it count.
+      if (!fuzzyEligible) return null;
+      bestFuzzy = bestFuzzyPair(fuzzyNeedleInfos, entryFuzzyKeys(entry, aliasKeys), FUZZY_SUGGESTION_MIN);
+    }
     const fuzzy = fuzzyNeedles.length
       ? bestFuzzy?.score || 0
       : 0;
-    const fuzzyEligible = fuzzyNeedles.some((needle) => needle.length >= 5);
-    const matchRank = exact ? 5 : freeTextMatch ? 4 : prefix ? 3 : contains ? 2 : (fuzzyEligible && fuzzy >= 0.72) ? 1 : 0;
+    const matchRank = exact ? 5 : freeTextMatch ? 4 : prefix ? 3 : contains ? 2 : (fuzzyEligible && fuzzy >= FUZZY_SUGGESTION_MIN) ? 1 : 0;
     if (!matchRank) return null;
     const alternativeExact = resolutionExact && !selectedExact;
     const prominentAlias = bestFuzzy?.alias || freeTextMatch?.attempt.normalized || '';
@@ -1244,8 +1530,13 @@ function canonicalLocationSuggestions(rawQuery = '', counts = new Map(), limit =
       free_text_position: freeTextMatch?.attempt.position ?? null
     };
   };
-  const ranked = registry
-    .map(scoreEntry)
+  let scored;
+  try {
+    scored = registry.map(scoreEntry);
+  } finally {
+    fuzzyNeedleInfos.forEach(returnGramTable);
+  }
+  const ranked = scored
     .filter(Boolean)
     .sort((a, b) => b.match_rank - a.match_rank
       || Number(b.auto_resolvable) - Number(a.auto_resolvable)
@@ -1777,6 +2068,16 @@ module.exports = {
   isExcludedLocationOnly,
   trigramSimilarity,
   editSimilarity,
+  __fuzzyForTests: {
+    bestFuzzyPair,
+    referenceBestFuzzyPair,
+    editDistance,
+    editDistanceWithin,
+    editLowerBound,
+    fuzzyKeyInfo,
+    levenshteinDistance,
+    useReference(on) { useReferenceFuzzy = Boolean(on); }
+  },
   mainRoadCorridorByKey,
   mainRoadCorridorByQuery,
   mainRoadLiveListingCount,

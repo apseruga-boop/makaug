@@ -3469,8 +3469,12 @@ const LISTING_INCOME_CUE = /(?:mak(?:ing|es)|earn(?:ing|s)?|collect(?:ing|s)?|ge
 // "Selling 5 bedroom house … @600m" is not priced at 5.
 const LABELLED_PRICE = /\b(?:asking\s+price|sale\s+price|selling\s+price|price|priced|asking)\s*(?:is|of|at|now|:|=|-|@)?\s*(?:is\s+)?(?:only\s+|just\s+|now\s+)?((?:ugx|ush|usd)\s*\d+(?:\.\d+)?\s*(?:b|bn|bil|billion|m|mn|mil|million|k|thousand)?|\d+(?:\.\d+)?\s*(?:b|bn|bil|billion|m|mn|mil|million|k|thousand)\b|\d{5,12}\b)/i;
 
+// "@@ 255m Ugx", "Plot @16M": a figure written after "@" is what it costs.
+// It has to look like money, as for LABELLED_PRICE.
+const AT_PRICE = /(?:^|[\s(])@+\s*((?:ugx|ush|usd)\s*\d+(?:\.\d+)?\s*(?:b|bn|bil|billion|m|mn|mil|million|k|thousand)?|\d+(?:\.\d+)?\s*(?:b|bn|bil|billion|m|mn|mil|million|k|thousand)\b|\d{5,12}\b)/i;
+
 function labelledPriceFragment(clean = '') {
-  const match = clean.match(LABELLED_PRICE);
+  const match = clean.match(LABELLED_PRICE) || clean.match(AT_PRICE);
   return match ? match[1].trim() : '';
 }
 
@@ -3482,6 +3486,10 @@ function labelledPriceFragment(clean = '') {
  */
 function priceTextWithoutSeparators(input = '') {
   return normalizeInput(input).toLowerCase()
+    // WhatsApp's bold, italic and strike marks (18 Dec 2026): "Generates
+    // *2.7m Ugx* monthly … @@ *255m Ugx*" was read at 2.7m, because the star
+    // hid "generates" from the income check.
+    .replace(/[*_~]+/g, ' ')
     .replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
     .replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
     // "1,5 million" is one and a half million (10 Dec 2026).
@@ -3534,7 +3542,11 @@ function parseListingPriceDraft(input = '') {
     const metadata = propertyPriceMetadata(sourceFragment);
     if (metadata.supported && Number(metadata.price) >= 10000) return Number(metadata.price);
   }
-  const millionMatch = clean.match(/\b(\d+(?:\.\d+)?)\s*(m|mn|mil|millions?)\b/i);
+  // What the block earns ("generates 2.7m monthly") is not its price; it is
+  // left out when another figure remains.
+  const withoutIncome = clean.replace(INCOME_FIGURE, ' ');
+  const millionMatch = (/\d/.test(withoutIncome) ? withoutIncome : clean).match(/\b(\d+(?:\.\d+)?)\s*(m|mn|mil|millions?)\b/i)
+    || clean.match(/\b(\d+(?:\.\d+)?)\s*(m|mn|mil|millions?)\b/i);
   if (millionMatch) {
     const value = Math.round(Number(millionMatch[1]) * 1000000);
     if (value >= 10000) return value;
@@ -4901,6 +4913,7 @@ function ownerForwardListingTitle({ listingType = '', area = '', bedrooms = null
  */
 function advertUnitBlock(caption = '') {
   const clean = normalizeInput(caption).toLowerCase()
+    .replace(/[*_~]+/g, ' ')
     .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g, (word) => String(BEDROOM_NUMBER_WORDS[word] || word));
   const m = clean.match(/\b(\d{1,3})\s+(?:rental\s+|self[-\s]?contained\s+|double\s+|single\s+)?(units?|apartments?|flats?|rentals?)\b(?:\s+(?:of|with)\s+(\d{1,2})\s*(?:bed\s*rooms?|bedrooms?|beds?|br)\b)?/)
     || clean.match(/\bblock\s+of\s+(\d{1,3})\s+(units?|apartments?|flats?|rentals?)\b()/);
@@ -4935,18 +4948,26 @@ const UNIT_GROUP = /\b(\d{1,3})\s+(?:(\d{1,2})\s*-?\s*bed(?:\s*rooms?|rooms?|s)?
  * { units, noun: 'rooms', phrase, mainHouse }, or null. A home with bedrooms is
  * a home: its "2 single rooms" are its quarters.
  */
-const RENTAL_ROOM_GROUP = /\b(\d{1,3})\s+(?:self[-\s]?contained\s+|s\/c\s+)?(?:(single|double|studio)\s+)?(rooms?|shops?)\b/g;
+// "6 Self Contained Doubles" and "Siz self contained singles" (18 Dec 2026)
+// are rooms too: they went live as "Property for sale".
+const RENTAL_ROOM_GROUP = /\b(\d{1,3})\s+(?:self[-\s]?contained\s+|s\/c\s+)?(?:(?:(single|double|studio)\s+)?(rooms?|shops?)|(singles|doubles))\b/g;
 const MAIN_HOUSE_TOO = /\bmain\s+(?:house|home)\b/i;
 
 function advertRentalRooms(caption = '') {
   const clean = normalizeInput(caption).toLowerCase()
-    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g, (word) => String(BEDROOM_NUMBER_WORDS[word] || word));
+    // "*6* Self Contained Doubles": WhatsApp's bold marks are not words.
+    .replace(/[*_~]+/g, ' ')
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g, (word) => String(BEDROOM_NUMBER_WORDS[word] || word))
+    // "Siz self contained singles": six, one key over.
+    .replace(/\bsiz\b(?=\s+(?:self|s\/c|single|double|studio|rooms?|shops?|singles|doubles))/g, '6');
   if (!RENTAL_ROOMS_FOR_SALE.test(clean)) return null;
   if (!(SALE_WORDS.test(clean) || SOLD_AT_PRICE.test(clean))) return null;
   const mainHouse = MAIN_HOUSE_TOO.test(clean);
   if (SALE_BEDROOMS_SAID.test(clean) && !mainHouse) return null;
   const groups = [...clean.matchAll(RENTAL_ROOM_GROUP)]
-    .map((group) => ({ count: Number(group[1]), kind: group[2] || '', noun: group[3].replace(/s$/, '') }))
+    .map((group) => (group[4]
+      ? { count: Number(group[1]), kind: group[4].replace(/s$/, ''), noun: 'room' }
+      : { count: Number(group[1]), kind: group[2] || '', noun: group[3].replace(/s$/, '') }))
     .filter((group) => group.count >= 1 && group.count <= 200);
   const rooms = groups.filter((group) => group.noun === 'room').reduce((sum, group) => sum + group.count, 0);
   if (!rooms || rooms + (mainHouse ? 1 : 0) < 2) return null;
@@ -7506,6 +7527,19 @@ function captionSellsAHomeOnItsLand(text = '') {
   return signals >= 2;
 }
 
+const LAND_TITLE_DEED = /\b(?:(?:ready|private|mailo|milo|freehold|leasehold|clean|genuine|with|has|a)\s+)*(?:land\s+tit+les?|tit+le\s+deeds?)\b/gi;
+const BUILDING_ON_OFFER = /\b(?:apartments?|flats?|condos?|houses?|homes?|bungalows?|villas?|mansions?|buildings?|storey|storeyed|rentals?|units?)\b/i;
+
+/** A building for sale whose only land word is its title deed. */
+function landOnlyInItsTitle(text = '') {
+  const clean = normalizeInput(text);
+  if (!clean || !LAND_TITLE_DEED.test(clean)) return false;
+  LAND_TITLE_DEED.lastIndex = 0;
+  const withoutDeed = clean.replace(LAND_TITLE_DEED, ' ');
+  if (/\b(?:land|plots?|acres?|decimals?|hectares?|kibanja|bibanja)\b/i.test(withoutDeed)) return false;
+  return BUILDING_ON_OFFER.test(withoutDeed) && /\b(?:for\s+sale|on\s+sale|selling|sell|sale)\b/i.test(withoutDeed);
+}
+
 const SELLING_WORDS = /\b(?:for\s+sale|4\s+sale|selling|sale\s+price|asking\s+price|on\s+sale)\b/i;
 const RENT_IT_FETCHES = /\b(?:monthly\s+rent(?:al)?|rent(?:al)?\s+(?:per|a)\s+month|rent(?:al)?\s+income|current(?:ly)?\s+rent(?:ed)?(?:\s+(?:at|for))?|rent(?:ed|s)?\s+(?:out\s+)?(?:at|for)|rent)\s*(?:of|is|at|:|=|-)?\s*\(?\s*(?:ugx|ush|shs?|usd|\$)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|usd|dollars?)?\s*(?:per\s+month|monthly|\/\s*month|a\s+month|pm)?\s*\)?/gi;
 
@@ -7641,6 +7675,12 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // (Kazi Honest, 14 Dec 2026) went to review as land. Land the caption names
   // only as tenure or plot size is what the home stands on.
   if (listingType === 'land' && captionSellsAHomeOnItsLand(cleanCaption)) {
+    listingType = 'sale';
+  }
+  // "Apartments for sale at bulenga town … selling price 650m ready land
+  // tittle" (18 Dec 2026) went live as land: "land title" is the deed of what
+  // is sold. Land only in its title deed, with a building on offer, is a sale.
+  if (listingType === 'land' && landOnlyInItsTitle(cleanCaption)) {
     listingType = 'sale';
   }
   if (!listingType && /\brent(?:ed)?\s+(?:at|for)\b/i.test(cleanCaption)) {
@@ -9426,11 +9466,19 @@ function employeeBatchDuplicateLines(data = {}) {
 function bestCaptionFromOnScreenText(rawText = '', data = {}) {
   const lines = String(rawText || '').split(/\n+/).map((line) => line.replace(/\s+/g, ' ').trim()).filter((line) => line.length >= 8);
   const candidates = [];
+  // The same words come back from many frames; each is read once (18 Dec
+  // 2026: reading five videos' words held the site for 170 s). Repeats still
+  // count as votes below, as before.
+  const read = new Map();
   const consider = (text) => {
     const clean = normalizeInput(text).slice(0, 300);
     if (clean.length < 12) return;
-    const facts = employeePropertyFacts(clean, data);
-    if (employeePropertyMissing(facts).length) return;
+    if (!read.has(clean)) {
+      const facts = employeePropertyFacts(clean, data);
+      read.set(clean, employeePropertyMissing(facts).length ? null : facts);
+    }
+    const facts = read.get(clean);
+    if (!facts) return;
     candidates.push({ text: clean, facts });
   };
   lines.forEach((line, index) => {
@@ -36440,7 +36488,29 @@ async function importForwardedAdvert({ phone, agent, group, inboundMessageId }) 
   return { property_id: propertyId, media_stored: storedMedia.length, listing_type: facts.listingType, price: facts.price, area: facts.locationPatch?.area, district: facts.locationPatch?.district };
 }
 
+/**
+ * A group for words staff read off the video itself (19 Dec 2026): a broker
+ * sent five videos whose adverts were written on the picture ("munyonyo
+ * mulungu hse at 120m shs. 50 by 80 ft"), with no caption message, and all
+ * five went onto the plot he had described just before. Staff type what the
+ * video says; it is read exactly as a caption would be.
+ */
+function forwardedAdvertGroupFromText(text = '', media = []) {
+  const caption = normalizeInput(foldAdvertText(text));
+  const facts = employeePropertyFacts(caption, {});
+  return {
+    caption,
+    caption_message_id: (media[0] && media[0].message_id) || '',
+    caption_at: (media[0] && media[0].at) || null,
+    facts,
+    missing: employeePropertyMissing(facts),
+    media,
+    typed_by_staff: true
+  };
+}
+
 module.exports.groupForwardedAdverts = groupForwardedAdverts;
+module.exports.forwardedAdvertGroupFromText = forwardedAdvertGroupFromText;
 module.exports.settleAgentWaitingAdvertsForPhone = settleAgentWaitingAdvertsForPhone;
 // King's Remove agent: stop treating the number as an agent at once, not in five minutes.
 module.exports.forgetAgentPhone = (phone) => { try { agentByPhoneCache.delete(agentPhoneKey(phone)); } catch (_e) { /* best effort */ } };

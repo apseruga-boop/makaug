@@ -20,6 +20,7 @@
  * the caller's own open attempt, which the focus screen needs to dial.
  */
 
+const { dateTimeFormat } = require('../utils/dateTimeFormatCache');
 const db = require('../config/database');
 const scripts = require('./callingScripts');
 const callRoutes = require('./callingRoutes');
@@ -376,7 +377,7 @@ function summarize(attempts = [], tasks = []) {
     out.outcomes[a.outcome] = (out.outcomes[a.outcome] || 0) + 1;
     const bt = out.by_task[a.task_key] || (out.by_task[a.task_key] = { name: a.task_key, calls: 0, closes: 0, connected: 0 });
     bt.calls += 1; if (closedPaid(a)) bt.closes += 1; if (a.spoke) bt.connected += 1;
-    const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: TZ }).format(new Date(a.tapped_at || a.wrapped_at))) % 24;
+    const hour = Number(dateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: TZ }).format(new Date(a.tapped_at || a.wrapped_at))) % 24;
     out.by_hour[hour] = (out.by_hour[hour] || 0) + 1;
     const fl = Array.isArray(a.flags) ? a.flags : [];
     if (fl.length) out.flagged_calls += 1;
@@ -963,7 +964,7 @@ async function historyFor(phoneKey) {
  * (spoke). Returns e.g. { label: 'around 10:00–11:00', answered: 2, tries: 3 }.
  */
 function bestTimeFrom(attempts = []) {
-  const hourOf = (t) => Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: TZ }).format(new Date(t))) % 24;
+  const hourOf = (t) => Number(dateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: TZ }).format(new Date(t))) % 24;
   const tried = attempts.filter((a) => a.tapped_at);
   const answered = tried.filter((a) => a.spoke);
   if (!answered.length) return tried.length ? { label: '', answered: 0, tries: tried.length, missed_hours: [...new Set(tried.map((a) => hourOf(a.tapped_at)))] } : null;
@@ -1797,7 +1798,7 @@ async function stats(personKey, { now = new Date(), sessionId = null } = {}) {
     flagged_calls: sum.flagged_calls,
     streak_days: streakDays(byDay, day, targets.calls_per_day),
     next_milestone: nextMilestone(sum.calls, sum.closes, targets),
-    this_hour: sum.by_hour[Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: TZ }).format(now)) % 24] || 0,
+    this_hour: sum.by_hour[Number(dateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: TZ }).format(now)) % 24] || 0,
     callbacks_due_now: cbs.filter((c) => c.due_now).length,
     callbacks: callbackBanner(cbs, now),
     dials: sum.dials,
