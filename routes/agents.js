@@ -37,6 +37,7 @@ const { renderReportCardPng, renderAgentShareCardPng, reportCardUrl, verifyCardT
 const { ensureReportVideo, ensureWelcomeVideo, ensureGoodbyeVideo, reportVideoUrl, isVideoRenderingAvailable } = require('../services/agentReportVideoService');
 const { agentProfileUrl, buildWelcomePack, countAgentListings } = require('../services/agentWelcomeService');
 const { publicAgentPayload, publicAgentListingPayload } = require('../utils/publicListingPayload');
+const { parseSocialLinksPatch, mergeAgentSocialFields } = require('../utils/agentSocialLinks');
 const {
   availabilityView,
   buildDaysAndSlots,
@@ -118,6 +119,7 @@ function knownAgentSocialCase(alias, field, columnAlias) {
 function knownAgentSocialSelect(alias = 'a') {
   const safeAlias = alias === 'a' ? 'a' : alias;
   return `
+        COALESCE(to_jsonb(${safeAlias})->'social_links', '{}'::jsonb) AS social_links,
         ${knownAgentSocialCase(safeAlias, 'youtube', 'youtube_url')},
         ${knownAgentSocialCase(safeAlias, 'tiktok', 'tiktok_url')},
         ${knownAgentSocialCase(safeAlias, 'facebook', 'facebook_url')},
@@ -586,6 +588,11 @@ router.patch('/me', async (req, res, next) => {
       return res.status(400).json({ ok: false, error: 'profile_photo_url must be an image data URL or remote image URL' });
     }
 
+    const socialPatch = parseSocialLinksPatch(body, agent.social_links || {});
+    if (socialPatch.invalid.length) {
+      return res.status(400).json({ ok: false, error: `Invalid social link URL for: ${socialPatch.invalid.join(', ')}` });
+    }
+
     const updated = await db.query(
       `UPDATE agents
        SET full_name = COALESCE(NULLIF($1, ''), full_name),
@@ -596,6 +603,7 @@ router.patch('/me', async (req, res, next) => {
            profile_photo_url = COALESCE(NULLIF($5, ''), profile_photo_url),
            districts_covered = CASE WHEN cardinality($6::text[]) > 0 THEN $6::text[] ELSE districts_covered END,
            specializations = CASE WHEN cardinality($7::text[]) > 0 THEN $7::text[] ELSE specializations END,
+           social_links = CASE WHEN $9::boolean THEN $10::jsonb ELSE social_links END,
            updated_at = NOW()
        WHERE id = $8
        RETURNING *`,
@@ -607,7 +615,9 @@ router.patch('/me', async (req, res, next) => {
         profilePhotoUrl.slice(0, 5 * 1024 * 1024),
         districtsCovered,
         specializations,
-        agent.id
+        agent.id,
+        socialPatch.hasUpdate,
+        JSON.stringify(socialPatch.links)
       ]
     );
 
@@ -626,7 +636,7 @@ router.patch('/me', async (req, res, next) => {
       })]
     );
 
-    return res.json({ ok: true, data: updated.rows[0] });
+    return res.json({ ok: true, data: { ...updated.rows[0], ...mergeAgentSocialFields(updated.rows[0]) } });
   } catch (error) {
     return next(error);
   }

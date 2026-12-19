@@ -30,15 +30,14 @@ test('a mixed agent gets an About written from their listings, with areas and ne
   assert.equal(s.listings_counted, 7);
   assert.equal(s.about.length, 1);
   assert.equal(s.about_text, s.bio_display);
-  assert.match(s.about[0], /mostly family homes, plus some plots around Kyanja, Kisaasi and Kira/);
+  assert.match(s.about[0], /Test Agent is a property agent on makaug with 7 live listings, focusing mostly on family homes, plus some plots around Kyanja, Kisaasi and Kira/);
   assert.match(s.about[0], /for sale, with some homes to rent/);
   assert.match(s.about[0], /USh 1\.5M a month/);
   assert.match(s.about[0], /2 to 5 bedrooms/);
   assert.match(s.about[0], /families/);
   assert.match(s.about[0], /book a viewing or request a callback/i);
-  assert.doesNotMatch(s.about_text, /live listings?/i);
-  assert.doesNotMatch(s.about_text, /\b7\b/);
-  assert.doesNotMatch(s.about_text, /\b\d+\s+listings?\b/i);
+  assert.match(s.about_text, /7 live listings/i);
+  assert.match(s.about_text, /To view a property with Test Agent/i);
   assert.doesNotMatch(s.about.join(' '), /950M/, 'an impossible monthly rent is left out of the range');
   assert.equal(s.video_tours, 1);
   assert.doesNotMatch(s.about_text, /Call or WhatsApp/i);
@@ -75,10 +74,9 @@ test('land-heavy, rental, mixed and empty portfolios each get a plain-English ca
   ];
   const land = buildAgentPublicSummary({ id: 'land-1', full_name: 'Innocent', bio: '', company_name: 'Independent agent' }, landRows);
   assert.equal(land.bio_source, 'generated');
-  assert.match(land.about[0], /mostly plots/);
+  assert.match(land.about[0], /Innocent is a property agent on makaug with 9 live listings, focusing mostly on plots/);
   assert.match(land.about[0], /Kira/);
   assert.match(land.about[0], /for sale/);
-  assert.doesNotMatch(land.about_text, /live listings?/i);
   assert.match(land.about[0], /USh /);
   assert.doesNotMatch(land.about_text, /years|award|Call or WhatsApp/i);
   assert.ok(land.about_text.split(/\s+/).length >= 40, land.about_text);
@@ -98,7 +96,7 @@ test('land-heavy, rental, mixed and empty portfolios each get a plain-English ca
   assert.match(rent.about[0], /apartments/);
   assert.match(rent.about[0], /Ntinda/);
   assert.match(rent.about[0], /on makaug/);
-  assert.doesNotMatch(rent.about_text, /live listings?/i);
+  assert.match(rent.about_text, /6 live listings/i);
   assert.match(rent.about[0], /a month/);
   assert.doesNotMatch(rent.about_text, /for sale/);
 
@@ -151,13 +149,14 @@ test('generated bios carry parts the client can compose, and a real bio has none
   assert.doesNotMatch(swText, /Specialises in/);
   assert.match(lgText, /Kyanja/);
   assert.doesNotMatch(lgText, /Specialises in/);
-  assert.doesNotMatch(swText, /live listing|tangazo|matangazo/i);
-  assert.doesNotMatch(lgText, /live listing|ekirango|ebirango/i);
+  assert.match(swText, /Kimuli Brian/);
+  assert.match(lgText, /Kimuli Brian/);
   for (const lang of ['lg', 'sw', 'ac', 'ny', 'rn', 'sm', 'am', 'ar']) {
-    const templates = JSON.parse(fs.readFileSync(`assets/i18n/site-${lang}.json`, 'utf8')).templates;
-    const translated = composeAgentBio([generated.bio_parts[0]], templates);
-    assert.ok(translated, `${lang} still composes a bio`);
-    assert.doesNotMatch(translated, /\{count\}|live listing|[0-9]/i, lang);
+    const templates = JSON.parse(fs.readFileSync('assets/i18n/site-' + lang + '.json', 'utf8')).templates;
+    const translated = composeAgentBio(generated.bio_parts, templates);
+    assert.ok(translated, lang + ' still composes a full personalized bio');
+    assert.match(translated, /Kimuli Brian/, lang);
+    assert.doesNotMatch(translated, /\{[a-z_]+\}/i, lang + ' must not leave raw template placeholders');
     assert.doesNotMatch(templates.specialises, /\{count\}/, lang);
     assert.doesNotMatch(templates['specialises.company'], /\{count\}/, lang);
     assert.ok(templates['count.one'] && templates['count.many'], `${lang} keeps the unused count keys`);
@@ -202,7 +201,7 @@ test('standout features are mentioned only when the listings actually say them',
   assert.match(bio, /private mailo title/i);
   assert.doesNotMatch(bio, /self-contained/i, 'one mention is not enough to call it a feature of the portfolio');
   assert.doesNotMatch(bio, /lake view/i);
-  assert.doesNotMatch(bio, /live listings?/i);
+  assert.match(bio, /Feature Agent/);
 });
 
 test('the same agent always gets the same wording; meta description is short', () => {
@@ -261,7 +260,7 @@ test('untyped sale prices fold into the typed sale phrase and still omit listing
   assert.match(mixed.about_text, /houses for sale/);
   assert.doesNotMatch(mixed.about_text, /properties for sale/);
   assert.equal((mixed.about_text.match(/for sale/g) || []).length >= 1, true);
-  assert.doesNotMatch(mixed.about_text, /live listings?/i);
+  assert.match(mixed.about_text, /Fold Agent is a property agent on makaug with 7 live listings/);
   assert.doesNotMatch(mixed.about_text, /\b\d+\s+listings?\b/i);
 
   const apartments = [

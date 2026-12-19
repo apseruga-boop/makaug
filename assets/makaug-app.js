@@ -283,6 +283,9 @@ function mapRemoteAgentForUi(agent = {}) {
     website_url: agent.website_url || socials.find((item) => item.key === "website")?.url || "",
     instagram_url: agent.instagram_url || socials.find((item) => item.key === "instagram")?.url || "",
     facebook_url: agent.facebook_url || socials.find((item) => item.key === "facebook")?.url || "",
+    x_url: agent.x_url || socials.find((item) => item.key === "x")?.url || "",
+    linkedin_url: agent.linkedin_url || socials.find((item) => item.key === "linkedin")?.url || "",
+    social_links: agent.social_links && typeof agent.social_links === "object" ? agent.social_links : {},
     user_id: agent.user_id || "",
     nin: agent.nin || "",
     id_expiry_date: agent.id_expiry_date || "",
@@ -319,22 +322,51 @@ function mapRemoteAgentForUi(agent = {}) {
   };
 }
 
+function normalizeAgentDisplayNameClient(rawName, verified = false) {
+  let text = String(rawName == null ? "" : rawName);
+  try { text = text.normalize("NFKC"); } catch (_) {}
+  text = text.replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/[\t\r\n]+/g, " ").replace(/^[@|•·\-_.,:;\s]+/, "").replace(/[|•·\-_.,:;\s]+$/, "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  if (verified && /[A-Z]/.test(text) && /[a-z]/.test(text) && !/[_]/.test(text)) return text;
+  if (text.includes("_")) text = text.replace(/_+/g, " ");
+  if (/^[a-z0-9]+(\.[a-z0-9]+)+$/i.test(text) && !/\.(com|co\.ug|ug|org|net|io)$/i.test(text)) text = text.replace(/\./g, " ");
+  if (!text.includes(" ") && /^[A-Z][a-z]+[A-Z][a-z]+/.test(text)) text = text.replace(/([a-z])([A-Z])/g, "$1 $2");
+  const letters = text.replace(/[^A-Za-z]/g, "");
+  const allUpper = letters.length >= 3 && letters === letters.toUpperCase();
+  const allLower = letters.length >= 2 && letters === letters.toLowerCase();
+  const acronyms = new Set(["UG", "UGX", "LLC", "LTD", "SMC", "SFK", "DAAD", "KLA", "CBD", "NGO", "EA", "PR", "TV", "FM", "UK", "US", "USA", "UAE", "DRC", "KE", "TZ", "RW", "PLC", "INC", "CO"]);
+  const particles = new Set(["of", "and", "the", "for", "in", "at", "by", "to", "de", "da", "van", "von"]);
+  const words = text.split(" ").filter(Boolean);
+  const hasTitleCaseWord = words.some((w) => /^[A-Z][a-z]+/.test(w));
+  return words.map((word, idx) => {
+    const upper = word.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    if (upper && acronyms.has(upper) && (word === word.toUpperCase() || !allLower)) return word.toUpperCase();
+    if (!allUpper && hasTitleCaseWord && /^[A-Z]{2,4}$/.test(word)) return word;
+    const lower = word.toLowerCase();
+    if (idx > 0 && idx < words.length - 1 && particles.has(lower)) return lower;
+    if (!allUpper && !allLower && /[a-z]/.test(word) && /[A-Z]/.test(word.slice(1))) return word.charAt(0).toUpperCase() + word.slice(1);
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  }).join(" ");
+}
+
 function normalizeBrokerSocialUrl(value) {
   const raw = String(value || "").trim();
-  if (!raw) return "";
+  if (!raw || /^(javascript|data|vbscript|file):/i.test(raw)) return "";
   if (/^https?:\/\//i.test(raw)) return raw;
-  if (/^[\w.-]+\.[a-z]{2,}/i.test(raw)) return `https://${raw}`;
+  if (/^[\w.-]+\.[a-z]{2,}/i.test(raw)) return "https://" + raw;
   return "";
 }
 
 function normalizeBrokerSocialLinks(agent = {}) {
+  const sl = agent.social_links && typeof agent.social_links === "object" ? agent.social_links : {};
   const links = [
-    { key: "website", label: "Website", icon: "fas fa-globe", url: agent.website_url || agent.website || agent.url },
-    { key: "youtube", label: "YouTube", icon: "fab fa-youtube", url: agent.youtube_url || agent.youtube || agent.youtube_channel_url },
-    { key: "tiktok", label: "TikTok", icon: "fab fa-tiktok", url: agent.tiktok_url || agent.tiktok },
-    { key: "instagram", label: "Instagram", icon: "fab fa-instagram", url: agent.instagram_url || agent.instagram },
-    { key: "facebook", label: "Facebook", icon: "fab fa-facebook", url: agent.facebook_url || agent.facebook },
-    { key: "x", label: "X", icon: "fab fa-x-twitter", url: agent.x_url || agent.twitter_url || agent.twitter }
+    { key: "facebook", label: "Facebook", icon: "fab fa-facebook", url: sl.facebook || agent.facebook_url || agent.facebook },
+    { key: "instagram", label: "Instagram", icon: "fab fa-instagram", url: sl.instagram || agent.instagram_url || agent.instagram },
+    { key: "tiktok", label: "TikTok", icon: "fab fa-tiktok", url: sl.tiktok || agent.tiktok_url || agent.tiktok },
+    { key: "x", label: "X", icon: "fab fa-x-twitter", url: sl.x || sl.twitter || agent.x_url || agent.twitter_url || agent.twitter },
+    { key: "youtube", label: "YouTube", icon: "fab fa-youtube", url: sl.youtube || agent.youtube_url || agent.youtube || agent.youtube_channel_url },
+    { key: "linkedin", label: "LinkedIn", icon: "fab fa-linkedin", url: sl.linkedin || agent.linkedin_url || agent.linkedin },
+    { key: "website", label: "Website", icon: "fas fa-globe", url: sl.website || agent.website_url || agent.website || agent.url }
   ];
   return links
     .map((item) => ({ ...item, url: normalizeBrokerSocialUrl(item.url) }))
@@ -342,12 +374,11 @@ function normalizeBrokerSocialLinks(agent = {}) {
 }
 
 function renderBrokerSocialLinks(broker = {}) {
-  const socials = Array.isArray(broker.socials) ? broker.socials : normalizeBrokerSocialLinks(broker);
+  const socials = Array.isArray(broker.socials) && broker.socials.length ? broker.socials : normalizeBrokerSocialLinks(broker);
   if (!socials.length) return "";
-  return `
-    <div class="mt-4 flex flex-wrap gap-2">
-      ${socials.map((item) => `<a href="${adminAttr(item.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 rounded-full border border-green-100 bg-white px-3 py-1.5 text-xs font-bold text-green-800 hover:bg-green-50"><i class="${adminAttr(item.icon)}"></i>${adminEscape(item.label)}</a>`).join("")}
-    </div>`;
+  return '<div class="mt-4"><div class="text-xs font-bold uppercase tracking-wide text-gray-500 mb-2">Social &amp; web</div><div class="flex flex-wrap gap-2">' +
+    socials.map((item) => '<a href="' + adminAttr(item.url) + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 rounded-full border border-green-200 bg-white px-3.5 py-1.5 text-xs font-bold text-green-800 hover:bg-green-50 transition-colors"><i class="' + adminAttr(item.icon) + '" aria-hidden="true"></i>' + adminEscape(item.label) + '</a>').join("") +
+    '</div></div>';
 }
 
 function getBrokerDirectory() {
@@ -14933,6 +14964,14 @@ function hydrateBrokerSettingsForm(broker = {}) {
   set("broker-settings-areas", Array.isArray(broker.districts_covered) ? broker.districts_covered.join(", ") : (broker.area || ""));
   set("broker-settings-specializations", Array.isArray(broker.specializations) ? broker.specializations.join(", ") : (broker.specialties || []).join(", "));
   set("broker-settings-bio", broker.bio || "");
+  const sl = broker.social_links && typeof broker.social_links === "object" ? broker.social_links : {};
+  set("broker-settings-facebook", sl.facebook || broker.facebook_url || "");
+  set("broker-settings-instagram", sl.instagram || broker.instagram_url || "");
+  set("broker-settings-tiktok", sl.tiktok || broker.tiktok_url || "");
+  set("broker-settings-x", sl.x || broker.x_url || "");
+  set("broker-settings-youtube", sl.youtube || broker.youtube_url || "");
+  set("broker-settings-linkedin", sl.linkedin || broker.linkedin_url || "");
+  set("broker-settings-website", sl.website || broker.website_url || "");
   const preview = document.getElementById("broker-settings-photo-preview");
   const photo = brokerSettingsPhotoDataUrl || broker.photo || broker.profile_photo_url || "";
   if (preview) {
@@ -14969,7 +15008,16 @@ async function saveBrokerProfileSettings() {
     districts_covered: (document.getElementById("broker-settings-areas")?.value || "").trim(),
     specializations: (document.getElementById("broker-settings-specializations")?.value || "").trim(),
     bio: (document.getElementById("broker-settings-bio")?.value || "").trim(),
-    profile_photo_url: brokerSettingsPhotoDataUrl || brokerDashboardCache?.broker?.photo || ""
+    profile_photo_url: brokerSettingsPhotoDataUrl || brokerDashboardCache?.broker?.photo || "",
+    social_links: {
+      facebook: (document.getElementById("broker-settings-facebook")?.value || "").trim(),
+      instagram: (document.getElementById("broker-settings-instagram")?.value || "").trim(),
+      tiktok: (document.getElementById("broker-settings-tiktok")?.value || "").trim(),
+      x: (document.getElementById("broker-settings-x")?.value || "").trim(),
+      youtube: (document.getElementById("broker-settings-youtube")?.value || "").trim(),
+      linkedin: (document.getElementById("broker-settings-linkedin")?.value || "").trim(),
+      website: (document.getElementById("broker-settings-website")?.value || "").trim()
+    }
   };
   if (statusEl) {
     statusEl.className = "rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-sm text-blue-900";
@@ -58609,14 +58657,20 @@ function composePortfolioSentence(part, templates) {
     const areas = joinAgentBioList(part.areas, templates);
     if (areas && templates[`place.${part.place}`]) placeText = fillAgentBioTemplate(templates[`place.${part.place}`], { areas });
   }
-  return stripListingCountClause(fillAgentBioTemplate(template, {
-    name: part.name || "",
+  const n = Number(part.count || 0);
+  const countText = n === 1
+    ? (templates["count.one"] || "1 live listing")
+    : (n > 1 ? fillAgentBioTemplate(templates["count.many"] || "{n} live listings", { n }) : "");
+  const filled = fillAgentBioTemplate(template, {
+    name: part.name || "This agent",
     company: part.company || "",
+    count: countText,
     primary,
     types,
     extras,
     place: placeText
-  }));
+  });
+  return countText ? filled : stripListingCountClause(filled);
 }
 
 function composePriceSentence(part, templates) {
@@ -58698,11 +58752,11 @@ function composeAgentBio(parts, templates) {
       return areas && templates.cover ? fillAgentBioTemplate(templates.cover, { areas }) : "";
     }
     if (part?.t === "portfolio") return composePortfolioSentence(part, templates);
-    if (part?.t === "deal") return templates[`deal.${part.kind}`] ? stripListingCountClause(templates[`deal.${part.kind}`]) : "";
+    if (part?.t === "deal") return templates["deal." + part.kind] ? fillAgentBioTemplate(templates["deal." + part.kind], { name: part.name || "This agent" }) : "";
     if (part?.t === "prices") return composePriceSentence(part, templates);
     if (part?.t === "detail") return composeDetailSentence(part, templates);
     if (part?.t === "suits") return composeSuitsSentence(part, templates);
-    if (part?.t === "book") return templates.book ? stripListingCountClause(templates.book) : "";
+    if (part?.t === "book") return templates.book ? fillAgentBioTemplate(templates.book, { name: part.name || "this agent" }) : "";
     if (part?.t === "fallback") return templates.fallback || "";
     return "";
   });
@@ -58787,10 +58841,16 @@ function brokerAboutParagraphs(broker = {}) {
 
 function refreshBrokerProfileAbout() {
   if (!activeBrokerProfileId || currentPage !== "broker-profile") return;
-  const section = document.querySelector('#page-broker-profile [aria-labelledby="broker-about-heading"]');
   const broker = findBrokerByIdIncludingLoadedProfile(activeBrokerProfileId);
-  if (!section || !broker) return;
-  section.innerHTML = `<h2 id="broker-about-heading" class="text-lg font-bold text-gray-900">About</h2>${brokerAboutParagraphs(broker).map((text) => `<p class="text-gray-700 mt-2 leading-relaxed max-w-3xl">${adminEscape(text)}</p>`).join("")}`;
+  if (!broker) return;
+  const paragraphsHost = document.getElementById("broker-about-paragraphs");
+  if (paragraphsHost) {
+    paragraphsHost.innerHTML = brokerAboutParagraphs(broker).map((text) => '<p class="text-gray-700 mt-2 leading-relaxed max-w-3xl">' + adminEscape(text) + '</p>').join("");
+    return;
+  }
+  const section = document.querySelector('#page-broker-profile [aria-labelledby="broker-about-heading"]');
+  if (!section) return;
+  section.innerHTML = '<h2 id="broker-about-heading">About</h2><div id="broker-about-paragraphs">' + brokerAboutParagraphs(broker).map((text) => '<p class="text-gray-700 mt-2 leading-relaxed max-w-3xl">' + adminEscape(text) + '</p>').join("") + '</div>' + renderBrokerSocialLinks(broker);
 }
 
 function brokerAreasCoveredHtml(broker = {}) {
@@ -73586,7 +73646,7 @@ async function openBrokerProfile(id) {
           </section>
           <section class="agent-profile-section agent-profile-about" aria-labelledby="broker-about-heading">
             <h2 id="broker-about-heading">About</h2>
-            ${brokerAboutParagraphs(b).map((text) => `<p class="text-gray-700 mt-2 leading-relaxed max-w-3xl">${adminEscape(text)}</p>`).join("")}
+            <div id="broker-about-paragraphs">${brokerAboutParagraphs(b).map((text) => `<p class="text-gray-700 mt-2 leading-relaxed max-w-3xl">${adminEscape(text)}</p>`).join("")}</div>
             ${(b.specialties || []).length ? `<div class="mt-5"><div class="text-xs font-bold uppercase tracking-wide text-gray-500 mb-2">Specialities</div><div class="flex flex-wrap gap-2">${(b.specialties || []).map((s) => `<span class="bg-gray-100 text-gray-700 text-xs font-medium px-3 py-1.5 rounded-full">${adminEscape(s)}</span>`).join("")}</div></div>` : ""}
             ${(b.languages || []).length ? `<div class="mt-4"><div class="text-xs font-bold uppercase tracking-wide text-gray-500 mb-2">Languages</div><div class="flex flex-wrap gap-2">${(b.languages || []).map((l) => `<span class="bg-blue-50 text-blue-700 text-xs font-medium px-3 py-1.5 rounded-full">${adminEscape(l)}</span>`).join("")}</div></div>` : ""}
             ${renderBrokerSocialLinks(b)}

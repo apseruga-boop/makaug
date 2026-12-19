@@ -8,6 +8,8 @@ const teamLearnings = require('../services/teamLearnings');
 const staffNotices = require('../services/staffNotices');
 const owesMoney = require('../services/owesMoneyPage');
 const payslips = require('../services/staffPayslips');
+const blackboard = require('../services/staffBlackboardService');
+const db = require('../config/database');
 
 /**
  * Staff desk pages (Arthur, 21 Nov 2026). Shared with staff logins through
@@ -225,6 +227,16 @@ function registerStaffDeskRoutes(router) {
   // Rejections & lessons (ops 3c part 2): team counts (no names or numbers), approved lessons, my suggestions.
   router.get('/desk/lessons', wrap(async (req, res) => res.json({ ok: true, data: await teamLearnings.staffView({ userId: me(req).userId }) })));
   router.post('/desk/lessons', wrap(async (req, res) => res.status(201).json({ ok: true, data: await teamLearnings.suggest({ userId: me(req).userId, name: me(req).name, king: false }, req.body || {}) })));
+  // Notification Blackboard (Arthur, 19 Dec 2026): agents missing IDs, clean
+  // real names, or social links + Monday calling script & inline quick-edit.
+  router.get('/desk/blackboard', wrap(async (req, res) => res.json({
+    ok: true,
+    data: await blackboard.getBlackboardData(db, { filter: req.query?.filter })
+  })));
+  router.patch('/desk/blackboard/agents/:id', wrap(async (req, res) => res.json({
+    ok: true,
+    data: await blackboard.updateBlackboardAgent(db, req.params.id, req.body || {}, { actor: me(req).name })
+  })));
   // King only: one staff member's full profile, ID number included.
   router.get('/king/staff/:id/profile', wrap(async (req, res) => {
     if (!isKing(req)) return res.status(403).json({ ok: false, error: 'King only.' });
