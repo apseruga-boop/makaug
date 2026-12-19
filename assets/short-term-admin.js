@@ -90,9 +90,14 @@
   function api(path, options) {
     var opts = options || {};
     var headers = Object.assign({ Accept: 'application/json' }, opts.body ? { 'Content-Type': 'application/json' } : {});
-    // Cookie auth covers both moderators and the King. An admin API key is
-    // added only if the main bundle happens to have one to hand.
-    if (window.adminApiKey) headers['x-api-key'] = window.adminApiKey;
+    // Cookie auth covers both moderators and the King. The King key, when
+    // this browser has one (19 Dec 2026): a host's ID opens for King only,
+    // and Sharon's King dashboard is King by its key, not by her login.
+    var kingKey = window.adminApiKey || '';
+    if (!kingKey) {
+      try { kingKey = String(window.localStorage.getItem('makaug_admin_api_key') || '').trim(); } catch (e) { kingKey = ''; }
+    }
+    if (kingKey) headers['x-api-key'] = kingKey;
     return fetch(API + path, {
       method: opts.method || 'GET',
       credentials: 'same-origin',

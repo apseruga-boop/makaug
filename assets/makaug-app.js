@@ -19933,12 +19933,27 @@ function adminAgentManagerPhotoHtml(a = {}) {
     <h5 class="font-black text-gray-900">Public photo / logo</h5>
     <div class="mt-2 flex flex-wrap items-center gap-3">
       ${safe ? `<img src="${adminAttr(photo)}" alt="${adminAttr(a.full_name || "Agent")} profile photo" class="h-20 w-20 rounded-xl border border-gray-200 object-contain bg-gray-50" data-agent-profile-photo-preview>` : `<div class="h-20 w-20 rounded-xl bg-gray-100 flex items-center justify-center text-xs text-gray-500">No photo</div>`}
-      <div class="space-y-2"><button type="button" onclick="adminUploadAgentProfilePhoto('${adminAttr(a.id)}', { manager: true })" class="rounded-lg border border-gray-300 px-3 py-2 text-xs font-bold">${safe ? "Replace" : "Upload"} photo / logo</button>
+      <div class="space-y-2"><div class="flex flex-wrap gap-1"><button type="button" onclick="adminUploadAgentProfilePhoto('${adminAttr(a.id)}', { manager: true })" class="rounded-lg border border-gray-300 px-3 py-2 text-xs font-bold">${safe ? "Replace" : "Upload"} photo / logo</button>${photo ? `<button type="button" data-agent-photo-remove onclick="adminAgentManagerRemoveProfilePhoto('${adminAttr(a.id)}')" class="rounded-lg border border-red-200 text-red-700 px-3 py-2 text-xs font-bold">Remove</button>` : ""}</div>
         <p class="text-xs text-gray-500">Shown with the bio and listings on their public profile.</p>
         ${a.status === "approved" && !a.removed_at ? `<a href="/agents/${encodeURIComponent(String(a.id || ""))}" target="_blank" rel="noopener" class="inline-block text-xs font-bold text-green-800 underline">Open public profile ↗</a>` : ""}
       </div>
     </div>
   </section>`;
+}
+
+// A wrong photo or logo comes off; their page shows their initials until a new one is added.
+async function adminAgentManagerRemoveProfilePhoto(agentId) {
+  if (!window.confirm("Remove this photo from their makaug page?")) return;
+  try {
+    await apiRequest(`/api/admin/agents/${encodeURIComponent(agentId)}/profile-photo`, {
+      method: "PATCH",
+      headers: adminAuthHeaders(),
+      body: { clear: true }
+    });
+    await adminAgentManagerRefreshOpen("Photo removed. Their page shows their initials until a new one is added.");
+  } catch (error) {
+    toast(error?.message || "Could not remove the photo.");
+  }
 }
 
 function adminManagerPaymentHistoryHtml(kind, id, detail = {}) {
@@ -20260,7 +20275,7 @@ function adminAgentManagerDetailHtml(d = {}) {
       </div>
       ${a.id_still_needed ? `<div class="rounded-xl border-2 border-red-600 bg-red-50 p-3 text-sm text-red-900" data-agent-id-needed-banner>
         <p class="font-black text-red-800">Approved – ID still needed</p>
-        <p class="mt-1">This agent is approved but their ID number (NIN) is not on file.${a.approved_anyway ? ` Approved anyway by ${adminEscape(a.approved_anyway.by || "staff")} on ${date(a.approved_anyway.at, true)}: “${adminEscape(a.approved_anyway.reason || "")}”.` : ""} Type the NIN in <strong>ID number (NIN)</strong> below and press <strong>Save changes</strong>; this reminder goes away by itself. Upload a photo of the ID under <strong>ID documents</strong> too, so it is on file.</p>
+        <p class="mt-1">This agent is approved but their ID number (NIN) is not on file.${a.approved_anyway ? ` Approved anyway by ${adminEscape(a.approved_anyway.by || "staff")} on ${date(a.approved_anyway.at, true)}: “${adminEscape(a.approved_anyway.reason || "")}”.` : ""} Type the NIN in <strong>ID number (NIN)</strong> below and press <strong>Save changes</strong>; this reminder goes away by itself. ${adminViewerIsKing() ? "Upload a photo of the ID under <strong>ID documents</strong> too, so it is on file." : "Ask them to send a photo of their ID to the makaug WhatsApp: it goes to King, privately."}</p>
       </div>` : ""}
       ${adminAgentManagerCanApprove(a) ? `<div class="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-950" data-agent-approve-panel>
         <div class="flex items-start justify-between gap-3 flex-wrap">
@@ -20280,7 +20295,7 @@ function adminAgentManagerDetailHtml(d = {}) {
           ${field("company_name", "Company name (shown on the site)", a.company_name, { wide: true })}
           ${field("greeting_name", "Greeting name (how WhatsApp says hello)", a.greeting_name)}
           ${field("experience_years", "Years of experience", a.experience_years, { type: "number" })}
-          ${field("nin", "ID number (NIN) — add or replace", a.nin, { missing: ninMissing, placeholder: "e.g. CM90012345ABCD" })}
+          ${adminAgentManagerNinFieldHtml(a, field, ninMissing)}
           ${field("id_expiry_date", "ID expiry", dayValue(a.id_expiry_date), { type: "date" })}
           ${adminAgentManagerPhoneMasked(a.phone) ? maskedField("Phone", { ...a, whatsapp: "" }) : field("phone", "Phone", a.phone)}
           ${adminAgentManagerPhoneMasked(a.whatsapp) ? maskedField("WhatsApp", { ...a, phone: a.whatsapp }) : field("whatsapp", "WhatsApp", a.whatsapp)}
@@ -20406,6 +20421,7 @@ function adminAgentManagerIdFileCard(f, agentId) {
         <div class="flex flex-wrap gap-1 mt-2">
           <button type="button" data-id-file-view="${fid}" class="rounded-lg bg-gray-900 text-white px-3 py-1.5 text-[11px] font-bold" onclick="adminAgentManagerIdFileView('${fid}')">View</button>
           <button type="button" data-id-file-download="${fid}" class="rounded-lg border border-gray-300 px-3 py-1.5 text-[11px] font-bold" onclick="adminAgentManagerIdFileDownload('${fid}')">Download</button>
+          <button type="button" data-id-file-archive="${fid}" class="rounded-lg border border-red-200 text-red-700 px-3 py-1.5 text-[11px] font-bold" onclick="adminAgentManagerIdFileArchive('${fid}')">Take off</button>
         </div>
       </div>
     </div>`;
@@ -20441,7 +20457,47 @@ function adminAgentManagerIdSlotHtml(kind, label, live, agentId) {
     </div>`;
 }
 
+// King, as the server counts it (utils/identityPrivacy.js): an admin or super
+// admin login, or the admin key. Only King opens ID documents or sees an NIN.
+function adminViewerIsKing() {
+  return staffIsKingLogin() || Boolean(typeof adminApiKey !== "undefined" && adminApiKey);
+}
+
+// The NIN box. King sees and edits it. A staff login never sees an NIN (19 Dec
+// 2026: people's IDs are King's): one on file shows as "King only", and a
+// missing one can be typed in, after which only King sees it.
+function adminAgentManagerNinFieldHtml(a = {}, field, ninMissing) {
+  if (adminViewerIsKing()) return field("nin", "ID number (NIN) — add or replace", a.nin, { missing: ninMissing, placeholder: "e.g. CM90012345ABCD" });
+  if (!ninMissing) {
+    return `<div class="text-xs font-semibold text-gray-700" data-agent-nin-king-only>ID number (NIN)<div class="mt-1 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm">On file · only King can see it</div></div>`;
+  }
+  return field("nin", "ID number (NIN) — add (only King sees it after you save)", "", { missing: true, placeholder: "e.g. CM90012345ABCD" });
+}
+
+// What a staff login sees instead of the ID files: whether each side is on
+// file, and who can open them. No file, no button, no link.
+function adminAgentManagerIdFilesStaffHtml(a = {}, files = []) {
+  const live = files.filter((f) => !f.archived_at);
+  const has = (kind) => live.some((f) => f.kind === kind);
+  const row = (label, on) => `<li class="flex items-center justify-between gap-2"><span>${adminEscape(label)}</span><strong class="${on ? "text-green-800" : "text-orange-700"}">${on ? "on file" : "missing"}</strong></li>`;
+  return `<section class="rounded-xl border border-gray-200 p-3" data-agent-id-files data-agent-id-files-king-only>
+      <div class="flex items-start justify-between gap-2 mb-2 flex-wrap">
+        <div>
+          <h5 class="font-black text-gray-900">ID documents</h5>
+          <p class="text-[11px] text-gray-500">Only King (Arthur and Sharon) can open or add ID documents. If theirs is missing, ask them to send a photo of their ID to the makaug WhatsApp: it goes to King, privately.</p>
+        </div>
+        ${adminAgentManagerIdDocChip(a)}
+      </div>
+      <ul class="text-xs space-y-1">
+        ${row("ID front", has("id_front"))}
+        ${row("ID back", has("id_back"))}
+        ${a.has_signup_id_document ? row("ID from sign-up", true) : ""}
+      </ul>
+    </section>`;
+}
+
 function adminAgentManagerIdFilesHtml(a = {}, files = []) {
+  if (!adminViewerIsKing()) return adminAgentManagerIdFilesStaffHtml(a, files);
   const live = files.filter((f) => !f.archived_at);
   const archived = files.filter((f) => f.archived_at);
   const signup = a.has_signup_id_document ? `<div class="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs" data-id-signup>
@@ -20466,7 +20522,7 @@ function adminAgentManagerIdFilesHtml(a = {}, files = []) {
       ${signup ? `<div class="mt-2">${signup}</div>` : ""}
       ${archived.length ? `<details class="mt-2 text-xs" data-id-files-archived><summary class="cursor-pointer font-semibold text-gray-700">Older versions (${archived.length})</summary>
         <ul class="mt-1 space-y-1">${archived.map((f) => `<li class="flex flex-wrap items-center gap-2" data-id-file-archived="${adminAttr(f.id)}">
-          <span><strong>${adminEscape(f.label || f.kind)}</strong> · uploaded ${staffPeopleDate(f.uploaded_at, true)}${f.uploaded_by_label ? ` by ${adminEscape(f.uploaded_by_label)}` : ""} · replaced ${staffPeopleDate(f.archived_at, true)}</span>
+          <span><strong>${adminEscape(f.label || f.kind)}</strong> · uploaded ${staffPeopleDate(f.uploaded_at, true)}${f.uploaded_by_label ? ` by ${adminEscape(f.uploaded_by_label)}` : ""} · ${f.archived_reason && f.archived_reason !== "Replaced by a newer upload" ? `${adminEscape(f.archived_reason)} (${staffPeopleDate(f.archived_at, true)})` : `replaced ${staffPeopleDate(f.archived_at, true)}`}</span>
           <button type="button" class="underline font-bold" onclick="adminAgentManagerIdFileView('${adminAttr(f.id)}')">View</button>
           <button type="button" class="underline font-bold" onclick="adminAgentManagerIdFileDownload('${adminAttr(f.id)}')">Download</button>
         </li>`).join("")}</ul>
@@ -20520,6 +20576,23 @@ async function adminAgentManagerIdFileSave(agentId, kind) {
   } catch (error) {
     toast(error?.message || "Could not save the file.");
     if (button) { button.disabled = false; button.textContent = "Try again"; }
+  }
+}
+
+// Take a live ID file off without a replacement: kept under Older versions with the reason.
+async function adminAgentManagerIdFileArchive(fileId) {
+  const reason = window.prompt("Why is this ID being taken off? For example: not their ID, or unreadable.");
+  if (reason === null) return;
+  if (String(reason).trim().length < 3) { toast("Say why it is being taken off."); return; }
+  try {
+    await apiRequest(`/api/admin/agent-manager/id-files/${encodeURIComponent(fileId)}/archive`, {
+      method: "POST",
+      headers: adminAuthHeaders(),
+      body: { reason: String(reason).trim() }
+    });
+    await adminAgentManagerRefreshOpen("Taken off. It is kept under Older versions.");
+  } catch (error) {
+    toast(error?.message || "Could not take it off.");
   }
 }
 
@@ -22083,7 +22156,7 @@ function moderationIdentitySectionHtml(review = {}, prefix = "staff-preview", sc
           <h4 class="font-black ${required ? "text-emerald-950" : "text-gray-900"}">Identity verification</h4>
           <p class="text-xs ${required ? "text-emerald-900" : "text-gray-600"} mt-1">Private owner submissions require the ID photo and ID number to be checked before approval.</p>
         </div>
-        <button type="button" onclick="moderationLoadIdentityDocument('${adminAttr(prefix)}', ${propertyIdArg(review.id)}, '${adminAttr(scope)}')" class="border border-emerald-700 text-emerald-800 bg-white hover:bg-emerald-50 rounded-lg px-3 py-1.5 text-xs font-black">View ID / Load document</button>
+        ${adminViewerIsKing() ? `<button type="button" onclick="moderationLoadIdentityDocument('${adminAttr(prefix)}', ${propertyIdArg(review.id)}, '${adminAttr(scope)}')" class="border border-emerald-700 text-emerald-800 bg-white hover:bg-emerald-50 rounded-lg px-3 py-1.5 text-xs font-black">View ID / Load document</button>` : `<span class="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold text-gray-600" data-identity-king-only>Only King (Arthur and Sharon) can open IDs</span>`}
       </div>
       <div class="mt-3 grid sm:grid-cols-2 gap-2 text-xs text-gray-700">
         <div><span class="text-gray-500">Submission ref:</span> <span class="font-mono font-bold">${adminEscape(ref)}</span></div>
@@ -22118,7 +22191,8 @@ async function moderationLoadIdentityDocument(prefix, propertyId, scope = "staff
   if (!viewer || !cleanId) return;
   viewer.innerHTML = `<div class="text-xs font-semibold text-gray-600">Loading secure ID photo...</div>`;
   const path = `/api/${scope === "admin" ? "admin" : "staff"}/properties/${encodeURIComponent(cleanId)}/id-document`;
-  const options = scope === "admin" ? { headers: adminAuthHeaders() } : {};
+  // King's key goes with it from the staff view too: an ID opens for King only (19 Dec 2026).
+  const options = scope === "admin" || adminViewerIsKing() ? { headers: adminAuthHeaders() } : {};
   try {
     const response = await apiRequest(path, options);
     const data = response?.data || {};

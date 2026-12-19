@@ -8,6 +8,7 @@ const db = require('../config/database');
 const logger = require('../config/logger');
 const { requireAdminApiKey, requireStaffOrAdminAccess, loadActiveUserFromToken } = require('../middleware/auth');
 const { isStaffSharedKingTool, isCallerAgentsTool } = require('../utils/staffSharedKingTools');
+const { isIdentityDocumentPath, KING_ONLY_ID_ERROR, scrubIdentityForNonKing, refuseNonKing } = require('../utils/identityPrivacy');
 const { registerOutreachTrackerRoutes } = require('./outreachTracker');
 const { registerStaffPerformanceRoutes } = require('./staffPerformance');
 const { registerCallingRoutes } = require('./calling');
@@ -293,8 +294,18 @@ router.use((req, res, next) => {
       if (err) return next(err);
       const scope = req.staffAuth && req.userAuth && req.userAuth.profile_data && req.userAuth.profile_data.staff_scope;
       if (scope === 'caller' && !/^\/(calling|desk)(\/|$)/.test(req.path) && !isCallerAgentsTool(req.path, req.method)) return res.status(403).json({ ok: false, error: 'Your login is for the calling screen only.' });
-      return next();
+      // People's IDs are King's (Arthur, 19 Dec 2026): what a shared tool sends
+      // a staff login never carries an ID number or an ID document.
+      return scrubIdentityForNonKing(req, res, next);
     });
+  }
+  // An ID document, ID file or ID file's details: King only. A staff login gets
+  // 403 and why, not the 401 that would sign the staff dashboard out.
+  if (isIdentityDocumentPath(req.path) && req.get('x-api-key') !== process.env.ADMIN_API_KEY) {
+    return Promise.resolve(loadActiveUserFromToken(req)).catch(() => null).then((user) => {
+      if (user && String(user.role || '').toLowerCase() === 'moderator') return res.status(403).json({ ok: false, error: KING_ONLY_ID_ERROR, king_only: true });
+      return requireAdminApiKey(req, res, next);
+    }).catch(next);
   }
   // Staff never remove an agent (Arthur, 15 Dec 2026): a staff login gets 403
   // and what to do instead, not the 401 that would sign them out. King is unchanged.
@@ -5583,6 +5594,7 @@ router.get('/properties/:id/review', sendAdminPropertyReview);
 router.get('/properties/:id/id-document', async (req, res, next) => {
   const actorId = adminActorId(req);
   try {
+    if (refuseNonKing(req, res)) return undefined;
     const data = await buildListingIdentityDocumentPayload(db, req.params.id, {
       actorId,
       actorRole: req.adminAuth?.role || req.adminAuth?.type || 'admin',
@@ -10046,6 +10058,7 @@ router.get('/maintenance/listing-coordinates/review', async (req, res, next) => 
 // A short-lived link to view an agent's ID photo (it is kept privately).
 router.get('/agents/:id/identity-document', async (req, res, next) => {
   try {
+    if (refuseNonKing(req, res)) return undefined;
     const row = (await db.query('SELECT id, full_name, identity_document_url FROM agents WHERE id = $1', [req.params.id])).rows[0];
     if (!row) return res.status(404).json({ ok: false, error: 'Agent not found' });
     const view = agentIdentityStorage.viewableIdentityUrl(row.identity_document_url, { expiresSeconds: 600 });
@@ -10059,6 +10072,7 @@ router.get('/agents/:id/identity-document', async (req, res, next) => {
 
 router.patch('/agents/:id/identity-document', async (req, res, next) => {
   try {
+    if (refuseNonKing(req, res)) return undefined;
     const body = req.body || {};
     const documentUrl = cleanText(body.identity_document_url || body.document_url).slice(0, 8 * 1024 * 1024);
     const documentName = cleanText(body.identity_document_name || body.document_name).slice(0, 200);

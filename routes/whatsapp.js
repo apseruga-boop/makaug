@@ -12632,11 +12632,14 @@ async function handleAgentProfilePhotoReply({ phone, data = {}, candidates = [],
     return { handled: true, nextStep: currentStep, message: 'I could not save your photo just now, nothing has changed. Please send it again in a few minutes.' };
   }
   logger.info('Agent profile photo updated by the agent on WhatsApp', { agent_id: agent.id, previous_had_photo: Boolean(agent.profile_photo_url), tidied });
-  require('../services/leadDeskService').sendToTeam(
-    db,
-    `📸 *${agent.full_name || 'An agent'} updated their profile photo on WhatsApp.*\nPage: ${(() => { try { return require('../services/agentWelcomeService').agentProfileUrl(agent); } catch (_e) { return ''; } })()}\nIf it is wrong, replace it from the agent's profile in the dashboard.`,
-    'agent_profile_photo_updated'
-  ).catch(() => null);
+  // The team is sent the photo itself, so a wrong one is seen and taken off (19 Dec 2026).
+  require('../services/agentUploadService').sendTeamPhotoNotice({
+    agent,
+    photoUrl: stored.url,
+    pageUrl: (() => { try { return require('../services/agentWelcomeService').agentProfileUrl(agent); } catch (_e) { return ''; } })(),
+    pictureKind: photoKind === 'logo' ? 'logo' : 'photo',
+    kind: 'agent_profile_photo_updated'
+  }).catch(() => null);
   delete data.awaiting_profile_photo;
   delete data.awaiting_profile_photo_at;
   delete data.profile_photo_attempts;
@@ -12651,6 +12654,276 @@ async function handleAgentProfilePhotoReply({ phone, data = {}, candidates = [],
     nextStep: currentStep,
     message: `✅ Done${first ? `, ${first}` : ''} — your new photo is live on your makaug profile.${link ? `\n\n${link}` : ''}\n\nIt can take a minute or two to show for people who already had your page open. Got properties? Send them here the same way.`
   };
+}
+
+/**
+ * A photo of the agent, their logo or their ID, sent on WhatsApp (19 Dec 2026).
+ *
+ * The week after, the team asks every agent for a photo of themselves and
+ * their ID. Arthur: "agents might send you random pictures, but you need to be
+ * able to identify if that's a picture of a house or that's an ID picture or
+ * that's a picture of a person ... just confirming ... if it's properties,
+ * then it's business as usual."
+ *
+ * A picture from an agent, with no property on the go and no words of a
+ * property with it, is looked at once (aiService.classifyAgentUploadImage).
+ * A property, or anything the check cannot tell, carries on exactly as before.
+ * A person or a logo is kept privately, an ID goes straight into King's
+ * private ID files marked as waiting, and the agent is asked "Just confirming:
+ * is this …?". On YES the photo goes on their page and the team is sent it,
+ * and the ID becomes their ID on file, with only King told (never the team,
+ * never a picture of it). On NO nothing is kept. What is waiting lives in the
+ * chat's own session data (agent_uploads_pending), so the YES finds it whether
+ * or not a posting session is open.
+ */
+// The words of a property advert. A business name on a logo ("… Real Estate") is not one.
+const AGENT_UPLOAD_PROPERTY_WORDS = /\b(?:ugx|usd|ush|shs|million|millions|bn|billion|bedrooms?|beds?|bathrooms?|decimals?|plots?|acres?|sqm|sqft|sale|rent|rental|rentals|price|house|houses|apartments?|flats?|land|shops?|rooms?|hostel|hotel|airbnb|villa|bungalow|storey|warehouse|to\s+let)\b/i;
+const AGENT_UPLOAD_BURST_SKIP_MS = 2 * 60 * 1000;
+// Phone key -> until when pictures from this chat skip the check: an album of a property.
+const agentUploadSkipUntil = new Map();
+
+function agentUploadCaptionAllows(cleanBody = '') {
+  const said = normalizeInput(cleanBody);
+  if (!said) return true;
+  if (said.length > 80) return false;
+  // A price or a size is a property's.
+  if (/\d[\d,.]*\s*(?:m|k|bn|million|acres?|decimals?|ft|by)\b/i.test(said) || /\d{3,}/.test(said)) return false;
+  return !AGENT_UPLOAD_PROPERTY_WORDS.test(said);
+}
+
+function agentUploadSkipping(phone = '') {
+  const key = agentPhoneKey(phone);
+  const until = agentUploadSkipUntil.get(key) || 0;
+  if (until > Date.now()) return true;
+  if (until) agentUploadSkipUntil.delete(key);
+  return false;
+}
+
+function skipAgentUploadsFor(phone = '') {
+  const key = agentPhoneKey(phone);
+  if (!key) return;
+  if (agentUploadSkipUntil.size > 2000) agentUploadSkipUntil.clear();
+  agentUploadSkipUntil.set(key, Date.now() + AGENT_UPLOAD_BURST_SKIP_MS);
+}
+
+/**
+ * Their photo or logo, onto their page: tidied (a face cropped square, a logo
+ * kept whole on white), the same public-photo checks as a photo King adds
+ * (an ID is never stored here, a screenshot never becomes a face).
+ * Returns { ok, url, photoKind } or { ok: false, message }.
+ */
+async function storeAgentProfileImage({ phone, agent = {}, bytes, mimeType = 'image/jpeg', as = 'photo', inboundMessageId = '', runtime = {} } = {}) {
+  let cleaned = null;
+  try {
+    cleaned = await require('../services/agentProfileImageService').cleanProfileImage(bytes, { mode: as === 'logo' ? 'logo' : 'photo' });
+  } catch (error) {
+    logger.warn('Agent profile image clean-up skipped:', error.message || String(error));
+  }
+  if (cleaned?.tooSmall) {
+    return { ok: false, message: `That picture is too small to look good on your page (${cleaned.width}×${cleaned.height}). Please send a bigger, clearer one.` };
+  }
+  const candidate = cleaned
+    ? { dataUrl: `data:${cleaned.mimeType};base64,${cleaned.bytes.toString('base64')}`, mimeType: cleaned.mimeType }
+    : { dataUrl: `data:${mimeType || 'image/jpeg'};base64,${Buffer.from(bytes).toString('base64')}`, mimeType: mimeType || 'image/jpeg' };
+  let stored;
+  try {
+    [stored] = await storeEmployeeMedia([{ ...candidate, remoteUrl: '', kind: 'image', sha256: '', name: 'profile.jpg', width: 0, height: 0 }], {
+      profilePhoto: true,
+      phone,
+      inboundMessageId,
+      provider: runtime.provider
+    });
+  } catch (error) {
+    logger.error('Agent upload photo storage failed:', error);
+    return { ok: false, message: 'I could not store that picture just now. Please send it again in a few minutes.' };
+  }
+  if (!stored || stored.publicEligible !== true || normalizeInput(stored.mediaValidation?.verdict) === 'screenshot_or_document') {
+    return { ok: false, message: 'That picture can\'t go on your page. Please send a clear photo of yourself, or your company logo.' };
+  }
+  const photoKind = as === 'logo' || cleaned?.mode === 'logo' ? 'logo' : 'portrait';
+  try {
+    const updated = await db.query(
+      `UPDATE agents SET profile_photo_url = $2, profile_photo_kind = $3, updated_at = NOW()
+        WHERE id = $1
+        RETURNING id`,
+      [agent.id, stored.url, photoKind]
+    );
+    if (!updated.rows[0]) throw new Error('agent not found');
+  } catch (error) {
+    logger.error('Agent upload photo save failed:', error);
+    return { ok: false, message: 'I could not save your photo just now. Please send it again in a few minutes.' };
+  }
+  try { agentByPhoneCache.delete(agentPhoneKey(agent.whatsapp || agent.phone || phone)); } catch (_e) { /* cache is best effort */ }
+  logger.info('Agent profile photo set from WhatsApp after the agent confirmed it', { agent_id: agent.id, kind: photoKind });
+  return { ok: true, url: stored.url, photoKind };
+}
+
+/** YES: the photo onto their page and the team sent it; the ID becomes their ID on file and King is told. */
+async function confirmAgentUploads({ phone, agent = {}, pending = [], runtime = {}, inboundMessageId = '', persist }) {
+  const uploads = require('../services/agentUploadService');
+  const first = agentGreetingName(agent, '');
+  const ids = pending.filter((item) => item.type === 'id');
+  const pictures = pending.filter((item) => item.type !== 'id');
+  const picture = pictures[pictures.length - 1] || null;
+  let idKinds = [];
+  if (ids.length) {
+    try {
+      idKinds = (await uploads.confirmIdFiles({ agentId: agent.id, fileIds: ids.map((item) => item.file_id) })).map((file) => file.kind);
+    } catch (error) {
+      logger.error('Agent ID confirmation failed:', error);
+    }
+  }
+  let pictureKind = '';
+  let pictureFailed = '';
+  let photoUrl = '';
+  if (picture) {
+    try {
+      const read = await uploads.readPrivately(picture.ref);
+      if (!read?.bytes?.length) throw new Error('The waiting picture could not be read');
+      const saved = await storeAgentProfileImage({
+        phone, agent, bytes: read.bytes, mimeType: read.mimeType, as: picture.type,
+        inboundMessageId: picture.message_id || inboundMessageId, runtime
+      });
+      if (saved.ok) {
+        pictureKind = picture.type === 'logo' ? 'logo' : 'photo';
+        photoUrl = saved.url;
+      } else {
+        pictureFailed = saved.message;
+      }
+    } catch (error) {
+      logger.error('Agent upload photo could not be put on the page:', error);
+      pictureFailed = 'I could not put that picture on your page just now. Please send it again.';
+    }
+  }
+  for (const item of pictures) uploads.dropPrivately(item.ref).catch(() => null);
+  await persist({ agent_uploads_pending: [] });
+  const pageUrl = (() => { try { return require('../services/agentWelcomeService').agentProfileUrl(agent) || ''; } catch (_e) { return ''; } })();
+  if (idKinds.length) {
+    uploads.sendKingNotice(uploads.kingIdNoticeText({ agent, kinds: idKinds }), 'agent_id_received')
+      .catch((error) => logger.warn('King ID notice not sent:', error.message || String(error)));
+  }
+  if (pictureKind) {
+    uploads.sendTeamPhotoNotice({ agent, photoUrl, pageUrl, pictureKind, kind: 'agent_profile_photo_updated' })
+      .catch((error) => logger.warn('Team photo notice not sent:', error.message || String(error)));
+  }
+  if (!pictureKind && !idKinds.length && !pictureFailed) {
+    return 'Sorry, I could not save that just now. Please send it again in a few minutes.';
+  }
+  return uploads.doneText({ first, pictureKind, pageUrl: pictureKind ? pageUrl : '', idSaved: idKinds.length > 0, pictureFailed });
+}
+
+/**
+ * The agent-upload step. Returns a reply ({ handled, nextStep, message,
+ * agentUpload }) or null to carry on exactly as before. `persist(patch)` saves
+ * into the chat's session data; `data` is that session data.
+ */
+async function agentUploadStep({ phone, agent = null, data = {}, candidates = [], cleanBody = '', inboundMessageId = '', runtime = {}, currentStep = '', persist } = {}) {
+  if (!agent?.id || typeof persist !== 'function') return null;
+  if (String(process.env.AGENT_UPLOAD_CHECK || '').toLowerCase() === 'off') return null;
+  if (staffNameForNumber(phone) || isAiCeoOwnerPhone(phone) || savedAgent007StaffFor(phone)) return null;
+  const uploads = require('../services/agentUploadService');
+  const first = agentGreetingName(agent, '');
+  const pending = uploads.pendingUploads(data);
+  const reply = (message) => ({ handled: true, nextStep: currentStep, message, agentUpload: true });
+
+  // Their answer to "just confirming".
+  if (pending.length && !candidates.length) {
+    if (uploads.isUploadYes(cleanBody)) {
+      return reply(await confirmAgentUploads({ phone, agent, pending, runtime, inboundMessageId, persist }));
+    }
+    if (uploads.isUploadNo(cleanBody)) {
+      await uploads.refuseIdFiles({ agentId: agent.id, fileIds: pending.filter((item) => item.type === 'id').map((item) => item.file_id) })
+        .catch((error) => logger.warn('Refused agent ID not deleted:', error.message || String(error)));
+      for (const item of pending) if (item.type !== 'id') uploads.dropPrivately(item.ref).catch(() => null);
+      await persist({ agent_uploads_pending: [] });
+      return reply(uploads.noText(first));
+    }
+    return null;
+  }
+
+  // A new picture.
+  const images = candidates.filter((candidate) => candidate.kind === 'image');
+  if (!images.length || images.length !== candidates.length) return null;
+  if (!agentUploadCaptionAllows(cleanBody)) return null;
+  if (normalizeInput(data.pending_property_caption || '') || employeePendingStoredMedia(data).length) return null;
+  if (pending.length >= uploads.MAX_PENDING || agentUploadSkipping(phone)) return null;
+  // Four or more pictures in a row are a property's album.
+  if (Number(runtime.mediaWaiting || 0) > 3) {
+    skipAgentUploadsFor(phone);
+    return null;
+  }
+  let bytes;
+  try {
+    bytes = await loadEmployeeCandidateBytes(images[0]);
+  } catch (error) {
+    return null;
+  }
+  const verdict = await uploads.classifyUpload(bytes).catch(() => ({ subject: 'unavailable', confidence: 0 }));
+  const kind = uploads.uploadKind(verdict);
+  if (!kind) {
+    // A property: business as usual, and the rest of its album is not looked at again.
+    if (verdict.subject === 'property') skipAgentUploadsFor(phone);
+    return null;
+  }
+  const at = new Date().toISOString();
+  const mimeType = images[0].mimeType || 'image/jpeg';
+  let item;
+  try {
+    if (kind === 'id') {
+      const saved = await uploads.saveIdFileWaiting({ agentId: agent.id, bytes, mimeType, side: verdict.id_side, pending });
+      item = { type: 'id', at, file_id: saved.file_id, kind: saved.kind, side: verdict.id_side || '', message_id: normalizeInput(inboundMessageId).slice(0, 200) };
+    } else {
+      const ref = await uploads.keepPrivately(bytes, mimeType);
+      item = { type: kind, at, ref, message_id: normalizeInput(inboundMessageId).slice(0, 200) };
+    }
+  } catch (error) {
+    logger.error('Agent upload could not be kept:', error);
+    return reply(kind === 'id'
+      ? 'Thank you! I could not keep your ID safely just now, so nothing was saved. Please send it again in a few minutes.'
+      : 'Thank you! I could not keep that picture just now. Please send it again in a few minutes.');
+  }
+  logger.info('Agent upload waiting for the agent to confirm', { agent_id: agent.id, type: kind });
+  // More pictures right behind it (a photo and both sides of the ID, say): one
+  // question for all of them, asked with the last. If the last turns out to be
+  // a property's, the question still goes, a moment later.
+  if (Number(runtime.mediaWaiting || 0) > 0) {
+    await persist({ agent_uploads_pending: [...pending, { ...item, asked: false }] });
+    askHeldAgentUploadsLater(phone, agent);
+    return reply('');
+  }
+  const asked = [...pending, item].map((entry) => ({ ...entry, asked: true }));
+  await persist({ agent_uploads_pending: asked });
+  return reply(uploads.confirmationText({ first, pending: asked }));
+}
+
+const AGENT_UPLOAD_ASK_LATE_MS = 25 * 1000;
+
+/** The held "just confirming", sent if the rest of the burst did not ask it. */
+function askHeldAgentUploadsLater(phone = '', agent = {}) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return;
+  const timer = setTimeout(() => {
+    queueWhatsappRuntimeForPhone(String(phone), async () => {
+      const uploads = require('../services/agentUploadService');
+      const row = (await db.query('SELECT session_data FROM whatsapp_sessions WHERE phone = $1', [phone])).rows[0];
+      const pending = uploads.pendingUploads(row?.session_data || {});
+      if (!pending.length || pending.every((item) => item.asked)) return null;
+      const asked = pending.map((item) => ({ ...item, asked: true }));
+      await patchSessionData(phone, { agent_uploads_pending: asked });
+      return queueWhatsappWebBridgeMessage({
+        recipient: digits,
+        text: uploads.confirmationText({ first: agentGreetingName(agent, ''), pending: asked }),
+        source: 'whatsapp_runtime',
+        actorId: 'agent_upload',
+        metadata: {
+          message_kind: 'agent_upload_confirm',
+          agent_id: agent.id || null,
+          reply_dedupe_key: `agent_upload_confirm:${digits}:${asked.map((item) => item.at).join(',')}`
+        }
+      });
+    }).catch((error) => logger.warn('Held agent upload question not sent:', error.message || String(error)));
+  }, AGENT_UPLOAD_ASK_LATE_MS);
+  if (typeof timer.unref === 'function') timer.unref();
 }
 
 /**
@@ -16127,6 +16400,9 @@ async function handleEmployeeWhatsappIntake({
   // Set when this message is the one that opened an agent's own posting
   // session, so the first reply can greet them rather than starting mid-flow.
   let openedAgentSelfIntake = false;
+  // Set once this message has been looked at as an agent's photo, logo or ID
+  // (agentUploadStep), so a posting session it goes on to open does not look again.
+  let uploadChecked = false;
   // A SOLD announcement, or the 1/2 that confirms one, comes before intake
   // can mistake it for a new property.
   if (currentStep === SOLD_CONFIRM_STEP) {
@@ -16201,6 +16477,30 @@ async function handleEmployeeWhatsappIntake({
     // sending another property, and should get a new batch, not a warning.
     const requestedPhoto = await maybeAcceptRequestedProfilePhoto({ phone, cleanBody, mediaUrl, runtime, inboundMessageId });
     if (requestedPhoto) return requestedPhoto;
+    // 19 Dec 2026: an agent's photo of themselves, their logo or their ID, and
+    // their YES to "just confirming". Before the picture is taken for a property
+    // (and before a called agent is approved on it, which only a property does).
+    {
+      const uploadCandidates = employeeMediaCandidates(runtime, mediaUrl);
+      const restingData = session.session_data && typeof session.session_data === 'object' ? { ...session.session_data } : {};
+      if (uploadCandidates.some((candidate) => candidate.kind === 'image')
+        || require('../services/agentUploadService').pendingUploads(restingData).length) {
+        const uploadAgent = await findApprovedAgentByPhone(phone) || await findPendingAgentByPhone(phone);
+        const upload = uploadAgent ? await agentUploadStep({
+          phone,
+          agent: uploadAgent,
+          data: restingData,
+          candidates: uploadCandidates,
+          cleanBody,
+          inboundMessageId,
+          runtime,
+          currentStep,
+          persist: (patch) => patchSessionData(phone, patch)
+        }) : null;
+        uploadChecked = true;
+        if (upload) return upload;
+      }
+    }
     if (looksLikeForwardedProperty({ cleanBody, mediaUrl, runtime })) {
       // 9 Dec 2026: a new agent Ronald had called said Hello, then sent his
       // shops in Kiwawu with their photos and video. He was asked whether he
@@ -17072,6 +17372,25 @@ async function handleEmployeeWhatsappIntake({
       && !employeePendingStoredMedia(data).length) {
       const requested = await maybeAcceptRequestedProfilePhoto({ phone, cleanBody, mediaUrl, runtime, inboundMessageId, existingData: data });
       if (requested) return requested;
+    }
+    // 19 Dec 2026: their photo, logo or ID, and their YES to "just confirming".
+    if (data.awaiting_profile_photo !== true && !uploadChecked) {
+      uploadChecked = true;
+      const upload = await agentUploadStep({
+        phone,
+        agent: data.agent,
+        data,
+        candidates,
+        cleanBody,
+        inboundMessageId,
+        runtime,
+        currentStep,
+        persist: (patch) => {
+          Object.assign(data, patch);
+          return replaceEmployeeSession(phone, currentStep, data);
+        }
+      });
+      if (upload) return upload;
     }
   }
   if (currentStep === 'employee_identity_photo') {
@@ -34691,6 +35010,8 @@ async function processInboundRuntimeUnlocked({
     // summary once the burst has gone quiet: what saved, and what still needs what.
     const batchSummaryApplies = provider === 'web_bridge'
       && !employeeIntake.batchComplete
+      // A photo, logo or ID of the agent (agentUploadStep) is not a property.
+      && !employeeIntake.agentUpload
       // Talk left for a person on our team, or already passed to the team:
       // nothing was sent in, so there is nothing to sum up.
       && !employeeIntake.leftUnanswered
@@ -36819,6 +37140,11 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  agentUploadStep,
+  agentUploadCaptionAllows,
+  storeAgentProfileImage,
+  askHeldAgentUploadsLater,
+  agentUploadSkipUntil,
   // 15 Dec 2026, a seller who chose Luganda
   districtNamedIn,
   greetingOnly,

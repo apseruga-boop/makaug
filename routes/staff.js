@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const express = require('express');
+const { refuseNonKing, scrubIdentityForNonKing } = require('../utils/identityPrivacy');
 
 const db = require('../config/database');
 const reviewQueueSplit = require('../utils/reviewQueueSplit');
@@ -117,6 +118,12 @@ const { normalizeStaffSourcePostDate, staffSourcePostDateExtra } = require('../u
 const router = express.Router();
 
 router.use(requireStaffAccess);
+
+// People's IDs are King's (Arthur, 19 Dec 2026: "The staff people do not have
+// access to people's IDs at all"). A staff login gets every ID number and ID
+// document reference in these responses replaced by "(King only)"; an admin or
+// super admin login, which is King, sees them as before.
+router.use(scrubIdentityForNonKing);
 
 // C5: every successful staff write clears the staff dashboard caches, so the
 // queue and counts reflect it on the next load (only the assistant, which
@@ -5224,6 +5231,7 @@ router.get('/properties/:id/preview', async (req, res, next) => {
 
 router.get('/properties/:id/id-document', async (req, res, next) => {
   try {
+    if (refuseNonKing(req, res)) return undefined;
     const data = await buildListingIdentityDocumentPayload(db, req.params.id, {
       actorId: actorId(req),
       actorRole: req.userAuth?.role || req.userAuth?.portal_mode || 'staff',

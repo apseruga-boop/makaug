@@ -24,7 +24,10 @@ function clamp(value, low, high) {
   return Math.max(low, Math.min(high, value));
 }
 
-async function cleanProfileImage(input) {
+// options.mode 'photo' or 'logo' when what the picture is is already known
+// (19 Dec 2026: the agent confirmed it on WhatsApp): a tall phone selfie is a
+// face to crop, not a logo to set whole on white.
+async function cleanProfileImage(input, options = {}) {
   const sharp = require('sharp');
   const source = sharp(input, { failOn: 'none' }).rotate();
   const meta = await sharp(input, { failOn: 'none' }).rotate().metadata();
@@ -38,7 +41,8 @@ async function cleanProfileImage(input) {
   }
 
   const ratio = width / height;
-  const logoLike = meta.hasAlpha === true || ratio > 1.6 || ratio < 0.6;
+  const known = options && ['photo', 'logo'].includes(options.mode) ? options.mode : '';
+  const logoLike = known ? known === 'logo' : (meta.hasAlpha === true || ratio > 1.6 || ratio < 0.6);
   let pipeline;
   let mode;
   if (logoLike) {
