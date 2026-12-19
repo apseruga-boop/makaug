@@ -39,6 +39,7 @@
  *       and every step is written to commission_audit
  */
 
+const { dateTimeFormat } = require('../utils/dateTimeFormatCache');
 const db = require('../config/database');
 const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
 const { prospectPhoneKey, maskPhoneLast3, senderBucket, knownOutreachSenders } = require('./outreachSenderName');
@@ -81,7 +82,7 @@ const SAME_REGISTRAR_COUNT = 3;
 function kampalaDay(value = new Date()) {
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  return dateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
 
 const ms = (v) => (v ? new Date(v).getTime() : NaN);
