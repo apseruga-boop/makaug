@@ -18,6 +18,7 @@ const {
 } = require('../utils/ugandaLocationRegistry');
 const { isPriceImplausible } = require('../utils/pricePlausibility');
 const { publicHasPhotoOrVideoSql } = require('../utils/realListingPhoto');
+const { normalizeAgentDisplayName } = require('../utils/agentDisplayName');
 
 const PLACEHOLDER_BIO_PATTERNS = [
   /^\s*$/,
@@ -608,18 +609,18 @@ const AGENT_BIO_EN_TEMPLATES = {
   'extra.along': ', along with {types}',
   'extra.few': ', plus a few {types}',
   'extra.some': ', plus some {types}',
-  'portfolio.mostly': 'The listings are mostly {primary}{extras}{place}.',
-  'portfolio.only': 'The listings are {primary}{place}.',
-  'portfolio.mix': 'The listings are a mix of {types}{place}.',
-  'portfolio.one': 'There is {primary}{place}.',
-  'portfolio.named_mostly': '{name} of {company} lists mostly {primary}{extras}{place}.',
-  'portfolio.named_only': '{name} of {company} lists {primary}{place}.',
-  'portfolio.named_mix': '{name} of {company} lists a mix of {types}{place}.',
-  'portfolio.named_one': '{name} of {company} lists {primary}{place}.',
-  'portfolio.on_mostly': 'On makaug, the listings are mostly {primary}{extras}{place}.',
-  'portfolio.on_only': 'On makaug, the listings are {primary}{place}.',
-  'portfolio.on_mix': 'On makaug, the listings are a mix of {types}{place}.',
-  'portfolio.on_one': 'On makaug, there is {primary}{place}.',
+  'portfolio.mostly': '{name} is a property agent on makaug with {count}, focusing mostly on {primary}{extras}{place}.',
+  'portfolio.only': '{name} is a property agent on makaug with {count}, focusing on {primary}{place}.',
+  'portfolio.mix': '{name} is a property agent on makaug with {count}, offering a mix of {types}{place}.',
+  'portfolio.one': '{name} is a property agent on makaug currently listing {primary}{place}.',
+  'portfolio.named_mostly': '{name} of {company} is a property agent on makaug with {count}, focusing mostly on {primary}{extras}{place}.',
+  'portfolio.named_only': '{name} of {company} is a property agent on makaug with {count}, focusing on {primary}{place}.',
+  'portfolio.named_mix': '{name} of {company} is a property agent on makaug with {count}, offering a mix of {types}{place}.',
+  'portfolio.named_one': '{name} of {company} is a property agent on makaug currently listing {primary}{place}.',
+  'portfolio.on_mostly': 'On makaug, {name} has {count}, focusing mostly on {primary}{extras}{place}.',
+  'portfolio.on_only': 'On makaug, {name} has {count}, focusing on {primary}{place}.',
+  'portfolio.on_mix': 'On makaug, {name} has {count}, offering a mix of {types}{place}.',
+  'portfolio.on_one': 'On makaug, {name} currently lists {primary}{place}.',
   'bucket.family_homes': 'family homes',
   'bucket.houses': 'houses',
   'bucket.apartments': 'apartments',
@@ -638,12 +639,12 @@ const AGENT_BIO_EN_TEMPLATES = {
   'one.bucket.student_rooms': 'a student room',
   'one.bucket.homes': 'a home',
   'one.bucket.properties': 'a property',
-  'deal.sale_only': 'What is listed is for sale.',
-  'deal.rent_only': 'What is listed is to rent.',
-  'deal.mostly_sale': 'Most of what is listed is for sale, with some homes to rent.',
-  'deal.mostly_rent': 'Most of what is listed is to rent, with some properties for sale.',
-  'deal.both': 'Sales and homes to rent sit side by side.',
-  'deal.stays': 'What is listed is short stays.',
+  'deal.sale_only': "{name}'s properties are for sale.",
+  'deal.rent_only': "{name}'s properties are to rent.",
+  'deal.mostly_sale': "Most of {name}'s properties are for sale, with some homes to rent.",
+  'deal.mostly_rent': "Most of {name}'s properties are to rent, with some properties for sale.",
+  'deal.both': '{name} lists both properties for sale and homes to rent.',
+  'deal.stays': "{name}'s listings are short stays.",
   'price.lead': 'Asking prices are {items}.',
   'priceBit.sale_range': '{low} to {high} for {label}',
   'priceBit.sale_single': '{price} for {label}',
@@ -692,7 +693,7 @@ const AGENT_BIO_EN_TEMPLATES = {
   'who.students': 'students',
   'who.guests': 'guests looking for a short stay',
   'who.business': 'businesses',
-  'book': 'To see a property, book a viewing or request a callback from this profile on makaug.',
+  'book': 'To view a property with {name}, book a viewing or request a callback directly on makaug.',
   ...Object.fromEntries(Object.entries(AGENT_BIO_TYPE_EN).map(([key, text]) => [`type.${key}`, text])),
   ...Object.fromEntries(Object.entries(AGENT_BIO_ONE_EN).map(([key, text]) => [`one.${key}`, text]))
 };
@@ -774,12 +775,12 @@ function composeAgentBioSentence(part = {}, templates) {
   if (part.t === 'portfolio') return composePortfolioSentence(part, templates);
   if (part.t === 'deal') {
     const sentence = templates[`deal.${part.kind}`];
-    return sentence ? stripListingCountClause(sentence) : '';
+    return sentence ? fillAgentBioTemplate(sentence, { name: part.name || 'This agent' }) : '';
   }
   if (part.t === 'prices') return composePriceSentence(part, templates);
   if (part.t === 'detail') return composeDetailSentence(part, templates);
   if (part.t === 'suits') return composeSuitsSentence(part, templates);
-  if (part.t === 'book') return templates.book ? stripListingCountClause(templates.book) : '';
+  if (part.t === 'book') return templates.book ? fillAgentBioTemplate(templates.book, { name: part.name || 'this agent' }) : '';
   if (part.t === 'fallback') return templates.fallback || '';
   return '';
 }
@@ -822,14 +823,20 @@ function composePortfolioSentence(part = {}, templates) {
       placeText = fillAgentBioTemplate(templates[`place.${part.place}`], { areas });
     }
   }
-  return stripListingCountClause(fillAgentBioTemplate(template, {
-    name: part.name || '',
+  const n = Number(part.count || 0);
+  const countText = n === 1
+    ? (templates['count.one'] || '1 live listing')
+    : (n > 1 ? fillAgentBioTemplate(templates['count.many'] || '{n} live listings', { n }) : '');
+  const filled = fillAgentBioTemplate(template, {
+    name: part.name || 'This agent',
     company: part.company || '',
+    count: countText,
     primary,
     types,
     extras,
     place: placeText
-  }));
+  });
+  return countText ? filled : stripListingCountClause(filled);
 }
 
 function composePriceSentence(part = {}, templates) {
@@ -1143,7 +1150,8 @@ function suitsWho(summary) {
 // gets a short "On makaug" appendix.
 function buildRichParagraph(agent, summary, { onMakaug = false } = {}) {
   const company = distinctCompanyName(agent);
-  const name = cleanText(agent.full_name || agent.name || agent.company_name);
+  const rawName = cleanText(agent.full_name || agent.name || agent.company_name);
+  const name = normalizeAgentDisplayName(rawName, { verified: agent.verified_badge === true }) || rawName || 'This agent';
   const covered = districtList(Array.isArray(agent.districts_covered) ? agent.districts_covered : []);
   const shape = portfolioShape(summary.typeCounts || {});
   if (!shape) return null;
@@ -1160,11 +1168,12 @@ function buildRichParagraph(agent, summary, { onMakaug = false } = {}) {
     place: where.place,
     district: where.district,
     name,
-    company: company || ''
+    company: company || '',
+    count: Number(summary.total || 0)
   }];
   if (!onMakaug) {
     const kind = dealKind(summary);
-    if (kind) parts.push({ t: 'deal', kind });
+    if (kind) parts.push({ t: 'deal', kind, name });
   }
   const items = selectPriceItems(summary);
   if (items.length) parts.push({ t: 'prices', items });
@@ -1174,7 +1183,7 @@ function buildRichParagraph(agent, summary, { onMakaug = false } = {}) {
     const who = suitsWho(summary);
     if (who.length) parts.push({ t: 'suits', who });
   }
-  parts.push({ t: 'book' });
+  parts.push({ t: 'book', name });
   const text = composeAgentBio(parts, AGENT_BIO_EN_TEMPLATES);
   if (!text) return null;
   return { text, parts };
@@ -1187,7 +1196,8 @@ function agentCardBio(agent = {}, listings = []) {
   const own = ownBio(agent.bio, {
     makaugCreated: agent.direct_agent_authorised === true || String(agent.verification_reason || '').includes('[DIRECT_AGENT_AUTHORISED]')
   });
-  const name = cleanText(agent.full_name || agent.name || agent.company_name) || 'This agent';
+  const rawName = cleanText(agent.full_name || agent.name || agent.company_name);
+  const name = normalizeAgentDisplayName(rawName, { verified: agent.verified_badge === true }) || rawName || 'This agent';
   const company = distinctCompanyName(agent);
   const role = agentRoleLabel(agent);
   const summary = summarizeListings(Array.isArray(listings) ? listings : []);

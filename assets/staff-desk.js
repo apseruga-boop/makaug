@@ -87,7 +87,7 @@
   // ------------------------------------------------------------ pages ----
   // [id, icon, label, sections of the old page it shows, staff (not caller) only]
   var NAV = [
-    ['Today', [['home', '🏠', 'Dashboard'], ['calls', '📞', 'Calls', ['staff-calling-card']], ['perf', '📈', 'My performance']]],
+    ['Today', [['home', '🏠', 'Dashboard'], ['blackboard', '📋', 'Notification Blackboard'], ['calls', '📞', 'Calls', ['staff-calling-card']], ['perf', '📈', 'My performance']]],
     ['Pipeline', [['pipeline', '🧭', 'My pipeline'], ['approve', '✅', 'Agents to approve'], ['owes', '💸', 'Owes us money'], ['agents', '👩‍💼', 'Agents & owners', ['staff-agents-owners']], ['missed', '📵', 'Missed calls']]],
     ['Payments', [['payments', '🧾', 'Record payments']]],
     ['Work', [['review', '🏡', 'Agent properties to review', ['staff-booking-escalations', 'staff-review-grid']], ['found', '🌐', 'Found online to review', ['staff-source-panel'], 1], ['stays', '🛏️', 'Short stays', ['staff-short-term-control', 'staff-video-caption-conflicts'], 1],
@@ -96,10 +96,23 @@
     ['Me', [['pay', '💰', 'My pay'], ['payslips', '📄', 'Payslips'], ['connect', '📱', 'Connect your phone'], ['profile', '🪪', 'Profile'], ['settings', '⚙️', 'Settings', ['staff-settings-panel']]]]
   ];
   var KNOWN = ['staff-calling-card', 'staff-booking-escalations', 'staff-header-card', 'staff-short-term-control', 'staff-video-caption-conflicts', 'staff-settings-panel', 'staff-kpi-grid', 'staff-review-grid', 'staff-source-panel', 'staff-leads-grid', 'staff-home-seekers', 'staff-king-tools', 'staff-training-panel', 'staff-agents-owners'];
-  var NEW_PAGES = ['home', 'perf', 'pay', 'payslips', 'profile', 'settings', 'pipeline', 'approve', 'owes', 'missed', 'payments', 'leads', 'msgs', 'rules', 'videos', 'lessons'];
+  var NEW_PAGES = ['home', 'blackboard', 'perf', 'pay', 'payslips', 'profile', 'settings', 'pipeline', 'approve', 'owes', 'missed', 'payments', 'leads', 'msgs', 'rules', 'videos', 'lessons'];
   // Agents & owners (Arthur, 15 Dec 2026): the King agents view for every staff
   // login, callers included. Its label is translated like the rest of the site.
   var AGENTS_LABEL = { en: 'Agents & owners', lg: "Ba-agenti n'bannannyini", sw: 'Mawakala na wamiliki', ac: 'Agent ki wego gang', ny: 'Ba-agenti na banyeine', rn: 'Ba-agenti na banyineeyo', sm: "Ba-agenti n'abeene", am: 'ወኪሎች እና ባለቤቶች', ar: 'الوكلاء والملاك' };
+  var BB_I18N = {
+    en: { nav: 'Notification Blackboard', title: 'Notification Blackboard', sub: 'Agents missing National IDs, clean real names, or social media links — priority call list for Monday.', missing_id: 'Missing ID', missing_name: 'Handle / messy name', missing_socials: 'Missing socials', all: 'All needing attention', open_btn: 'Open Notification Blackboard', copy_script: 'Copy Monday Calling Script', copied: 'Copied!', edit: 'Edit details', save: 'Save details', cancel: 'Cancel', copy_link: 'Copy profile link', how_to: 'How to update & share an agent profile', script_title: 'Monday Calling Script', show_script: 'Show full script', hide_script: 'Hide script', listings: 'live listings', none: 'All active agents are up to date!' },
+    lg: { nav: "Ekipande ky'Obubaka", title: "Ekipande ky'Obubaka", sub: "Ba-agenti abatalina ndagamuntu (ID), amannya amatufu, oba emikutu gya social media — ab'okukubira ku Mmande.", missing_id: 'Teri ID', missing_name: 'Erinnya teritereevu', missing_socials: 'Teri social links', all: 'Bonna abetaaga okukwatibwako', open_btn: "Ggulawo Ekipande ky'Obubaka", copy_script: "Koppa ebigambo by'essimu bya Mmande", copied: 'Kikoppeddwa!', edit: 'Kyuusa ebikwata ku agent', save: 'Tereka', cancel: 'Sazaamu', copy_link: 'Koppa link ya profile', how_to: "Engeri y'okukyusa n'okugabana profile ya agent", script_title: "Ebigambo by'okukuba essimu ku Mmande", show_script: 'Laga ebigambo byonna', hide_script: 'Kweka ebigambo', listings: 'ebirango ebikola', none: 'Ba-agenti bonna batereddwamu bulungi!' },
+    sw: { nav: 'Ubao wa Arifa', title: 'Ubao wa Arifa', sub: 'Mawakala wanaokosa vitambulisho (ID), majina kamili halisi, au viungo vya mitandao ya kijamii — orodha ya simu za Jumatatu.', missing_id: 'Anakosa ID', missing_name: 'Jina la utani / halijakamilika', missing_socials: 'Anakosa mitandao', all: 'Wote wanaohitaji hatua', open_btn: 'Fungua Ubao wa Arifa', copy_script: 'Nakili Mwongozo wa Jumatatu', copied: 'Imenakiliwa!', edit: 'Hariri maelezo', save: 'Hifadhi', cancel: 'Ghairi', copy_link: 'Nakili kiungo cha wasifu', how_to: 'Jinsi ya kusasisha na kushiriki wasifu wa wakala', script_title: 'Mwongozo wa Simu za Jumatatu', show_script: 'Onyesha mwongozo wote', hide_script: 'Ficha mwongozo', listings: 'matangazo hai', none: 'Mawakala wote wamesasishwa!' },
+    ac: { nav: 'Bao me Ngec', title: 'Bao me Ngec', sub: 'Agent ma peke ki ID, nying kikome, onyo link me social media — nying me goyo cim i Ceng Baraja.', missing_id: 'ID peke', missing_name: 'Nying pe tye atir', missing_socials: 'Social links peke', all: 'Ducu ma mito kony', open_btn: 'Yab Bao me Ngec', copy_script: 'Kop lok me goyo cim', copied: 'Kikopo!', edit: 'Yub ngec', save: 'Gwok', cancel: 'Juk', copy_link: 'Kop link me profile', how_to: 'Kit me yubo ki poko profile pa agent', script_title: 'Lok me Goyo Cim i Ceng Baraja', show_script: 'Nyut lok ducu', hide_script: 'Kan lok', listings: 'jami ma tye ka tic', none: 'Agent ducu giyubo maber!' },
+    ny: { nav: "Ekipande ky'Amakuru", title: "Ekipande ky'Amakuru", sub: 'Ba-agenti abataine ndagamuntu (ID), amaziina gabo gonyini, nari emikutu ya social media.', missing_id: 'Tihariho ID', missing_name: 'Eiziina tirihikire', missing_socials: 'Tihariho social links', all: 'Boona abarikwenda obuyambi', open_btn: "Igura Ekipande ky'Amakuru", copy_script: "Kopa ebigambo by'esimu", copied: 'Kikopirwe!', edit: 'Hindura amakuru', save: 'Biika', cancel: 'Sazamu', copy_link: 'Kopa link ya profile', how_to: "Oku orikuhindura n'okugabana profile ya agent", script_title: "Ebigambo by'okuteera esimu", show_script: 'Yoreka byona', hide_script: 'Shereka', listings: 'ebirango ebiriho', none: 'Ba-agenti boona bahikire!' },
+    rn: { nav: "Ekipande ky'Amakuru", title: "Ekipande ky'Amakuru", sub: 'Ba-agenti abataine ndagamuntu (ID), amaziina gabo gonyini, nari emikutu ya social media.', missing_id: 'Tihariho ID', missing_name: 'Eiziina tirihikire', missing_socials: 'Tihariho social links', all: 'Boona abarikwenda obuyambi', open_btn: "Igura Ekipande ky'Amakuru", copy_script: "Kopa ebigambo by'esimu", copied: 'Kikopirwe!', edit: 'Hindura amakuru', save: 'Biika', cancel: 'Sazamu', copy_link: 'Kopa link ya profile', how_to: "Oku orikuhindura n'okugabana profile ya agent", script_title: "Ebigambo by'okuteera esimu", show_script: 'Yoreka byona', hide_script: 'Shereka', listings: 'ebirango ebiriho', none: 'Ba-agenti boona bahikire!' },
+    sm: { nav: "Ekipande ky'Amakuru", title: "Ekipande ky'Amakuru", sub: 'Ba-agenti abazira ndagamuntu (ID), amaina amatufu, oba emikutu gya social media.', missing_id: 'Ezira ID', missing_name: 'Eliina tiliteleire', missing_socials: 'Ezira social links', all: 'Boona abeetaaga okuyambibwa', open_btn: "Igulawo Ekipande ky'Amakuru", copy_script: "Koppa ebigambo by'esimu", copied: 'Kikoppeddwa!', edit: 'Kyuusa amakuru', save: 'Tereka', cancel: 'Sazaamu', copy_link: 'Koppa link ya profile', how_to: "Engeri y'okukyusa n'okugabana profile ya agent", script_title: "Ebigambo by'okukuba esimu ku Mmande", show_script: 'Laga byona', hide_script: 'Kweka', listings: 'ebirango ebikola', none: 'Ba-agenti boona batereire!' },
+    am: { nav: 'የማስታወቂያ ሰሌዳ', title: 'የማስታወቂያ ሰሌዳ', sub: 'መታወቂያ (ID)፣ ሙሉ እውነተኛ ስም ወይም የማህበራዊ ሚዲያ ሊንክ የሌላቸው ወኪሎች — የሰኞ የጥሪ ዝርዝር።', missing_id: 'መታወቂያ የለም', missing_name: 'ሙሉ ስም ያስፈልጋል', missing_socials: 'ማህበራዊ ሚዲያ የለም', all: 'ትኩረት የሚፈልጉ ሁሉ', open_btn: 'የማስታወቂያ ሰሌዳ ክፈት', copy_script: 'የሰኞ የጥሪ መመሪያ ቅዳ', copied: 'ተቀድቷል!', edit: 'ዝርዝር አርትዕ', save: 'አስቀምጥ', cancel: 'ሰርዝ', copy_link: 'የፕሮፋይል ሊንክ ቅዳ', how_to: 'የወኪል ፕሮፋይል እንዴት እንደሚዘመንና እንደሚጋራ', script_title: 'የሰኞ የስልክ ጥሪ መመሪያ', show_script: 'ሙሉ መመሪያ አሳይ', hide_script: 'መመሪያ ደብቅ', listings: 'ንቁ ማስታወቂያዎች', none: 'ሁሉም ወኪሎች ተዘምነዋል!' },
+    ar: { nav: 'لوحة الإشعارات', title: 'لوحة الإشعارات', sub: 'الوكلاء الذين تنقصهم الهوية الوطنية أو الاسم الحقيقي الكامل أو روابط التواصل الاجتماعي — قائمة مكالمات الإثنين.', missing_id: 'الهوية ناقصة', missing_name: 'اسم مستعار / غير مكتمل', missing_socials: 'روابط التواصل ناقصة', all: 'الكل يحتاج متابعة', open_btn: 'فتح لوحة الإشعارات', copy_script: 'نسخ نص مكالمات الإثنين', copied: 'تم النسخ!', edit: 'تعديل البيانات', save: 'حفظ', cancel: 'إلغاء', copy_link: 'نسخ رابط الملف', how_to: 'كيفية تحديث ومشاركة ملف الوكيل', script_title: 'نص مكالمات يوم الإثنين', show_script: 'عرض النص الكامل', hide_script: 'إخفاء النص', listings: 'إعلانات نشطة', none: 'جميع الوكلاء محدثون!' }
+  };
+  function bbT(k) { var l = String((document.documentElement && document.documentElement.lang) || 'en').slice(0, 2).toLowerCase(); return (BB_I18N[l] && BB_I18N[l][k]) || BB_I18N.en[k] || k; }
+  var BB_STATE = { data: null, filter: 'all', editingId: '', scriptOpen: true, saving: false, err: '' };
   // Payslips (Arthur, 15 Dec 2026): private, own payslips only, translated like the rest of the site.
   var PS_I18N = {
     en: { nav: 'Payslips', intro: 'Your own payslips, month by month. Only you and Arthur can see them.', none: 'No payslips yet. Each one appears here on the day it is paid.', view: 'View', download: 'Download', view_slip: 'View payslip', err: 'Could not open the payslip. Please try again.', loading: 'Loading…', king_title: 'Upload a payslip', who: 'Staff member', month: 'Month', release: 'Show it from (Kampala time)', file: 'PDF file', notice: 'Message (optional)', upload: 'Upload', uploaded: 'Uploaded. It shows on their desk at the time you chose.', all: 'All payslips', scheduled: 'Scheduled', released: 'Released', viewed: 'Viewed' },
@@ -293,6 +306,7 @@
     try { window.scrollTo({ top: 0 }); } catch (x) { window.scrollTo(0, 0); }
     var host = q('#sd-pages');
     if (page === 'home') { drawHome(); loadHome(); S.timer = setInterval(function () { if (!document.hidden && staffVisible() && S.page === 'home') loadHome(); }, 60000); }
+    else if (page === 'blackboard') loadBlackboard(host);
     else if (page === 'perf') loadPerf(host);
     else if (page === 'pay') loadPay(host);
     else if (page === 'payslips') loadPayslips(host);
@@ -334,6 +348,7 @@
   }
   function loadHome() {
     loadOwed();
+    loadBlackboardSummary();
     return api('/desk/home').then(function (h) { S.home = h; S.homeErr = ''; S.scope = (h.me && h.me.scope) || S.scope; document.body.classList.toggle('sd-caller', S.scope === 'caller'); drawSide(); if (S.scope !== 'caller' && (!S.leadsBadgeAt || Date.now() - S.leadsBadgeAt > 60000)) { S.leadsBadgeAt = Date.now(); leadsBadge(); } if (!S.hubBadgeAt || Date.now() - S.hubBadgeAt > 60000) { S.hubBadgeAt = Date.now(); hubBadge(); } if (!S.badgesAt || Date.now() - S.badgesAt > 30000) loadBadges(); if (S.page === 'home') drawHome(); return h; },
       function (e) { S.homeErr = e.message; if (S.page === 'home') drawHome(); throw e; });
   }
@@ -400,6 +415,7 @@
       + (h.low_list && h.low_list.low ? '<div class="sd-banner behind" data-sd-low-list>📉 Only ' + n(h.low_list.fresh) + ' fresh numbers left in your list (under ' + n(h.low_list.threshold) + '). More are on the way.</div>' : '')
       + (S.hubUnread ? '<div class="sd-banner info" data-sd-hub-nudge>📣 ' + (S.hubUnread === 1 ? 'One new message' : S.hubUnread + ' new messages') + ' from King. <button type="button" class="sd-btn" data-sd-go-msgs>Read</button></div>' : '')
       + (S.owed ? '<div class="sd-card sd-owed" data-sd-owed style="border-color:#fecaca;background:#fef2f2;margin-top:12px"><div class="sd-row"><b>📵 ' + (S.owed === 1 ? 'One call needs' : S.owed + ' calls need') + ' an outcome before you call again.</b><button type="button" class="sd-btn" data-sd-owed-go>Answer now</button></div></div>' : '')
+      + blackboardHomeCard()
       + '<div class="sd-kpis">' + kpi('Calls today', n(d.calls), n(t.calls), '#15603f') + kpi('Interested · text sent', n(d.interested), n(t.interested), '#2563eb') + kpi('Paid', n(d.paid), n(t.paid), '#d97706') + kpi('Talk time', dur(d.talk_s), 0, '', 'on calls today') + '</div>'
       + '<div class="sd-grid2"><div class="sd-card" data-sd-week><div class="sd-row"><h3>This week vs last week</h3><span>' + thisW + ' calls · ' + change(thisW, lastW, 'week') + '</span></div>' + weekChart(wk.this_week, wk.last_week, wk.elapsed_days) + '</div>'
       + '<div class="sd-card" data-sd-month><h3>This month (' + esc(monthName(h.day)) + ')</h3><div class="sd-row"><div><div class="sd-muted" style="font-size:12px">Calls</div><div class="sd-big">' + fmt(mo.calls) + '</div><div style="font-size:12px">' + change(n(mo.calls), n(mo.calls_prev), 'month') + '</div></div><div><div class="sd-muted" style="font-size:12px">Paid</div><div class="sd-big">' + fmt(mo.paid) + '</div><div style="font-size:12px">' + change(n(mo.paid), n(mo.paid_prev), 'month') + '</div></div></div><p class="sd-muted" style="font-size:12px;margin-top:8px">Compared with the same days last month.</p></div></div>'
@@ -411,6 +427,8 @@
     qa('[data-sd-go-profile]', host).forEach(function (b) { b.onclick = function () { go('profile'); }; });
     qa('[data-sd-go-msgs]', host).forEach(function (b) { b.onclick = function () { go('msgs'); }; });
     qa('[data-sd-go-pay]', host).forEach(function (b) { b.onclick = function () { go('pay'); }; });
+    qa('[data-sd-go-bb]', host).forEach(function (b) { b.onclick = function () { go('blackboard'); }; });
+    qa('[data-sd-copy-script]', host).forEach(function (b) { b.onclick = function () { copyTextWithFeedback(b, (BB_STATE.data && BB_STATE.data.monday_script && BB_STATE.data.monday_script.full_text) || ''); }; });
     var og = q('[data-sd-owed-go]', host); if (og) og.onclick = openOwed;
   }
 
@@ -964,6 +982,155 @@
       };
     });
   }
+  // ----------------------------------------- Notification Blackboard ----
+  function copyTextWithFeedback(btn, text) {
+    if (!text) return;
+    var done = function () {
+      var prev = btn.textContent;
+      btn.textContent = '✓ ' + bbT('copied');
+      setTimeout(function () { btn.textContent = prev; }, 1800);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, done);
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta); done();
+    }
+  }
+  function loadBlackboardSummary() {
+    return api('/desk/blackboard').then(function (data) {
+      BB_STATE.data = data; BB_STATE.err = '';
+      if (S.page === 'home') drawHome();
+      return data;
+    }, function () { /* non-blocking on home */ });
+  }
+  function bbMissingBadges(a) {
+    var out = [];
+    if (a.missing_id) out.push('<span class="sd-chip" style="background:#fee2e2;color:#991b1b">🪪 ' + esc(bbT('missing_id')) + (!a.has_nin && !a.has_id_doc ? ' (NIN + photo)' : (!a.has_id_doc ? ' (ID photo)' : ' (NIN)')) + '</span>');
+    if (a.missing_real_name) out.push('<span class="sd-chip" style="background:#fef3c7;color:#92400e">✏️ ' + esc(bbT('missing_name')) + '</span>');
+    if (a.missing_socials) out.push('<span class="sd-chip" style="background:#e0f2fe;color:#075985">🔗 ' + esc(bbT('missing_socials')) + '</span>');
+    return out.join(' ');
+  }
+  function blackboardHomeCard() {
+    var d = BB_STATE.data;
+    if (!d || !d.summary || !d.summary.needs_attention_count) return '';
+    var s = d.summary;
+    var top = (d.agents || []).slice(0, 6);
+    return '<div class="sd-card" data-sd-blackboard-home style="margin-top:12px;border:2px solid #14532d;background:#f0fdf4">'
+      + '<div class="sd-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">'
+      + '<div><h3 style="margin:0;color:#14532d">📋 ' + esc(bbT('title')) + '</h3><p class="sd-muted" style="margin:4px 0 0;font-size:13px">' + esc(bbT('sub')) + '</p></div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="sd-btn" data-sd-go-bb>' + esc(bbT('open_btn')) + ' (' + n(s.needs_attention_count) + ')</button><button type="button" class="sd-btn ghost" data-sd-copy-script>📞 ' + esc(bbT('copy_script')) + '</button></div>'
+      + '</div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
+      + '<span class="sd-chip" style="background:#fee2e2;color:#991b1b;font-weight:800">🪪 ' + n(s.missing_id_count) + ' ' + esc(bbT('missing_id')) + '</span>'
+      + '<span class="sd-chip" style="background:#fef3c7;color:#92400e;font-weight:800">✏️ ' + n(s.missing_real_name_count) + ' ' + esc(bbT('missing_name')) + '</span>'
+      + '<span class="sd-chip" style="background:#e0f2fe;color:#075985;font-weight:800">🔗 ' + n(s.missing_socials_count) + ' ' + esc(bbT('missing_socials')) + '</span>'
+      + '</div>'
+      + '<ul class="sd-list" style="margin-top:10px">' + top.map(function (a) {
+          return '<li style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+            + '<div><b>' + esc(a.display_name) + '</b> ' + (a.makaug_agent_number ? '<span class="sd-muted" style="font-size:12px">' + esc(a.makaug_agent_number) + '</span> ' : '') + '<span class="sd-muted" style="font-size:12px">· ' + n(a.live_listings) + ' ' + esc(bbT('listings')) + '</span></div>'
+            + '<div style="display:flex;gap:4px;flex-wrap:wrap">' + bbMissingBadges(a) + '</div></li>';
+        }).join('') + '</ul>'
+      + '</div>';
+  }
+  function loadBlackboard(host) {
+    if (!host) return;
+    host.innerHTML = '<div class="sd-page"><div class="sd-card">Loading ' + esc(bbT('title')) + '…</div></div>';
+    api('/desk/blackboard?filter=' + encodeURIComponent(BB_STATE.filter || 'all')).then(function (data) {
+      BB_STATE.data = data; BB_STATE.err = '';
+      renderBlackboard(host);
+    }, function (err) {
+      BB_STATE.err = err.message || 'Could not load Notification Blackboard.';
+      host.innerHTML = '<div class="sd-page"><div class="sd-card" style="color:#991b1b">' + esc(BB_STATE.err) + '</div></div>';
+    });
+  }
+  function renderBlackboard(host) {
+    var d = BB_STATE.data;
+    if (!host || !d) return;
+    var s = d.summary || {};
+    var filters = [
+      ['all', bbT('all') + ' (' + n(s.needs_attention_count) + ')'],
+      ['missing_id', '🪪 ' + bbT('missing_id') + ' (' + n(s.missing_id_count) + ')'],
+      ['missing_real_name', '✏️ ' + bbT('missing_name') + ' (' + n(s.missing_real_name_count) + ')'],
+      ['missing_socials', '🔗 ' + bbT('missing_socials') + ' (' + n(s.missing_socials_count) + ')']
+    ];
+    var rows = (d.agents || []).map(function (a) {
+      var isEditing = BB_STATE.editingId === a.id;
+      var sl = a.social_links || {};
+      var editForm = isEditing ? (
+        '<form data-sd-bb-form="' + esc(a.id) + '" style="margin-top:10px;padding:12px;border-radius:12px;background:#f8fafc;border:1px solid #cbd5e1;display:grid;gap:8px">'
+        + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px">'
+        + '<label style="font-size:12px;font-weight:700">Full real name<input name="full_name" value="' + esc(a.display_name || a.full_name || '') + '" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:2px"></label>'
+        + '<label style="font-size:12px;font-weight:700">Company / agency<input name="company_name" value="' + esc(a.company_name || '') + '" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:2px"></label>'
+        + '<label style="font-size:12px;font-weight:700">National ID (NIN)<input name="nin" placeholder="e.g. CM900123456789" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:2px"></label>'
+        + '<label style="font-size:12px;font-weight:700">Facebook URL<input name="facebook" value="' + esc(sl.facebook || '') + '" placeholder="https://facebook.com/..." style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:2px"></label>'
+        + '<label style="font-size:12px;font-weight:700">Instagram URL / @handle<input name="instagram" value="' + esc(sl.instagram || '') + '" placeholder="@handle or URL" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:2px"></label>'
+        + '<label style="font-size:12px;font-weight:700">TikTok URL / @handle<input name="tiktok" value="' + esc(sl.tiktok || '') + '" placeholder="@handle or URL" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:2px"></label>'
+        + '<label style="font-size:12px;font-weight:700">X (Twitter) URL / @handle<input name="x" value="' + esc(sl.x || '') + '" placeholder="@handle or URL" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:2px"></label>'
+        + '<label style="font-size:12px;font-weight:700">YouTube URL<input name="youtube" value="' + esc(sl.youtube || '') + '" placeholder="https://youtube.com/@..." style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:2px"></label>'
+        + '<label style="font-size:12px;font-weight:700">LinkedIn URL<input name="linkedin" value="' + esc(sl.linkedin || '') + '" placeholder="https://linkedin.com/in/..." style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:2px"></label>'
+        + '<label style="font-size:12px;font-weight:700">Website URL<input name="website" value="' + esc(sl.website || '') + '" placeholder="https://..." style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;margin-top:2px"></label>'
+        + '</div>'
+        + '<div style="display:flex;gap:8px;align-items:center"><button type="submit" class="sd-btn">' + esc(bbT('save')) + '</button><button type="button" class="sd-btn ghost" data-sd-bb-cancel>' + esc(bbT('cancel')) + '</button><span data-sd-bb-msg style="font-size:12px;color:#991b1b"></span></div>'
+        + '</form>'
+      ) : '';
+      return '<li data-sd-bb-agent="' + esc(a.id) + '" style="padding:10px 0;border-bottom:1px solid #e2e8f0">'
+        + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">'
+        + '<div><b>' + esc(a.display_name) + '</b>' + (a.full_name && a.full_name !== a.display_name ? ' <span class="sd-muted" style="font-size:12px">(stored: ' + esc(a.full_name) + ')</span>' : '')
+        + ' <span class="sd-muted" style="font-size:12px">· ' + esc(a.makaug_agent_number || 'No agent ID') + ' · ' + n(a.live_listings) + ' ' + esc(bbT('listings')) + '</span>'
+        + '<div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">' + bbMissingBadges(a) + '</div></div>'
+        + '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="sd-btn" data-sd-bb-edit="' + esc(a.id) + '">✏️ ' + esc(bbT('edit')) + '</button><button type="button" class="sd-btn ghost" data-sd-bb-copy-link="' + esc(a.profile_url) + '">🔗 ' + esc(bbT('copy_link')) + '</button></div>'
+        + '</div>' + editForm + '</li>';
+    }).join('') || '<li class="sd-muted">' + esc(bbT('none')) + '</li>';
+    var howToHtml = (d.how_to || []).map(function (st) {
+      return '<li style="margin-bottom:8px"><b>' + esc(st.title) + '</b><div class="sd-muted" style="font-size:13px">' + esc(st.detail) + '</div></li>';
+    }).join('');
+    var sc = d.monday_script || {};
+    var scriptSections = (sc.sections || []).map(function (sec) {
+      return '<div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;background:#f8fafc;border-left:4px solid #15803d"><div style="font-weight:800;font-size:13px;color:#14532d">' + esc(sec.heading) + '</div><p style="margin:4px 0 0;font-size:14px;line-height:1.5">“' + esc(sec.text) + '”</p></div>';
+    }).join('');
+    host.innerHTML = '<div class="sd-page" data-sd-blackboard-page>'
+      + '<div class="sd-row" style="flex-wrap:wrap;gap:10px"><div><h1 class="sd-h1">📋 ' + esc(bbT('title')) + '</h1><p class="sd-sub">' + esc(bbT('sub')) + '</p></div>'
+      + '<button type="button" class="sd-btn" data-sd-bb-copy-script>📞 ' + esc(bbT('copy_script')) + '</button></div>'
+      + '<div class="sd-kpis">' + kpi(bbT('missing_id'), n(s.missing_id_count), 0) + kpi(bbT('missing_name'), n(s.missing_real_name_count), 0) + kpi(bbT('missing_socials'), n(s.missing_socials_count), 0) + kpi('Active agents', n(s.total_agents), 0) + '</div>'
+      + '<div class="sd-card" style="margin-top:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'
+      + filters.map(function (f) { return '<button type="button" class="sd-btn' + (BB_STATE.filter === f[0] ? '' : ' ghost') + '" data-sd-bb-filter="' + esc(f[0]) + '">' + esc(f[1]) + '</button>'; }).join('')
+      + '</div><ul class="sd-list" style="list-style:none;padding:0;margin:0">' + rows + '</ul></div>'
+      + '<div class="sd-grid2" style="margin-top:12px">'
+      + '<div class="sd-card"><h3>🧭 ' + esc(bbT('how_to')) + '</h3><ol style="padding-left:18px;margin:8px 0 0">' + howToHtml + '</ol></div>'
+      + '<div class="sd-card" data-sd-monday-script><div class="sd-row"><h3>📞 ' + esc(bbT('script_title')) + '</h3><button type="button" class="sd-btn ghost" data-sd-bb-toggle-script>' + esc(BB_STATE.scriptOpen ? bbT('hide_script') : bbT('show_script')) + '</button></div>'
+      + '<p class="sd-muted" style="font-size:12px;margin:4px 0 10px">' + esc(sc.audience || '') + '</p>'
+      + (BB_STATE.scriptOpen ? scriptSections : '')
+      + '<button type="button" class="sd-btn" style="margin-top:8px" data-sd-bb-copy-script>📋 ' + esc(bbT('copy_script')) + '</button></div>'
+      + '</div></div>';
+    qa('[data-sd-bb-filter]', host).forEach(function (b) { b.onclick = function () { BB_STATE.filter = b.getAttribute('data-sd-bb-filter') || 'all'; BB_STATE.editingId = ''; loadBlackboard(host); }; });
+    qa('[data-sd-bb-copy-script]', host).forEach(function (b) { b.onclick = function () { copyTextWithFeedback(b, sc.full_text || ''); }; });
+    qa('[data-sd-bb-copy-link]', host).forEach(function (b) { b.onclick = function () { copyTextWithFeedback(b, b.getAttribute('data-sd-bb-copy-link') || ''); }; });
+    qa('[data-sd-bb-toggle-script]', host).forEach(function (b) { b.onclick = function () { BB_STATE.scriptOpen = !BB_STATE.scriptOpen; renderBlackboard(host); }; });
+    qa('[data-sd-bb-edit]', host).forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-sd-bb-edit') || ''; BB_STATE.editingId = BB_STATE.editingId === id ? '' : id; renderBlackboard(host); }; });
+    qa('[data-sd-bb-cancel]', host).forEach(function (b) { b.onclick = function () { BB_STATE.editingId = ''; renderBlackboard(host); }; });
+    qa('[data-sd-bb-form]', host).forEach(function (form) {
+      form.onsubmit = function (e) {
+        e.preventDefault();
+        var id = form.getAttribute('data-sd-bb-form');
+        var msg = q('[data-sd-bb-msg]', form);
+        var val = function (name) { var el = form.elements[name]; return el ? String(el.value || '').trim() : ''; };
+        var body = {
+          full_name: val('full_name'),
+          company_name: val('company_name'),
+          nin: val('nin'),
+          social_links: { facebook: val('facebook'), instagram: val('instagram'), tiktok: val('tiktok'), x: val('x'), youtube: val('youtube'), linkedin: val('linkedin'), website: val('website') }
+        };
+        api('/desk/blackboard/agents/' + encodeURIComponent(id), { method: 'PATCH', body: body }).then(function () {
+          BB_STATE.editingId = '';
+          loadBlackboard(host);
+        }, function (err) { if (msg) msg.textContent = err.message || 'Could not save.'; });
+      };
+    });
+  }
+
   function loadArthurNotices() {
     return api('/desk/notices').then(function (rows) {
       paintArthurNotices(Array.isArray(rows) ? rows : []);

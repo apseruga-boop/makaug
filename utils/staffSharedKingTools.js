@@ -93,7 +93,7 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (/^\/properties\/[^/]+\/featured$/.test(p) && m === 'PATCH') return true;
   if (p === '/agents' && (m === 'GET' || m === 'POST')) return true;
   if (p === '/agents/invite' || p === '/agents/direct-onboarding') return true;
-  if (/^\/agents\/[^/]+\/(status|featured|greeting-name|identity-document|profile-photo|registration-status|public-profile-approval)$/.test(p)) return true;
+  if (/^\/agents\/[^/]+\/(status|featured|greeting-name|identity-document|profile-photo|profile|registration-status|public-profile-approval)$/.test(p)) return true;
   // Staff never remove agents (Arthur, 21 Nov 2026): they send King a removal
   // request with a reason. Remove and its preview are King-only. Reinstating a
   // removed agent is shared (Arthur, 15 Dec 2026: "they can reinstate an agent.

@@ -1,5 +1,8 @@
 'use strict';
 
+const { normalizeAgentDisplayName } = require('./agentDisplayName');
+const { mergeAgentSocialFields } = require('./agentSocialLinks');
+
 const { isPriceImplausible } = require('./pricePlausibility');
 const { isVerifiedByMakaug } = require('../services/publicAgentEligibilityService');
 
@@ -131,8 +134,13 @@ function publicAgentPayload(row) {
     ...rest
   } = row;
   const note = String(reason || '');
+  const cleanName = normalizeAgentDisplayName(rest.full_name || rest.name || '', { verified });
+  const socials = mergeAgentSocialFields(rest);
   return {
     ...rest,
+    ...socials,
+    full_name: cleanName || rest.full_name,
+    display_name: cleanName || rest.full_name || '',
     direct_agent_authorised: note.includes(DIRECT_AGENT_MARKER),
     verified_by_makaug: verified
   };
