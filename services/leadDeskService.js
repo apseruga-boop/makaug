@@ -383,13 +383,192 @@ async function syncDemandLeads(db, { days = 365, full = false } = {}) {
 }
 
 /**
- * Find approved properties listed after each open request that fit it:
- * same kind, same area (area or district), and within budget (+15%).
+ * Infer specific want ('rent' | 'sale' | 'land' | 'commercial' | 'student') from
+ * request text when stored want is 'any' or missing.
+ */
+function inferWantFromText(message = '', currentWant = 'any') {
+  const w = text(currentWant, 'any').toLowerCase();
+  if (w && w !== 'any') return w;
+  const s = text(message).toLowerCase();
+  if (!s) return 'any';
+  if (/\b(hostel|student|campus|university)\b/i.test(s)) return 'student';
+  if (/\b(office|shop|warehouse|commercial|retail|arcade|showroom|clinic|salon)\b/i.test(s)) return 'commercial';
+  if (/\b(land|plot|plots|acre|acres|decimal|decimals|shamba|kiwanja|ttaka|ardhi|farm)\b/i.test(s)
+      && !/\b(rent|to\s+let|rental|muzigo|bedroom|apartment|flat|room)\b/i.test(s)) {
+    return 'land';
+  }
+  if (/\b(for\s+rent|to\s+rent|to\s+let|renting|rental|rentals|muzigo|per\s+month|\/month|okupangisa|kupangisha|kukodisha|single\s+(?:self\s+contained\s+)?room|self\s+contained\s+room|studio|bed\s*sitter)\b/i.test(s)
+      || (/\brent\b/i.test(s) && !/\b(for\s+sale|to\s+buy|on\s+sale)\b/i.test(s))) {
+    return 'rent';
+  }
+  if (/\b(for\s+sale|to\s+buy|buying|on\s+sale|purchase|okugula|okuguula|kununua)\b/i.test(s)) {
+    return 'sale';
+  }
+  return 'any';
+}
+
+/**
+ * Infer transaction intent ('rent' | 'sale' | null) for commercial or ambiguous requests/listings.
+ */
+function inferDealIntentFromText(str = '', pricePeriod = '', priceUgx = null) {
+  const s = text(str).toLowerCase();
+  const period = text(pricePeriod).toLowerCase();
+  if (['month', 'monthly', 'per_month', 'year', 'yearly', 'quarter'].includes(period)) return 'rent';
+  const saysRent = /\b(for\s+rent|to\s+rent|to\s+let|for\s+lease|rental|per\s+month|\/month|monthly|office\s+space\s+for\s+rent|as\s+an\s+office)\b/i.test(s);
+  const saysSale = /\b(for\s+sale|on\s+sale|quick\s+sale|to\s+buy|buying|selling|bank\s+sale|titled|mailo|freehold)\b/i.test(s);
+  if (saysRent && !saysSale) return 'rent';
+  if (saysSale && !saysRent) return 'sale';
+  if (['once', 'plot', 'acre', 'total'].includes(period)) return 'sale';
+  if (Number.isFinite(priceUgx) && priceUgx >= 100_000_000 && !saysRent) return 'sale';
+  return null;
+}
+
+function inferBedroomsFromText(message = '', explicitBedrooms = null) {
+  const n = Number(explicitBedrooms);
+  if (Number.isFinite(n) && n > 0 && n <= 20) return Math.round(n);
+  const s = text(message).toLowerCase();
+  if (!s) return null;
+  if (/\b(single\s+(?:self\s+contained\s+)?room|studio|bedsitter|bed\s*sitter|one\s+room|1\s+room)\b/i.test(s)) return 1;
+  const m = s.match(/\b(\d{1,2})\s*(?:bed(?:room)?s?|br|bhk)\b/i);
+  if (m) {
+    const parsed = Number(m[1]);
+    if (parsed >= 1 && parsed <= 15) return parsed;
+  }
+  const wordMap = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+  const wm = s.match(/\b(one|two|three|four|five)\s*[-]?\s*bed(?:room)?s?\b/i);
+  if (wm) return wordMap[wm[1].toLowerCase()] || null;
+  return null;
+}
+
+function usdToUgxRate() {
+  const rate = Number(process.env.USD_TO_UGX_RATE || 3700);
+  return Number.isFinite(rate) && rate > 1000 ? rate : 3700;
+}
+
+function priceInUgx(price, currency = 'UGX') {
+  const n = Number(price);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const cur = text(currency, 'UGX').toUpperCase();
+  if (cur === 'USD' || cur === '$') return Math.round(n * usdToUgxRate());
+  if (cur === 'UGX' || cur === 'USH' || cur === '') return Math.round(n);
+  return null;
+}
+
+function buildAreaMatchers(lead = {}) {
+  const rawNames = new Set();
+  if (lead.area) rawNames.add(text(lead.area));
+  const rawArea = text(lead.metadata?.raw_area || '');
+  if (rawArea) {
+    for (const part of rawArea.split(/[,\/|&]+|\bor\b/i)) {
+      const cleaned = text(part);
+      if (cleaned && cleaned.length >= 3 && cleaned.length <= 50) rawNames.add(cleaned);
+    }
+  }
+  const exact = new Set();
+  const nearby = new Set();
+  let reg = null;
+  try { reg = require('../utils/ugandaLocationRegistry'); } catch (_e) { reg = null; }
+  for (const name of rawNames) {
+    const low = name.toLowerCase();
+    exact.add(low);
+    if (reg) {
+      try {
+        const resolved = reg.resolveCanonicalUgandaLocation(name);
+        if (resolved) {
+          if (resolved.name) exact.add(String(resolved.name).toLowerCase());
+          if (resolved.key) exact.add(String(resolved.key).toLowerCase());
+          const aliases = typeof reg.aliasesForCanonicalLocation === 'function' ? reg.aliasesForCanonicalLocation(resolved) : [];
+          for (const al of (aliases || [])) exact.add(String(al).toLowerCase());
+          if (typeof reg.canonicalLocationSearchScope === 'function') {
+            const scope = reg.canonicalLocationSearchScope(name, { radiusKm: 5 });
+            for (const near of (scope?.nearbyNames || scope?.areas || [])) {
+              const nl = String(near || '').toLowerCase().trim();
+              if (nl && !exact.has(nl)) nearby.add(nl);
+            }
+          }
+        }
+      } catch (_e) { /* ignore registry edge cases */ }
+    }
+  }
+  return { exact, nearby };
+}
+
+/**
+ * Pure matching function for a demand lead against an approved live listing.
+ * Returns null if not a fit, or { score, exactArea, priceUgx } if it fits.
+ */
+function scoreLeadListingMatch(lead = {}, listing = {}, areaMatchers = null) {
+  if (!listing || String(listing.status || '').toLowerCase() !== 'approved') return null;
+  const period = text(listing.price_period).toLowerCase();
+  if (['night', 'nightly', 'per_night', 'day', 'daily', 'week', 'weekly'].includes(period)) return null;
+
+  const effectiveWant = inferWantFromText(lead.message, lead.want);
+  if (!effectiveWant || effectiveWant === 'any') return null;
+
+  const ltype = text(listing.listing_type).toLowerCase();
+  if (effectiveWant === 'student') {
+    if (!['student', 'students'].includes(ltype)) return null;
+  } else if (ltype !== effectiveWant) {
+    return null;
+  }
+
+  const listingPriceUgx = priceInUgx(listing.price, listing.price_currency);
+  if (effectiveWant === 'commercial') {
+    const leadDeal = inferDealIntentFromText(lead.message, '', lead.budget ? Number(lead.budget) : null);
+    const listingDeal = inferDealIntentFromText(`${listing.title || ''} ${listing.description || ''}`, listing.price_period, listingPriceUgx);
+    if (leadDeal && listingDeal && leadDeal !== listingDeal) return null;
+  }
+
+  const matchers = areaMatchers || buildAreaMatchers(lead);
+  if (!matchers.exact.size) return null;
+  const pArea = text(listing.area).toLowerCase();
+  const pDistrict = text(listing.district).toLowerCase();
+  let exactArea = false;
+  let nearbyArea = false;
+  for (const needle of matchers.exact) {
+    if (!needle) continue;
+    if (pArea === needle || pDistrict === needle || (pArea && pArea.includes(needle))) {
+      exactArea = true;
+      break;
+    }
+  }
+  if (!exactArea && matchers.nearby.size) {
+    for (const needle of matchers.nearby) {
+      if (pArea === needle || (pArea && pArea.includes(needle))) {
+        nearbyArea = true;
+        break;
+      }
+    }
+  }
+  if (!exactArea && !nearbyArea) return null;
+
+  const budget = Number(lead.budget);
+  if (Number.isFinite(budget) && budget > 0) {
+    if (!listingPriceUgx || listingPriceUgx > budget * 1.15) return null;
+  }
+
+  const wantBeds = inferBedroomsFromText(lead.message, lead.bedrooms);
+  const propBeds = Number(listing.bedrooms);
+  if (wantBeds && Number.isFinite(propBeds) && propBeds > 0) {
+    if (wantBeds === 1 && propBeds > 2) return null;
+    if (wantBeds >= 2 && (propBeds < wantBeds - 1 || propBeds > wantBeds + 2)) return null;
+  }
+
+  let score = exactArea ? 100 : 60;
+  if (wantBeds && propBeds === wantBeds) score += 20;
+  if (Number.isFinite(budget) && budget > 0 && listingPriceUgx && listingPriceUgx <= budget) score += 15;
+  if (listing.created_at && lead.asked_at && new Date(listing.created_at) > new Date(lead.asked_at)) score += 10;
+  return { score, exactArea, priceUgx: listingPriceUgx };
+}
+
+/**
+ * Find approved live properties (including existing live stock) that fit each open request:
+ * same kind (inferring rent/sale/etc. when want='any'), exact/alias/nearby area,
+ * commercial rent-vs-sale separation, bedrooms fit, and USD/UGX budget (+15%).
  */
 let lastMatchRunAt = null;
 
 async function refreshMatches(db, { force = false } = {}) {
-  // Nothing new listed since the last run → nothing new can match.
   if (!force && lastMatchRunAt) {
     const newest = await db.query(
       `SELECT MAX(GREATEST(created_at, COALESCE(updated_at, created_at))) AS at FROM properties WHERE LOWER(COALESCE(status, '')) = 'approved'`
@@ -398,50 +577,155 @@ async function refreshMatches(db, { force = false } = {}) {
     if (!at || at <= lastMatchRunAt) return 0;
   }
   lastMatchRunAt = new Date();
-  const result = await db.query(`
-    WITH open AS (
-      SELECT * FROM demand_leads
+
+  const [leadsRes, propsRes] = await Promise.all([
+    db.query(`
+      SELECT id, want, area, budget, bedrooms, message, asked_at, status, first_sent_at,
+             matched_listing_ids, match_checked_at, client_notified_at, metadata
+        FROM demand_leads
        WHERE archived_at IS NULL
          AND status NOT IN ('closed', 'client_notified')
          AND asked_at >= NOW() - INTERVAL '90 days'
-         AND want <> 'any'
          AND area IS NOT NULL
-    ), found AS (
-      SELECT o.id,
-             ARRAY(
-               SELECT p.id FROM properties p
-                WHERE LOWER(COALESCE(p.status, '')) = 'approved'
-                  AND p.created_at > o.asked_at
-                  AND p.created_at <= o.asked_at + INTERVAL '60 days'
-                  AND (o.want = 'any'
-                       OR LOWER(COALESCE(p.listing_type, '')) = o.want
-                       OR (o.want = 'student' AND LOWER(COALESCE(p.listing_type, '')) IN ('student', 'students')))
-                  AND (o.area IS NULL OR LOWER(p.area) = LOWER(o.area) OR LOWER(p.district) = LOWER(o.area)
-                       OR p.area ILIKE '%' || REPLACE(REPLACE(REPLACE(o.area, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%')
-                  AND COALESCE(NULLIF(p.price_currency, ''), 'UGX') = 'UGX'
-                  AND LOWER(COALESCE(p.price_period, '')) NOT IN ('night', 'nightly', 'per_night', 'day', 'daily', 'week', 'weekly')
-                  AND (o.budget IS NULL OR (p.price > 0 AND p.price <= o.budget * 1.15))
-                ORDER BY p.created_at DESC
-                LIMIT 5
-             ) AS ids
-        FROM open o
-    )
-    UPDATE demand_leads dl
-       SET matched_listing_ids = f.ids,
-           match_checked_at = NOW(),
-           status = CASE WHEN CARDINALITY(f.ids) > 0 AND dl.status IN ('new', 'sent_to_agent') THEN 'matched' ELSE dl.status END
-      FROM found f
-     WHERE dl.id = f.id
-       AND (dl.matched_listing_ids IS DISTINCT FROM f.ids OR dl.match_checked_at IS NULL)
-     RETURNING dl.id`);
+    `),
+    db.query(`
+      SELECT id, title, LEFT(COALESCE(description, ''), 300) AS description,
+             listing_type, area, district, price, price_currency, price_period,
+             bedrooms, status, created_at
+        FROM properties
+       WHERE LOWER(COALESCE(status, '')) = 'approved'
+       ORDER BY created_at DESC
+       LIMIT 5000
+    `)
+  ]);
+
+  const listings = propsRes.rows || [];
+  let changed = 0;
+
+  for (const lead of (leadsRes.rows || [])) {
+    const effectiveWant = inferWantFromText(lead.message, lead.want);
+    if (!effectiveWant || effectiveWant === 'any') {
+      if ((lead.matched_listing_ids || []).length > 0) {
+        const nextStatus = lead.status === 'matched' ? (lead.first_sent_at ? 'sent_to_agent' : 'new') : lead.status;
+        await db.query(
+          `UPDATE demand_leads SET matched_listing_ids = '{}', match_checked_at = NOW(), status = $2 WHERE id = $1`,
+          [lead.id, nextStatus]
+        );
+        changed += 1;
+      }
+      continue;
+    }
+    const matchers = buildAreaMatchers(lead);
+    const hits = [];
+    for (const listing of listings) {
+      const m = scoreLeadListingMatch(lead, listing, matchers);
+      if (m) hits.push({ id: listing.id, score: m.score, createdAt: listing.created_at ? new Date(listing.created_at).getTime() : 0 });
+    }
+    hits.sort((a, b) => (b.score - a.score) || (b.createdAt - a.createdAt));
+    const topIds = hits.slice(0, 5).map((h) => h.id);
+    const prevIds = Array.isArray(lead.matched_listing_ids) ? lead.matched_listing_ids.map(String) : [];
+    const same = prevIds.length === topIds.length && prevIds.every((id, i) => id === String(topIds[i]));
+    if (!same || !lead.match_checked_at) {
+      const nextStatus = topIds.length > 0 && ['new', 'sent_to_agent'].includes(lead.status)
+        ? 'matched'
+        : (topIds.length === 0 && lead.status === 'matched' ? (lead.first_sent_at ? 'sent_to_agent' : 'new') : lead.status);
+      await db.query(
+        `UPDATE demand_leads
+            SET matched_listing_ids = $2::uuid[],
+                match_checked_at = NOW(),
+                status = $3
+          WHERE id = $1`,
+        [lead.id, topIds, nextStatus]
+      );
+      changed += 1;
+    }
+  }
+
   await db.query(`
     UPDATE demand_leads
        SET matched_listing_ids = '{}',
            status = CASE WHEN status = 'matched' THEN CASE WHEN first_sent_at IS NOT NULL THEN 'sent_to_agent' ELSE 'new' END ELSE status END
      WHERE CARDINALITY(matched_listing_ids) > 0
        AND client_notified_at IS NULL
-       AND (want = 'any' OR area IS NULL OR asked_at < NOW() - INTERVAL '90 days')`).catch(() => {});
-  return result.rowCount;
+       AND (area IS NULL OR asked_at < NOW() - INTERVAL '90 days')`).catch(() => {});
+
+  return changed;
+}
+
+/**
+ * Immediate non-blocking hook called when a property is approved/published.
+ * Matches it against open demand leads right away and auto-queues WhatsApp
+ * notifications for eligible leads inside the 7-day window (deduped & respecting opt-out).
+ */
+async function onListingApproved(db, listingId, { autoNotify = null, waitsForThem = waitsForThemByDefault } = {}) {
+  if (!UUID_RE.test(String(listingId || ''))) return { matched: 0, notified: 0, skipped_outside_7d: 0 };
+  const propRes = await db.query(
+    `SELECT id, title, LEFT(COALESCE(description, ''), 300) AS description,
+            listing_type, area, district, price, price_currency, price_period,
+            bedrooms, status, created_at
+       FROM properties
+      WHERE id = $1::uuid AND LOWER(COALESCE(status, '')) = 'approved'
+      LIMIT 1`,
+    [listingId]
+  );
+  const listing = propRes.rows[0];
+  if (!listing) return { matched: 0, notified: 0, skipped_outside_7d: 0 };
+
+  const leadsRes = await db.query(`
+    SELECT id, name, phone, phone_key, email, want, area, budget, bedrooms, message, asked_at,
+           status, first_sent_at, matched_listing_ids, client_notified_at, client_notified_listing_id, metadata
+      FROM demand_leads
+     WHERE archived_at IS NULL
+       AND status NOT IN ('closed')
+       AND asked_at >= NOW() - INTERVAL '90 days'
+       AND area IS NOT NULL
+  `);
+
+  const shouldAutoNotify = typeof autoNotify === 'boolean'
+    ? autoNotify
+    : String(process.env.LEAD_DESK_AUTO_NOTIFY_MATCH || 'true').toLowerCase() !== 'false';
+
+  let matched = 0;
+  let notified = 0;
+  let skippedOutside7d = 0;
+
+  for (const lead of (leadsRes.rows || [])) {
+    const m = scoreLeadListingMatch(lead, listing);
+    if (!m) continue;
+    matched += 1;
+    const prev = Array.isArray(lead.matched_listing_ids) ? lead.matched_listing_ids.map(String) : [];
+    const nextIds = [String(listing.id), ...prev.filter((id) => id !== String(listing.id))].slice(0, 5);
+    const nextStatus = ['new', 'sent_to_agent'].includes(lead.status) ? 'matched' : lead.status;
+    await db.query(
+      `UPDATE demand_leads
+          SET matched_listing_ids = $2::uuid[],
+              match_checked_at = NOW(),
+              status = $3
+        WHERE id = $1`,
+      [lead.id, nextIds, nextStatus]
+    );
+
+    if (!shouldAutoNotify) continue;
+    if (!lead.phone) continue;
+    if (lead.metadata?.match_opt_out === true) continue;
+    const alreadySentIds = Array.isArray(lead.metadata?.notified_listing_ids) ? lead.metadata.notified_listing_ids.map(String) : [];
+    if (String(lead.client_notified_listing_id || '') === String(listing.id) || alreadySentIds.includes(String(listing.id))) continue;
+
+    if (await waitsForThem(lead.phone)) {
+      skippedOutside7d += 1;
+      continue;
+    }
+
+    const res = await notifyClientOfMatch(db, {
+      leadId: lead.id,
+      listingId: listing.id,
+      actor: 'auto_match',
+      waitsForThem
+    }).catch((err) => ({ error: err.message }));
+    if (res && res.delivered) notified += 1;
+  }
+
+  return { matched, notified, skipped_outside_7d: skippedOutside7d };
 }
 
 /**
@@ -456,10 +740,16 @@ async function loadDesk(db, { view = 'open', source = '', want = '', limit = 300
   if (source && SOURCES[source]) { values.push(source); filters.push(`dl.source = $${values.length}`); }
   if (want) { values.push(want); filters.push(`dl.want = $${values.length}`); }
 
+  const windowDays = (() => {
+    try { return require('./whatsappWebBridgeService').wroteWithinDays(); } catch (_e) { return 7; }
+  })();
   const leads = await db.query(
     `SELECT dl.*,
             COALESCE(r.items, '[]'::json) AS referrals,
-            COALESCE(m.items, '[]'::json) AS matches
+            COALESCE(m.items, '[]'::json) AS matches,
+            li.last_inbound_at,
+            (li.last_inbound_at IS NOT NULL AND li.last_inbound_at >= NOW() - INTERVAL '${windowDays} days') AS in_7d_window,
+            COALESCE(dups.n, 1)::int AS duplicate_count
        FROM demand_leads dl
        LEFT JOIN LATERAL (
          SELECT json_agg(json_build_object(
@@ -475,6 +765,21 @@ async function loadDesk(db, { view = 'open', source = '', want = '', limit = 300
                   ORDER BY p.created_at DESC) AS items
            FROM properties p WHERE p.id = ANY(dl.matched_listing_ids)
        ) m ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT MAX(wm.created_at) AS last_inbound_at
+           FROM whatsapp_messages wm
+          WHERE dl.phone_key IS NOT NULL
+            AND wm.direction = 'inbound'
+            AND wm.message_type <> 'call'
+            AND RIGHT(REGEXP_REPLACE(wm.user_phone, '\\D', '', 'g'), 9) = dl.phone_key
+       ) li ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*)::int AS n
+           FROM demand_leads dl2
+          WHERE dl.phone_key IS NOT NULL
+            AND dl2.phone_key = dl.phone_key
+            AND dl2.archived_at IS NULL
+       ) dups ON TRUE
       WHERE ${filters.join(' AND ')}
       ORDER BY dl.asked_at DESC
       LIMIT ${Math.max(1, Math.min(20000, Number(limit) || 3000))}`,
@@ -489,7 +794,8 @@ async function loadDesk(db, { view = 'open', source = '', want = '', limit = 300
       groups.set(key, {
         key, want: row.want, area: row.area || null, leads: [], sources: new Set(),
         budget_min: null, budget_max: null, first_asked_at: row.asked_at, last_asked_at: row.asked_at,
-        due_at: null, unsent: 0, awaiting: 0, matches: 0, last_referral: null
+        due_at: null, unsent: 0, awaiting: 0, matches: 0, matches_notified: 0,
+        in_7d_window_count: 0, has_duplicate_buyer: false, first_match: null, last_referral: null
       });
     }
     const g = groups.get(key);
@@ -509,7 +815,24 @@ async function loadDesk(db, { view = 'open', source = '', want = '', limit = 300
     const refs = Array.isArray(row.referrals) ? row.referrals : [];
     g.awaiting += refs.filter((r) => r.response === 'awaiting').length ? 1 : 0;
     if (refs[0] && (!g.last_referral || new Date(refs[0].sent_at) > new Date(g.last_referral.sent_at))) g.last_referral = refs[0];
-    if (Array.isArray(row.matches) && row.matches.length && !row.client_notified_at) g.matches += 1;
+    if (row.in_7d_window) g.in_7d_window_count += 1;
+    if (Number(row.duplicate_count || 1) > 1) g.has_duplicate_buyer = true;
+    if (Array.isArray(row.matches) && row.matches.length) {
+      if (!row.client_notified_at) {
+        g.matches += 1;
+        if (!g.first_match) {
+          g.first_match = {
+            lead_id: row.id,
+            listing_id: row.matches[0].id,
+            listing_title: row.matches[0].title,
+            in_7d_window: Boolean(row.in_7d_window),
+            has_phone: Boolean(row.phone)
+          };
+        }
+      } else {
+        g.matches_notified += 1;
+      }
+    }
   }
   const people = (g) => new Set(g.leads.map((l) => l.phone_key || l.email || l.id)).size;
   const list = Array.from(groups.values()).map((g) => ({
@@ -540,7 +863,15 @@ async function loadDesk(db, { view = 'open', source = '', want = '', limit = 300
       COUNT(*) FILTER (WHERE archived_at IS NOT NULL)::int AS removed
     FROM demand_leads`);
 
-  return { summary: { ...summary.rows[0], sla_hours: slaHours() }, groups: list, sources: SOURCES, responses: RESPONSES };
+  const eligibleMatchesToSend = leads.rows.filter((r) =>
+    !r.archived_at && Array.isArray(r.matches) && r.matches.length > 0 && !r.client_notified_at && r.phone && r.in_7d_window
+  ).length;
+  return {
+    summary: { ...summary.rows[0], eligible_matches_to_send: eligibleMatchesToSend, wrote_within_days: windowDays, sla_hours: slaHours() },
+    groups: list,
+    sources: SOURCES,
+    responses: RESPONSES
+  };
 }
 
 async function loadLeadsByIds(db, ids = []) {
@@ -677,7 +1008,9 @@ async function referLeads(db, {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function recordResponse(db, referralId, { response, notes = '' } = {}) {
+const LEAD_QUALITIES = Object.freeze(['good_lead', 'converted', 'wrong_area', 'wrong_budget', 'unreachable', 'bad_lead']);
+
+async function recordResponse(db, referralId, { response, notes = '', quality = '' } = {}) {
   if (!UUID_RE.test(String(referralId || ''))) return { error: 'Referral not found', status: 404 };
   if (!RESPONSES[response]) return { error: `response must be one of: ${Object.keys(RESPONSES).join(', ')}`, status: 400 };
   const updated = await db.query(
@@ -691,8 +1024,15 @@ async function recordResponse(db, referralId, { response, notes = '' } = {}) {
   const ref = updated.rows[0];
   if (!ref) return { error: 'Referral not found', status: 404 };
   const leadStatus = { has_property: 'agent_has_property', contacted_client: 'agent_has_property', deal_done: 'closed' }[response];
-  if (leadStatus) {
-    await db.query('UPDATE demand_leads SET status = $2 WHERE id = $1 AND archived_at IS NULL', [ref.demand_lead_id, leadStatus]);
+  const cleanQuality = LEAD_QUALITIES.includes(text(quality).toLowerCase()) ? text(quality).toLowerCase() : '';
+  if (leadStatus || cleanQuality) {
+    await db.query(
+      `UPDATE demand_leads
+          SET status = COALESCE($2, status),
+              metadata = CASE WHEN $3 <> '' THEN COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('lead_quality', $3::text, 'lead_quality_at', NOW()) ELSE metadata END
+        WHERE id = $1 AND archived_at IS NULL`,
+      [ref.demand_lead_id, leadStatus || null, cleanQuality]
+    );
   }
   return { data: ref };
 }
@@ -795,33 +1135,158 @@ function buildClientMatchMessage({ lead = {}, listing = {} }) {
   ].join('\n');
 }
 
-async function notifyClientOfMatch(db, { leadId, listingId, text: overrideText = '', previewTo = '', dryRun = false, actor = 'admin' }) {
+function buildOutside7dFallback({ lead = {}, listing = {}, body = '' } = {}) {
+  const days = (() => {
+    try { return require('./whatsappWebBridgeService').wroteWithinDays(); } catch (_e) { return 7; }
+  })();
+  const helloLink = (() => {
+    try { return require('./filmLinkService').helloLink(); } catch (_e) { return ''; }
+  })();
+  const rawPhone = text(lead.phone);
+  const digits = rawPhone.replace(/\D/g, '');
+  const dial = digits.startsWith('256') ? `+${digits}` : (digits.startsWith('0') && digits.length === 10 ? `+256${digits.slice(1)}` : (rawPhone || ''));
+  return {
+    outside_7d_window: true,
+    in_7d_window: false,
+    wrote_within_days: days,
+    lead_id: lead.id || null,
+    listing_id: listing.id || null,
+    listing_title: listing.title || null,
+    name: lead.name || null,
+    phone: dial || rawPhone || null,
+    email: lead.email || null,
+    text: body,
+    sms_url: dial ? `sms:${dial}?body=${encodeURIComponent(body)}` : null,
+    tel_url: dial ? `tel:${dial}` : null,
+    hello_link: helloLink || null
+  };
+}
+
+async function notifyClientOfMatch(db, {
+  leadId, listingId, text: overrideText = '', previewTo = '', dryRun = false, actor = 'admin',
+  waitsForThem = waitsForThemByDefault
+}) {
   const lead = (await loadLeadsByIds(db, [leadId]))[0];
   if (!lead) return { error: 'Lead not found', status: 404 };
   if (!lead.phone && !previewTo) return { error: 'This person left no phone number', status: 400 };
+  if (!previewTo && !dryRun && lead.metadata?.match_opt_out === true) {
+    return { error: 'This client opted out of property match alerts', status: 409 };
+  }
   const listingRows = await db.query(
     `SELECT id, title, price, area, district, status FROM properties WHERE id = $1::uuid AND LOWER(COALESCE(status, '')) = 'approved'`,
     [listingId]
   ).catch(() => ({ rows: [] }));
   const listing = listingRows.rows[0];
   if (!listing) return { error: 'That listing is not live', status: 400 };
-  if (!previewTo && !dryRun && String(lead.client_notified_listing_id || '') === String(listing.id)) {
+  const prevNotified = Array.isArray(lead.metadata?.notified_listing_ids) ? lead.metadata.notified_listing_ids.map(String) : [];
+  if (!previewTo && !dryRun && (String(lead.client_notified_listing_id || '') === String(listing.id) || prevNotified.includes(String(listing.id)))) {
     return { error: 'This client has already been sent that property', status: 409 };
   }
   const generated = buildClientMatchMessage({ lead, listing });
-  if (dryRun) return { data: { text: generated } };
+  const outside7d = lead.phone ? Boolean(await waitsForThem(lead.phone)) : true;
+  if (dryRun) {
+    if (outside7d) {
+      return { data: buildOutside7dFallback({ lead, listing, body: generated }) };
+    }
+    return { data: { text: generated, in_7d_window: true, outside_7d_window: false, lead_id: lead.id, listing_id: listing.id } };
+  }
   const body = text(overrideText).slice(0, 3000) || generated;
+  if (!previewTo && outside7d) {
+    const fallback = buildOutside7dFallback({ lead, listing, body });
+    return {
+      error: `This client has not written to the makaug WhatsApp in the last ${fallback.wrote_within_days} days, so we cannot WhatsApp them (Meta blocks our number). Use Call or SMS instead, then mark them contacted.`,
+      status: 409,
+      data: fallback
+    };
+  }
   const to = previewTo || lead.phone;
   const delivery = await deliverWhatsapp({ to, body, kind: previewTo ? 'desk_match_preview' : 'desk_match', leadId: null, nonce: Date.now() });
   const delivered = ['queued', 'sent', 'simulated'].includes(delivery.status);
   await logNotification(db, { recipientPhone: to, channel: 'whatsapp', type: previewTo ? 'demand_match_preview' : 'demand_match_to_client', status: delivery.status, relatedListingId: listing.id, payloadSummary: { actor, demand_lead_id: lead.id } });
   if (delivered && !previewTo) {
+    const nextIds = Array.from(new Set([...prevNotified, String(listing.id)]));
     await db.query(
-      `UPDATE demand_leads SET client_notified_at = NOW(), client_notified_listing_id = $2, status = 'client_notified' WHERE id = $1`,
-      [lead.id, listing.id]
+      `UPDATE demand_leads
+          SET client_notified_at = NOW(),
+              client_notified_listing_id = $2,
+              status = 'client_notified',
+              metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                'notified_listing_ids', $3::jsonb,
+                'last_match_channel', 'whatsapp',
+                'last_match_actor', $4::text
+              )
+        WHERE id = $1`,
+      [lead.id, listing.id, JSON.stringify(nextIds), actor]
     );
   }
-  return { data: { delivery, text: body, preview: Boolean(previewTo) }, delivered };
+  return { data: { delivery, text: body, preview: Boolean(previewTo), in_7d_window: !outside7d }, delivered };
+}
+
+const CONTACT_CHANNELS = Object.freeze(['sms', 'call', 'email', 'whatsapp_manual']);
+
+async function markClientContacted(db, { leadId, listingId = '', channel = 'sms', notes = '', actor = 'admin' } = {}) {
+  const lead = (await loadLeadsByIds(db, [leadId]))[0];
+  if (!lead) return { error: 'Lead not found', status: 404 };
+  const cleanChannel = CONTACT_CHANNELS.includes(text(channel).toLowerCase()) ? text(channel).toLowerCase() : 'sms';
+  const cleanListingId = UUID_RE.test(String(listingId || '')) ? String(listingId) : (lead.matched_listing_ids?.[0] || null);
+  const prevNotified = Array.isArray(lead.metadata?.notified_listing_ids) ? lead.metadata.notified_listing_ids.map(String) : [];
+  const nextIds = cleanListingId ? Array.from(new Set([...prevNotified, String(cleanListingId)])) : prevNotified;
+  const updated = await db.query(
+    `UPDATE demand_leads
+        SET client_notified_at = NOW(),
+            client_notified_listing_id = COALESCE($2::uuid, client_notified_listing_id),
+            status = 'client_notified',
+            metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+              'notified_listing_ids', $3::jsonb,
+              'contacted_via', $4::text,
+              'contacted_by', $5::text,
+              'contacted_at', NOW(),
+              'contacted_notes', $6::text
+            )
+      WHERE id = $1
+      RETURNING *`,
+    [lead.id, cleanListingId, JSON.stringify(nextIds), cleanChannel, actor, text(notes).slice(0, 500)]
+  );
+  return { data: updated.rows[0] };
+}
+
+async function notifyAllEligibleMatches(db, { actor = 'admin', limit = 25, waitsForThem = waitsForThemByDefault } = {}) {
+  const cap = Math.max(1, Math.min(100, Number(limit) || 25));
+  const rows = await db.query(
+    `SELECT id, phone, matched_listing_ids, metadata
+       FROM demand_leads
+      WHERE archived_at IS NULL
+        AND status NOT IN ('closed', 'client_notified')
+        AND client_notified_at IS NULL
+        AND phone IS NOT NULL
+        AND CARDINALITY(matched_listing_ids) > 0
+        AND COALESCE((metadata->>'match_opt_out')::boolean, FALSE) = FALSE
+      ORDER BY asked_at DESC
+      LIMIT $1`,
+    [cap]
+  );
+  let sent = 0;
+  let skippedOutside7d = 0;
+  let failed = 0;
+  const results = [];
+  for (const lead of (rows.rows || [])) {
+    const listingId = lead.matched_listing_ids[0];
+    if (!listingId) continue;
+    if (await waitsForThem(lead.phone)) {
+      skippedOutside7d += 1;
+      results.push({ lead_id: lead.id, listing_id: listingId, status: 'skipped_outside_7d' });
+      continue;
+    }
+    const res = await notifyClientOfMatch(db, { leadId: lead.id, listingId, actor, waitsForThem });
+    if (res && res.delivered) {
+      sent += 1;
+      results.push({ lead_id: lead.id, listing_id: listingId, status: 'sent' });
+    } else {
+      failed += 1;
+      results.push({ lead_id: lead.id, listing_id: listingId, status: 'failed', error: res?.error || 'failed' });
+    }
+  }
+  return { data: { sent, skipped_outside_7d: skippedOutside7d, failed, results } };
 }
 
 // The desk refreshes when opened, but never more than once every two minutes:
@@ -1992,7 +2457,14 @@ module.exports = {
   buildNudgeMessage,
   deskCsv,
   loadDesk,
+  inferWantFromText,
+  inferDealIntentFromText,
+  inferBedroomsFromText,
+  scoreLeadListingMatch,
+  onListingApproved,
   notifyClientOfMatch,
+  notifyAllEligibleMatches,
+  markClientContacted,
   nudgeReferral,
   recordResponse,
   referLeads,

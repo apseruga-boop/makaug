@@ -200,7 +200,7 @@ async function run() {
   check('agent message goes out on an allowed bridge source', toAgent.every((r) => (r.metadata?.source || '') === (process.env.LEAD_HANDOFF_WHATSAPP_SOURCE || 'whatsapp_runtime')));
   const toSeeker = await queuedTo(phone(10), t0);
   const seekerMsg = toSeeker.map((r) => r.payload?.text || '').join('\n');
-  check('seeker gets a WhatsApp confirmation with the agent\'s number', seekerMsg.includes(phone(1)) && /has been sent to/i.test(seekerMsg), seekerMsg.slice(0, 300) || 'no seeker message');
+  check('seeker gets a WhatsApp confirmation with the agent\'s number', (seekerMsg.includes(phone(1)) || seekerMsg.includes(intl(phone(1)))) && /has been sent to/i.test(seekerMsg), seekerMsg.slice(0, 300) || 'no seeker message');
   const notes = await notificationsFor(enqLead?.id);
   check('delivery attempts logged with real statuses (no fake "in_app")', notes.length >= 2 && notes.every((n) => n.channel !== 'in_app'), JSON.stringify(notes));
   check('response tells the page who it went to', enq.json?.data?.lister_name === fx.agent.full_name);

@@ -5068,7 +5068,10 @@ router.post('/properties/bulk-review', async (req, res, next) => {
       }
       clearStaffFastDashboardCache();
       invalidatePublicInventoryMetricsCache('staff_bulk_found_online_review');
-      for (const approved of approvedRows) require('../services/indexNowService').notifyListing(approved);
+      for (const approved of approvedRows) {
+        require('../services/indexNowService').notifyListing(approved);
+        if (approved && approved.id) require('../services/leadDeskService').onListingApproved(db, approved.id).catch((err) => logger.warn('Lead desk auto-match on bulk approval failed', { property_id: approved.id, error: err.message }));
+      }
       logStaffActivityInBackground(req, 'staff_bulk_found_online_review', {
         targetType: 'property',
         metadata: {

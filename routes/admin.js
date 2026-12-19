@@ -6161,6 +6161,7 @@ router.post('/properties/:id/direct-publish', async (req, res, next) => {
     await client.query('COMMIT');
     invalidatePublicInventoryMetricsCache('admin_direct_agent_listing_published');
     require('../services/indexNowService').notifyListing(updated.rows[0]);
+    require('../services/leadDeskService').onListingApproved(db, updated.rows[0].id).catch((err) => logger.warn('Lead desk auto-match on direct agent publish failed', { property_id: updated.rows[0].id, error: err.message }));
     await writeAudit('admin_direct_agent_listing_published', {
       property_id: req.params.id,
       agent_id: updated.rows[0].agent_id,
@@ -14104,6 +14105,8 @@ router.get('/lead-referrals/agents', async (req, res, next) => {
   try {
     const agents = await leadReferral.listReferralAgents(db, {
       area: cleanText(req.query.area || ''),
+      want: cleanText(req.query.want || ''),
+      budget: req.query.budget ? Number(req.query.budget) : null,
       search: cleanText(req.query.q || ''),
       limit: req.query.limit
     });
@@ -14203,7 +14206,7 @@ router.post('/leads/:id/referral', async (req, res, next) => {
 // ---------------------------------------------------------------------------
 
 function deskReply(res, result) {
-  if (result?.error) return res.status(result.status || 400).json({ ok: false, error: result.error });
+  if (result?.error) return res.status(result.status || 400).json({ ok: false, error: result.error, ...(result.data ? { data: result.data } : {}) });
   if (result && result.delivered === false) {
     return res.status(502).json({ ok: false, error: `WhatsApp not sent (${result.data?.delivery?.reason || result.data?.delivery?.status || 'failed'})`, data: result.data });
   }
@@ -14254,7 +14257,7 @@ router.post('/lead-desk/referral', async (req, res, next) => {
 
 router.post('/lead-desk/referrals/:id/response', async (req, res, next) => {
   try {
-    return deskReply(res, await leadDesk.recordResponse(db, req.params.id, { response: cleanText(req.body.response), notes: String(req.body.notes || '') }));
+    return deskReply(res, await leadDesk.recordResponse(db, req.params.id, { response: cleanText(req.body.response), notes: String(req.body.notes || ''), quality: cleanText(req.body.quality || '') }));
   } catch (error) {
     return next(error);
   }
@@ -14300,6 +14303,21 @@ router.post('/lead-desk/restore', async (req, res, next) => {
   }
 });
 
+router.post('/lead-desk/notify-all-matches', async (req, res, next) => {
+  try {
+    const result = await leadDesk.notifyAllEligibleMatches(db, {
+      actor: adminActorId(req),
+      limit: req.body?.limit
+    });
+    if (result?.data?.sent) {
+      await writeAudit('lead_desk_notify_all_matches', { sent: result.data.sent, skipped_outside_7d: result.data.skipped_outside_7d, failed: result.data.failed }, adminActorId(req));
+    }
+    return deskReply(res, result);
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.post('/lead-desk/:id/notify-match', async (req, res, next) => {
   try {
     const previewTo = cleanText(req.body.preview_to || '');
@@ -14311,6 +14329,24 @@ router.post('/lead-desk/:id/notify-match', async (req, res, next) => {
       dryRun: req.body.dry_run === true || req.body.dry_run === 'true',
       actor: adminActorId(req)
     }));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/lead-desk/:id/contacted', async (req, res, next) => {
+  try {
+    const result = await leadDesk.markClientContacted(db, {
+      leadId: req.params.id,
+      listingId: cleanText(req.body.listing_id || ''),
+      channel: cleanText(req.body.channel || 'sms'),
+      notes: String(req.body.notes || ''),
+      actor: adminActorId(req)
+    });
+    if (!result?.error) {
+      await writeAudit('lead_desk_client_contacted', { lead_id: req.params.id, channel: cleanText(req.body.channel || 'sms') }, adminActorId(req));
+    }
+    return deskReply(res, result);
   } catch (error) {
     return next(error);
   }
