@@ -1516,6 +1516,67 @@ async function classifyWhatsappListingPhoto({ imageDataUrl = '', expectedSlot = 
   }
 }
 
+const AGENT_UPLOAD_SUBJECTS = Object.freeze(['property', 'id_document', 'person', 'logo', 'other']);
+
+/**
+ * What a picture an agent sends us is of (Arthur, 19 Dec 2026: next week the
+ * team asks agents for a photo of themselves and their ID, and "agents might
+ * send you random pictures"). One answer: a property, an identity document, a
+ * person, a logo, or something else. `unavailable` when it cannot be told; the
+ * caller then treats the picture as it always has.
+ */
+async function classifyAgentUploadImage({ imageDataUrl = '', providerScope = '' } = {}) {
+  const unavailable = (reason) => ({ subject: 'unavailable', confidence: 0, id_side: '', reason });
+  const rawImage = String(imageDataUrl || '').trim();
+  if (!/^data:image\/(?:jpeg|jpg|png|webp);base64,/i.test(rawImage)) return unavailable('image_preview_missing');
+  if (Math.floor((rawImage.length * 3) / 4) > 3_000_000) return unavailable('image_preview_too_large');
+  const client = getClient(providerScope);
+  if (!client) return unavailable('vision_provider_unavailable');
+  const model = getTaskModel('whatsapp_photo', process.env.OPENAI_WHATSAPP_PHOTO_MODEL || 'gpt-4.1-mini', providerScope);
+  try {
+    const completion = await createChatCompletionResilient(client, {
+      model,
+      temperature: 0,
+      messages: [
+        {
+          role: 'system',
+          content: 'An estate agent in Uganda sent this picture to a property website on WhatsApp. Say what it mainly shows. Return JSON only with: subject (property|id_document|person|logo|other), confidence (0..1), id_side (front|back|unknown, only for id_document), reason (short string). property: a building, a room, land, a plot, a construction site, or an advert for a property, even with people in it. id_document: an identity document, either side: a national ID card, passport page, driving permit, voter or refugee ID, an ID card with a chip or a machine-readable zone. person: a photo of a person (a selfie, a portrait, head and shoulders, a person standing), with no property as its subject. logo: a company logo, brand mark or business name design. other: anything else (a screenshot, a chat, a receipt, a land title, a map, a product).'
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'What does this picture mainly show?' },
+            { type: 'image_url', image_url: { url: rawImage, detail: 'low' } }
+          ]
+        }
+      ]
+    }, { preferJson: true });
+    const parsed = safeJsonParse(completion?.choices?.[0]?.message?.content || '{}', {});
+    const said = cleanText(parsed.subject, 20).toLowerCase().replace(/[\s-]+/g, '_');
+    const subject = AGENT_UPLOAD_SUBJECTS.includes(said) ? said : 'other';
+    const side = cleanText(parsed.id_side, 10).toLowerCase();
+    const result = {
+      subject,
+      confidence: clamp(parsed.confidence || 0, 0, 1),
+      id_side: subject === 'id_document' && ['front', 'back'].includes(side) ? side : '',
+      reason: cleanText(parsed.reason, 160),
+      model
+    };
+    await logAiModelEvent({
+      eventType: 'whatsapp_agent_upload_classification',
+      source: 'whatsapp',
+      inputPayload: { image_bytes_approx: Math.floor((rawImage.length * 3) / 4) },
+      outputPayload: result,
+      modelName: model,
+      qualityScore: result.confidence
+    });
+    return result;
+  } catch (error) {
+    logger.warn('WhatsApp agent upload classification failed:', error.message);
+    return { ...unavailable('vision_classification_failed'), model };
+  }
+}
+
 async function transcribeAudioFromUrl(mediaUrl, mediaType = 'audio/ogg', options = {}) {
   if (!mediaUrl) return null;
   if (String(mediaUrl).startsWith('data:')) {
@@ -2171,6 +2232,7 @@ module.exports = {
   transcribeAudioFromUrl,
   transcribeAudioFromDataUrl,
   classifyWhatsappListingPhoto,
+  classifyAgentUploadImage,
   readPaymentReceipt,
   generateCampaignCopy,
   generateListingIntelligence,

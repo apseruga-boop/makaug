@@ -3,6 +3,7 @@
 const { createLead, recordLeadHandoff } = require('../services/leadService');
 const cleanStText = (value) => String(value ?? '').trim().slice(0, 500);
 const express = require('express');
+const { refuseNonKing, scrubIdentityForNonKing } = require('../utils/identityPrivacy');
 const rateLimit = require('express-rate-limit');
 const { rateLimitClientKey } = require('../utils/clientIp');
 
@@ -106,6 +107,11 @@ const {
 } = require('../services/shortTermModerationService');
 
 const router = express.Router();
+
+// People's IDs are King's (Arthur, 19 Dec 2026). On the staff desk routes a
+// staff login gets every host ID number and ID document reference replaced by
+// "(King only)"; King (an admin or super admin login) sees them as before.
+router.use('/staff', scrubIdentityForNonKing);
 
 // ---------------------------------------------------------------------------
 // The flag guard sits in front of every route in this file.
@@ -1230,6 +1236,7 @@ router.get('/staff/listings/:id/review', requireStaffAccess, async (req, res) =>
 
 router.get('/staff/listings/:id/id-document', requireStaffAccess, async (req, res) => {
   try {
+    if (refuseNonKing(req, res)) return undefined;
     if (!isUuid(req.params.id)) {
       return res.status(400).json({ ok: false, error: 'Unknown listing' });
     }

@@ -360,6 +360,13 @@ function registerAgentManagerRoutes(router, deps) {
         const value = String(req.body[key] == null ? '' : req.body[key]);
         if (!value.trim() || value.includes('•')) delete req.body[key];
       }
+      // An NIN staff were never shown (19 Dec 2026: people's IDs are King's)
+      // cannot be cleared or overwritten from what they were shown.
+      for (const key of ['nin', 'national_id_number']) {
+        if (!Object.prototype.hasOwnProperty.call(req.body, key)) continue;
+        const value = String(req.body[key] == null ? '' : req.body[key]);
+        if (!value.trim() || value.includes('•')) delete req.body[key];
+      }
     }
     const json = res.json.bind(res);
     res.json = (body) => json(res.locals && res.locals.revealPhone ? body : maskPhonesDeep(body));
@@ -913,7 +920,9 @@ function registerAgentManagerRoutes(router, deps) {
       const selectList = keys.map((key) => (DATE_KEYS.has(key) ? `to_char(${key}, 'YYYY-MM-DD') AS ${key}` : key));
       const before = (await db.query(`SELECT id, ${selectList.join(', ')} FROM agents WHERE id = $1`, [req.params.id])).rows[0];
       if (!before) return res.status(404).json({ ok: false, error: 'Agent not found' });
-      const changed = keys.filter((key) => !sameValue(key, before[key], patch[key]));
+      let changed = keys.filter((key) => !sameValue(key, before[key], patch[key]));
+      // A staff login may add a missing NIN, never replace one it cannot see.
+      if (isStaffViewer(req) && String(before.nin || '').trim()) changed = changed.filter((key) => key !== 'nin');
       if (!changed.length) return res.json({ ok: true, data: { id: before.id, changed: [] } });
       const clash = await findDuplicate({
         phone: changed.includes('phone') ? patch.phone : null,

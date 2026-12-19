@@ -1,14 +1,16 @@
 'use strict';
 
-// King → Agents → Manage → "ID documents": staff upload an agent's ID (front,
-// back, other papers) and view or download it later, for fraud checks and
-// police requests. Registered on the admin router, so requireAdminApiKey has
-// already turned away anyone who is not admin/super_admin (401) before any
-// handler here runs. File bytes are read from Postgres and sent with no-store /
+// King → Agents → Manage → "ID documents": King uploads an agent's ID (front,
+// back, other papers) and views or downloads it later, for fraud checks and
+// police requests. King only (Arthur, 19 Dec 2026: "The staff people do not
+// have access to people's IDs at all"): the admin router refuses a staff
+// login with 403 before any handler here runs (utils/identityPrivacy.js), and
+// every handler checks again. File bytes are read from Postgres and sent with no-store /
 // noindex headers; nothing here hands out a URL to the file. Every upload,
 // replace, view and download is written to audit_logs with the agent id, so
 // it shows in the agent's "Change history".
 
+const { refuseNonKing } = require('../utils/identityPrivacy');
 const {
   ID_FILE_KINDS,
   idFileDownloadName,
@@ -102,6 +104,7 @@ function registerAgentIdFileRoutes(router, deps) {
   // Metadata for the Manage page: live files, archived versions, sign-up file.
   router.get('/agent-manager/agents/:id/id-files', async (req, res, next) => {
     try {
+      if (refuseNonKing(req, res)) return undefined;
       if (!UUID_RE.test(String(req.params.id))) return badId(res, 'agent');
       const agent = await loadAgent(req.params.id);
       if (!agent) return res.status(404).json({ ok: false, error: 'Agent not found' });
@@ -128,6 +131,7 @@ function registerAgentIdFileRoutes(router, deps) {
   // never deleted. Body: { kind: id_front|id_back|other, data_url, name }.
   router.post('/agent-manager/agents/:id/id-files', async (req, res, next) => {
     try {
+      if (refuseNonKing(req, res)) return undefined;
       if (!UUID_RE.test(String(req.params.id))) return badId(res, 'agent');
       const agent = await loadAgent(req.params.id);
       if (!agent) return res.status(404).json({ ok: false, error: 'Agent not found' });
@@ -186,6 +190,7 @@ function registerAgentIdFileRoutes(router, deps) {
   // The file itself, for the viewer (inline) or "Download" (?download=1).
   router.get('/agent-manager/id-files/:fileId', async (req, res, next) => {
     try {
+      if (refuseNonKing(req, res)) return undefined;
       if (!UUID_RE.test(String(req.params.fileId))) return badId(res, 'file');
       const row = (await db.query(
         `SELECT f.id, f.agent_id, f.kind, f.mime_type, f.content, f.uploaded_at, f.archived_at, a.full_name
@@ -216,6 +221,7 @@ function registerAgentIdFileRoutes(router, deps) {
   // The ID from the agent's own sign-up, read-only.
   router.get('/agent-manager/agents/:id/signup-id', async (req, res, next) => {
     try {
+      if (refuseNonKing(req, res)) return undefined;
       if (!UUID_RE.test(String(req.params.id))) return badId(res, 'agent');
       const agent = await loadAgent(req.params.id);
       if (!agent) return res.status(404).json({ ok: false, error: 'Agent not found' });
@@ -240,9 +246,35 @@ function registerAgentIdFileRoutes(router, deps) {
     }
   });
 
+  // Take a live ID file off without a replacement (19 Dec 2026: an agent's ID
+  // sent on WhatsApp that King finds is not theirs). It is kept under older
+  // versions with the reason, never deleted here.
+  router.post('/agent-manager/id-files/:fileId/archive', async (req, res, next) => {
+    try {
+      if (refuseNonKing(req, res)) return undefined;
+      if (!UUID_RE.test(String(req.params.fileId))) return badId(res, 'file');
+      const reason = String(req.body?.reason || '').trim().slice(0, 300);
+      if (reason.length < 3) return res.status(400).json({ ok: false, error: 'Say why this file is being taken off.' });
+      const row = (await db.query('SELECT id, agent_id, kind, archived_at FROM agent_identity_files WHERE id = $1', [req.params.fileId])).rows[0];
+      if (!row) return res.status(404).json({ ok: false, error: 'File not found' });
+      if (row.archived_at) return res.status(409).json({ ok: false, error: 'This file is already off.' });
+      const actor = await actorOf(req);
+      await db.query(
+        `UPDATE agent_identity_files SET archived_at = NOW(), archived_by = $2, archived_reason = $3
+          WHERE id = $1 AND archived_at IS NULL`, [row.id, actor.label, `Taken off: ${reason}`]);
+      await writeAudit('admin_agent_id_file_archived', {
+        agent_id: row.agent_id, file_id: row.id, kind: row.kind, reason, by: actor.label
+      }, actor.id);
+      return res.json({ ok: true });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
   // Permanent delete: super_admin only, archived versions only, reason required.
   router.delete('/agent-manager/id-files/:fileId', async (req, res, next) => {
     try {
+      if (refuseNonKing(req, res)) return undefined;
       if (req.adminAuth?.role !== 'super_admin') {
         return res.status(403).json({ ok: false, error: 'Only a super admin can permanently delete an ID file.' });
       }

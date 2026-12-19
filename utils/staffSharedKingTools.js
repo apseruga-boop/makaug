@@ -1,5 +1,7 @@
 'use strict';
 
+const { isIdentityDocumentPath } = require('./identityPrivacy');
+
 /**
  * King tools that staff (Ronald, and other moderators) may also use from the
  * staff dashboard. Everything else on /api/admin stays admin-only — including
@@ -15,6 +17,10 @@ function normalizeAdminPath(path = '') {
 function isStaffSharedKingTool(path, method = 'GET') {
   const p = normalizeAdminPath(path);
   const m = String(method || 'GET').toUpperCase();
+
+  // People's IDs are King's alone (Arthur, 19 Dec 2026): no ID document, ID
+  // file or ID file's details is ever a shared tool (utils/identityPrivacy.js).
+  if (isIdentityDocumentPath(p)) return false;
 
   // Never share the old opt-in outreach senders. Those message the public.
   if (p === '/outreach/email/send' || p === '/outreach/whatsapp/send') return false;
@@ -93,7 +99,7 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (/^\/properties\/[^/]+\/featured$/.test(p) && m === 'PATCH') return true;
   if (p === '/agents' && (m === 'GET' || m === 'POST')) return true;
   if (p === '/agents/invite' || p === '/agents/direct-onboarding') return true;
-  if (/^\/agents\/[^/]+\/(status|featured|greeting-name|identity-document|profile-photo|profile|registration-status|public-profile-approval)$/.test(p)) return true;
+  if (/^\/agents\/[^/]+\/(status|featured|greeting-name|profile-photo|profile|registration-status|public-profile-approval)$/.test(p)) return true;
   // Staff never remove agents (Arthur, 21 Nov 2026): they send King a removal
   // request with a reason. Remove and its preview are King-only. Reinstating a
   // removed agent is shared (Arthur, 15 Dec 2026: "they can reinstate an agent.
@@ -110,7 +116,7 @@ function isStaffSharedKingTool(path, method = 'GET') {
  * Phone numbers reach a staff login masked (routes/adminAgentManager.js).
  * Never remove, its preview, free days or anything else King-only.
  */
-const CALLER_AGENT_ACTIONS = /^\/agents\/[0-9a-f-]{36}\/(status|featured|greeting-name|identity-document|profile-photo|registration-status|public-profile-approval|removal-request|restore)$/i;
+const CALLER_AGENT_ACTIONS = /^\/agents\/[0-9a-f-]{36}\/(status|featured|greeting-name|profile-photo|registration-status|public-profile-approval|removal-request|restore)$/i;
 function isCallerAgentsTool(path, method = 'GET') {
   const p = normalizeAdminPath(path);
   if (!isStaffSharedKingTool(p, method)) return false;
