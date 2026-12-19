@@ -156,7 +156,7 @@ test('one property: wired so the "Saved" waits for the photos in line, and "Capt
   assert.match(source, /\/\/ Its photos already in line behind it: they answer for it \(24 Nov 2026\)\.\n\s+: photosOnTheirWay\n\s+\? ''\n\s+: `Caption saved for/);
 });
 
-test('one property already on makaug: its other photos are not added, without a word', () => {
+test('one property already on makaug: its other photos are its, not new properties (a live one takes those it does not have, 19 Dec 2026)', () => {
   const data = { property_batch_mode: 'single' };
   t.noteEmployeeDuplicateFound(data, { id: 'dddddddd-0000-4000-8000-000000000001', status: 'approved' });
   assert.strictEqual(t.employeePhotoIsTheDuplicates(data, ''), true);
@@ -171,9 +171,14 @@ test('one property already on makaug: its other photos are not added, without a 
   t.noteEmployeePropertyCreated(data, 'eeeeeeee-0000-4000-8000-000000000001', [], '');
   assert.strictEqual(data.employee_after_duplicate, undefined, 'a property made since: back to normal');
 
+  // 19 Dec 2026: a live listing takes the photos it does not have; one in review is as before.
   assert.strictEqual(
     t.employeeOnePropertyDuplicateMessage({ id: 'dddddddd-0000-4000-8000-000000000001', status: 'approved' }),
-    "Duplicate property found — DDDDDDDD is already approved. Nothing was added twice, and the rest of its photos won't be added either. Type *COMPLETE* to close this batch."
+    'Duplicate property found — DDDDDDDD is already live. Nothing was added twice. Any more photos it does not have will go on it too. Type *COMPLETE* to close this batch.'
+  );
+  assert.strictEqual(
+    t.employeeOnePropertyDuplicateMessage({ id: 'dddddddd-0000-4000-8000-000000000001', status: 'pending' }),
+    "Duplicate property found — DDDDDDDD is already pending. Nothing was added twice, and the rest of its photos won't be added either. Type *COMPLETE* to close this batch."
   );
   const skip = source.indexOf('if (employeePhotoIsTheDuplicates(data, caption)) {');
   assert.ok(skip > 0 && skip < source.indexOf('const holdReason = employeeHoldReason({'), 'before a photo can be held or kept as a property');

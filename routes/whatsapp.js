@@ -9480,6 +9480,49 @@ function noteEmployeeBatchTopUp(data = {}, existing = {}, count = 0) {
   data.employee_batch_duplicates = list.slice(-20);
 }
 
+/**
+ * What a batch found already on makaug, for its last message: how many, where
+ * (live, in staff review, or both), and one line each.
+ */
+function foundOnMakaugSummary(data = {}, batchCounts = {}) {
+  const entries = (Array.isArray(data.employee_batch_duplicates) ? data.employee_batch_duplicates : []).filter((entry) => entry && entry.id);
+  const count = Math.max(Number(batchCounts.duplicatesSkipped || 0), entries.length);
+  const live = entries.filter((entry) => String(entry.status) === 'approved').length;
+  const inReview = entries.filter((entry) => entry.status && String(entry.status) !== 'approved').length;
+  let where = 'already on makaug';
+  if (count > 0 && entries.length === count) {
+    if (live === count) where = 'already live';
+    else if (inReview === count) where = 'already in staff review';
+  }
+  return { count, live, inReview, where, lines: employeeBatchDuplicateLines(data) };
+}
+
+/*
+ * The last word on the agent's ID, only when it is true (19 Dec 2026). Every
+ * batch for an agent ended "ID still outstanding … the ID must be received and
+ * verified before approval", even for Mukasa Joseph, approved, with five
+ * listings live and no ID. An ID does not hold up an agent's listings: it
+ * gives their page the Verified tick. So an agent with an ID on file hears
+ * nothing; one without is told what it is for and how to send it. A private
+ * owner's batch keeps its line: their ID was asked for at the start.
+ */
+async function employeeBatchIdentityLine(data = {}, subjectName = '') {
+  const agentId = normalizeInput(data.agent?.id);
+  if (!agentId) {
+    return `\n\n🪪 *ID still outstanding for ${subjectName}.* Staff can review these properties, but the ID must be received and verified before approval. Send the ID photo here whenever you have it.`;
+  }
+  let onFile = null;
+  try {
+    const { agentIdOnFileSql } = require('../services/publicAgentEligibilityService');
+    const result = await db.query(`SELECT ${agentIdOnFileSql('a')} AS on_file FROM agents a WHERE a.id::text = $1 LIMIT 1`, [agentId]);
+    if (result.rows?.length) onFile = result.rows[0].on_file === true;
+  } catch (error) {
+    logger.warn('Could not check whether the agent has an ID on file', { error: error.message || String(error) });
+  }
+  if (onFile !== false) return '';
+  return `\n\n🪪 *No ID on file for ${subjectName} yet.* It doesn't hold up the listings: it gives their makaug page the Verified tick. They can send a photo of their ID to this WhatsApp number themselves, and only King sees it.`;
+}
+
 function employeeBatchDuplicateLines(data = {}) {
   const list = Array.isArray(data.employee_batch_duplicates) ? data.employee_batch_duplicates : [];
   return list.map((entry) => `• "${entry.label}" — already ${entry.status === 'approved' ? 'live' : 'in staff review'} (ref ${entry.ref})${entry.topped_up ? `; ${entry.topped_up} new ${entry.topped_up === 1 ? 'photo' : 'photos/videos'} added to it` : ''}`);
@@ -9819,6 +9862,9 @@ async function flushReadyEmployeeSubmissions({ phone, currentStep, data, inbound
         } catch (error) {
           logger.warn('employee batch flush could not add photos to the listing already in review', { error: error.message || String(error) });
         }
+      } else if (String(duplicate.status) === 'approved' && storedMedia.length) {
+        // Live already: its new photos go on it, and the team is told (19 Dec 2026).
+        await topUpLiveDuplicate({ data, existing: duplicate, storedMedia, inboundMessageId, phone });
       }
       delete data.pending_property_caption;
       clearEmployeePendingMedia(data);
@@ -13590,8 +13636,13 @@ function employeePhotoIsTheDuplicates(data = {}, caption = '') {
   return Date.now() - Number(after.at || 0) <= EMPLOYEE_DUPLICATE_PHOTOS_MS;
 }
 
-function employeeOnePropertyDuplicateMessage(existing = {}) {
-  return `Duplicate property found — ${String(existing.id).slice(0, 8).toUpperCase()} is already ${existing.status}. Nothing was added twice, and the rest of its photos won't be added either. Type *COMPLETE* to close this batch.`;
+function employeeOnePropertyDuplicateMessage(existing = {}, added = null) {
+  const ref = String(existing.id).slice(0, 8).toUpperCase();
+  // A live one takes the photos it does not have (19 Dec 2026).
+  if (String(existing.status) === 'approved') {
+    return `Duplicate property found — ${ref} is already live. Nothing was added twice.${added && added.attached > 0 ? ` ${liveListingMediaWords(added).replace(/^./, (c) => c.toUpperCase())} went on it, and the team will check ${added.attached === 1 ? 'it' : 'them'}.` : ''} Any more photos it does not have will go on it too. Type *COMPLETE* to close this batch.`;
+  }
+  return `Duplicate property found — ${ref} is already ${existing.status}. Nothing was added twice, and the rest of its photos won't be added either. Type *COMPLETE* to close this batch.`;
 }
 
 function employeeStaffSavedMessage(propertyId = '', mediaCount = 0) {
@@ -18054,7 +18105,6 @@ async function handleEmployeeWhatsappIntake({
         propertiesShared - propertyIds.length - propertiesFailed
       );
       const batchCounts = employeeBatchCounts(data);
-      const propertiesConfirmedInReview = batchCounts.propertiesSetUp + batchCounts.duplicatesSkipped;
       const subjectName = normalizeInput(data.agent?.full_name || data.customer_details?.fullName || 'this batch');
       const agentPhone = normalizeInput(data.agent?.whatsapp || data.agent?.phone || '');
       const agentProfileUrl = data.agent?.id ? `${HOME_URL}/agents/${data.agent.id}` : '';
@@ -18127,23 +18177,31 @@ async function handleEmployeeWhatsappIntake({
           ? await approvedAgentBatchLine(subjectName, agentPhone)
           : await pendingAgentBatchLine(subjectName, agentPhone)}`
         : '';
-      // The ID was promised, not sent. Say so at the end of the batch too, so it
-      // is not forgotten between the promise and the moderator's review.
-      const identityLine = data.identity_document_url
-        ? ''
-        : `\n\n🪪 *ID still outstanding for ${subjectName}.* Staff can review these properties, but the ID must be received and verified before approval. Send the ID photo here whenever you have it.`;
+      // The ID line only where it is true (employeeBatchIdentityLine).
+      const identityLine = data.identity_document_url ? '' : await employeeBatchIdentityLine(data, subjectName);
       // Photos left where they already were (noteEmployeeMediaElsewhere): said, not silent.
       const elsewhereLine = employeeMediaElsewhereLines(data);
-      const completionHeadline = batchCounts.propertiesSetUp === 0 && batchCounts.duplicatesSkipped > 0
-        ? `✅ *Batch checked — ${batchCounts.duplicatesSkipped} ${batchCounts.duplicatesSkipped === 1 ? 'property is' : 'properties are'} already in staff review*`
+      // 19 Dec 2026: Zam resent five of Mukasa Joseph's adverts, all live, and
+      // was told "4 properties are already in staff review … pending moderator
+      // approval, not live", none of them named. Each one found is named now,
+      // live or in review, every advert is counted, and "pending" is said only
+      // when something new went to review.
+      const found = foundOnMakaugSummary(data, batchCounts);
+      const nothingNew = batchCounts.propertiesSetUp === 0 && found.count > 0;
+      const completionHeadline = nothingNew
+        ? `✅ *Batch checked — nothing new to save: ${found.count === 1 ? 'the property is' : `all ${found.count} are`} ${found.where}*`
         : `✅ *${batchCounts.propertiesSetUp} ${batchCounts.propertiesSetUp === 1 ? 'property' : 'properties'} sent for staff review*`;
+      const propertiesReceived = Math.max(batchCounts.propertiesShared, batchCounts.propertiesSetUp + found.count + batchCounts.propertiesFailed);
+      const statusLine = batchCounts.propertiesSetUp > 0
+        ? 'Status: sent for review — pending moderator approval, not live.'
+        : 'Status: nothing new was sent for review.';
       return {
         handled: true,
         nextStep: 'main_menu',
         batchComplete: true,
         batchCounts,
         pendingAgentNotification,
-        message: `${completionHeadline}\nBatch complete for ${subjectName}.\n\nProperties received: ${batchCounts.propertiesShared}\nNewly sent to staff review: ${batchCounts.propertiesSetUp}\nAlready in staff review (duplicate copies skipped): ${batchCounts.duplicatesSkipped}\nTotal confirmed in staff review: ${propertiesConfirmedInReview}\nCould not be processed: ${batchCounts.propertiesFailed}\nMedia stored: ${Number(data.total_media_count || 0)}${elsewhereLine ? `\n\n${elsewhereLine}` : ''}\n\nStatus: sent for review — pending moderator approval, not live.${identityLine}${notificationLine}`
+        message: `${completionHeadline}\nBatch complete for ${subjectName}.\n\nProperties received: ${propertiesReceived}\nNewly sent to staff review: ${batchCounts.propertiesSetUp}\nAlready on makaug (copies skipped): ${found.count}${found.lines.length ? `\n${found.lines.join('\n')}` : ''}\nCould not be processed: ${batchCounts.propertiesFailed}\nMedia stored: ${Number(data.total_media_count || 0)}${elsewhereLine ? `\n\n${elsewhereLine}` : ''}\n\n${statusLine}${identityLine}${notificationLine}`
       };
     }
 
@@ -18757,7 +18815,13 @@ async function handleEmployeeWhatsappIntake({
     const mediaSenderMs = Number(data.current_sender_ms || 0) || Date.now();
     // The rest of a duplicate's photos, in a one-property batch (24 Nov 2026).
     if (employeePhotoIsTheDuplicates(data, caption)) {
-      data.employee_duplicate_media_skipped = Number(data.employee_duplicate_media_skipped || 0) + candidates.length;
+      // A live listing's photos that it does not have go on it (19 Dec 2026).
+      let liveAdded = null;
+      if (String(data.employee_after_duplicate.status) === 'approved' && candidates.length) {
+        const fresh = await storeEmployeeMedia(candidates, { privateMedia: false, phone, inboundMessageId, provider: runtime.provider }).catch(() => []);
+        liveAdded = await topUpLiveDuplicate({ data, existing: data.employee_after_duplicate, storedMedia: fresh, inboundMessageId, phone });
+      }
+      if (!liveAdded) data.employee_duplicate_media_skipped = Number(data.employee_duplicate_media_skipped || 0) + candidates.length;
       await replaceEmployeeSession(phone, currentStep, data);
       return { handled: true, nextStep: currentStep, propertyId: data.employee_after_duplicate.id, duplicate: true, message: '' };
     }
@@ -19037,23 +19101,33 @@ async function handleEmployeeWhatsappIntake({
             return { handled: true, nextStep: currentStep, propertyId: existingProperty.id, duplicate: true, message: toppedUp };
           }
         }
+        // A live listing sent again with photos it does not have (19 Dec 2026):
+        // they go on it, and the team is told to check them.
+        let liveTopUp = null;
+        if (String(existingProperty.status) === 'approved' && candidates.length) {
+          const fresh = await storeEmployeeMedia(candidates, { privateMedia: false, phone, inboundMessageId, provider: runtime.provider }).catch(() => []);
+          liveTopUp = await topUpLiveDuplicate({ data, existing: existingProperty, storedMedia: fresh, inboundMessageId, phone });
+        }
         if (!pendingStoredMediaBeforeMessage.length || continuesPendingProperty) {
           releaseEmployeePendingCaption(data, { before: pendingCaptionBeforeMessage, caption });
         }
         noteEmployeeDuplicateFound(data, existingProperty);
         await replaceEmployeeSession(phone, currentStep, data);
+        const priceSaid = existingProperty.match_type === 'price_update' ? ' I updated its price.' : '';
         return {
           handled: true,
           nextStep: currentStep,
           propertyId: existingProperty.id,
           duplicate: true,
           message: data.whatsapp_agent_self_intake === true
-            ? (savedHereJustNow(data, existingProperty.id) && existingProperty.match_type !== 'price_update'
-              ? ''
-              : `👍 That property is already with us${String(existingProperty.status) === 'pending' ? ' and with our team for review' : ''}${existingProperty.match_type === 'price_update' ? ' I updated its price.' : ''} — no need to send it again.`)
+            ? (liveTopUp
+              ? `📸 Thank you, I've added ${liveListingMediaWords(liveTopUp)} to your live listing${liveTopUp.title ? `, ${liveTopUp.title}` : ''}: ${liveTopUp.url}. Our team will check ${liveTopUp.attached === 1 ? 'it' : 'them'}.${priceSaid}`
+              : (savedHereJustNow(data, existingProperty.id) && existingProperty.match_type !== 'price_update'
+                ? ''
+                : `👍 That property is already with us${String(existingProperty.status) === 'pending' ? ' and with our team for review' : ''}${priceSaid} — no need to send it again.`))
             : (data.property_batch_mode || 'multiple') === 'multiple'
             ? ''
-            : employeeOnePropertyDuplicateMessage(existingProperty)
+            : employeeOnePropertyDuplicateMessage(existingProperty, liveTopUp)
         };
       }
       const existingBatchProperties = Array.isArray(data.property_ids) ? data.property_ids.length : 0;
@@ -23402,6 +23476,198 @@ async function placeHeldEmployeeMedia({ phone, data = {}, currentStep = 'employe
   }
   if (phone) await replaceEmployeeSession(phone, currentStep, data);
   return placed;
+}
+
+/*
+ * 19 Dec 2026, 20:00 in Kampala: Zam forwarded Mukasa Joseph's five adverts in
+ * an Agent 007 batch. All five were live already, so their photos went
+ * nowhere, as every photo sent for a live listing did: only a listing still in
+ * review took more. His Kabuusu listing has no photo, only a video too unclear
+ * to show, so the photos we asked him for would have been lost the same way.
+ * New photos and videos for a live listing now go on it; copies of files it
+ * already has (or that another listing holds) are still left out, and the team
+ * is sent the listing to check them in King.
+ */
+async function addEmployeeMediaToLiveListing({ propertyId = '', storedMedia = [], inboundMessageId = '', ownerAgentId = '', ownerPhone = '' } = {}) {
+  const media = (Array.isArray(storedMedia) ? storedMedia : []).filter((item) => item && item.url);
+  if (!propertyId || !media.length) return { attached: 0, images: 0, videos: 0 };
+  const found = await db.query(
+    `SELECT p.id, p.title, p.inquiry_reference, p.extra_fields, p.agent_id::text AS agent_id,
+            regexp_replace(COALESCE(p.lister_phone, ''), '\\D', '', 'g') AS phone_digits,
+            (SELECT COUNT(*)::int FROM property_images pi WHERE pi.property_id = p.id) AS image_count
+       FROM properties p
+      WHERE p.id = $1 AND p.status = 'approved'
+      LIMIT 1`,
+    [propertyId]
+  );
+  const listing = found.rows?.[0];
+  if (!listing) return { attached: 0, images: 0, videos: 0 };
+  // Only onto the same agent's (or owner's) listing: a shared video can match
+  // somebody else's, and their gallery is not ours to add to.
+  const ownerDigits = String(ownerPhone || '').replace(/\D/g, '').slice(-9);
+  const sameAgent = normalizeInput(ownerAgentId) && normalizeInput(listing.agent_id) === normalizeInput(ownerAgentId);
+  const samePhone = ownerDigits.length === 9 && String(listing.phone_digits || '').slice(-9) === ownerDigits;
+  if (!sameAgent && !samePhone) return { attached: 0, images: 0, videos: 0 };
+  const extra = listing.extra_fields && typeof listing.extra_fields === 'object' ? listing.extra_fields : {};
+  const known = new Set([
+    ...(Array.isArray(extra.media_sha256) ? extra.media_sha256 : []),
+    ...Object.values(extra.media_hash_by_url && typeof extra.media_hash_by_url === 'object' ? extra.media_hash_by_url : {})
+  ].map((sha) => normalizeInput(sha).toLowerCase()).filter(Boolean));
+  const removed = new Set(Array.isArray(extra.staff_removed_image_urls) ? extra.staff_removed_image_urls : []);
+  const previousVideos = Array.isArray(extra.video_urls) ? extra.video_urls.filter(Boolean) : [];
+  // Only files that can be told apart: one with no fingerprint could be a copy.
+  const fresh = media.filter((item) => {
+    const sha = normalizeInput(item.sha256).toLowerCase();
+    return /^[0-9a-f]{64}$/.test(sha) && !known.has(sha) && !removed.has(item.url) && !previousVideos.includes(item.url);
+  });
+  const claimed = fresh.length ? await employeeMediaClaimedElsewhere({ propertyId, storedMedia: fresh }) : new Set();
+  const unique = [];
+  const seen = new Set();
+  for (const item of fresh) {
+    const sha = normalizeInput(item.sha256).toLowerCase();
+    if (seen.has(sha) || claimed.has(item.sha256) || claimed.has(sha)) continue;
+    seen.add(sha);
+    unique.push(item);
+  }
+  const images = unique.filter((item) => item.kind === 'image' && item.publicEligible !== false && item.evidenceOnly !== true);
+  const videos = unique.filter((item) => item.kind === 'video');
+  if (!images.length && !videos.length) return { attached: 0, images: 0, videos: 0 };
+  const imageOffset = Number(listing.image_count || 0);
+  const mergedVideos = [...new Set([...previousVideos, ...videos.map((item) => item.url)])];
+  const previousTours = Array.isArray(extra.video_tours) ? extra.video_tours : [];
+  const added = [...images, ...videos];
+  const client = await db.getClient();
+  try {
+    await client.query('BEGIN');
+    const locked = await client.query("SELECT id FROM properties WHERE id = $1 AND status = 'approved' FOR UPDATE", [propertyId]);
+    if (!locked.rows?.length) {
+      await client.query('ROLLBACK').catch(() => null);
+      return { attached: 0, images: 0, videos: 0 };
+    }
+    for (let index = 0; index < images.length; index += 1) {
+      const sortOrder = imageOffset + index;
+      await client.query(
+        `INSERT INTO property_images (property_id, url, is_primary, sort_order, slot_key, room_label)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [propertyId, images[index].url, sortOrder === 0, sortOrder, sortOrder === 0 ? 'primary' : `extra_${sortOrder + 1}`,
+          sortOrder === 0 ? 'Primary property photo' : `Property photo ${sortOrder + 1}`]
+      );
+    }
+    await client.query(
+      `UPDATE properties
+          SET extra_fields = COALESCE(extra_fields, '{}'::jsonb) || $2::jsonb,
+              updated_at = NOW()
+        WHERE id = $1 AND status = 'approved'`,
+      [propertyId, JSON.stringify({
+        media_count: Number(extra.media_count || 0) + added.length,
+        media_sha256: [...new Set([...(Array.isArray(extra.media_sha256) ? extra.media_sha256 : []), ...added.map((item) => normalizeInput(item.sha256).toLowerCase())])],
+        media_hash_by_url: { ...(extra.media_hash_by_url && typeof extra.media_hash_by_url === 'object' ? extra.media_hash_by_url : {}), ...employeeMediaHashByUrl(added) },
+        ...(images.length ? {
+          public_image_count: imageOffset + images.length,
+          primary_image_url: normalizeInput(extra.primary_image_url) || (imageOffset === 0 ? images[0].url : null) || null
+        } : {}),
+        ...(videos.length ? {
+          video_url: mergedVideos[0] || null,
+          video_urls: mergedVideos,
+          video_count: mergedVideos.length,
+          video_tours: mergedVideos.map((url, index) => ({
+            url,
+            label: previousTours.find((tour) => tour?.url === url)?.label || `WhatsApp property video ${index + 1}`,
+            sort_order: index
+          }))
+        } : {}),
+        live_media_added_at: new Date().toISOString(),
+        live_media_added_by_message_id: normalizeEmployeeSourceMessageId(inboundMessageId) || null
+      })]
+    );
+    await client.query(
+      `INSERT INTO property_moderation_events
+        (property_id, actor_id, action, status_from, status_to, reason, notes, delivery)
+       VALUES ($1,'whatsapp-employee-agent-007','whatsapp_media_added_to_live_listing','approved','approved',$2,$3,$4::jsonb)`,
+      [
+        propertyId,
+        'New WhatsApp photos or videos for a live listing were added to it; the team was asked to check them.',
+        `${images.length} photo(s) and ${videos.length} video(s) added.`,
+        JSON.stringify({ inbound_message_id: inboundMessageId || null, images: images.length, videos: videos.length })
+      ]
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => null);
+    throw error;
+  } finally {
+    if (typeof client.release === 'function') client.release();
+  }
+  return {
+    attached: added.length,
+    images: images.length,
+    videos: videos.length,
+    title: normalizeInput(listing.title),
+    reference: normalizeInput(listing.inquiry_reference),
+    url: require('../services/whatsappPropertyCardService').shortPropertyUrl({ id: listing.id }, HOME_URL)
+  };
+}
+
+function liveListingMediaWords(added = {}) {
+  const images = Number(added.images || 0);
+  const videos = Number(added.videos || 0);
+  const parts = [];
+  if (images) parts.push(`${images} new ${images === 1 ? 'photo' : 'photos'}`);
+  if (videos) parts.push(`${videos} new ${videos === 1 ? 'video' : 'videos'}`);
+  return parts.join(' and ');
+}
+
+/** The team is told, so a wrong photo on a live listing is seen and taken off. */
+async function sendLiveListingMediaNotice({ added = {}, sentBy = '' } = {}) {
+  if (!(Number(added.attached) > 0)) return [];
+  const desk = require('../services/leadDeskService');
+  const { deliverWhatsapp } = require('../services/leadHandoffService');
+  const title = added.title || 'A live listing';
+  const body = desk.maskNumbersForTeam([
+    `📸 *${liveListingMediaWords(added).replace(/^./, (c) => c.toUpperCase())} on a live listing:* ${title}${added.reference ? ` (${added.reference})` : ''}`,
+    sentBy ? `Sent on WhatsApp by ${sentBy}. They are on the listing now.` : 'Sent on WhatsApp. They are on the listing now.',
+    added.url ? `Please check them: ${added.url}` : '',
+    'Not right? In King, open the listing and remove the photo.'
+  ].filter(Boolean).join('\n'));
+  const recipients = await desk.teamRecipientsNow(db).catch(() => []);
+  const sendAt = require('../services/paymentReceiptService').quietHoursSendAt(new Date());
+  const stamp = Date.now();
+  const results = [];
+  for (const to of recipients) {
+    const nonce = `${stamp}:${String(to).replace(/\D/g, '').slice(-4)}`;
+    results.push(await deliverWhatsapp({ to, body, kind: 'live_listing_media_added', leadId: null, nonce, ...(sendAt ? { sendAt } : {}) }).catch(() => null));
+  }
+  return results;
+}
+
+/** A live duplicate's new photos: on the listing, counted in the batch, and the team told. */
+async function topUpLiveDuplicate({ data = {}, existing = null, storedMedia = [], inboundMessageId = '', phone = '' } = {}) {
+  if (!existing?.id || String(existing.status) !== 'approved' || !storedMedia.length) return null;
+  try {
+    const added = await addEmployeeMediaToLiveListing({
+      propertyId: existing.id,
+      storedMedia,
+      inboundMessageId,
+      ownerAgentId: data.agent?.id || '',
+      ownerPhone: data.agent?.whatsapp || data.agent?.phone || data.customer_details?.phone || ''
+    });
+    if (!(added.attached > 0)) return null;
+    data.total_media_count = Number(data.total_media_count || 0) + added.attached;
+    noteEmployeeBatchTopUp(data, existing, added.attached);
+    let sentBy = '';
+    if (data.whatsapp_agent_self_intake === true) sentBy = normalizeInput(data.agent?.full_name || '');
+    else {
+      try { sentBy = normalizeInput(require('../services/leadDeskService').teamMemberName(phone)); } catch (_) { sentBy = ''; }
+      if (/^The team member/i.test(sentBy)) sentBy = '';
+    }
+    await sendLiveListingMediaNotice({ added, sentBy }).catch((error) => {
+      logger.warn('Could not tell the team about new photos on a live listing', { error: error.message || String(error) });
+    });
+    return added;
+  } catch (error) {
+    logger.warn('Could not add new photos to a live listing', { error: error.message || String(error) });
+    return null;
+  }
 }
 
 /**
@@ -37754,6 +38020,11 @@ module.exports.__test = {
   agentSelfIntroductionReply,
   agentShortStayAdvertReply,
   employeeBatchDuplicateLines,
+  foundOnMakaugSummary,
+  employeeBatchIdentityLine,
+  addEmployeeMediaToLiveListing,
+  topUpLiveDuplicate,
+  liveListingMediaWords,
   captionPendingVideosFromOnScreenText,
   employeeLandSize,
   websitePrefillSearchText,
