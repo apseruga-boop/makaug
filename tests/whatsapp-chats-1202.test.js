@@ -382,7 +382,8 @@ test('"a one-bedroom apartment in Kulambiro under 800k" is shown the one-bedroom
     await settle();
     const lines = reply.split('\n');
     assert.strictEqual(lines[1], 'Here are the cheapest 1-bedroom places to rent I have in Kulambiro, all within USh 800,000/month:');
-    assert.strictEqual(lines[2], '🔎 *1 home to rent in Kulambiro*');
+    // 19 Dec 2026: the heading also says how many close ones follow.
+    assert.strictEqual(lines[2], '🔎 *1 home to rent in Kulambiro* and 2 close to what you asked');
     assert.ok(reply.includes(`makaug.com/p/${codeOf(2)}`), 'the one-bedroom and sitting room at 600k');
     assert.doesNotMatch(reply, /Nothing in Kulambiro is live|passed your request to our team/);
     assert.ok(!calls.some((c) => /INSERT INTO property_leads/.test(c.sql)), 'and nothing goes to the lead desk: it was found');
@@ -542,7 +543,8 @@ test('nothing inside the budget: five of the place\'s own nearest it, then what 
     assert.deepStrictEqual(listed.slice(0, 5), [20, 21, 22, 23, 24], 'the five nearest the budget in Kiwatule');
     assert.deepStrictEqual(listed.slice(5, 9).sort(), [40, 41, 42, 43], 'then the four inside it close by');
     assert.strictEqual(listed[9], 25, 'and, with room left, the next one in Kiwatule');
-    assert.ok(reply.indexOf('➕ *Close to what you asked for*') < reply.indexOf(`makaug.com/p/${codeOf(40)}`));
+    const close = reply.indexOf(cards.CLOSE_MATCHES_TITLE);
+    assert.ok(close > 0 && close < reply.indexOf(`makaug.com/p/${codeOf(40)}`));
   });
 });
 

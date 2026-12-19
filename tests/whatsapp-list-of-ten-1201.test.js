@@ -96,7 +96,7 @@ test('a search is one list of up to ten, each with its link, under where it came
   assert.strictEqual(reply, [
     '🔎 *31 homes to rent in Kyanja*',
     '',
-    '👔 *From makaug agents*',
+    cards.SOURCE_SECTIONS[0].title,
     '*1.* 2-bed apartment, Kyanja',
     '    *USh 1.5M a month*',
     `    👔 Kato Daniel · makaug.com/p/${codeOf(2)}`,
@@ -107,7 +107,7 @@ test('a search is one list of up to ten, each with its link, under where it came
     '    *USh 1.1M a month*',
     `    👔 Kato Daniel · makaug.com/p/${codeOf(8)}`,
     '',
-    '🏠 *Listed with makaug*',
+    cards.SOURCE_SECTIONS[1].title,
     '*4.* 2-bed apartment, Kyanja',
     '    *USh 1.2M a month*',
     `    makaug.com/p/${codeOf(3)}`,
@@ -133,7 +133,9 @@ test('a search is one list of up to ten, each with its link, under where it came
     `    makaug.com/p/${codeOf(10)}`,
     '',
     'Tap a link for the photos, the map and who to contact.',
-    'See all 31: makaug.com/to-rent?listing_type=rent&area=Kyanja'
+    'See all 31: makaug.com/to-rent?listing_type=rent&area=Kyanja',
+    '',
+    cards.foundOnlineTermsLine()
   ].join('\n'));
   // What the owner asked to be rid of.
   assert.doesNotMatch(reply, /Reply \*\d/);
@@ -196,7 +198,7 @@ test('one is one: "1 home to rent", and a search that found one is still its car
   assert.strictEqual(route.whatsappReplyKind(only), 'pick');
   const online = cards.buildWhatsappPropertyPickCard(home(2, 'online'));
   assert.match(online, /\n🌐 Found online by our search · not posted or checked by us\n🔗 /);
-  assert.match(online, /Reply \*CONTACT\* to see who posted it\.$/);
+  assert.match(online, /Reply \*CONTACT\* to see who posted it\.\n\n⚠️ \*Found online\* means [^\n]+ Terms: makaug\.com\/terms$/);
   const owner = cards.buildWhatsappPropertyPickCard(home(3, 'owner'));
   assert.doesNotMatch(owner, /makaug agent|Found online/);
   assert.match(owner, /Reply \*CONTACT\* for the owner's number\.$/);
@@ -204,7 +206,10 @@ test('one is one: "1 home to rent", and a search that found one is still its car
 
 // ── 2. Fewer than ten are filled up with the closest ───────────────────────
 
-test('the close ones have a heading of their own, say how far, and are not counted as found', () => {
+// 19 Dec 2026 (Arthur): our agents' first, always, each source under its own
+// heading. The close ones are under "Close to what you asked for" inside the
+// heading of where they came from, after what was asked for.
+test('the close ones go under their own source, say how far, and are not counted as found', () => {
   const rows = [
     home(1, 'online', { beds: 1, price: 800000, total_count: 1 }),
     { ...home(2, 'kato', { area: 'Kisaasi', beds: 1, price: 600000 }), close_match: 'nearby', distance_label: '1.2 km (0.7 mi) from Kyanja' },
@@ -213,27 +218,35 @@ test('the close ones have a heading of their own, say how far, and are not count
   ];
   const reply = cards.buildWhatsappPropertySearchReply(rows, { location: 'Kyanja', searchType: 'rent', searchResultsUrl: 'https://makaug.com/to-rent?area=Kyanja' });
   assert.strictEqual(reply, [
-    '🔎 *1 home to rent in Kyanja*',
+    '🔎 *1 home to rent in Kyanja* and 3 close to what you asked',
     '',
-    '🌐 *Found online* · found across the web by our search, not posted or checked by us',
-    '*1.* 1-bed apartment, Kyanja',
-    '    *USh 800K a month*',
-    `    makaug.com/p/${codeOf(1)}`,
-    '',
-    '➕ *Close to what you asked for*',
-    '*2.* 1-bed apartment, Kisaasi',
+    cards.SOURCE_SECTIONS[0].title,
+    cards.CLOSE_MATCHES_TITLE,
+    '*1.* 1-bed apartment, Kisaasi',
     '    *USh 600K a month* · 1.2 km from Kyanja',
     `    👔 Kato Daniel · makaug.com/p/${codeOf(2)}`,
-    '*3.* Kisaasi 2 bedrooms 750k · apartment',
-    '    *USh 750K a month* · 1.3 km from Kyanja',
-    `    🌐 found online · makaug.com/p/${codeOf(3)}`,
-    '*4.* 2-bed apartment, Kyanja',
+    '',
+    cards.SOURCE_SECTIONS[1].title,
+    cards.CLOSE_MATCHES_TITLE,
+    '*2.* 2-bed apartment, Kyanja',
     '    *USh 1.2M a month*',
     `    makaug.com/p/${codeOf(4)}`,
     '',
-    'Tap a link for the photos, the map and who to contact.'
+    '🌐 *Found online* · found across the web by our search, not posted or checked by us',
+    '*3.* 1-bed apartment, Kyanja',
+    '    *USh 800K a month*',
+    `    makaug.com/p/${codeOf(1)}`,
+    cards.CLOSE_MATCHES_TITLE,
+    '*4.* Kisaasi 2 bedrooms 750k · apartment',
+    '    *USh 750K a month* · 1.3 km from Kyanja',
+    `    makaug.com/p/${codeOf(3)}`,
+    '',
+    'Tap a link for the photos, the map and who to contact.',
+    '',
+    cards.foundOnlineTermsLine()
   ].join('\n'));
-  // The close ones come after what was asked for however they were handed over, and ten is still the most.
+  // What makes the ten is what was asked for before what is only close to it,
+  // however they were handed over; then it is shown with ours first.
   const many = [
     { ...home(20, 'kato'), close_match: 'nearby' },
     ...Array.from({ length: 4 }, (_unused, i) => home(21 + i, 'online')),
@@ -241,9 +254,9 @@ test('the close ones have a heading of their own, say how far, and are not count
   ];
   const ordered = cards.orderRowsForList(many);
   assert.strictEqual(ordered.length, 10);
-  assert.deepStrictEqual(ordered.slice(0, 4).map((row) => row.id), [21, 22, 23, 24].map(idOf));
-  assert.strictEqual(ordered[4].id, idOf(20));
-  assert.ok(ordered.slice(4).every((row) => row.close_match));
+  assert.strictEqual(ordered[0].id, idOf(20), 'our agent first');
+  assert.deepStrictEqual(ordered.slice(1, 6).map((row) => row.id), [30, 31, 32, 33, 34].map(idOf));
+  assert.deepStrictEqual(ordered.slice(6).map((row) => row.id), [21, 22, 23, 24].map(idOf), 'every one asked for made the ten');
 });
 
 const KYANJA = { lat: 0.392, lng: 32.594, label: 'Kyanja' };
@@ -464,10 +477,11 @@ test('nothing inside the budget: the closest in the place, filled up with what i
     assert.strictEqual(lines[1], 'I have passed your request to our team. They will ask our agents in Kyanja and send you what they find.');
     // USh 1.2M is half as much again as 800k: not "just above your budget" (2 Dec 2026).
     assert.strictEqual(lines[3], 'Meanwhile, here are the closest 2-bedroom places to rent *in Kyanja*:');
-    assert.strictEqual(lines[5], '🔎 *2 homes to rent in Kyanja*');
+    assert.strictEqual(lines[5], '🔎 *2 homes to rent in Kyanja* and 1 close to what you asked');
     assert.ok(reply.includes(`makaug.com/p/${codeOf(1)}`) && reply.includes(`makaug.com/p/${codeOf(2)}`));
     assert.ok(!reply.includes(`makaug.com/p/${codeOf(3)}`) && !reply.includes(`makaug.com/p/${codeOf(4)}`), 'nothing at four and five times the budget');
-    assert.match(reply, new RegExp(`➕ \\*Close to what you asked for\\*\\n\\*3\\.\\* 2-bed apartment, Kisaasi\\n    \\*USh 700K a month\\* · \\d[\\d.]* k?m from Kyanja\\n    👔 Nabirye Faith · makaug\\.com/p/${codeOf(9)}`));
+    // Under our agents' heading, after what was asked for (19 Dec 2026).
+    assert.match(reply, new RegExp(`👔 Kato Daniel · makaug\\.com/p/${codeOf(2)}\\n➕ _Close to what you asked for:_\\n\\*2\\.\\* 2-bed apartment, Kisaasi\\n    \\*USh 700K a month\\* · \\d[\\d.]* k?m from Kyanja\\n    👔 Nabirye Faith · makaug\\.com/p/${codeOf(9)}`));
     assert.doesNotMatch(reply, /See all/);
     assert.doesNotMatch(reply, /Reply \*\d|MORE/);
     await settle();
@@ -514,13 +528,16 @@ test('the agents on a list are named under it with their pages, in the order of 
   shortLinks.clearAgentShortLinkCache();
   await withFakeDb(agentsDb(listed), async (calls) => {
     const sent = await route.withAgentsOnTheList(list);
+    // Above the found-online terms, which stay the last word (19 Dec 2026).
+    const terms = `\n\n${cards.foundOnlineTermsLine()}`;
+    assert.ok(list.endsWith(terms));
     assert.strictEqual(sent, [
-      list,
+      list.slice(0, -terms.length),
       '',
       '👔 *The agents on this list, and their pages*',
       `Nabirye Faith — makaug.com/agents/${NABIRYE}`,
       'Kato Daniel — makaug.com/a/kato'
-    ].join('\n'));
+    ].join('\n') + terms);
     const asked = calls.find((c) => /AS source_tier/.test(c.sql));
     assert.match(asked.sql, /WHERE x\.source_tier = 0 AND x\.agent_name IS NOT NULL/, "only our agents' own listings, and only agents who are with us");
     assert.deepStrictEqual(asked.params[0], [1, 2, 3, 4].map(codeOf));
@@ -565,7 +582,7 @@ test('a list goes out with its agents under it, and a card or a menu goes out as
   await withFakeDb(database, async () => {
     await route.queueWhatsappWebBridgeAutoReply({ phone: '+256700000942', message: `Here is what I have for a 2-bedroom home to rent:\n${list}`, nextStep: 'main_menu', inboundMessageId: 'in-list-1' });
     assert.strictEqual(queued.length, 1);
-    assert.ok(queued[0].text.endsWith('\n\n👔 *The agents on this list, and their pages*\nKato Daniel — makaug.com/a/kato'), queued[0].text);
+    assert.ok(queued[0].text.endsWith(`\n\n👔 *The agents on this list, and their pages*\nKato Daniel — makaug.com/a/kato\n\n${cards.foundOnlineTermsLine()}`), queued[0].text);
     assert.ok(queued[0].text.startsWith('Here is what I have for a 2-bedroom home to rent:\n🔎 *2 homes to rent in Kyanja*'));
     await route.queueWhatsappWebBridgeAutoReply({ phone: '+256700000942', message: 'Thank you. A member of our team will reply to you here soon.', nextStep: 'main_menu', inboundMessageId: 'in-list-2' });
     assert.strictEqual(queued[1].text, 'Thank you. A member of our team will reply to you here soon.');
@@ -595,7 +612,7 @@ test('a list is remembered by all ten, and a number after it is still that prope
     const tenth = await route.handleResultsReply({ phone: '256700000943', step: 'main_menu', text: '10', sessionData: session });
     assert.match(tenth.message, /^🏡 \*2-bed apartment for rent in Kyanja\*\n💰 USh 1\.15M a month\n/);
     assert.match(tenth.message, /🌐 Found online by our search · not posted or checked by us/);
-    assert.match(tenth.message, /Reply \*CONTACT\* to see who posted it\.$/);
+    assert.match(tenth.message, /Reply \*CONTACT\* to see who posted it\.\n\n⚠️ \*Found online\* means [^\n]+ Terms: makaug\.com\/terms$/);
     const first = await route.handleResultsReply({ phone: '256700000943', step: 'main_menu', text: '1', sessionData: session });
     assert.match(first.message, /👔 makaug agent: Kato Daniel/);
     assert.match(first.message, /Reply \*CONTACT\* for the agent's number\.$/);
@@ -611,7 +628,7 @@ test('the cheapest areas are named for a search with no place in it, not over a 
   const teamLine = 'Nothing in Ntinda is live at USh 800,000/month yet, so I have passed your request to our team.';
   const named = route.formatAffordabilityAdviceMessage('en', rows, stats, { searchType: 'rent', area: 'Ntinda', bedsMin: 2, maxBudgetUgx: 800000, budgetPeriod: 'month' }, { exactMatch: false, teamLine });
   assert.doesNotMatch(named, /Cheapest areas/);
-  assert.match(named, /right now:\n🔎 \*2 homes to rent in Ntinda\*\n\n👔 \*From makaug agents\*\n/);
+  assert.match(named, /right now:\n🔎 \*2 homes to rent in Ntinda\*\n\n👔 \*From makaug agents\* · approved by makaug, every listing checked by our team\n/);
   const anywhere = route.formatAffordabilityAdviceMessage('en', rows, stats, { searchType: 'rent', bedsMin: 2, maxBudgetUgx: 2000000, budgetPeriod: 'month' }, { exactMatch: true });
   assert.match(anywhere, /Cheapest areas/);
 });

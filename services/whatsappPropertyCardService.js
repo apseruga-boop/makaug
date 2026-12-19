@@ -429,6 +429,10 @@ function resultLabel(row = {}) {
     .replace(/^(\d+) bedrooms?$/, (_all, n) => `${n} bedroom${Number(n) === 1 ? '' : 's'}`);
   const generic = label.match(/^(?:Property|Properties|Home|Listing)(, .+)?$/i);
   if (generic) return `${what.charAt(0).toUpperCase()}${what.slice(1)}${generic[1] || ''}`;
+  // "4-bed property, Ntinda · house" (19 Dec 2026) is a 4-bed house in Ntinda.
+  const bedsGeneric = label.match(/^(\d+-bed) (?:property|home|listing)(, .+)?$/i);
+  if (bedsGeneric && /^\d+-bed [a-z]/i.test(what)) return `${what}${bedsGeneric[2] || ''}`;
+  if (bedsGeneric && /^[a-z][a-z -]{2,30}$/i.test(what)) return `${bedsGeneric[1]} ${what.toLowerCase()}${bedsGeneric[2] || ''}`;
   return `${label} · ${what}`;
 }
 
@@ -476,12 +480,20 @@ function listingSourceTier(row = {}) {
   return cleanText(row && row.agent_id) ? 0 : 1;
 }
 
+/**
+ * Where each listing came from, always as its own heading, our agents' first
+ * (Arthur, 19 Dec 2026: "agent properties first, where we clearly show these
+ * are from our agents ... and these are from found online, which means we
+ * have no ownership"). Every list is in these sections and in this order;
+ * nothing found online is ever listed above an agent's listing.
+ */
 const SOURCE_SECTIONS = Object.freeze([
-  { tier: 0, title: '👔 *From makaug agents*' },
-  { tier: 1, title: '🏠 *Listed with makaug*' },
+  { tier: 0, title: '👔 *From makaug agents* · approved by makaug, every listing checked by our team' },
+  { tier: 1, title: '🏠 *Listed with makaug* · checked by our team' },
   { tier: 2, title: '🌐 *Found online* · found across the web by our search, not posted or checked by us' }
 ]);
-const CLOSE_MATCHES_TITLE = '➕ *Close to what you asked for*';
+// Inside a section, after what they asked for: the ones that are only close to it.
+const CLOSE_MATCHES_TITLE = '➕ _Close to what you asked for:_';
 
 /** The agent's name as a person would say it, or '' when the row carries none. */
 function listingAgentName(row = {}) {
@@ -501,16 +513,42 @@ function listSectionTier(row = {}) {
 }
 
 /**
- * The rows in the order a list shows them: what they asked for first (our
- * agents', then listed with us, then found online, each in the order it came),
- * and after those the ones that are only close to it.
+ * The rows in the order a list shows them, which is the order their numbers
+ * go by.
+ *
+ * Which ten make the list: what they asked for first, ours first among it;
+ * then what is only close to it, the nearest first (one bedroom more, nearby,
+ * another kind or a little over the budget before two or more bedrooms more:
+ * "size before agents", 2 Dec 2026), and ours first at each of those.
+ *
+ * How they are shown: our agents' first, then listed with us, then found
+ * online (Arthur, 19 Dec 2026: "agent properties first"), and in each of
+ * those what they asked for before what is close to it.
  */
+function closeMatchRank(row = {}) {
+  return row && row.close_match === 'much_bigger' ? 2 : 1;
+}
+
 function orderRowsForList(rows = [], limit = WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT) {
   const safeRows = (Array.isArray(rows) ? rows : []).filter(Boolean);
+  const byTier = (list) => [0, 1, 2].flatMap((tier) => list.filter((row) => listSectionTier(row) === tier));
   const exact = safeRows.filter((row) => !row.close_match);
   const close = safeRows.filter((row) => row.close_match);
-  const bySource = [0, 1, 2].flatMap((tier) => exact.filter((row) => listSectionTier(row) === tier));
-  return [...bySource, ...close].slice(0, Math.max(1, Number(limit) || WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT));
+  const nearestFirst = [1, 2].flatMap((rank) => byTier(close.filter((row) => closeMatchRank(row) === rank)));
+  const kept = [...byTier(exact), ...nearestFirst].slice(0, Math.max(1, Number(limit) || WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT));
+  return [0, 1, 2].flatMap((tier) => [
+    ...kept.filter((row) => listSectionTier(row) === tier && !row.close_match),
+    ...kept.filter((row) => listSectionTier(row) === tier && row.close_match)
+  ]);
+}
+
+/**
+ * The terms, under any list with something found online on it (the found
+ * online terms of 8 Dec 2026: we only find them, we don't own or check them,
+ * see the place before paying).
+ */
+function foundOnlineTermsLine(homeUrl = DEFAULT_HOME_URL) {
+  return `⚠️ *Found online* means posted elsewhere, not on makaug: we haven't checked it and we aren't responsible for it. Please call first and see the place before you pay anything. Terms: ${homeHost(homeUrl)}/terms`;
 }
 
 /**
@@ -539,14 +577,13 @@ function shortDistance(label = '') {
  * its number with what and where; the price (and how far, when it is not in
  * the place asked for); whose it is, and its link.
  */
-function resultLines(row = {}, number = 1, { homeUrl = DEFAULT_HOME_URL, sayOnline = false, sayKind = false } = {}) {
+function resultLines(row = {}, number = 1, { homeUrl = DEFAULT_HOME_URL, sayKind = false } = {}) {
   const distance = shortDistance(row.distance_label);
   const kind = sayKind ? listingKindWords(row) : '';
   const agent = listingAgentName(row);
+  // Where it came from is the heading it is under.
   const whose = [
     agent ? `👔 ${agent}` : '',
-    // In its own section "found online" is the heading; among the close ones it is said on the line.
-    sayOnline && listingSourceTier(row) === 2 ? '🌐 found online' : '',
     shortPropertyUrl(row, homeUrl)
   ].filter(Boolean).join(' · ');
   return [
@@ -577,26 +614,24 @@ function buildWhatsappResultsList(rows = [], {
   // To rent and for sale on one list, or a search that did not say which: each line says which.
   if (sayKind === null) sayKind = new Set(safeRows.map((row) => listingKindWords(row)).filter(Boolean)).size > 1;
   const exact = safeRows.filter((row) => !row.close_match);
-  const close = safeRows.filter((row) => row.close_match);
+  // Every listing under the heading of where it came from, our agents' first;
+  // in each, what they asked for, then what is close to it.
   for (const section of SOURCE_SECTIONS) {
-    const mine = exact.filter((row) => listSectionTier(row) === section.tier);
+    const mine = safeRows.filter((row) => listSectionTier(row) === section.tier);
     if (!mine.length) continue;
     lines.push('', section.title);
-    for (const row of mine) {
+    const asked = mine.filter((row) => !row.close_match);
+    const near = mine.filter((row) => row.close_match);
+    for (const row of [...asked, ...near]) {
+      if (row === near[0]) lines.push(CLOSE_MATCHES_TITLE);
       lines.push(...resultLines(row, number, { homeUrl, sayKind }));
-      number += 1;
-    }
-  }
-  if (close.length) {
-    lines.push('', CLOSE_MATCHES_TITLE);
-    for (const row of close) {
-      lines.push(...resultLines(row, number, { homeUrl, sayOnline: true, sayKind }));
       number += 1;
     }
   }
   if (safeRows.length) lines.push('', RESULTS_FOOTER);
   const all = cleanText(browseUrl).replace(/^https?:\/\//i, '');
   if (all && total > exact.length) lines.push(`See all ${total}: ${all}`);
+  if (safeRows.some((row) => listSectionTier(row) === 2)) lines.push('', foundOnlineTermsLine(homeUrl));
   return lines.join('\n').trim();
 }
 
@@ -644,6 +679,8 @@ function buildWhatsappPropertyPickCard(row = {}, { homeUrl = DEFAULT_HOME_URL } 
   lines.push(`🔗 ${shortPropertyUrl(row, homeUrl)} · photos and map`);
   lines.push('');
   lines.push(`Reply *CONTACT* ${contactPromise(row)}.`);
+  // One found online, alone or picked from a list, carries the terms too (19 Dec 2026).
+  if (!agent && listingSourceTier(row) === 2) lines.push('', foundOnlineTermsLine(homeUrl));
   return lines.join('\n');
 }
 
@@ -666,13 +703,18 @@ function buildWhatsappPropertySearchReply(rows = [], {
   // How many there are of what they asked for: the close ones are not counted in.
   const asked = safeRows.filter((row) => !row.close_match);
   const totalMatches = totalWhatsappSearchMatches(asked.length ? asked : safeRows);
+  // "2 properties in Ntinda" over a list of ten (19 Dec 2026): the heading
+  // says how many more are only close to what they asked.
+  const closeShown = visibleRows.filter((row) => row.close_match).length;
+  // With nothing of what they asked on it, the heading counts what is there, as before.
+  const andClose = closeShown && asked.length ? ` and ${closeShown} close to what you asked` : '';
   // "2 homes to rent in Any area" (25 Nov 2026): no place said is no place named.
   const cleanLocation = /^(?:any|any ?where|any area)$/i.test(cleanText(location)) ? '' : cleanText(location);
   const proximityHeader = cleanText(safeRows[0]?.proximity_header);
   // "3 homes to rent in Kira", or "3 homes to rent within 2 km of Ntinda".
   const header = proximityHeader
-    ? `🔎 *${totalMatches} ${searchNoun(searchType, totalMatches)} ${proximityHeader}*`
-    : `🔎 *${totalMatches} ${searchNoun(searchType, totalMatches)}${cleanLocation ? ` in ${cleanLocation}` : ''}*`;
+    ? `🔎 *${totalMatches} ${searchNoun(searchType, totalMatches)} ${proximityHeader}*${andClose}`
+    : `🔎 *${totalMatches} ${searchNoun(searchType, totalMatches)}${cleanLocation ? ` in ${cleanLocation}` : ''}*${andClose}`;
   return buildWhatsappResultsList(visibleRows, {
     homeUrl,
     header,
@@ -696,6 +738,7 @@ module.exports = {
   RESULTS_FOOTER,
   CLOSE_MATCHES_TITLE,
   SOURCE_SECTIONS,
+  foundOnlineTermsLine,
   buildWhatsappPropertyPickCard,
   shortPropertyCode,
   shortPropertyUrl,
