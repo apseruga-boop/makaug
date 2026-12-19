@@ -27,7 +27,8 @@ function clean(value) {
 
 // Common misspellings in Ugandan property adverts. Whole words only.
 const TYPO_FIXES = [
-  [/\b(?:hoouse|housse|hause|huose|houes|hosue|houss)\b/gi, 'house'],
+  // "munyonyo mulungu hse at 120m shs" (a broker's video, 18 Dec 2026).
+  [/\b(?:hoouse|housse|hause|huose|houes|hosue|houss|hse)\b/gi, 'house'],
   [/\b(?:hoouses|hauses|huoses)\b/gi, 'houses'],
   [/\b(\d{1,2})\s*-?\s*bed\s*roome?d\b/gi, (_m, n) => (Number(n) === 1 ? '1 bedroom' : n + ' bedrooms')],
   [/\bbed\s*roome?d\b/gi, 'bedroom'],
