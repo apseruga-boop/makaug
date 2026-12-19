@@ -15,7 +15,7 @@ const { canonicalLocationOptions, normalizeLocationKey } = require('../utils/uga
 const MIGRATION = path.join(__dirname, '../db/migrations/171_fix_flagged_map_pins.sql');
 const ROLLBACK = path.join(__dirname, '../scripts/rollback-171-map-pin-fix.sql');
 const APP = fs.readFileSync(path.join(__dirname, '../assets/makaug-app.js'), 'utf8');
-const LAND = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/uganda-land.geojson'), 'utf8'));
+const LAND = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/uganda-map-land.geojson'), 'utf8'));
 const PG_BIN = [process.env.LFM_PG_BIN, '/usr/lib/postgresql/16/bin', '/usr/lib/postgresql/17/bin', '/usr/lib/postgresql/18/bin', '/opt/homebrew/opt/postgresql@16/bin']
   .filter(Boolean)
   .find((dir) => fs.existsSync(path.join(dir, 'initdb')) && fs.existsSync(path.join(dir, 'pg_ctl')));
@@ -78,8 +78,9 @@ test('map pin migration 171 guards stored coordinates and reports the row count'
   assert.equal(rows.some((row) => row.id === '84967db4-d0e7-473b-a064-01e8c47b7f3a'), false);
 });
 
+// 19 Dec 2026: the client outline now includes the real shorelines (data/uganda-map-land.geojson).
 test('the client uses the same land polygon and does not spiral agent pins', () => {
-  assert.deepEqual(extractConst(APP, 'UGANDA_LAND_GEOMETRY'), LAND.features[0].geometry);
+  assert.deepEqual(extractConst(APP, 'UGANDA_LAND_GEOMETRY'), LAND.features ? LAND.features[0].geometry : LAND);
   const centroids = extractConst(APP, 'UG_PLACE_CENTROIDS');
   assert.deepEqual(centroids['wakiso|kigo'], [0.2052, 32.5967]);
   assert.deepEqual(centroids['jinja|masese'], [0.45, 33.2333]);
