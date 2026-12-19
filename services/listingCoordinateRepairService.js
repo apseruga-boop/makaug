@@ -19,10 +19,12 @@ const {
   canonicalizeUgandaLocation,
   canonicalLocationPinPoint,
   normalizeLocationKey,
+  normalizeDistrict,
   resolveCanonicalUgandaLocation,
   resolveCanonicalUgandaLocationFromText
 } = require('../utils/ugandaLocationRegistry');
 const { isOnUgandaLand } = require('../utils/ugandaLand');
+const { districtAtPoint, normalizeDistrictName } = require('../utils/ugandaDistricts');
 
 const AREA_LIMIT_KM = 8;
 const GREATER_KAMPALA_AREA_LIMIT_KM = 5;
@@ -110,6 +112,104 @@ function districtLimitKm(district) {
   return String(district || '').toLowerCase() === 'kampala' ? KAMPALA_DISTRICT_LIMIT_KM : DISTRICT_LIMIT_KM;
 }
 
+
+const NOT_AN_AREA = new Set(['district', 'region']);
+
+function areaPinPoint(entry) {
+  if (!entry) return null;
+  const point = canonicalLocationPinPoint(entry);
+  if (!point) return null;
+  const lat = Number(point.lat ?? point.latitude);
+  const lng = Number(point.lng ?? point.longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+
+function sameText(a, b) {
+  const x = normalizeLocationKey(a || '');
+  return Boolean(x) && x === normalizeLocationKey(b || '');
+}
+
+// The specific place the listing names, or null when it only names a district.
+function statedAreaEntry(row, canonical) {
+  if (canonical && !NOT_AN_AREA.has(canonical.level)) return canonical;
+  const area = String(row.area || '').trim();
+  const district = String(row.district || canonical?.district || '').trim();
+  if (!area || !district || sameText(area, district)) return null;
+  if (normalizeDistrict(area)) return null;
+  const resolution = resolveCanonicalUgandaLocation(area, district);
+  const match = resolution?.status === 'matched' && resolution.match
+    ? (canonicalLocationByKey(resolution.match.key || resolution.match.canonical_key) || resolution.match)
+    : null;
+  if (!match || NOT_AN_AREA.has(match.level)) return null;
+  if (normalizeLocationKey(match.district || '') !== normalizeLocationKey(normalizeDistrict(district) || district)) return null;
+  return match;
+}
+
+// True when the listing names a place more specific than its district.
+function namesSpecificArea(row, canonical) {
+  if (canonical && !NOT_AN_AREA.has(canonical.level)) return true;
+  const area = String(row.area || '').trim();
+  const district = String(row.district || '').trim();
+  if (!area) return false;
+  if (sameText(area, district)) return false;
+  if (normalizeDistrict(area)) return false;
+  return true;
+}
+
+let districtCentres = null;
+function districtCentreList() {
+  if (!districtCentres) {
+    districtCentres = [];
+    for (const option of canonicalLocationOptions()) {
+      if (option.level !== 'district') continue;
+      const point = pointOf(option);
+      if (point) districtCentres.push({ district: option.district, point });
+    }
+  }
+  return districtCentres;
+}
+
+const DISTRICT_CENTRE_KM = 1;
+// The district whose centre this pin sits on, or ''.
+function districtCentreAt(pin) {
+  const hit = districtCentreList().find((item) => km(item.point, pin) <= DISTRICT_CENTRE_KM);
+  return hit ? hit.district : '';
+}
+
+let pinPlaceIndex = null;
+// Every registry place with a point (including borrowed centres), for asking
+// which district a pin is in.
+function pinPlaceList() {
+  if (!pinPlaceIndex) {
+    pinPlaceIndex = [];
+    const seen = new Set();
+    for (const option of canonicalLocationOptions()) {
+      if (['district', 'region'].includes(option.level)) continue;
+      const entry = canonicalLocationByKey(option.canonical_key);
+      const point = areaPinPoint(entry);
+      if (!entry || !point || seen.has(entry.key)) continue;
+      seen.add(entry.key);
+      pinPlaceIndex.push({ key: entry.key, name: entry.name, district: entry.district, point });
+    }
+  }
+  return pinPlaceIndex;
+}
+
+const PIN_DISTRICT_NEAR_KM = 10;
+const PIN_DISTRICT_CLEAR_KM = 3;
+// Districts of the known places within 10 km of the pin.
+function districtsNearPin(pin) {
+  const out = new Map();
+  for (const place of pinPlaceList()) {
+    const d = km(place.point, pin);
+    if (d > PIN_DISTRICT_NEAR_KM) continue;
+    const key = String(place.district || '').toLowerCase();
+    if (!out.has(key) || out.get(key).d > d) out.set(key, { district: place.district, d, name: place.name });
+  }
+  return out;
+}
+
+const GREATER_KAMPALA_DISTRICTS = new Set(['kampala', 'wakiso', 'mukono', 'mpigi']);
 /**
  * Decide what to do with one listing. `row` needs id, title, area, district,
  * latitude, longitude and extra_fields (canonical_location_id).
@@ -123,8 +223,11 @@ function classifyListingLocation(row = {}) {
   if (extra.coords_fix?.reviewed_ok === true) return { action: 'ok', reason: 'staff_confirmed' };
 
   const canonical = canonicalLocationForRow(row);
-  const areaEntry = canonical && !['district', 'region'].includes(canonical.level) ? canonical : null;
-  const areaPoint = pointOf(areaEntry);
+  // The stored canonical place can be a district even when the listing names
+  // an area (canonical id wakiso:gayaza on a Najjera listing), so also read
+  // the stored area inside the stored district.
+  const areaEntry = statedAreaEntry(row, canonical);
+  const areaPoint = areaPinPoint(areaEntry);
   const districtName = canonical?.district || row.district;
   const districtEntry = districtName ? canonicalizeUgandaLocation('', districtName) : null;
   const districtPoint = pointOf(districtEntry);
@@ -147,7 +250,10 @@ function classifyListingLocation(row = {}) {
         to_level: ref ? ref.level : 'pin'
       };
     }
-    if (ref) {
+    // ...unless the listing names an area with no known centre: then the bad
+    // pin is cleared instead of parked on the district centre.
+    const namesAreaWithoutCentre = !areaPoint && namesSpecificArea(row, canonical);
+    if (ref && !namesAreaWithoutCentre) {
       return {
         action: 'repin',
         reason: 'off_uganda_land',
@@ -157,18 +263,112 @@ function classifyListingLocation(row = {}) {
         to_level: ref.level
       };
     }
+    if (namesAreaWithoutCentre) {
+      return { action: 'clear', reason: 'off_uganda_land_area_centre_unknown', km: null, from: `${row.area || areaEntry?.name}, ${row.district || ''}` };
+    }
     return { action: 'review', reason: 'off_uganda_land_no_reference' };
   }
 
   const placeholder = PLACEHOLDER_POINTS.some((p) => km(p, pin) < 0.3);
+  const specificArea = namesSpecificArea(row, canonical);
+  const statedDistrict = String(areaEntry?.district || districtName || '').trim();
+  const distance = ref ? km(pin, ref.point) : null;
+  // A pin that OpenStreetMap's district boundaries put in another district
+  // than the listing states ("Gangu, Kampala" pinned in Gangu, Terego;
+  // "Ssekanyonyi, Mityana" pinned in Kanyanya, Kampala). Greater Kampala
+  // districts share borders and names, so they are not checked against each
+  // other. A pin within 5 km of the listing's own area centre is kept: some
+  // areas sit right on a district border (Kira-Nsasa, Sonde).
+  const pinDistrict = placeholder ? '' : districtAtPoint(pin.lat, pin.lng);
+  const statedDistrictKey = normalizeDistrictName(normalizeDistrict(statedDistrict) || statedDistrict);
+  if (pinDistrict && statedDistrictKey && pinDistrict !== statedDistrictKey
+    && !(GREATER_KAMPALA_DISTRICTS.has(pinDistrict) && GREATER_KAMPALA_DISTRICTS.has(statedDistrictKey))
+    && !(areaPoint && km(pin, areaPoint) <= areaLimitKm(areaEntry.district))) {
+    const placeName = areaEntry?.name || row.area || '';
+    const sameName = [...placesNamed(placeName), ...placesNamed(row.area || '')]
+      .find((entry) => normalizeDistrictName(entry.district) === pinDistrict
+        && pointOf(entry) && km(pin, pointOf(entry)) <= NEAR_PIN_KM);
+    if (sameName) {
+      return {
+        action: 'relabel',
+        reason: 'pin_matches_same_name_in_another_district',
+        km: distance,
+        from: `${placeName}, ${statedDistrict}`,
+        to: { key: sameName.key, name: sameName.name, district: sameName.district, level: sameName.level }
+      };
+    }
+    if (areaPoint) {
+      return {
+        action: 'repin',
+        reason: 'pin_in_another_district',
+        km: distance,
+        from: `${areaEntry.name}, ${areaEntry.district}`,
+        pin_district: pinDistrict,
+        to_point: areaPoint,
+        to_level: 'area'
+      };
+    }
+    // The pin may be right and the district label wrong (Kikyusa is stored
+    // as Nakaseke, but Kikyusa is in Luwero, where the pin is). Only clear
+    // when the pin's district holds no place with the listing's area name.
+    const areaKey = normalizeLocationKey(placeName);
+    const sameNameInPinDistrict = Boolean(areaKey) && canonicalLocationOptions().some((option) =>
+      normalizeDistrictName(option.district) === pinDistrict
+      && [option.location, ...(option.aliases || [])].some((alias) => normalizeLocationKey(alias) === areaKey));
+    return {
+      action: specificArea && !sameNameInPinDistrict ? 'clear' : 'review',
+      reason: 'pin_in_another_district',
+      km: distance,
+      from: specificArea ? `${row.area}, ${statedDistrict}` : statedDistrict,
+      pin_district: pinDistrict
+    };
+  }
+
   if (!ref) return placeholder ? { action: 'review', reason: 'placeholder_pin_no_reference' } : { action: 'ok', reason: 'no_reference' };
 
-  const distance = km(pin, ref.point);
   // Only the district is known and the pin is just its centre: right for
   // "in Kampala", but not a real spot for "near Mulago" searches.
   const districtOnly = ref.level === 'district';
+  // A listing that names an area, pinned on a district centre that is not
+  // that area (a Kyaliwajjala house on Wakiso town's centre). When the area
+  // has its own centre the pin goes there; when it has none, the district
+  // centre is cleared rather than left standing in for the area.
+  const centreDistrict = placeholder ? '' : districtCentreAt(pin);
+  if (specificArea && centreDistrict) {
+    const areaLabel = `${areaEntry?.name || row.area}, ${statedDistrict}`;
+    if (areaPoint && km(pin, areaPoint) > DISTRICT_CENTRE_KM) {
+      return {
+        action: 'repin',
+        reason: 'district_centre_pin_for_specific_area',
+        km: km(pin, areaPoint),
+        from: areaLabel,
+        to_point: areaPoint,
+        to_level: 'area'
+      };
+    }
+    if (!areaPoint && String(centreDistrict).toLowerCase() === statedDistrict.toLowerCase()) {
+      return { action: 'clear', reason: 'district_centre_pin_for_specific_area_without_centre', km: distance, from: areaLabel };
+    }
+    if (!areaPoint && String(centreDistrict).toLowerCase() !== statedDistrict.toLowerCase()) {
+      return { action: 'clear', reason: 'other_district_centre_pin_for_specific_area', km: distance, from: areaLabel };
+    }
+  }
+
   if (!placeholder && districtOnly && distance <= 1) return { action: 'ok', reason: 'district_centre_pin', km: distance, precision: 'district' };
   if (!placeholder && distance <= ref.limit) return { action: 'ok', reason: 'within_limit', km: distance };
+
+  // A pin far from the stated district, where the area has no centre of its
+  // own and the listing names a specific area: clear it rather than move it
+  // to the district centre (step 4 below). Checked before the review rules,
+  // which would otherwise leave a pin hundreds of km away where it is.
+  if (specificArea && ref.level === 'district' && (placeholder || distance > ref.limit)) {
+    return {
+      action: 'clear',
+      reason: placeholder ? 'placeholder_pin' : `pin_${Math.round(distance)}km_from_district_area_centre_unknown`,
+      km: distance,
+      from: `${row.area}, ${statedDistrict}`
+    };
+  }
 
   // The place the title names, if any.
   const titleResolution = row.title ? resolveCanonicalUgandaLocationFromText(titleForPlaceLookup(row.title)) : null;
@@ -219,10 +419,26 @@ function classifyListingLocation(row = {}) {
   const placeName = areaEntry?.name || row.area || '';
   const trustedKampalaArea = ref.level === 'area' && String(areaEntry?.district || '').toLowerCase() === 'kampala';
   if (!placeholder && placeName && !trustedKampalaArea && allPlacesNamed(placeName).length > 1) {
-    return { action: 'review', reason: 'place_name_used_in_several_districts', km: distance, from: ref.label };
+    // ...unless the pin is far from the stated area and not near any
+    // same-named place that has a centre: then the pin is simply wrong
+    // ("Busika, Luwero" pinned at Busika, Kyankwanzi).
+    const nearSameName = placesNamed(placeName).some((entry) => entry.key !== areaEntry?.key && pointOf(entry) && km(pin, pointOf(entry)) <= NEAR_PIN_KM * 3);
+    if (!(ref.level === 'area' && distance > ref.limit && !nearSameName)) {
+      return { action: 'review', reason: 'place_name_used_in_several_districts', km: distance, from: ref.label };
+    }
   }
 
   // 4. The area is right, the pin is not: move the pin to the area centre.
+  //    A specific area with no known centre is not replaced by the district
+  //    centre; the wrong pin is cleared instead.
+  if (specificArea && ref.level === 'district') {
+    return {
+      action: 'clear',
+      reason: placeholder ? 'placeholder_pin' : `pin_${Math.round(distance)}km_from_district_area_centre_unknown`,
+      km: distance,
+      from: `${row.area}, ${statedDistrict}`
+    };
+  }
   return {
     action: 'repin',
     reason: placeholder ? 'placeholder_pin' : `pin_${Math.round(distance)}km_from_${ref.level}`,
@@ -260,7 +476,7 @@ async function repairListingCoordinates(db, { apply = false, limit = 20000, stat
     if (page.length < 500) break;
   }
 
-  const summary = { checked: rows.length, ok: 0, relabel: 0, repin: 0, review: 0, applied: 0, district_only: 0, district_only_tagged: 0, samples: { relabel: [], repin: [], review: [] } };
+  const summary = { checked: rows.length, ok: 0, relabel: 0, repin: 0, review: 0, applied: 0, district_only: 0, district_only_tagged: 0, samples: { relabel: [], repin: [], review: [], clear: [] } };
   for (const row of rows) {
     const decision = classifyListingLocation(row);
     summary[decision.action] = (summary[decision.action] || 0) + 1;
@@ -310,6 +526,18 @@ async function repairListingCoordinates(db, { apply = false, limit = 20000, stat
           [row.id, to.name, to.district, to.key, to.level, `${to.name}, ${to.district}`, JSON.stringify({ ...stamp, to: `${to.name}, ${to.district}` })]
         );
         summary.applied += 1;
+      } else if (decision.action === 'clear') {
+        await db.query(
+          `UPDATE properties
+              SET latitude = NULL, longitude = NULL,
+                  extra_fields = COALESCE(extra_fields, '{}'::jsonb) || jsonb_build_object(
+                    'coords_fix', $2::jsonb,
+                    'location_precision', 'none'),
+                  updated_at = NOW()
+            WHERE id = $1`,
+          [row.id, JSON.stringify({ ...stamp, to: null })]
+        );
+        summary.applied += 1;
       } else if (decision.action === 'review') {
         await db.query(
           `UPDATE properties
@@ -326,7 +554,6 @@ async function repairListingCoordinates(db, { apply = false, limit = 20000, stat
   return summary;
 }
 
-const NOT_AN_AREA = new Set(['district', 'region']);
 
 /**
  * The centre of the listing's own area, for a listing that has no pin.
@@ -522,6 +749,15 @@ function correctedPinForNewListing({ title = '', area = '', district = '', latit
     };
   }
   const decision = classifyListingLocation({ title, area, district, latitude, longitude, extra_fields });
+  // A wrong pin that cannot be moved to the listing's own area (the area has
+  // no known centre) is dropped instead of parked on the district centre.
+  if (decision.action === 'clear') {
+    return {
+      latitude: null,
+      longitude: null,
+      coords_fix: { action: 'clear', reason: decision.reason, at: new Date().toISOString(), by: 'submission_check', previous: { latitude: Number(latitude), longitude: Number(longitude) }, to: null }
+    };
+  }
   if (decision.action !== 'repin') return null;
   return {
     latitude: decision.to_point.lat,
