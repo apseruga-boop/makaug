@@ -4963,7 +4963,9 @@ function advertUnitBlock(caption = '') {
     // "4 one bedroom units / 3 studio room units … Price 650M" (a Kisaasi
     // block, 17 Dec 2026) went live as a "1-bed studio": the units are counted
     // together, whatever each one is.
-    const groups = [...clean.matchAll(UNIT_GROUP)];
+    // The same group said twice is said once (21 Dec 2026).
+    const groups = [...clean.matchAll(UNIT_GROUP)]
+      .filter((group, index, all) => all.findIndex((other) => other[0] === group[0]) === index);
     const units = groups.reduce((sum, group) => sum + Number(group[1]), 0);
     if (groups.length && units >= 2 && units <= 300) {
       const sizes = new Set(groups.map((group) => Number(group[2]) || 0));
@@ -5009,7 +5011,12 @@ function advertRentalRooms(caption = '') {
     .map((group) => (group[4]
       ? { count: Number(group[1]), kind: group[4].replace(/s$/, ''), noun: 'room' }
       : { count: Number(group[1]), kind: group[2] || '', noun: group[3].replace(/s$/, '') }))
-    .filter((group) => group.count >= 1 && group.count <= 200);
+    .filter((group) => group.count >= 1 && group.count <= 200)
+    // "8 SINGLE ROOM RENTALS … 8 single rooms rentals on quick sale" (21 Dec
+    // 2026) is eight rooms said twice, not sixteen: "8 single rooms and 8
+    // single rooms (rentals)". The same count of the same thing is one group.
+    .filter((group, index, all) => all.findIndex((other) => other.count === group.count
+      && other.kind === group.kind && other.noun === group.noun) === index);
   const rooms = groups.filter((group) => group.noun === 'room').reduce((sum, group) => sum + group.count, 0);
   if (!rooms || rooms + (mainHouse ? 1 : 0) < 2) return null;
   const said = groups.map((group) => (group.count === 1
@@ -8566,7 +8573,10 @@ const AREA_CANDIDATE_STOPWORDS = new Set([
   // stopped being taken for Mbale's ward, "12 in number" offered "Number".
   // How many, who it is for, and what is in the ground are never places.
   'number', 'numbers', 'total', 'quantity', 'investor', 'investors', 'buyer', 'buyers',
-  'squatter', 'squatters', 'cement', 'rock', 'rocks', 'stone', 'stones', 'pozolana', 'pozzolana'
+  'squatter', 'squatters', 'cement', 'rock', 'rocks', 'stone', 'stones', 'pozolana', 'pozzolana',
+  // 21 Dec 2026: "3 houses in perimeter wall with a gate" was filed in a place
+  // called Perimeter, and a new agent was asked which district it is in.
+  'perimeter', 'wall', 'walls', 'walled', 'fence', 'fenced', 'fencing', 'gate', 'gates', 'compound'
 ]);
 
 /**
@@ -11935,7 +11945,7 @@ function isOwnAgentSelfIntake(session = {}, phone = '') {
   return Boolean(agentKey) && agentKey === sender;
 }
 
-const AGENT_COURTESY = /^(ok(ay)?|thanks?|thank you|asante|webale|noted|alright|sure|fine|got it|cool|yes|yeah|yep|please|okay please|ok please|good|great|nice|👍|🙏|💪|✅)[\s.!👍🙏😊]*$/i;
+const AGENT_COURTESY = /^(ok(ay)?|ouk|oke|okk|okie|thanks?|thank you|asante|webale|noted|alright|sure|fine|got it|cool|yes|yeah|yep|please|okay please|ok please|good|great|nice|👍|🙏|💪|✅)[\s.!👍🙏😊]*$/i;
 // 24 Nov 2026: a new agent's "Sorry", a minute after his welcome, went to
 // Arthur and Ronald as a message "the assistant could not place", and he was
 // told it had been passed to the team. An agent who had asked for a person days
@@ -11959,7 +11969,8 @@ const ADDRESS_ONLY = /^(?:(?:ok(?:ay)?|thanks?|thank\s*(?:you|u)|thanx|thnx|tnx|
 
 // "Okay fine thank you🙏" (10 Dec 2026) was added to a property's description:
 // courtesy said in two or three words is still courtesy.
-const COURTESY_CHAIN = /^(?:(?:ok(?:ay|ey)?|fine|thanks?|thank\s*(?:you|u)|thanx|thnx|noted|alright|sure|cool|good|great|nice|received|well\s+received|asante(?:\s+sana)?|webale(?:\s+nnyo)?|god\s+bless(?:\s+you)?)[\s,.!👍🙏😊]*){2,5}$/iu;
+// "Ouk thanks" (21 Dec 2026) was passed to the team as something to answer.
+const COURTESY_CHAIN = /^(?:(?:ok(?:ay|ey|e|ie|i|k|y)?|ouk(?:ay|ey)?|fine|thanks?|thank\s*(?:you|u)|thanx|thnx|noted|alright|sure|cool|good|great|nice|received|well\s+received|asante(?:\s+sana)?|webale(?:\s+nnyo)?|god\s+bless(?:\s+you)?)[\s,.!👍🙏😊]*){2,5}$/iu;
 
 function isCourtesyOnly(text = '') {
   const said = normalizeInput(text);

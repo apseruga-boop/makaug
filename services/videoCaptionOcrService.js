@@ -248,8 +248,18 @@ function firstNumber(text, pattern) {
   return Number.isFinite(value) ? value : null;
 }
 
+// "Prime plot … 33 decimals suitable for all projects, apartments, hotel,
+// offices" (21 Dec 2026) says what the land could take, not what is on it:
+// the video was read as an apartment, approval was blocked, and the plot was
+// turned down. Land said to suit buildings is land, unless the words say
+// something is built there.
+const LAND_WORDS = /\b(?:land|plots?|acres?|decimals?|kibanja|bibanja)\b|decimals?/;
+const SUITS_WORDS = /\b(?:suit(?:able|s|ed)?|suitat\w*|good\s+for|ideal\s+for|best\s+for|best\s+use|perfect\s+for|fit\s+for|great\s+for|recommended\s+for|can\s+(?:make|host|take|accommodate)|for\s+all\s+projects)\b/;
+const BUILT_WORDS = /\b(?:bed\s*rooms?|bedroomed|sitting\s+room|built|furnished|self[-\s]?contained|already\s+(?:has|have)|with\s+(?:a|an|\d+|two|three|four)?\s*(?:house|home|building|rentals?|units?|rooms?)|(?:house|building|rentals?|units?)\s+(?:on|sitting\s+on|seated\s+on))\b/;
+
 function parsePropertyKind(text = '') {
   const lower = String(text || '').toLowerCase();
+  if (LAND_WORDS.test(lower) && SUITS_WORDS.test(lower) && !BUILT_WORDS.test(lower)) return 'land';
   if (/\b(apartment|flat|condo)s?\b/.test(lower)) return 'apartment';
   if (/\b(warehouse|office|shop|retail|commercial)\b/.test(lower)) return 'commercial';
   if (/\b(house|home|bungalow|villa|mansion|duplex)\b/.test(lower)) return 'house';

@@ -813,6 +813,40 @@ async function approvalListerFee(listing = {}) {
   }
 }
 
+/*
+ * Words written for staff in King, never for the lister (21 Dec 2026, 19:08 in
+ * Kampala: an agent was sent "Why approval is blocked. Video facts conflict
+ * with the caption or listing. Approve stays blocked until the listing
+ * matches the video, or you record an override reason", pasted into the
+ * reason box from King's review panel). Said to the lister, it becomes what
+ * the check found, in plain words.
+ */
+const STAFF_ONLY_REASON = /\b(?:override\s+reason|approve\s+stays\s+blocked|approval\s+is\s+blocked|record\s+an\s+override|video\s+facts\s+conflict)\b/i;
+
+function kindWords(kind = '') {
+  const said = String(kind || '').trim().toLowerCase();
+  if (!said) return '';
+  if (['land', 'commercial'].includes(said)) return said === 'land' ? 'land' : 'a commercial property';
+  return `${/^[aeiou]/.test(said) ? 'an' : 'a'} ${said}`;
+}
+
+function listerFacingRejectionReason(reason = '', listing = {}) {
+  const typed = String(reason || '').trim();
+  if (!typed || !STAFF_ONLY_REASON.test(typed)) return typed;
+  const extra = listing && listing.extra_fields && typeof listing.extra_fields === 'object' ? listing.extra_fields : {};
+  const ocr = extra.video_caption_ocr && typeof extra.video_caption_ocr === 'object' ? extra.video_caption_ocr : {};
+  const conflicts = (Array.isArray(ocr.conflicts) ? ocr.conflicts : []).filter((item) => item && item.video && item.other).slice(0, 3);
+  const said = conflicts.map((item) => {
+    if (item.dimension === 'type') return `the words on your video say it is ${kindWords(item.video)}, but the listing says ${kindWords(item.other)}`;
+    if (item.dimension === 'price') return `the words on your video give the price as ${item.video}, but the listing says ${item.other}`;
+    if (item.dimension === 'location') return `the words on your video say it is in ${item.video}, but the listing says ${item.other}`;
+    if (item.dimension === 'size') return `the words on your video give the size as ${item.video}, but the listing says ${item.other}`;
+    return `the words on your video say ${item.video}, but the listing says ${item.other}`;
+  });
+  if (said.length) return `${said.join('; ')}. Please check which is right`;
+  return 'some of the details did not match what our team could see in the photos or video. Please check the type, the area and the price';
+}
+
 function buildOwnerStatusMessage({ listing: asStored = {}, status, reason, listerFee = null, agentLiveCount = null }) {
   // A title pasted with **stars** round it would print them in the WhatsApp
   // message, the email and the share links, so everything below reads the plain one.
@@ -884,8 +918,9 @@ function buildOwnerStatusMessage({ listing: asStored = {}, status, reason, liste
   if (String(status || '').toLowerCase() === 'rejected') {
     // Sent automatically since 4 Nov 2026 (it used to wait for a human who
     // never sent it). The reason is the one the moderator typed, so it is
-    // written for the lister: say what was wrong and what gets it up.
-    const why = String(reason || '').trim() || 'it did not pass our checks';
+    // written for the lister: say what was wrong and what gets it up. Words
+    // from King's own panels are put in the lister's words first.
+    const why = listerFacingRejectionReason(reason, listing) || 'it did not pass our checks';
     const location = listingLocationLabel(listing);
     const price = formatListingPrice(listing);
     return {
@@ -1213,6 +1248,7 @@ module.exports = {
   isWhatsappEmployeeIntakeListing,
   buildOwnerSubmissionMessage,
   buildOwnerStatusMessage,
+  listerFacingRejectionReason,
   approvalListerFee,
   privateListerFeeLines,
   buildAutomatedListingReview,
