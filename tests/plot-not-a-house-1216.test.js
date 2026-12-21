@@ -41,11 +41,12 @@ test('a plot size with houses only as what the land could hold is land, and "11d
   }
 });
 
-test('Buyala on Mityana road is in Wakiso; "Buyala, Bugiri" is still the other one', () => {
-  assert.strictEqual(registry.resolveCanonicalUgandaLocation('Buyala').match.district, 'Wakiso');
-  assert.strictEqual(registry.resolveCanonicalUgandaLocation('Buyala trading centre').match.district, 'Wakiso');
+// 21 Dec 2026: Buyala is in Mpigi (Muduma), as its agent and KCCA both say.
+test('Buyala on Mityana road is in Mpigi; "Buyala, Bugiri" is still the other one', () => {
+  assert.strictEqual(registry.resolveCanonicalUgandaLocation('Buyala').match.district, 'Mpigi');
+  assert.strictEqual(registry.resolveCanonicalUgandaLocation('Buyala trading centre').match.district, 'Mpigi');
   assert.strictEqual(registry.resolveCanonicalUgandaLocation('Buyala, Bugiri').match.district, 'Bugiri');
-  assert.strictEqual(route.employeePropertyFacts(PLOT, {}).locationPatch.district, 'Wakiso');
+  assert.strictEqual(route.employeePropertyFacts(PLOT, {}).locationPatch.district, 'Mpigi');
 });
 
 test('"Not a house." corrects the description waiting for its photos', () => {

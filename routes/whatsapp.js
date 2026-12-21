@@ -4762,7 +4762,9 @@ function captionLetsTheBuilding(clean = '') {
 }
 
 function ownerForwardListingType(caption = '', parsed = {}) {
-  const clean = normalizeInput(caption).toLowerCase();
+  // "#Primary/#nursery #school on market" (21 Dec 2026) went live as land:
+  // the hashtags hid the school the advert opens with.
+  const clean = normalizeInput(caption).toLowerCase().replace(/#(?=[a-z0-9])/g, '');
   // An apartment block that also mentions its plot size is still the building.
   if (isApartmentBlockText(clean)) {
     if (captionLetsTheBuilding(clean)) return 'rent';
@@ -4783,7 +4785,7 @@ function ownerForwardListingType(caption = '', parsed = {}) {
     // "11decimals in Buyala town which can make good rental houses at 40m" (16 Dec 2026)
     // was read as a rental: the houses are what the plot could hold.
     const letsIt = RENT_WORDS.test(clean) || MONTHLY_WORDS.test(clean);
-    if ((inferred === 'sale' || (inferred === 'rent' && !letsIt)) && looksLikeLandOnly(clean)) return 'land';
+    if ((inferred === 'sale' || (inferred === 'rent' && !letsIt)) && (looksLikeLandOnly(clean) || sellsPlotsOnly(clean))) return 'land';
     return inferred;
   }
   // "11decimals" (no space) is the plot size the word list below cannot see.
@@ -4808,6 +4810,23 @@ const LAND_COULD_HOLD = /\b(?:can|could|will|would)\s+(?:make|hold|take|fit|acco
 const LAND_SIZE_ATTACHED = /\d(?:decimals?|dcimals?|decimels?|acres?|hectares?)\b/i;
 const NOT_A_BUILDING = /\bnot\s+(?:a|an)\s+(?:house|home|apartment|flat|building)\b/gi;
 const BUILT_ON_IT = /\b(?:houses?|homes?|bungalows?|villas?|mansions?|apartments?|flats?|duplex|condos?|bed(?:room)?s?|bedroomed|rooms?|units?|rentals?|muzigo|mizigo|shops?|buildings?|storeyed|block|hostels?|school|hotel|lodge|warehouse|factory|structures?|kitchen|garage|toilets?|bathrooms?)\b/i;
+
+/*
+ * 21 Dec 2026: "Hot cakes plots available for sale in Namugongo Bukerere ...
+ * 38m each 50x100. PRIVATE MAILO LAND TITLES. NOTE, Very nice rentals as well
+ * as beautiful home." and "plot for sale in Kiwatule Size: 18 Decimals ...
+ * Best use: Residential home, Apartments Rentals and etc" both went to review
+ * as houses. An advert that sells plots, and has no rooms or building of its
+ * own, is land: the homes and rentals are what the plot, or the area around
+ * it, is good for.
+ */
+const SELLS_PLOTS = /\b(?:plots?|land|acres?|kibanja|bibanja)\s+(?:(?:are|is)\s+)?(?:(?:now|still)\s+)?(?:available\s+)?(?:for|on|4)\s+(?:a\s+)?(?:quick\s+)?sale\b|\bplots?\s+available\b|\b(?:quick|hot|urgent)\s+(?:deal\s+)?plots?\b/i;
+const OWN_BUILDING = /\b\d+\s*(?:bed(?:room)?s?|bedroomed|rooms?|bathrooms?|units?|floors?|storey(?:ed)?|levels?|rentals?|singles?|doubles?|shops?|houses?|apartments?|flats?)\b|\b(?:with|has|having|plus)\s+(?:a\s+|an\s+|two\s+|three\s+|four\s+|five\s+|six\s+|several\s+|some\s+)?(?:(?:big|small|nice|new|old|complete|completed|finished|unfinished|double|single)\s+)?(?:house|houses|home|bungalow|building|structure|rentals?|rooms?|shops?|mansion|villa|units?)\b|\b(?:house|houses|home|bungalow|building|mansion|villa|units?|rooms?|rentals?|apartments?|flats?|shops?|singles|doubles)\s+(?:on|sitting\s+on|seated\s+on|sited\s+on|built)\b|\bsitting\s+(?:room|&|and)\b|\bboys?'?\s*quarters?\b|\b(?:already\s+)?built\b|\bunfinished\b/i;
+
+function sellsPlotsOnly(text = '') {
+  const clean = normalizeInput(text);
+  return SELLS_PLOTS.test(clean) && !OWN_BUILDING.test(clean);
+}
 
 function looksLikeLandOnly(text = '') {
   const clean = normalizeInput(text);
@@ -4841,7 +4860,7 @@ function correctsWaitingType(text = '', waitingCaption = '', data = {}) {
 // "A SCHOOL ON QUICK SALE" went live as land, and "CLASSIC HOME FOR SALE IN
 // AKRIGHT CITY … OFFICE, JIM, LAUNDRY" as a commercial property (17 Dec 2026):
 // "a" and the words agents put before a building are part of the opening.
-const BUILDING_SUBJECT = /^(?:(?:the\s+above|those|these|this|that|a|an)\s+)?(?:\d+\s+)?(?:(?:unfinished|finished|complete|completed|new|brand\s+new|bland\s+new|newly\s+built|beautiful|lovely|nice|executive|modern|storeyed|self[-\s]?contained|classic|classy|smart|hot|functioning|functional|running|operating|operational)\s+)*(?:(senior\s+secondary\s+school|secondary\s+school|primary\s+school|nursery\s+school|school|hotel|lodge|hospital|clinic|factory|warehouse)|(houses|homes|bungalows|units|house|home|bungalow|villa|mansion|duplex))\b/i;
+const BUILDING_SUBJECT = /^(?:(?:the\s+above|those|these|this|that|a|an)\s+)?(?:\d+\s+)?(?:(?:unfinished|finished|complete|completed|new|brand\s+new|bland\s+new|newly\s+built|beautiful|lovely|nice|executive|modern|storeyed|self[-\s]?contained|classic|classy|smart|hot|functioning|functional|running|operating|operational)\s+)*(?:((?:nursery|primary|day|boarding|secondary)(?:\s*(?:\/|&|\+|and)\s*(?:nursery|primary|day|boarding|secondary))+\s+school|senior\s+secondary\s+school|secondary\s+school|primary\s+school|nursery\s+school|school|hotel|lodge|hospital|clinic|factory|warehouse)|(houses|homes|bungalows|units|house|home|bungalow|villa|mansion|duplex))\b/i;
 
 // "Wamala, 3roomed house, sold at 28m" (Ronald, 13 Nov 2026) and Gilbert's
 // "... found in Kibwa, Nabweru, Nansana wakiso sold at 140M" the same evening:
@@ -4909,6 +4928,8 @@ function ownerForwardListingTitle({ listingType = '', area = '', bedrooms = null
   const capitalised = (words) => words.charAt(0).toUpperCase() + words.slice(1);
   const home = titleHomeWord(propertyType);
   if (listingType === 'land') return `Land for sale in ${place}`;
+  // "Houses and rooms for rent in Nalumunye" (21 Dec 2026): several places in one advert.
+  if (listingType === 'rent' && block?.rentPhrase) return capitalised(`${block.rentPhrase} for rent in ${place}`);
   if (listingType === 'rent') return capitalised(`${bedPrefix}${home} for rent in ${place}`);
   if (listingType === 'student') return `Student property in ${place}`;
   // "School for sale in Buloba", not "Commercial property in Buloba", and "6
@@ -5007,11 +5028,13 @@ function advertRentalRooms(caption = '') {
 const BUILDING_KIND_TYPE = Object.freeze({ school: 'other', hospital: 'other', clinic: 'other', hotel: 'hospitality', lodge: 'hospitality', factory: 'warehouse_industrial', warehouse: 'warehouse_industrial' });
 
 function advertCommercialBuilding(caption = '', price = 0) {
-  const clean = normalizeInput(caption).toLowerCase();
+  const clean = normalizeInput(caption).toLowerCase().replace(/#(?=[a-z0-9])/g, '');
   const subject = clean.match(BUILDING_SUBJECT);
   if (!subject?.[1]) return null;
-  const noun = subject[1].replace(/\s+/g, ' ');
-  const deal = captionSellsNotLets(clean, price) ? 'for sale' : (RENT_WORDS.test(clean) ? 'for rent' : '');
+  // "Primary/nursery school" (21 Dec 2026) is a nursery and primary school.
+  const noun = subject[1].replace(/\s*(?:\/|&|\+)\s*|\s+and\s+/g, ' and ').replace(/\s+/g, ' ');
+  // "School on market" is a school for sale.
+  const deal = captionSellsNotLets(clean, price) || /\bon\s+(?:the\s+)?market\b/.test(clean) ? 'for sale' : (RENT_WORDS.test(clean) ? 'for rent' : '');
   return { noun, type: BUILDING_KIND_TYPE[noun.split(' ').pop()] || 'other', deal };
 }
 
@@ -5022,7 +5045,59 @@ function advertCommercialBuilding(caption = '', price = 0) {
 function advertBlockFor(caption = '', listingType = '') {
   if (listingType === 'sale') return advertUnitBlock(caption);
   if (listingType === 'commercial') return advertRentalRooms(caption);
+  if (listingType === 'rent') return advertRentalUnits(caption);
   return null;
+}
+
+/*
+ * 21 Dec 2026: "For renting Nalumunye 1bedroom and sitting room 600k,
+ * 3bedrooms 1.5m and single room 400k" went live as a "1-bed property for
+ * rent" at 1.5M a month: one advert, three places, each with its own rent.
+ * It is one listing for them all, named for what they are and priced from
+ * the lowest, with every rent written in. { units, lowest, rentPhrase }, or
+ * null when the advert lets one place.
+ */
+const RENT_FIGURE = /(?:(?:ugx|ush|shs?)\.?\s*)?(\d+(?:[.,]\d+)?)\s*(k|m|mn|million)\b|(?:ugx|ush|shs?)\.?\s*(\d{1,3}(?:,\d{3})+|\d{5,})\b/gi;
+
+function advertRentalUnits(caption = '') {
+  const clean = normalizeInput(caption).replace(/[*_~]+/g, ' ');
+  const units = [];
+  let from = 0;
+  for (const match of clean.matchAll(RENT_FIGURE)) {
+    const before = clean.slice(from, match.index);
+    from = match.index + match[0].length;
+    const amount = match[3]
+      ? Number(match[3].replace(/,/g, ''))
+      : Number(String(match[1]).replace(',', '.')) * (/^k$/i.test(match[2]) ? 1000 : 1000000);
+    if (!Number.isFinite(amount) || amount < 30000 || amount > 20000000) continue;
+    const beds = before.match(/(\d{1,2})\s*-?\s*bed(?:room)?s?\b(?:\s*(?:and|&|\+|with)\s*(?:a\s+)?sitting(?:\s+room)?)?/i);
+    const room = before.match(/\b(single|double)\s*rooms?\b|\b(studio)s?\b|\b(singles?|doubles?)\b|\b(shop)s?\b/i);
+    let label = '';
+    let kind = '';
+    if (beds) {
+      const n = Number(beds[1]);
+      label = `${n} ${n === 1 ? 'bedroom' : 'bedrooms'}${/sitting/i.test(beds[0]) ? ' and sitting room' : ''}`;
+      kind = 'house';
+    } else if (room) {
+      const word = String(room[1] || room[2] || room[3] || room[4] || '').toLowerCase().replace(/s$/, '');
+      label = word === 'shop' ? 'shop' : (word === 'studio' ? 'studio' : `${word} room`);
+      kind = word === 'shop' ? 'shop' : 'room';
+    }
+    if (!label) continue;
+    units.push({ label, price: amount, kind });
+  }
+  if (units.length < 2 || new Set(units.map((unit) => unit.price)).size < 2) return null;
+  const kinds = new Set(units.map((unit) => unit.kind));
+  const words = [kinds.has('house') ? 'houses' : '', kinds.has('room') ? 'rooms' : '', kinds.has('shop') ? 'shops' : ''].filter(Boolean);
+  const rentPhrase = words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0];
+  return { units, lowest: Math.min(...units.map((unit) => unit.price)), rentPhrase, phrase: rentPhrase };
+}
+
+/** "1 bedroom and sitting room: UGX 600,000 a month · 3 bedrooms: UGX 1,500,000 a month". */
+function rentalUnitsLine(block = {}) {
+  return (Array.isArray(block.units) ? block.units : [])
+    .map((unit) => `${unit.label}: UGX ${Math.round(unit.price).toLocaleString('en-US')} a month`)
+    .join(' · ');
 }
 
 /** "9 two-bedroom apartments", "12 rental units", "7 single rooms and a main house". */
@@ -5041,6 +5116,12 @@ function unitBlockWords(block = {}) {
  */
 function advertPropertyType(caption = '', listingType = '') {
   if (listingType === 'land') return null;
+  // Houses and rooms let in one advert (21 Dec 2026) are houses, not the
+  // single room the cheapest of them is.
+  if (listingType === 'rent') {
+    const several = advertRentalUnits(caption);
+    if (several?.units.some((unit) => unit.kind === 'house')) return 'house';
+  }
   const own = withEnglishPropertyTerms(caption).replace(CAPTION_USE_LIST, ' ');
   if (listingType === 'commercial'
     && /\b(?:land|plots?|acres?|decimals?|hectares?)\b/i.test(own)
@@ -7638,9 +7719,10 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // "price reduced from 350m now selling 200m" (Bunamwaya, 26 Oct 2026) was
   // priced at 350M: the parser took the first figure. A price the caption
   // says was reduced from / down from / was X, with a "now" or "to" price
-  // after it, is history and leaves the scan.
+  // after it, is history and leaves the scan. "SELLING PRICE REDUCED FRM 350M
+  // TO 270M" (21 Dec 2026) went to review at 350M: "frm" is "from".
   const withoutIncome = withoutIncomeOnly
-    .replace(/\b(?:reduced|down|dropped|cut|slashed|lowered)\s+(?:from|by)\s+(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\b(?:\s*(?:ugx|ush|shs?))?(?=[\s\S]*\b(?:now|to|at)\b)/gi, ' ')
+    .replace(/\b(?:reduced|down|dropped|cut|slashed|lowered)\s+(?:from|frm|fro|fr\.?|by)\s+(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\b(?:\s*(?:ugx|ush|shs?))?(?=[\s\S]*\b(?:now|to|at)\b)/gi, ' ')
     .replace(/\b(?:was|were|previously|initially|formerly)\s+(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)\b(?=[\s\S]*\b(?:now|to)\b)/gi, ' ');
   const stillHasMoneyFigure = /(?:ugx|ush|shs?|usd|\$)\s*\d|\d[\d,.]*\s*(?:m|k|bn|mn|million|billion|ugx|ush|shs?|usd)\b/i.test(withoutIncome);
   const priceScanCaption = normalizeCaptionPriceNotation(maskPlotSizeFigures(stillHasMoneyFigure ? withoutIncome : cleanCaption));
@@ -7818,9 +7900,12 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // decimals ... 5 double units ... 250k per month" (SFK, the same day) were
   // both filed as land: the plot size outvoted the rooms. Rooms or rental units
   // being sold are a building that earns rent, which makaug lists as a sale.
+  // Plots sold on their own are still land when the advert says the area has
+  // "very nice rentals" or that the plot's "best use" is rentals (21 Dec 2026).
   if (
     (listingType === 'land' || !listingType)
     && RENTAL_ROOMS_FOR_SALE.test(cleanCaption)
+    && !sellsPlotsOnly(cleanCaption)
     && !/\b(?:for rent|to let|to rent)\b/i.test(cleanCaption)
     && (/\b(?:selling|for sale|on sale|sale price|sell)\b/i.test(cleanCaption) || SOLD_AT_PRICE.test(cleanCaption))
   ) {
@@ -8210,8 +8295,12 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
           .filter((candidate) => {
             const name = normalizeInput(candidate?.name || candidate?.area || '').toLowerCase();
             // Spelling varies (Watuba/Wattuba), so compare on letters alone.
-            return name.replace(/[^a-z]/g, '') === statedKey.replace(/[^a-z]/g, '')
-              || name.replace(/(.)\1+/g, '$1') === statedKey.replace(/(.)\1+/g, '$1');
+            // "Kapeeka-Lwetunga" (21 Dec 2026) is Kapeeka and a village in it:
+            // either half named on its own counts.
+            const letters = (value) => String(value || '').replace(/[^a-z]/g, '');
+            const single = (value) => letters(value).replace(/(.)\1+/g, '$1');
+            const parts = [statedKey, ...statedKey.split(/[-–—\s]+/).filter((part) => part.length >= 4)];
+            return parts.some((part) => letters(name) === letters(part) || (single(name) && single(name) === single(part)));
           })
           .map((candidate) => normalizeInput(candidate?.district || ''))
           .filter(Boolean)))
@@ -8241,7 +8330,17 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
     // the agent never contradicted the district we had found.
     const inferredAlsoNamed = Boolean(inferred)
       && new RegExp(`\\b${inferred.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(locationCaption);
-    if (named && named.toLowerCase() !== inferred.toLowerCase() && !inferredAlsoNamed) {
+    // "Plots ... in mpigi district mbaazi phase 2, 3.5km off mityana road
+    // (bujuuko)" (21 Dec 2026) was saved as Bujuuko, Mpigi. Bujuuko is in
+    // Wakiso, so when it was approved the place list put the plots there.
+    // Mbazzi, which the agent spelled "mbaazi", is the place in Mpigi: a real
+    // place inside the district they named comes first.
+    const inTheirDistrict = named && named.toLowerCase() !== inferred.toLowerCase() && !inferredAlsoNamed
+      ? recognisedAreaInDistrict(locationCaption, named, { spellingVariants: true })
+      : null;
+    if (inTheirDistrict) {
+      locationPatch = canonicalWhatsappLocationPatch(inTheirDistrict);
+    } else if (named && named.toLowerCase() !== inferred.toLowerCase() && !inferredAlsoNamed) {
       locationPatch = {
         ...locationPatch,
         area: locationPatch.area || statedAreaBesideDistrict(locationCaption, statedDistrict.match) || undefined,
@@ -8266,17 +8365,23 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // period is what shows the unit. The count of acres or plots is not applied.
   const perUnit = perUnitPriceFacts(cleanCaption, price);
   const effectivePrice = perUnit.perUnit && perUnit.total > 0 ? perUnit.total : price;
+  // Several places to let in one advert, each at its own rent (21 Dec 2026):
+  // priced from the lowest, a month, and no one place's bedrooms.
+  const rentalUnits = !offPlan && listingType === 'rent' ? advertRentalUnits(cleanCaption) : null;
 
   return {
     cleanCaption,
     naturalDraft,
     hints,
     listingType,
-    price: effectivePrice,
-    pricePeriod: offPlan ? 'once' : (perUnit.pricePeriod || pricePeriodForUnitQuote(cleanCaption) || ownerForwardPricePeriod(listingType, cleanCaption, price)),
-    priceMetadata,
-    perUnitPrice: perUnit.perUnit ? perUnit : null,
-    bedroomDraft: offPlanBedrooms(offPlan, bedroomDraft, cleanCaption),
+    price: rentalUnits ? rentalUnits.lowest : effectivePrice,
+    pricePeriod: rentalUnits ? 'month' : (offPlan ? 'once' : (perUnit.pricePeriod || pricePeriodForUnitQuote(cleanCaption) || ownerForwardPricePeriod(listingType, cleanCaption, price))),
+    priceMetadata: rentalUnits
+      ? { ...(priceMetadata || {}), price: rentalUnits.lowest, price_currency: 'UGX', price_original: rentalUnits.lowest, price_original_currency: 'UGX', price_fx_rate_ugx: null, price_fx_rate: null, supported: true }
+      : priceMetadata,
+    perUnitPrice: perUnit.perUnit && !rentalUnits ? perUnit : null,
+    rentalUnits,
+    bedroomDraft: rentalUnits ? { ...(bedroomDraft || {}), bedrooms: null } : offPlanBedrooms(offPlan, bedroomDraft, cleanCaption),
     locationPatch,
     offPlan,
     offPlanName,
@@ -8322,9 +8427,49 @@ function ambiguousPlaceBesideDistrict(caption = '', district = '') {
  * we matched, and take the one that appears earliest — a headline is written
  * before a sales pitch.
  */
-function recognisedAreaInDistrict(caption = '', district = '') {
+/**
+ * Other ways the same name is spelled with its letters doubled or single:
+ * "mbaazi" is the census's "Mbazzi". The word with every double made single,
+ * then each letter of that doubled in turn.
+ */
+function doubledLetterSpellings(word = '') {
+  const single = String(word || '').toLowerCase().replace(/(.)\1+/g, '$1');
+  if (single.length < 4 || single.length > 16) return [];
+  const out = new Set([single]);
+  for (let i = 0; i < single.length; i += 1) {
+    if (!/[a-z]/.test(single[i])) continue;
+    out.add(`${single.slice(0, i + 1)}${single[i]}${single.slice(i + 1)}`);
+  }
+  out.delete(String(word || '').toLowerCase());
+  return [...out];
+}
+
+function recognisedAreaInDistrict(caption = '', district = '', { spellingVariants = false, skipRoadNames = false } = {}) {
   const wanted = normalizeInput(district).toLowerCase();
   if (!wanted) return null;
+  // "Semuto after Kapeeka Luweero (Bombo rd)": Bombo names the road, not
+  // where the land is. Asked to, a word naming a road is not taken.
+  const roads = new Set(skipRoadNames || spellingVariants
+    ? [...normalizeInput(caption).matchAll(/\b([A-Za-z]+)\s*(?:-|–)?\s*(?:rd|road|highway|hwy|bypass|street|avenue|ave)\b/gi)].map((match) => match[1].toLowerCase())
+    : []);
+  // Spelled the way the census spells it, first; then, when asked, the same
+  // word with its letters doubled differently, inside this district only.
+  if (spellingVariants) {
+    const exact = recognisedAreaInDistrict(caption, district, { skipRoadNames: true });
+    if (exact) return exact;
+    const words = normalizeInput(caption).replace(/[*_~`]+/g, ' ').match(/[A-Za-z]{4,16}/g) || [];
+    for (const word of words) {
+      if (AREA_CANDIDATE_STOPWORDS.has(word.toLowerCase()) || roads.has(word.toLowerCase())) continue;
+      for (const spelling of doubledLetterSpellings(word)) {
+        const resolved = resolveWhatsappLocation(spelling, { allowText: true });
+        if (resolved?.status !== 'matched' || Number(resolved.confidence || 0) < 1) continue;
+        const level = normalizeInput(resolved.match?.level || '').toLowerCase();
+        if (['district', 'region'].includes(level)) continue;
+        if (normalizeInput(resolved.match?.district || '').toLowerCase() === wanted) return resolved;
+      }
+    }
+    return null;
+  }
   const clean = normalizeInput(caption).replace(/[*_~`]+/g, ' ');
   // "Location : Kampala Road (CBD)" (10 Dec 2026) was saved as "Kampala", and
   // pinned in Munyonyo when it was approved. Kampala Road, the CBD and the city
@@ -8342,7 +8487,7 @@ function recognisedAreaInDistrict(caption = '', district = '') {
       const lower = word.toLowerCase();
       if (word.length < 4 || word.length > 40 || seen.has(lower)) continue;
       seen.add(lower);
-      if (AREA_CANDIDATE_STOPWORDS.has(lower)) continue;
+      if (AREA_CANDIDATE_STOPWORDS.has(lower) || roads.has(lower)) continue;
       const resolved = resolveWhatsappLocation(word, { allowText: true });
       if (resolved?.status !== 'matched' || Number(resolved.confidence || 0) < 1) continue;
       const level = normalizeInput(resolved.match?.level || '').toLowerCase();
@@ -13168,7 +13313,10 @@ function agentMissingPhrases(missing = []) {
         // The list is what the registry knows, and it does not know every
         // village: a Kagoma in none of the three it listed is in Wakiso.
         ? `which district *${district[1]}* is in — *${district[2]}*? Just the district name is enough, and say so if it is another one.`
-        : `which district *${district[1]}* is in — just the district name is enough, e.g. Luwero`;
+        // No example district (21 Dec 2026): "Kapeeka-Lwetunga", asked with
+        // "e.g. Luwero", was answered "Luwero", the example. Kapeeka is in
+        // Nakaseke, and went live in the wrong district.
+        : `which district *${district[1]}* is in — just the district name is enough`;
     }
     return item;
   });
@@ -13233,7 +13381,13 @@ function agentPropertyDetailLines(facts = {}, caption = '') {
     const period = ownerForwardPricePeriod(facts.listingType, english, facts.price);
     const per = unit === 'acre' ? ' an acre' : (unit === 'plot' ? ' a plot' : (period === 'month' ? ' a month' : (period === 'semester' ? ' a semester' : '')));
     const outOfRange = Number(facts.price) > 0 && isPriceImplausible({ listing_type: facts.listingType, price_period: period, price: facts.price });
-    lines.push(`💰 ${shown}${per}${outOfRange ? ' (shown as price on application until our team checks it)' : ''}`);
+    // Several places in one advert: from the lowest rent, with each one's.
+    if (facts.rentalUnits?.units?.length) {
+      lines.push(`💰 from ${shown} a month`);
+      lines.push(`🔑 ${rentalUnitsLine(facts.rentalUnits)}`);
+    } else {
+      lines.push(`💰 ${shown}${per}${outOfRange ? ' (shown as price on application until our team checks it)' : ''}`);
+    }
   }
   return lines;
 }
@@ -13429,7 +13583,12 @@ function pageNameCorrection(data = {}, text = '', now = Date.now()) {
   if (!clean || clean.length > 80 || /[?\d@]/.test(clean)) return '';
   const asked = clean.match(/^(?:(?:no+|nope|not\s+that(?:\s+one)?|wrong(?:\s+name)?)[,.!\s]+)?(?:please\s+)?(?:use|put|change\s+(?:it\s+|the\s+name\s+)?to|call\s+(?:me|us)|name\s+it|the\s+name\s+is|our\s+name\s+is|my\s+name\s+is)\s+(.{3,60})$/i);
   const plain = asked ? '' : clean.match(/^(?:no+|nope)[,.!\s]+(?:it'?s\s+|its\s+|we\s+are\s+)?(.{3,60})$/i);
-  const name = normalizeInput((asked || plain || [])[1] || '').replace(/^(?:the\s+name\s+)/i, '');
+  // Saved without asking and then asked for the name (21 Dec 2026): the
+  // answer is the name itself, "Musoke Estates" or "I am Musoke".
+  const answered = asked || plain || data.forwarded_adverts?.name_asked !== true
+    ? null
+    : clean.match(/^(?:(?:it'?s|its|it\s+is|we\s+are|i\s+am|i'?m|am|this\s+is)\s+)?(.{3,60})$/i);
+  const name = normalizeInput((asked || plain || answered || [])[1] || '').replace(/^(?:the\s+name\s+)/i, '');
   if (!name || name.split(/\s+/).length > 5) return '';
   // "Use the second photo as the cover", "put the price at 80m": not a name.
   if (/\b(?:photos?|pictures?|pics?|videos?|images?|cover|price|bedrooms?|house|plot|land|number|phone|location|area|title|first|second|third|last|as|for|with|in|at|on|to|it|this|that)\b/i.test(name.replace(PROPERTY_BUSINESS_KIND, ' '))) return '';
@@ -14652,6 +14811,36 @@ async function resentSavedAdvert({ data = {}, propertyId = '', text = '' } = {})
   return { facts, current };
 }
 
+// "The price reduced from 350M to 270M now", "price now 270m", "new price: 270m".
+const PRICE_CHANGE_FIX = /^(?:(?:the|new|our|my)\s+)?(?:(?:selling|asking|sale)\s+)?price\s+(?:is\s+|has\s+|was\s+)?(?:now\s+|been\s+)?(?:reduced|cut|dropped|lowered|slashed|changed|down|revised|updated)\b|^(?:(?:the|new|our|my)\s+)?(?:(?:selling|asking|sale)\s+)?price\s+(?:is\s+)?now\b|^(?:price\s+)?(?:reduced|cut|dropped|lowered|slashed|revised)\s+(?:from|frm|to)\b|^new\s+price\b/i;
+
+/** Letters only, doubled letters once: "Buyala", "buyaala" and "BUYALA," are one place. */
+function correctionPlaceKey(value = '') {
+  return normalizeInput(value).toLowerCase().replace(/[^a-z]/g, '').replace(/(.)\1+/g, '$1');
+}
+
+/**
+ * The earlier property from this chat a new place names, when it is not the
+ * one just saved: { id, status }, or null when no single one fits.
+ */
+async function propertyNamedByPlace({ data = {}, propertyId = '', area = '' } = {}) {
+  const wanted = correctionPlaceKey(area);
+  const others = (Array.isArray(data.property_ids) ? data.property_ids : [])
+    .map((id) => String(id || ''))
+    .filter((id) => /^[0-9a-f-]{36}$/i.test(id) && id !== String(propertyId || ''));
+  if (!wanted || !others.length || !data.agent?.id) return null;
+  const rows = (await db.query(
+    `SELECT id, area, status FROM properties
+      WHERE id = ANY($1::uuid[]) AND agent_id = $2::uuid AND status IN ('pending', 'approved')
+        AND created_at >= NOW() - INTERVAL '48 hours'`,
+    [[String(propertyId || ''), ...others].filter((id) => /^[0-9a-f-]{36}$/i.test(id)), data.agent.id]
+  ).catch(() => ({ rows: [] }))).rows;
+  const latest = rows.find((row) => String(row.id) === String(propertyId || ''));
+  if (latest && correctionPlaceKey(latest.area) === wanted) return null;
+  const named = rows.filter((row) => String(row.id) !== String(propertyId || '') && correctionPlaceKey(row.area) === wanted);
+  return named.length === 1 ? { id: named[0].id, status: named[0].status } : null;
+}
+
 async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   if (data.whatsapp_agent_self_intake !== true) return null;
   const propertyId = data.current_property_id || (Array.isArray(data.property_ids) ? data.property_ids[data.property_ids.length - 1] : null);
@@ -14680,7 +14869,11 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   // wrong one we had, and it stopped the right one resolving.
   core = core.replace(/[\s,]+(?:but\s+|and\s+)?(?:not|instead of|rather than)\s+[^\d]{1,40}$/i, '').trim() || core;
   const facts = resent ? resent.facts : employeePropertyFacts(/^(?:price|bedrooms?)\b/i.test(text) ? text : (core || text), data);
-  const looksLikeFix = /^(?:price|area|location|place|district|bedrooms?|rooms?|it'?s|its|it is|sorry|correction|correct|change|actually|not|no[, ]|wrong)\b/i.test(text);
+  // "The price reduced from 350M to 270M now" (21 Dec 2026), a minute after
+  // that house was saved at 350M, was kept as a new property and its photos
+  // were asked for. A new price for the one just saved is a fix.
+  const looksLikeFix = /^(?:price|area|location|place|district|bedrooms?|rooms?|it'?s|its|it is|sorry|correction|correct|change|actually|not|no[, ]|wrong)\b/i.test(text)
+    || PRICE_CHANGE_FIX.test(text);
   // The block, plot and names on its title, sent after it was saved, are a note
   // for the team on it: not a new property, and not a new place ("Kyadondo
   // Block 244" names the county on the title) (whatsapp-chats-1129).
@@ -14741,12 +14934,29 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   }
   if (!looksLikeFix && !restatesSaved && !resent && text.split(/\s+/).length > 6) return null;
 
+  // "Buyala, mpiigi district, mityana road" (21 Dec 2026), a minute after a
+  // second plot, in Buloba, was saved, was applied to the Buloba plot: its
+  // title became "Land for sale in Buyala". A new place that is the place of
+  // an earlier property from this chat is about that property.
+  let targetId = propertyId;
+  if (newPlace && !newPrice && !newBedrooms) {
+    const named = await propertyNamedByPlace({ data, propertyId, area: newPlace.area });
+    if (named?.status === 'approved') {
+      const noted = await noteAgentCorrectionOnProperty({ data, propertyId: named.id, text });
+      if (noted) {
+        alertTeamOfAgentCorrection({ data, propertyId: named.id, title: noted.title, text });
+        return [`✏️ *Noted* — I have passed your correction to the team for *${noted.title}*:`, `_"${text}"_`, '', 'It is already live, so they will update it for you.'].join('\n');
+      }
+    }
+    if (named?.status === 'pending') targetId = named.id;
+  }
+
   const current = (await db.query(
     `SELECT id, listing_type, area, district, bedrooms, status, extra_fields, property_type, title
        FROM properties
       WHERE id = $1::uuid AND agent_id = $2::uuid AND status = 'pending'
         AND created_at >= NOW() - INTERVAL '48 hours'`,
-    [propertyId, data.agent.id]
+    [targetId, data.agent.id]
   )).rows[0];
   // "Land for sale at 50m" after a house was saved is not about the house.
   if (restatesSaved && !looksLikeFix && current) {
@@ -14958,29 +15168,42 @@ function forwardedAdvertNamePrompt(lang) {
   return messages[code] || messages.en;
 }
 
-function forwardedAdvertSavedReply(lang, { name = '', saved = [], skipped = 0 } = {}) {
+function forwardedAdvertSavedReply(lang, { name = '', saved = [], skipped = 0, askName = false } = {}) {
   const code = resolveLangCode(lang);
   const lines = saved.map((item, index) => `${index + 1}. ${item}`);
   const n = saved.length;
+  // Saved without asking, from somebody whose name we do not have yet (21 Dec
+  // 2026): the page is under a stand-in until they say what it should be.
+  const pageLine = {
+    en: askName
+      ? 'Our team will check them, with a makaug agent page for you. What name should go on it — yours, or your company\'s? Send any other property here the same way: photos, then a caption with what it is, where, and the price. We message you the moment each one is live.'
+      : `You now have a makaug agent profile under *${name}* — our team approves it alongside your properties. Send any other property here the same way: photos, then a caption with what it is, where, and the price. We message you the moment each one is live.`,
+    lg: askName
+      ? 'Ttiimu yaffe egenda kubikebera, wamu ne agent page yo ku makaug. Linnya ki erinaateekebwa ku yo — eryo oba erya kkampuni yo? Sindika ekintu ekirala kyonna wano mu ngeri y\'emu: ebifaananyi, olwo obubaka obulaga kye kiri, awali, n\'omuwendo. Tukutegeeza nga buli kimu kiri ku mukutu.'
+      : `Kati olina agent profile ku makaug mu linnya *${name}* — ttiimu yaffe egikakasa wamu n'ebintu byo. Sindika ekintu ekirala kyonna wano mu ngeri y'emu: ebifaananyi, olwo obubaka obulaga kye kiri, awali, n'omuwendo. Tukutegeeza nga buli kimu kiri ku mukutu.`,
+    sw: askName
+      ? 'Timu yetu itazikagua, pamoja na ukurasa wako wa wakala kwenye makaug. Jina gani liwekwe juu yake — lako, au la kampuni yako? Tuma mali nyingine yoyote hapa vivyo hivyo: picha, kisha maelezo ya ni nini, wapi, na bei. Tutakujulisha kila moja ikiwa hewani.'
+      : `Sasa una wasifu wa wakala kwenye makaug kwa jina *${name}* — timu yetu inauidhinisha pamoja na mali zako. Tuma mali nyingine yoyote hapa vivyo hivyo: picha, kisha maelezo ya ni nini, wapi, na bei. Tutakujulisha kila moja ikiwa hewani.`
+  };
   const messages = {
     en: [
       n ? `✅ Saved ${n} ${n === 1 ? 'property' : 'properties'} for our team to review:` : '✅ Noted. Nothing of yours is saved yet — send each property as photos plus a caption with the location and the price.',
       ...lines,
       skipped ? `(${skipped} could not be read — a caption with the location and price is what makes a property.)` : '',
       '',
-      `You now have a makaug agent profile under *${name}* — our team approves it alongside your properties. Send any other property here the same way: photos, then a caption with what it is, where, and the price. We message you the moment each one is live.`
+      pageLine.en
     ].filter((line, index, all) => line !== '' || all[index - 1] !== '').join('\n'),
     lg: [
       n ? `✅ Nkuumye ${n} ${n === 1 ? 'property' : 'properties'} eri ttiimu yaffe okukebera:` : '✅ Nkiwulidde. Tewannabaawo kintu kyo kikuumiddwa — sindika buli property ng\'ebifaananyi n\'obubaka obulaga awali n\'omuwendo.',
       ...lines,
       '',
-      `Kati olina agent profile ku makaug mu linnya *${name}* — ttiimu yaffe egikakasa wamu n'ebintu byo. Sindika ekintu ekirala kyonna wano mu ngeri y'emu: ebifaananyi, olwo obubaka obulaga kye kiri, awali, n'omuwendo. Tukutegeeza nga buli kimu kiri ku mukutu.`
+      pageLine.lg
     ].filter((line, index, all) => line !== '' || all[index - 1] !== '').join('\n'),
     sw: [
       n ? `✅ Nimehifadhi mali ${n} kwa timu yetu kukagua:` : '✅ Nimeelewa. Bado hakuna mali yako iliyohifadhiwa — tuma kila mali kama picha pamoja na maelezo ya mahali na bei.',
       ...lines,
       '',
-      `Sasa una wasifu wa wakala kwenye makaug kwa jina *${name}* — timu yetu inauidhinisha pamoja na mali zako. Tuma mali nyingine yoyote hapa vivyo hivyo: picha, kisha maelezo ya ni nini, wapi, na bei. Tutakujulisha kila moja ikiwa hewani.`
+      pageLine.sw
     ].filter((line, index, all) => line !== '' || all[index - 1] !== '').join('\n')
   };
   return messages[code] || messages.en;
@@ -15061,10 +15284,20 @@ async function handleUnknownForwardedAdvert({ phone = '', session = {}, cleanBod
     || (Number(state?.media || 0) > 0 && Number.isFinite(burstAt) && now - burstAt < FORWARDED_ADVERT_BURST_MS);
   const isCaption = Boolean(facts && facts.listingType && Number(facts.price) > 0 && !looksLikeSearchBrief(text)
     && (photosInBurst || looksLikeAdvertText(text)));
+  // "Bunamwaya st javira rod 750m" (21 Dec 2026, 09:45 in Kampala), between a
+  // newcomer's adverts, was answered with a property search. A place and a
+  // price inside a burst of adverts, with nothing of a search about it, is
+  // one more of them.
+  const lineInBurst = !isCaption && Boolean(facts) && burstOpen && !state?.confirmed_at && !state?.declined_at
+    && Number(state?.captions || 0) >= 1 && Number(facts.price) > 0
+    && normalizeInput(facts.locationPatch?.area || facts.locationPatch?.district || '') !== ''
+    && !looksLikeSearchBrief(text) && !/\?\s*$/.test(text);
 
-  const confirm = async (fullName) => {
+  const confirm = async (fullName, { askName = false } = {}) => {
     let agent = await findAgentByPhoneAnyStatus(phone);
-    if (!agent) agent = await openPendingAgentForForwarder({ phone, fullName });
+    // A stand-in until they tell us the name (21 Dec 2026); never a WhatsApp
+    // name that is not one. Staff see it and it never greets anybody.
+    if (!agent) agent = await openPendingAgentForForwarder({ phone, fullName: fullName || `WhatsApp seller ${String(phone).replace(/\D+/g, '').slice(-3)}` });
     const since = state?.since || null;
     const grouped = await groupForwardedAdverts(phone, { since });
     const saved = [];
@@ -15092,7 +15325,7 @@ async function handleUnknownForwardedAdvert({ phone = '', session = {}, cleanBod
       agent_profile_pending: agent.status !== 'approved',
       property_ids: propertyIds,
       properties_shared_count: propertyIds.length,
-      forwarded_adverts: { ...(state || {}), confirmed_at: new Date().toISOString(), agent_id: agent.id, imported: propertyIds.length }
+      forwarded_adverts: { ...(state || {}), confirmed_at: new Date().toISOString(), agent_id: agent.id, imported: propertyIds.length, ...(askName ? { name_asked: true, saved_without_asking: true } : {}) }
     });
     deferWhatsappWork('new broker alert', () => require('../services/leadDeskService').holdOrSendToTeam(db, {
       conversationPhone: phone,
@@ -15102,10 +15335,11 @@ async function handleUnknownForwardedAdvert({ phone = '', session = {}, cleanBod
         `📥 *New broker on WhatsApp: ${agent.full_name}* · +${String(phone).replace(/\D+/g, '')}`,
         `${propertyIds.length} ${propertyIds.length === 1 ? 'property' : 'properties'} forwarded and saved for review${skipped ? `, ${skipped} could not be read` : ''}.`,
         agent.status === 'approved' ? 'Agent profile: approved.' : 'Agent profile: *pending* — approve it with the listings, and chase the ID.',
+        askName ? 'They sent several adverts at once, so they were saved without asking. We do not have their name yet: they have been asked for it.' : '',
         `${HOME_URL}/admin (Listings › pending · Agents)`
-      ].join('\n')
+      ].filter(Boolean).join('\n')
     }));
-    return { handled: true, nextStep: 'employee_property_media', message: forwardedAdvertSavedReply(lang, { name: agent.full_name, saved, skipped }) };
+    return { handled: true, nextStep: 'employee_property_media', message: forwardedAdvertSavedReply(lang, { name: agent.full_name, saved, skipped, askName }) };
   };
 
   // "1" / "2" only mean anything after the question has actually been asked.
@@ -15128,6 +15362,12 @@ async function handleUnknownForwardedAdvert({ phone = '', session = {}, cleanBod
     }
   }
   if (state?.declined_at && now - new Date(state.declined_at).getTime() < FORWARDED_ADVERT_DECLINE_FOR_MS) return null;
+  if (lineInBurst) {
+    // One more of their adverts, taken quietly: it is grouped with the others
+    // when they are saved.
+    await patchSessionData(phone, { forwarded_adverts: { ...state, captions: Number(state.captions || 0) + 1 } });
+    return { handled: true, nextStep: currentStep, message: '' };
+  }
   if (!forwarded) return null;
 
   if (isCaption) {
@@ -15139,6 +15379,16 @@ async function handleUnknownForwardedAdvert({ phone = '', session = {}, cleanBod
       prompted_at: state?.prompted_at || null,
       awaiting_name: false
     };
+    // Several adverts with their photos are somebody listing them (Arthur, 21
+    // Dec 2026). A newcomer sent seven that morning, was asked "reply 1" twice
+    // and never answered, and nothing was saved. From the second advert of a
+    // burst, with photos in it, they are saved for review without asking;
+    // nothing goes live until a moderator approves it.
+    if (state && !state.declined_at && next.captions >= 2 && (next.media > 0 || photo)) {
+      await patchSessionData(phone, { forwarded_adverts: next });
+      const pageName = forwarderPageName(data, runtime.contactName);
+      return confirm(pageName.slice(0, 120), { askName: pageName.length < 3 });
+    }
     const due = !next.prompted_at || now - new Date(next.prompted_at).getTime() > FORWARDED_ADVERT_PROMPT_EVERY_MS;
     if (due) next.prompted_at = new Date(now).toISOString();
     await patchSessionData(phone, { forwarded_adverts: next });
@@ -25308,6 +25558,10 @@ function pickShownListing(text = '', rows = []) {
   // Wanting "a" house is a new search; wanting "the" house, or "a viewing" of
   // it, is about one already sent.
   if (/\b(?:need|want|searching for|search for)\s+(?:a|an|another|other|some|any)\s+(?:[a-z0-9-]+\s+){0,3}?(?:house|home|room|apartment|flat|place|rental|plot|land|shop|office|hostel|bungalow|villa|mansion|unit|duplex|condo|studio|bedroom|bedsitter|accommodation)s?\b/.test(clean)) return null;
+  // "any house rent in kira double room" (20 Dec 2026, 19:55 in Kampala), a
+  // minute after a renter opened a double room in Kira, was answered with that
+  // room again. "Any", "other" or "more" homes of a kind is a new search.
+  if (/(?:^|\b(?:is there|are there|do you have|have you got|got)\s+)(?:any|another|other|more)\s+(?:[a-z0-9-]+\s+){0,3}?(?:house|home|room|apartment|flat|place|rental|plot|land|shop|office|hostel|bungalow|villa|mansion|unit|duplex|condo|studio|bedroom|bedsitter|accommodation)s?\b/.test(clean)) return null;
   const typesSaid = PICK_TYPE_WORDS.filter((word) => hasWord(words, word));
   const prices = pickPriceFigures(clean.replace(/\b\d+\s*(?:bed(?:room)?s?|br)\b/g, ' '));
   const bedsSaid = Number((clean.match(/\b(\d+)\s*(?:bed(?:room)?s?|br)\b/) || [])[1] || 0);
@@ -37504,6 +37758,15 @@ module.exports.__test = {
   businessTheyIntroduced,
   businessIntroductionReply,
   pageNameCorrection,
+  // 21 Dec 2026 sweep
+  forwardedAdvertSavedReply,
+  advertRentalUnits,
+  rentalUnitsLine,
+  sellsPlotsOnly,
+  propertyNamedByPlace,
+  doubledLetterSpellings,
+  recognisedAreaInDistrict,
+  PRICE_CHANGE_FIX,
   renameForwarderPage,
   savedHereJustNow,
   wordsAlreadySaved,
