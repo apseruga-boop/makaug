@@ -4963,7 +4963,9 @@ function advertUnitBlock(caption = '') {
     // "4 one bedroom units / 3 studio room units … Price 650M" (a Kisaasi
     // block, 17 Dec 2026) went live as a "1-bed studio": the units are counted
     // together, whatever each one is.
-    const groups = [...clean.matchAll(UNIT_GROUP)];
+    // The same group said twice is said once (21 Dec 2026).
+    const groups = [...clean.matchAll(UNIT_GROUP)]
+      .filter((group, index, all) => all.findIndex((other) => other[0] === group[0]) === index);
     const units = groups.reduce((sum, group) => sum + Number(group[1]), 0);
     if (groups.length && units >= 2 && units <= 300) {
       const sizes = new Set(groups.map((group) => Number(group[2]) || 0));
@@ -5009,7 +5011,12 @@ function advertRentalRooms(caption = '') {
     .map((group) => (group[4]
       ? { count: Number(group[1]), kind: group[4].replace(/s$/, ''), noun: 'room' }
       : { count: Number(group[1]), kind: group[2] || '', noun: group[3].replace(/s$/, '') }))
-    .filter((group) => group.count >= 1 && group.count <= 200);
+    .filter((group) => group.count >= 1 && group.count <= 200)
+    // "8 SINGLE ROOM RENTALS … 8 single rooms rentals on quick sale" (21 Dec
+    // 2026) is eight rooms said twice, not sixteen: "8 single rooms and 8
+    // single rooms (rentals)". The same count of the same thing is one group.
+    .filter((group, index, all) => all.findIndex((other) => other.count === group.count
+      && other.kind === group.kind && other.noun === group.noun) === index);
   const rooms = groups.filter((group) => group.noun === 'room').reduce((sum, group) => sum + group.count, 0);
   if (!rooms || rooms + (mainHouse ? 1 : 0) < 2) return null;
   const said = groups.map((group) => (group.count === 1
@@ -8566,7 +8573,10 @@ const AREA_CANDIDATE_STOPWORDS = new Set([
   // stopped being taken for Mbale's ward, "12 in number" offered "Number".
   // How many, who it is for, and what is in the ground are never places.
   'number', 'numbers', 'total', 'quantity', 'investor', 'investors', 'buyer', 'buyers',
-  'squatter', 'squatters', 'cement', 'rock', 'rocks', 'stone', 'stones', 'pozolana', 'pozzolana'
+  'squatter', 'squatters', 'cement', 'rock', 'rocks', 'stone', 'stones', 'pozolana', 'pozzolana',
+  // 21 Dec 2026: "3 houses in perimeter wall with a gate" was filed in a place
+  // called Perimeter, and a new agent was asked which district it is in.
+  'perimeter', 'wall', 'walls', 'walled', 'fence', 'fenced', 'fencing', 'gate', 'gates', 'compound'
 ]);
 
 /**
@@ -11935,7 +11945,7 @@ function isOwnAgentSelfIntake(session = {}, phone = '') {
   return Boolean(agentKey) && agentKey === sender;
 }
 
-const AGENT_COURTESY = /^(ok(ay)?|thanks?|thank you|asante|webale|noted|alright|sure|fine|got it|cool|yes|yeah|yep|please|okay please|ok please|good|great|nice|👍|🙏|💪|✅)[\s.!👍🙏😊]*$/i;
+const AGENT_COURTESY = /^(ok(ay)?|ouk|oke|okk|okie|thanks?|thank you|asante|webale|noted|alright|sure|fine|got it|cool|yes|yeah|yep|please|okay please|ok please|good|great|nice|👍|🙏|💪|✅)[\s.!👍🙏😊]*$/i;
 // 24 Nov 2026: a new agent's "Sorry", a minute after his welcome, went to
 // Arthur and Ronald as a message "the assistant could not place", and he was
 // told it had been passed to the team. An agent who had asked for a person days
@@ -11959,7 +11969,8 @@ const ADDRESS_ONLY = /^(?:(?:ok(?:ay)?|thanks?|thank\s*(?:you|u)|thanx|thnx|tnx|
 
 // "Okay fine thank you🙏" (10 Dec 2026) was added to a property's description:
 // courtesy said in two or three words is still courtesy.
-const COURTESY_CHAIN = /^(?:(?:ok(?:ay|ey)?|fine|thanks?|thank\s*(?:you|u)|thanx|thnx|noted|alright|sure|cool|good|great|nice|received|well\s+received|asante(?:\s+sana)?|webale(?:\s+nnyo)?|god\s+bless(?:\s+you)?)[\s,.!👍🙏😊]*){2,5}$/iu;
+// "Ouk thanks" (21 Dec 2026) was passed to the team as something to answer.
+const COURTESY_CHAIN = /^(?:(?:ok(?:ay|ey|e|ie|i|k|y)?|ouk(?:ay|ey)?|fine|thanks?|thank\s*(?:you|u)|thanx|thnx|noted|alright|sure|cool|good|great|nice|received|well\s+received|asante(?:\s+sana)?|webale(?:\s+nnyo)?|god\s+bless(?:\s+you)?)[\s,.!👍🙏😊]*){2,5}$/iu;
 
 function isCourtesyOnly(text = '') {
   const said = normalizeInput(text);
@@ -12079,12 +12090,20 @@ async function agentPayLinkAside({ agent = {}, cleanBody = '' } = {}) {
  * Returns null when this is not one of those, so an unrecognised message falls
  * through to the existing reply rather than being guessed at.
  */
-function agentConversationalAside({ data = {}, cleanBody = '' } = {}) {
+function agentConversationalAside({ data = {}, cleanBody = '', standing = null } = {}) {
   if (data.whatsapp_agent_self_intake !== true) return null;
   const text = normalizeInput(cleanBody);
   if (!text) return null;
   const saved = Array.isArray(data.property_ids) ? data.property_ids.length : 0;
   const first = agentGreetingName(data.agent || {}, '');
+  // Where their properties stand now, when it is known (21 Dec 2026, 19:16 in
+  // Kampala: "Thanks" after two properties had gone live was answered "All 2
+  // are with the team"). Unknown, it is said as before.
+  const live = standing ? Math.max(0, Number(standing.live) || 0) : 0;
+  const review = standing ? Math.max(0, Number(standing.review) || 0) : 0;
+  const known = Boolean(standing) && saved > 0 && live + review > 0;
+  const isAre = (n) => (n === 1 ? 'is' : 'are');
+  const allOf = (n) => (n === 1 ? 'it is' : n === 2 ? 'both are' : `all ${n} are`);
 
   // The menu points at these two words, so they have to work mid-batch as well.
   if (AGENT_SHARE_REQUEST.test(text)) {
@@ -12113,18 +12132,61 @@ function agentConversationalAside({ data = {}, cleanBody = '' } = {}) {
     if (!saved) {
       return 'Nothing from you is with the team yet. Send the property here — photos and a caption with the type, area and price — and I will confirm it straight away.';
     }
-    return `Yes — ${saved === 1 ? 'it is' : `all ${saved} are`} with our team for review. Nothing is live until they have checked it, and the moment it is I will send you the link to share.`;
+    if (known && live && !review) {
+      return `Yes — ${allOf(live)} live on makaug.com. Send the next property whenever you are ready.`;
+    }
+    if (known && live) {
+      return `${live} ${isAre(live)} live on makaug.com, and ${review} ${isAre(review)} still with our team for review. The moment ${review === 1 ? 'it is' : 'they are'} live I will send you the link to share.`;
+    }
+    const inReview = known ? review : saved;
+    return `Yes — ${inReview === 1 ? 'it is' : `all ${inReview} are`} with our team for review. Nothing is live until they have checked it, and the moment it is I will send you the link to share.`;
   }
 
   if (isCourtesyOnly(text)) {
     const opener = SORRY_ONLY.test(text)
       ? `No problem at all${first ? `, ${first}` : ''} 😊`
       : (/\b(?:thank|thanks|thx|webale|asante|apwoyo|merci)/i.test(text) ? `You're welcome${first ? `, ${first}` : ''} 😊` : '👍');
-    return saved
-      ? `${opener} ${saved === 1 ? 'That one is' : `All ${saved} are`} with the team. Send the next property whenever you are ready.`
-      : `${opener} Send the property whenever you are ready — photos and a caption with the type, area and price.`;
+    if (!saved) return `${opener} Send the property whenever you are ready — photos and a caption with the type, area and price.`;
+    const inReview = known ? review : saved;
+    let where = `${inReview === 1 ? 'That one is' : `All ${inReview} are`} with the team.`;
+    if (known && live && !review) where = `${live === 1 ? 'That one is' : live === 2 ? 'Both are' : `All ${live} are`} live on makaug now.`;
+    else if (known && live) where = `${live} ${isAre(live)} live on makaug now, and ${review} ${isAre(review)} with our team for review.`;
+    return `${opener} ${where} Send the next property whenever you are ready.`;
   }
   return null;
+}
+
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** How many of this chat's saved properties are live, and how many are in review. */
+async function agentSavedStanding(data = {}) {
+  const ids = (Array.isArray(data.property_ids) ? data.property_ids : [])
+    .map((id) => String(id || '').trim())
+    .filter((id) => UUID_TEXT.test(id));
+  if (!ids.length) return null;
+  const result = await db.query(
+    `SELECT COUNT(*) FILTER (WHERE status = 'approved')::int AS live,
+            COUNT(*) FILTER (WHERE status IN ('pending', 'pending_review'))::int AS review
+       FROM properties
+      WHERE id = ANY($1::uuid[])`,
+    [ids]
+  );
+  const row = result.rows[0] || {};
+  return { live: Number(row.live) || 0, review: Number(row.review) || 0 };
+}
+
+/**
+ * agentConversationalAside, with where their properties stand looked up only
+ * when the answer would say so.
+ */
+async function agentConversationalAsideNow({ data = {}, cleanBody = '' } = {}) {
+  const plain = agentConversationalAside({ data, cleanBody });
+  if (!plain || !/with (?:our|the) team/.test(plain) || !(Array.isArray(data.property_ids) && data.property_ids.length)) return plain;
+  const standing = await agentSavedStanding(data).catch((error) => {
+    logger.warn('Agent properties could not be counted for a reply:', error.message || String(error));
+    return null;
+  });
+  return standing ? agentConversationalAside({ data, cleanBody, standing }) : plain;
 }
 
 /**
@@ -12566,6 +12628,15 @@ async function agentSelfIntroductionReply({ phone = '', data = {}, cleanBody = '
 
 async function agentUnplacedReply({ phone = '', data = {}, cleanBody = '' } = {}) {
   const agent = data.agent || {};
+  // 21 Dec 2026, 19:09 in Kampala: four seconds after "your property is live",
+  // a new agent's business account sent its away message ("Thank you for
+  // your message. We're unavailable right now, but will respond as soon as
+  // possible."). It was thanked and "passed to our team", and four of the
+  // team were sent it. A machine's answer gets no reply and no team note.
+  if (await autoReplyInAgentChat({ phone, said: cleanBody })) {
+    logger.info(`WhatsApp auto-reply from agent …${String(phone).replace(/\D/g, '').slice(-3)} left unanswered`);
+    return { message: '', leftUnanswered: true };
+  }
   const feeAnswer = agentFeeQuestionReply(agent, cleanBody);
   if (feeAnswer && !isTeamNumber(phone)) return { message: feeAnswer, leftUnanswered: false };
   // A phone number goes to the team as words do (12 Dec 2026): it is never
@@ -18957,7 +19028,7 @@ async function handleEmployeeWhatsappIntake({
           // describe a property and that an empty one had been avoided. A
           // person being courteous should not be answered with an explanation
           // of our data model.
-          const aside = agentConversationalAside({ data, cleanBody });
+          const aside = await agentConversationalAsideNow({ data, cleanBody });
           if (aside) return { handled: true, nextStep: currentStep, message: aside };
           // Nor should anything else an agent says: it goes to the team.
           const unplaced = await agentUnplacedReply({ phone, data, cleanBody });
@@ -30990,6 +31061,24 @@ async function businessAutoReplyToUs({ phone = '', body = '', now = Date.now() }
   return Number.isFinite(at) && now - at >= 0 && now - at <= 60 * 1000;
 }
 
+/**
+ * The same machines in an agent's posting chat, where nothing above is asked
+ * (21 Dec 2026). A business greeting within a minute of what we sent, or an
+ * away message (two or more of the ways only a machine answers) within a day
+ * of it, as the 27 Nov rule has it. Only words already found not to be a
+ * property come here, and never from somebody on our team.
+ */
+async function autoReplyInAgentChat({ phone = '', said = '', now = Date.now() } = {}) {
+  if (isTeamNumber(phone)) return false;
+  const away = replyPlaybook.looksLikeAwayMessage(said);
+  if (!away && !looksLikeBusinessAutoReply(said)) return false;
+  const [lastSent] = await recentOutboundTo(phone, { days: 1, limit: 1 });
+  const at = lastSent ? new Date(lastSent.created_at).getTime() : NaN;
+  if (!Number.isFinite(at)) return false;
+  const windowMs = away ? replyPlaybook.AWAY_MESSAGE_WINDOW_SECONDS * 1000 : 60 * 1000;
+  return now - at >= -5000 && now - at <= windowMs;
+}
+
 /** The agent behind this number: current, pending, or one we said goodbye to. */
 async function agentForReply(phone) {
   const tail = String(phone || '').replace(/\D/g, '').slice(-9);
@@ -37750,6 +37839,10 @@ module.exports.__test = {
   placeAnswerFirst,
   looksLikeBusinessAutoReply,
   businessAutoReplyToUs,
+  // 21 Dec 2026, evening: an agent's away message; where their properties stand
+  autoReplyInAgentChat,
+  agentSavedStanding,
+  agentConversationalAsideNow,
   notUnderstoodIsForAPerson,
   refreshAgentNameInSession,
   // 12 Dec 2026 chat review
