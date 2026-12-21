@@ -27,7 +27,7 @@ const callRoutes = require('./callingRoutes');
 const CALLBACK_MIN_HOURS = 24;
 const LATER_TODAY_MIN_HOURS = 2;
 const perf = require('./staffPerformance');
-const { staffSenderChoices, maskPhoneLast3 } = require('./outreachSenderName');
+const { staffSenderChoices, savedStaffSenders, maskPhoneLast3 } = require('./outreachSenderName');
 const sandbox = require('./callingSandbox');
 const rules = require('./callingRules');
 const followThrough = require('./callingFollowThrough');
@@ -467,10 +467,38 @@ async function loadCallers() {
   for (const p of staffSenderChoices()) add(p.key, p.name);
   for (const r of await safeRows('SELECT person_key, name, role, active, rate_pct, user_id::text AS user_id FROM commission_staff')) add(r.person_key, r.name, { role: r.role, commission_active: r.active, rate_pct: Number(r.rate_pct || 0), user_id: r.user_id || null });
   // Anyone given a calling login gets their own queue and the default targets straight away.
-  for (const r of await safeRows("SELECT id::text AS user_id, profile_data->>'person_key' AS person_key, TRIM(CONCAT(first_name, ' ', last_name)) AS full_name, COALESCE(profile_data->>'sandbox', 'false') = 'true' AS sandbox FROM users WHERE role = 'moderator' AND status = 'active' AND COALESCE(profile_data->>'person_key', '') <> ''")) {
+  const loginRows = await safeRows("SELECT id::text AS user_id, profile_data->>'person_key' AS person_key, TRIM(CONCAT(first_name, ' ', last_name)) AS full_name, COALESCE(profile_data->>'sandbox', 'false') = 'true' AS sandbox FROM users WHERE role = 'moderator' AND status = 'active' AND COALESCE(profile_data->>'person_key', '') <> ''");
+  for (const r of loginRows) {
     // A practice login is known by its user id; a real person keeps their commission_staff link.
     add(r.person_key, r.full_name, r.sandbox ? { user_id: r.user_id, sandbox: true } : {});
     const cur = people.get(cleanKey(r.person_key)); if (cur && !cur.user_id) cur.user_id = r.user_id;
+  }
+  // Someone on the Agent 007 staff list (King > Sales & Revenue > Settings) is
+  // listed above by first name. When that is the same person as a calling
+  // login saved under another key (a short first name), the list showed them
+  // twice: once under the short name with the default target, once under
+  // their login. The same WhatsApp number means the same person, so the
+  // short-name entry goes and their login's own card stays. The Agent 007
+  // list itself is not changed. A short name that has calls or screen
+  // sessions of its own is kept, so no history is hidden.
+  const senderKeys = new Set(staffSenderChoices().map((p) => cleanKey(p.key)).filter(Boolean));
+  const loginKeys = new Set(loginRows.map((r) => cleanKey(r.person_key)).filter(Boolean));
+  const senderPhones = new Map();
+  for (const m of savedStaffSenders()) {
+    const k = cleanKey(m.key);
+    const ph = String(m.phone || '').replace(/\D/g, '').slice(-9);
+    if (k && ph.length === 9) senderPhones.set(k, ph);
+  }
+  if ([...senderKeys].some((k) => !loginKeys.has(k) && senderPhones.has(k))) {
+    for (const u of await safeRows("SELECT profile_data->>'person_key' AS person_key, RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 9) AS phone9 FROM users WHERE role = 'moderator' AND status = 'active' AND COALESCE(profile_data->>'person_key', '') <> ''")) {
+      const own = cleanKey(u.person_key);
+      if (!own || !people.has(own) || !u.phone9) continue;
+      for (const k of senderKeys) {
+        if (k === own || loginKeys.has(k) || !people.has(k) || senderPhones.get(k) !== u.phone9) continue;
+        const used = await safeRows('SELECT 1 FROM call_attempts WHERE person_key = $1 UNION ALL SELECT 1 FROM call_sessions WHERE person_key = $1 LIMIT 1', [k]);
+        if (!used.length) people.delete(k);
+      }
+    }
   }
   for (const r of await safeRows('SELECT DISTINCT person_key FROM call_targets')) add(r.person_key, null);
   for (const r of await safeRows("SELECT DISTINCT person_key FROM call_sessions WHERE started_at > NOW() - INTERVAL '60 days'")) add(r.person_key, null);
