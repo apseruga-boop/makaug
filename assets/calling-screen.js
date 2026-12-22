@@ -384,7 +384,11 @@
     '.mkc-wa{border-bottom:1px solid #f1f5f9;padding:7px 0;cursor:pointer;font-size:13px}.mkc-wa:hover{background:#f8fafc}.mkc-wa b{display:block}',
     '.mkc-bub{max-width:85%;border-radius:12px;padding:7px 10px;margin:4px 0;font-size:14px;line-height:1.4;white-space:pre-wrap;word-break:break-word}.mkc-bub.in{background:#f1f5f9}.mkc-bub.out{background:#dcfce7;margin-left:auto}',
     '.mkc-tree{border-left:3px solid #cbd5e1;margin-left:8px;padding-left:12px}.mkc-node{border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13px;background:#fff}.mkc-node.fu{border-color:#93c5fd;background:#eff6ff}',
-    '#staff-body.mkc-caller-only > :not(#staff-calling-card){display:none !important}',
+    // A calling-only login used to see only the calling card. Since the staff desk sidebar (21 Nov 2026)
+    // the desk itself decides which section each page shows, and callers have their own Agents & owners
+    // (15 Dec 2026) and review pages. So this only applies while the desk sidebar is not on; otherwise
+    // Agents & owners was hidden and callers saw only the pinned Message from Arthur (22 Dec 2026).
+    'body:not(.sd-on) #staff-body.mkc-caller-only > :not(#staff-calling-card){display:none !important}',
     '.mkc-meet{position:fixed;inset:0;z-index:2147483000;background:#0f172a;color:#fff;overflow:auto;padding:16px;box-sizing:border-box;font-family:Inter,system-ui,sans-serif}',
     '.mkc-meet .mkc-panel{color:#111827}',
     '.mkc-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:10px;margin-top:10px}',
