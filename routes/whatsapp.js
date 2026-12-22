@@ -4764,7 +4764,10 @@ function captionLetsTheBuilding(clean = '') {
 function ownerForwardListingType(caption = '', parsed = {}) {
   // "#Primary/#nursery #school on market" (21 Dec 2026) went live as land:
   // the hashtags hid the school the advert opens with.
-  const clean = normalizeInput(caption).toLowerCase().replace(/#(?=[a-z0-9])/g, '');
+  // "*Country Home for sale* … Seated on 5 acres" (21 Dec 2026, 20:32 in
+  // Kampala) went live as land: WhatsApp's bold marks hid the opening.
+  const clean = normalizeInput(caption).toLowerCase().replace(/#(?=[a-z0-9])/g, '')
+    .replace(/[*_~]+/g, ' ').replace(/\s+/g, ' ').trim();
   // An apartment block that also mentions its plot size is still the building.
   if (isApartmentBlockText(clean)) {
     if (captionLetsTheBuilding(clean)) return 'rent';
@@ -4821,7 +4824,7 @@ const BUILT_ON_IT = /\b(?:houses?|homes?|bungalows?|villas?|mansions?|apartments
  * it, is good for.
  */
 const SELLS_PLOTS = /\b(?:plots?|land|acres?|kibanja|bibanja)\s+(?:(?:are|is)\s+)?(?:(?:now|still)\s+)?(?:available\s+)?(?:for|on|4)\s+(?:a\s+)?(?:quick\s+)?sale\b|\bplots?\s+available\b|\b(?:quick|hot|urgent)\s+(?:deal\s+)?plots?\b/i;
-const OWN_BUILDING = /\b\d+\s*(?:bed(?:room)?s?|bedroomed|rooms?|bathrooms?|units?|floors?|storey(?:ed)?|levels?|rentals?|singles?|doubles?|shops?|houses?|apartments?|flats?)\b|\b(?:with|has|having|plus)\s+(?:a\s+|an\s+|two\s+|three\s+|four\s+|five\s+|six\s+|several\s+|some\s+)?(?:(?:big|small|nice|new|old|complete|completed|finished|unfinished|double|single)\s+)?(?:house|houses|home|bungalow|building|structure|rentals?|rooms?|shops?|mansion|villa|units?)\b|\b(?:house|houses|home|bungalow|building|mansion|villa|units?|rooms?|rentals?|apartments?|flats?|shops?|singles|doubles)\s+(?:on|sitting\s+on|seated\s+on|sited\s+on|built)\b|\bsitting\s+(?:room|&|and)\b|\bboys?'?\s*quarters?\b|\b(?:already\s+)?built\b|\bunfinished\b/i;
+const OWN_BUILDING = /\b\d+\s*(?:bed(?:room)?s?|bedroomed|rooms?|bathrooms?|units?|floors?|storey(?:ed)?|levels?|rentals?|singles?|doubles?|shops?|houses?|apartments?|flats?)\b|\b(?:with|has|having|plus)\s+(?:a\s+|an\s+|two\s+|three\s+|four\s+|five\s+|six\s+|several\s+|some\s+)?(?:(?:big|small|nice|new|old|complete|completed|finished|unfinished|double|single)\s+)?(?:house|houses|home|bungalow|building|structure|rentals?|rooms?|shops?|mansion|villa|units?)\b|\b(?:house|houses|home|bungalow|building|mansion|villa|units?|rooms?|rentals?|apartments?|flats?|shops?|singles|doubles)\s+(?:on|sitting\s+on|seated\s+on|sited\s+on|built)\b|\bsitting\s+(?:room|&|and)\b|\bboys?(?:'s?)?\s*quarters?\b|\b(?:already\s+)?built\b|\bunfinished\b/i;
 
 function sellsPlotsOnly(text = '') {
   const clean = normalizeInput(text);
@@ -4860,7 +4863,7 @@ function correctsWaitingType(text = '', waitingCaption = '', data = {}) {
 // "A SCHOOL ON QUICK SALE" went live as land, and "CLASSIC HOME FOR SALE IN
 // AKRIGHT CITY … OFFICE, JIM, LAUNDRY" as a commercial property (17 Dec 2026):
 // "a" and the words agents put before a building are part of the opening.
-const BUILDING_SUBJECT = /^(?:(?:the\s+above|those|these|this|that|a|an)\s+)?(?:\d+\s+)?(?:(?:unfinished|finished|complete|completed|new|brand\s+new|bland\s+new|newly\s+built|beautiful|lovely|nice|executive|modern|storeyed|self[-\s]?contained|classic|classy|smart|hot|functioning|functional|running|operating|operational)\s+)*(?:((?:nursery|primary|day|boarding|secondary)(?:\s*(?:\/|&|\+|and)\s*(?:nursery|primary|day|boarding|secondary))+\s+school|senior\s+secondary\s+school|secondary\s+school|primary\s+school|nursery\s+school|school|hotel|lodge|hospital|clinic|factory|warehouse)|(houses|homes|bungalows|units|house|home|bungalow|villa|mansion|duplex))\b/i;
+const BUILDING_SUBJECT = /^(?:(?:the\s+above|those|these|this|that|a|an)\s+)?(?:\d+\s+)?(?:(?:unfinished|finished|complete|completed|new|brand\s+new|bland\s+new|newly\s+built|beautiful|lovely|nice|executive|modern|storeyed|self[-\s]?contained|classic|classy|smart|hot|functioning|functional|running|operating|operational|country|family|luxury|luxurious|spacious|big|posh|cozy|cosy)\s+)*(?:((?:nursery|primary|day|boarding|secondary)(?:\s*(?:\/|&|\+|and)\s*(?:nursery|primary|day|boarding|secondary))+\s+school|senior\s+secondary\s+school|secondary\s+school|primary\s+school|nursery\s+school|school|hotel|lodge|hospital|clinic|factory|warehouse)|(houses|homes|bungalows|units|farm\s*houses?|homesteads?|cottages?|town\s*houses?|house|home|bungalow|villa|mansion|duplex))\b/i;
 
 // "Wamala, 3roomed house, sold at 28m" (Ronald, 13 Nov 2026) and Gilbert's
 // "... found in Kibwa, Nabweru, Nansana wakiso sold at 140M" the same evening:
@@ -7619,7 +7622,7 @@ const USD_WITH_MAGNITUDE = /\busd\s*\d+(?:\.\d+)?\s*(?:m|mn|mil|million|millions
 
 const HOME_WORD = /\b(?:houses?|homes?|villas?|bungalows?|mansions?|townhouses?|duplex|maisonettes?|apartments?|condo(?:minium)?s?|flats?|cottages?)\b/i;
 const HOME_ROOM_COUNT = /\b\d{1,2}\s*-?\s*(?:bed(?:room)?s?|bedroomed|br|bhk)\b/i;
-const HOME_FEATURE = /\b(?:swimming\s+pool|pool|sitting\s+room|living\s+room|dining\s+room|master\s+bedroom|en[-\s]?suite|self[-\s]?contained|boys?'?\s+quarters?|staff\s+quarters?|servants?'?\s+quarters?|kitchen|garage|bathrooms?|toilets?|furnished)\b/i;
+const HOME_FEATURE = /\b(?:swimming\s+pool|pool|sitting\s+room|living\s+room|dining\s+room|master\s+bedroom|en[-\s]?suite|self[-\s]?contained|boys?(?:'s?)?\s+quarters?|staff\s+quarters?|servants?'?\s+quarters?|kitchen|garage|bathrooms?|toilets?|furnished)\b/i;
 // An advert that says it is selling the land itself.
 const SELLS_THE_LAND = /\b(?:land|plots?|acres?|kibanja|bibanja)\s+(?:is\s+)?(?:for|on)\s+sale\b|\bselling\s+(?:the\s+)?(?:land|plots?|acres?)\b|\b(?:land|plot)\s+with\s+(?:an?\s+)?(?:old|incomplete|unfinished|small)\b/i;
 
@@ -7772,7 +7775,7 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
     && Number(bedroomDraft.bedrooms) >= 1
     && (
       /\b(?:house|home|villa|bungalow|mansion|apartment|flat|townhouse)\b/i.test(cleanCaption)
-      || /\b(?:boys?|staff)\s+quarters?\b/i.test(cleanCaption)
+      || /\b(?:boys?|staff)(?:'s?)?\s+quarters?\b/i.test(cleanCaption)
       || countsItsOwnBedrooms
     )
     && (Number(price) >= 50000000 || /\b(?:sale|selling|buy|purchase)\b/i.test(cleanCaption))
@@ -28469,11 +28472,55 @@ function shortStayAsk(text = '') {
   if (!byNight && !stayWord && /\b(?:for sale|selling|land|plots?|acres?|decimals?|per month|a month|monthly)\b/.test(clean)) return null;
   const guestsMatch = clean.match(/\b(\d{1,2})\s*(?:people|persons?|guests?|adults?|pax)\b/);
   const nightlyMatch = clean.match(/(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\s*(?:ugx|shs?|ush)?\s*(?:per|a|each)\s+(?:night|day)\b/);
+  const usd = stayNightlyUsd(clean);
+  const arrive = stayArrivalDay(clean);
   return {
     nights: nightsMatch ? Math.min(365, Number(nightsMatch[1])) : null,
     guests: guestsMatch ? Number(guestsMatch[1]) : null,
-    nightlyMax: nightlyMatch ? nightlyAmount(nightlyMatch[1], nightlyMatch[2]) : null
+    nightlyMax: (nightlyMatch ? nightlyAmount(nightlyMatch[1], nightlyMatch[2]) : null) || (usd ? usdNightInUgx(usd) : null),
+    ...(usd ? { nightlyMaxUsd: usd } : {}),
+    ...(stayBedrooms(clean) ? { bedrooms: stayBedrooms(clean) } : {}),
+    ...(arrive ? { arrive } : {})
   };
+}
+
+/*
+ * "I am looking for a 3 bedroom unit (apartment, studio, home) with one of
+ * the bedrooms with two beds. I have 34 $ per day for 7 days from 24th"
+ * (22 Dec 2026, 22:02 in Kampala) was answered with the cheapest stays, all
+ * one-bedroom flats and studios, the same list as a minute before. The size,
+ * a budget in dollars and the day they arrive are what they asked for.
+ */
+const STAY_BEDROOMS = /\b(\d{1,2})\s*-?\s*(?:bed\s*rooms?|bedroomed|br|bed(?=\s+(?:apartment|house|home|unit|flat|villa|place|stay|airbnb|room)))\b/i;
+const STAY_USD = /(?:\$|\bus\$|\busd\b|\bus\s+dollars?\b|\bdollars?\b)\s*(\d{1,4}(?:\.\d{1,2})?)\b|\b(\d{1,4}(?:\.\d{1,2})?)\s*(?:\$|us\$|usd\b|us\s+dollars?\b|dollars?\b)/i;
+const STAY_FROM_DAY = /\b(?:from|on|arriving|arrive|arrival|starting|start|checking in|check in)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b/i;
+
+function stayBedrooms(text = '') {
+  const found = String(text || '').match(STAY_BEDROOMS);
+  const count = found ? Number(found[1]) : 0;
+  return count >= 1 && count <= 10 ? count : null;
+}
+
+function stayNightlyUsd(text = '') {
+  const found = String(text || '').match(STAY_USD);
+  if (!found) return null;
+  const usd = Number(found[1] || found[2]);
+  return usd >= 5 && usd <= 2000 ? usd : null;
+}
+
+function usdNightInUgx(usd = 0) {
+  const { configuredUsdToUgxRate } = require('../utils/propertyPriceCurrency');
+  const ugx = Math.round(Number(usd) * configuredUsdToUgxRate());
+  return ugx >= 10000 && ugx <= 10000000 ? ugx : null;
+}
+
+/** "from 24th", "arriving on the 3rd": the day they arrive, when no month is said. */
+function stayArrivalDay(text = '') {
+  const found = String(text || '').match(STAY_FROM_DAY);
+  const day = found ? Number(found[1]) : 0;
+  if (!(day >= 1 && day <= 31)) return '';
+  const suffix = day % 10 === 1 && day !== 11 ? 'st' : day % 10 === 2 && day !== 12 ? 'nd' : day % 10 === 3 && day !== 13 ? 'rd' : 'th';
+  return `the ${day}${suffix}`;
 }
 
 /** Where the stay should be: a place in the message, else the last one they searched, never a country. */
@@ -28558,27 +28605,63 @@ function shortStayFollowUp(text = '', sessionData = {}) {
   const lower = clean.toLowerCase();
   if (isGreetingText(clean) || isCourtesyOnly(clean) || isAffirmativeReply(clean) || isNegativeReply(clean)) return null;
   if (/^(?:menu|home|start|restart|help|language|stop|[1-9])$/i.test(lower)) return null;
-  // Asking for something that is not a stay ("land in Mukono", "2 bedroom to rent") is a new request.
-  if (/\b(?:land|plots?|acres?|decimals?|for sale|to buy|buy|sell|selling|rent|rental|renting|to let|lease|list|listing|agents?|per month|a month|monthly|bedrooms?|shop|office)\b/.test(lower)) return null;
+  // Asking for something that is not a stay ("land in Mukono", "2 bedroom to rent")
+  // is a new request. "3 bedrooms" alone, after the stays, is the size of the stay (22 Dec 2026).
+  if (/\b(?:land|plots?|acres?|decimals?|for sale|to buy|buy|sell|selling|rent|rental|renting|to let|lease|list|listing|agents?|per month|a month|monthly|shop|office)\b/.test(lower)) return null;
   const money = lower.match(/^(?:ugx|ush|shs?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\s*(?:ugx|shs?|ush)?\s*(?:(?:a|per|each)\s+(?:night|day))?$/);
-  const nightlyMax = money ? nightlyAmount(money[1], money[2]) : null;
+  const usd = money ? null : stayNightlyUsd(lower);
+  const nightlyMax = (money ? nightlyAmount(money[1], money[2]) : null) || (usd ? usdNightInUgx(usd) : null);
+  const bedrooms = stayBedrooms(lower);
   const guestsMatch = lower.match(/\b(\d{1,2})\s*(?:people|persons?|guests?|adults?|pax)\b/);
   const guests = guestsMatch ? Number(guestsMatch[1]) : null;
-  // The answer to "which date do you arrive?": "15th December", "tomorrow", "20/12".
+  // The answer to "which date do you arrive?": "15th December", "tomorrow", "20/12", "from 24th".
   const dateMatch = !money && clean.split(/\s+/).length <= 10 ? lower.match(SHORT_STAY_ARRIVAL) : null;
-  const arrive = dateMatch ? normalizeInput(clean.slice(dateMatch.index, dateMatch.index + dateMatch[0].length)).slice(0, 40) : '';
-  const nightsMatch = arrive ? lower.match(/\b(\d{1,3})\s*nights?\b/) : null;
-  const area = !money && !guestsMatch && !arrive ? shortStayFollowUpPlace(clean) : '';
-  if (!nightlyMax && !guests && !area && !arrive) return null;
+  const arrive = (dateMatch ? normalizeInput(clean.slice(dateMatch.index, dateMatch.index + dateMatch[0].length)).slice(0, 40) : '')
+    || (!money ? stayArrivalDay(lower) : '');
+  const nightsMatch = lower.match(/\b(\d{1,3})\s*(?:nights?|days?)\b/);
+  const area = !money && !usd && !guestsMatch && !arrive && !bedrooms ? shortStayFollowUpPlace(clean) : '';
+  if (!nightlyMax && !guests && !area && !arrive && !bedrooms) return null;
+  const usdNow = usd || (nightlyMax ? null : context.nightlyMaxUsd) || null;
   return {
     ask: {
       nightlyMax: nightlyMax || context.nightlyMax || null,
+      ...(usdNow ? { nightlyMaxUsd: usdNow } : {}),
       guests: guests || context.guests || null,
       nights: (nightsMatch ? Math.min(365, Number(nightsMatch[1])) : null) || context.nights || null,
-      arrive: arrive || normalizeInput(context.arrive || '') || null
+      arrive: arrive || normalizeInput(context.arrive || '') || null,
+      ...((bedrooms || context.bedrooms) ? { bedrooms: bedrooms || context.bedrooms } : {})
     },
     area: area || normalizeInput(context.area || '')
   };
+}
+
+/** A new short-stay request, with what this guest said in the last few hours kept (22 Dec 2026). */
+function withShortStayContext(ask = {}, sessionData = {}) {
+  const context = sessionData && typeof sessionData.short_stay_followup === 'object' ? sessionData.short_stay_followup : null;
+  const at = context && context.at ? new Date(context.at).getTime() : 0;
+  if (!ask || !at || !Number.isFinite(at) || Date.now() - at > SHORT_STAY_FOLLOW_UP_HOURS * 3600 * 1000) return ask;
+  const merged = { ...ask };
+  for (const key of ['nights', 'guests', 'nightlyMax', 'nightlyMaxUsd', 'bedrooms', 'arrive']) {
+    const mine = merged[key];
+    if ((mine == null || mine === '') && context[key] != null && context[key] !== '') merged[key] = context[key];
+  }
+  if (ask.nightlyMax && !ask.nightlyMaxUsd) delete merged.nightlyMaxUsd;
+  return merged;
+}
+
+/*
+ * "Nothing here suits my criteria" after the stays (22 Dec 2026, 22:07 in
+ * Kampala) was answered "Sorry, I did not understand that". It was plain
+ * enough: none of them fit, and a person should look.
+ */
+const NONE_OF_THESE_SUIT = /\b(?:nothing|none|no\s+one)\b[^.?!]{0,30}\b(?:suits?|fits?|works?|matches|good|right|helps?|okay|ok)\b|\bnone\s+of\s+(?:these|them|those|the\s+(?:places|stays|options))\b|\b(?:doesn'?t|don'?t|does\s+not|do\s+not|did\s+not|didn'?t)\s+(?:suit|fit|match|work for)\s+(?:me|my|us|our)\b|\bnot\s+what\s+(?:i|we)\s+(?:want|need|asked|am\s+looking\s+for|are\s+looking\s+for)\b/i;
+
+function shortStayNoneSuit(text = '', sessionData = {}) {
+  const context = sessionData && typeof sessionData.short_stay_followup === 'object' ? sessionData.short_stay_followup : null;
+  const at = context && context.at ? new Date(context.at).getTime() : 0;
+  if (!at || !Number.isFinite(at) || Date.now() - at > SHORT_STAY_FOLLOW_UP_HOURS * 3600 * 1000) return false;
+  const clean = normalizeInput(text);
+  return Boolean(clean) && clean.length <= 200 && NONE_OF_THESE_SUIT.test(clean);
 }
 
 /**
@@ -28626,21 +28709,36 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
   const base = { limit: 4, sort: 'price_asc' };
   if (ask.guests) base.guests = ask.guests;
   if (ask.nightlyMax) base.max_price = ask.nightlyMax;
+  if (ask.bedrooms) base.bedrooms = ask.bedrooms;
   let stays = [];
   let where = '';
-  try {
+  // Nothing of that size at that price: the same size at any price, cheapest
+  // first, said as the closest (22 Dec 2026), never the cheapest of any size.
+  let overBudget = false;
+  const findAround = async (filters) => {
+    let found = [];
+    let at = '';
     if (area) {
-      stays = (await searchShortTermListings(db, { ...base, area })).listings || [];
-      where = stays.length ? area : '';
-      if (!stays.length) {
+      found = (await searchShortTermListings(db, { ...filters, area })).listings || [];
+      at = found.length ? area : '';
+      if (!found.length) {
         const district = require('../utils/ugandaLocationHierarchy').districtForKnownArea(area);
         if (district) {
-          stays = (await searchShortTermListings(db, { ...base, district })).listings || [];
-          where = stays.length ? district : '';
+          found = (await searchShortTermListings(db, { ...filters, district })).listings || [];
+          at = found.length ? district : '';
         }
       }
     }
-    if (!stays.length) stays = (await searchShortTermListings(db, base)).listings || [];
+    if (!found.length) found = (await searchShortTermListings(db, filters)).listings || [];
+    return { found, at };
+  };
+  try {
+    ({ found: stays, at: where } = await findAround(base));
+    if (!stays.length && base.max_price && base.bedrooms) {
+      const { max_price: _dropped, ...anyPrice } = base;
+      ({ found: stays, at: where } = await findAround(anyPrice));
+      overBudget = stays.length > 0;
+    }
   } catch (error) {
     logger.warn('WhatsApp short-stay search failed:', error.message || String(error));
   }
@@ -28656,7 +28754,11 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
         arriving,
         ask.nights ? `About ${ask.nights} nights.` : '',
         ask.guests ? `${ask.guests} guests.` : '',
-        ask.nightlyMax ? `Up to UGX ${Number(ask.nightlyMax).toLocaleString('en-US')} a night.` : ''
+        ask.bedrooms ? `${ask.bedrooms} bedroom${ask.bedrooms === 1 ? '' : 's'}.` : '',
+        ask.nightlyMaxUsd
+          ? `Up to USD ${ask.nightlyMaxUsd} a night (about UGX ${Number(ask.nightlyMax).toLocaleString('en-US')}).`
+          : (ask.nightlyMax ? `Up to UGX ${Number(ask.nightlyMax).toLocaleString('en-US')} a night.` : ''),
+        overBudget ? 'Nothing of that size at that price: shown the closest, above the budget.' : ''
       ].filter(Boolean).join(' '),
       filters: { maxBudgetUgx: ask.nightlyMax || null, pricePeriod: 'night' },
       queryText: text,
@@ -28664,13 +28766,19 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
     });
   }
   const others = named ? stays.filter((stay) => String(stay.reference || '') !== String(named.reference)).slice(0, 3) : stays;
+  const size = ask.bedrooms ? `${ask.bedrooms}-bedroom ` : '';
+  const budgetWords = ask.nightlyMaxUsd
+    ? `$${ask.nightlyMaxUsd} a night`
+    : (ask.nightlyMax ? `UGX ${Number(ask.nightlyMax).toLocaleString('en-US')} a night` : '');
   const lines = named
     ? [...namedStayLines(named), ...(others.length ? ['', `Other stays${where ? ` near ${where}` : ''}, cheapest first:`] : [])]
     : [
-      `🛏️ *Short stays${where ? ` near ${where}` : ' on makaug'}*`,
-      'makaug lists furnished rooms and apartments by the night. ' + (stays.length
-        ? (where ? 'Some near there, cheapest first:' : `${area ? `None in ${area} yet, so here` : 'Here'} are the cheapest:`)
-        : 'None match that right now, so a person on our team will look for you.')
+      `🛏️ *${size ? `${size.trim().replace(/^./, (c) => c.toUpperCase())} short stays` : 'Short stays'}${where ? ` near ${where}` : ' on makaug'}*`,
+      overBudget
+        ? `We don't have a ${size}stay at up to ${budgetWords} yet. The closest, cheapest first:`
+        : 'makaug lists furnished rooms and apartments by the night. ' + (stays.length
+          ? (where ? 'Some near there, cheapest first:' : `${area ? `None in ${area} yet, so here` : 'Here'} are the cheapest${size ? ` with ${ask.bedrooms} bedroom${ask.bedrooms === 1 ? '' : 's'} or more` : ''}:`)
+          : 'None match that right now, so a person on our team will look for you.')
     ];
   others.slice(0, 4).forEach((stay, index) => {
     const price = stay.nightly_display ? `${stay.nightly_display} a night` : 'price on request';
@@ -28678,14 +28786,15 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
     if (stay.url) lines.push(`${HOME_URL}${stay.url}`);
   });
   lines.push('', `More places: ${HOME_URL}/short-term`);
-  if (ask.nights && ask.nights >= 7) lines.push('', `For ${ask.nights} nights a host will often give a lower price — our team will ask.`);
+  if (overBudget) lines.push('', `I've passed your request to our team: they'll ask our hosts and agents for a ${size}place nearer your budget and reply to you here.`);
+  else if (ask.nights && ask.nights >= 7) lines.push('', `For ${ask.nights} nights a host will often give a lower price — our team will ask.`);
   // Only what is not known yet is asked again (8 Dec 2026: "70k" was answered
   // with "what is your budget a night?").
   const stillToAsk = [ask.arrive ? '' : 'which date do you arrive', ask.guests ? '' : 'how many people are staying', ask.nightlyMax ? '' : 'what is your budget a night'].filter(Boolean);
   const asked = stillToAsk.length > 2
     ? `${stillToAsk.slice(0, -1).join(', ')}, and ${stillToAsk[stillToAsk.length - 1]}`
     : stillToAsk.join(' and ');
-  if (ask.arrive) lines.push('', `Arriving ${ask.arrive}: a person on our team will check that date with the host and reply to you here.`);
+  if (ask.arrive && !overBudget) lines.push('', `Arriving ${ask.arrive}: a person on our team will check that date with the host and reply to you here.`);
   if (named && !namedFoundOnline && !ask.arrive) {
     const need = ['which date you arrive', ask.guests ? '' : 'how many people are staying'].filter(Boolean).join(' and ');
     lines.push('', `To check ${named.reference} for you, tell me ${need}. A person on our team will ask the host and reply to you here.`);
@@ -32189,10 +32298,15 @@ function menuRouteReply(lang, route) {
   return { message: welcomeMessage(lang), nextStep: 'main_menu' };
 }
 
+// "Welcome back, carry on where we left off?" four minutes after the
+// question (22 Dec 2026, 00:10 in Kampala) asked somebody still answering it
+// whether they had come back. Back is after twenty minutes, not two.
+const IDLE_RESUME_AFTER_MS = 20 * 60 * 1000;
+
 function isIdleResumeDue(session = {}) {
   const last = session.last_message_at ? new Date(session.last_message_at).getTime() : 0;
   if (!Number.isFinite(last) || last <= 0) return false;
-  return Date.now() - last > 2 * 60 * 1000;
+  return Date.now() - last > IDLE_RESUME_AFTER_MS;
 }
 
 function idleResumePrompt(lang, step) {
@@ -32213,6 +32327,38 @@ function isResumeControlReply(value = '') {
   return controls.includes(clean) || controls.includes(compact);
 }
 
+// The kinds of property somebody names when asked what they are listing.
+const LISTING_KIND_GROUPS = [
+  ['land', /\b(?:land|plots?|acres?|kibanja|bibanja)\b/],
+  ['houses', /\b(?:houses?|homes?|bungalows?|villas?|mansions?|duplex(?:es)?)\b/],
+  ['apartments', /\b(?:apartments?|flats?|condos?)\b/],
+  ['rentals', /\b(?:rentals?|rooms?|hostels?|units)\b/],
+  ['commercial property', /\b(?:shops?|offices?|commercial|warehouses?|stores?|buildings?)\b/]
+];
+
+function listingKindsNamed(text = '') {
+  const clean = normalizeInput(text).toLowerCase();
+  return LISTING_KIND_GROUPS.filter(([, pattern]) => pattern.test(clean)).map(([name]) => name);
+}
+
+function severalListingKinds(text = '') {
+  const clean = normalizeInput(text).toLowerCase();
+  if (!clean || clean.length > 120 || /\?/.test(clean)) return false;
+  // "3 bedroom house for rent in Kira" is one property, described.
+  if (/\d/.test(clean) || /\b(?:for sale|for rent|to let|in [a-z]{3,})\b/.test(clean)) return false;
+  const kinds = listingKindsNamed(clean);
+  return kinds.length >= 2
+    || (kinds.length >= 1 && /\b(?:etc|e\.t\.c|and (?:others|more|so on)|all kinds|many|several|various|different|all sorts)\b/.test(clean))
+    || /^(?:all|everything|many properties|several properties|properties|various properties)$/.test(clean.replace(/[.!]+$/, ''));
+}
+
+function severalKindsHeard(text = '') {
+  const kinds = listingKindsNamed(text);
+  if (!kinds.length) return 'Several properties';
+  const said = kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds[kinds.length - 1]}` : kinds[0];
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+
 function isActionableStepReply(step, value = '') {
   const currentStep = normalizeInput(step).toLowerCase();
   const clean = normalizeInput(value).toLowerCase();
@@ -32221,7 +32367,7 @@ function isActionableStepReply(step, value = '') {
   if (currentStep === 'greeting') return ['1', '2', '3', '4', '5', '6'].includes(clean);
   if (currentStep === 'main_menu') return ['1', '2', '3', '4', '5', '6', '9'].includes(clean);
   if (currentStep === 'choose_language') return /^[1-9]$/.test(clean);
-  if (currentStep === 'listing_type') return Boolean(mapListingTypeInput(clean));
+  if (currentStep === 'listing_type') return Boolean(mapListingTypeInput(clean)) || severalListingKinds(clean);
   if (currentStep === 'ownership') return Boolean(mapOwnershipInput(clean)) || Boolean(mapListingTypeInput(clean));
   if (currentStep === 'ask_field_agent') return isAffirmativeReply(clean) || isNegativeReply(clean) || isNaturalListingDetailReply(clean);
   if (currentStep === 'confirm_whatsapp_contact') return isAffirmativeReply(clean) || isNegativeReply(clean);
@@ -33230,6 +33376,28 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond(`To book, a person on our team checks the date with the host first.\n\n${handOver}`, 'main_menu');
   }
 
+  // None of the stays we sent suit them: a person looks (22 Dec 2026).
+  if (['greeting', 'main_menu', 'search_type', 'search_area'].includes(step) && !mediaUrl && !sharedLocation
+    && shortStayNoneSuit(cleanBody, sessionData)) {
+    const wanted = sessionData.short_stay_followup || {};
+    const wantedBits = [
+      wanted.bedrooms ? `${wanted.bedrooms} bedrooms` : '',
+      wanted.nightlyMaxUsd
+        ? `up to USD ${wanted.nightlyMaxUsd} a night`
+        : (wanted.nightlyMax ? `up to UGX ${Number(wanted.nightlyMax).toLocaleString('en-US')} a night` : ''),
+      wanted.arrive ? `arriving ${wanted.arrive}` : '',
+      wanted.nights ? `${wanted.nights} nights` : ''
+    ].filter(Boolean).join(', ');
+    const handOver = await talkToPersonReply({
+      phone,
+      lang,
+      contactName: runtime.contactName || sessionData.contact_name || '',
+      text: cleanBody,
+      reason: `A short-stay guest says none of the stays sent suit them${wantedBits ? ` (${wantedBits})` : ''}: find one that fits`
+    });
+    return respond(`Sorry none of these suit you 🙏 I've passed what you need to our team.\n\n${handOver}`, 'main_menu');
+  }
+
   // More of a short-stay request: a price, a place or how many people (8 Dec 2026).
   const stayFollow = ['greeting', 'main_menu', 'search_type', 'search_area'].includes(step) && !mediaUrl && !sharedLocation
     ? shortStayFollowUp(cleanBody, sessionData)
@@ -33243,9 +33411,10 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     return respond(reply, 'main_menu');
   }
 
-  // A room by the night is a short stay, not a property search (23 Nov 2026).
+  // A room by the night is a short stay, not a property search (23 Nov 2026),
+  // with what they said of it in the last few hours kept (22 Dec 2026).
   const stayAsk = ['greeting', 'main_menu', 'search_type', 'search_area'].includes(step) && cleanBody.length > 3
-    ? shortStayAsk(cleanBody)
+    ? withShortStayContext(shortStayAsk(cleanBody), sessionData)
     : null;
   if (stayAsk) {
     const reply = await shortStayGuestReply({ phone, text: cleanBody, ask: stayAsk, sessionData });
@@ -34364,6 +34533,12 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
 
   // LISTING TYPE
   if (step === 'listing_type') {
+    // "Land,houses etc" (22 Dec 2026): several kinds to list is somebody with
+    // several properties, most likely an agent. A person sets them up.
+    if (severalListingKinds(cleanBody) && !IS_SOUTH_AFRICA) {
+      const join = await agentJoinRequestReply({ phone, text: cleanBody });
+      return respond(`👍 ${severalKindsHeard(cleanBody)}: it sounds like you have several properties to list.\n\n${join}`, 'main_menu');
+    }
     const chosen = mapListingTypeInput(cleanBody);
     if (!chosen) return notUnderstood(t(lang, 'invalidInput') + '\n\n' + t(lang, 'askListingType'), 'listing_type');
     await patchDraft(phone, { listing_type: chosen });
@@ -37839,6 +38014,15 @@ module.exports.__test = {
   placeAnswerFirst,
   looksLikeBusinessAutoReply,
   businessAutoReplyToUs,
+  // 22 Dec 2026, morning: short stays by size and dollars, several kinds, a country home
+  withShortStayContext,
+  shortStayNoneSuit,
+  stayBedrooms,
+  stayNightlyUsd,
+  stayArrivalDay,
+  severalListingKinds,
+  severalKindsHeard,
+  isIdleResumeDue,
   // 21 Dec 2026, evening: an agent's away message; where their properties stand
   autoReplyInAgentChat,
   agentSavedStanding,
