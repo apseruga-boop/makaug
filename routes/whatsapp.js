@@ -7981,7 +7981,23 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
     const namedBefore = resolvedName
       && new RegExp(`\\b${resolvedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(beforeLandmarkWords);
     if (resolvedName && !namedBefore) {
-      const placeBefore = resolveWhatsappLocation(beforeLandmarkWords, { allowText: true });
+      let placeBefore = resolveWhatsappLocation(beforeLandmarkWords, { allowText: true });
+      // "Land on sale located in Mbarwa near Kagugube gardens" (22 Dec 2026)
+      // went in under Kagugube: the words before "near" did not resolve as a
+      // phrase, but the place named in them, spelt the other Luganda way, is
+      // Mbalwa. The word or two after the last "in" or "at" are tried alone.
+      if (placeBefore?.status !== 'matched') {
+        const tail = beforeLandmarkWords.match(/\b(?:in|at)\s+([A-Za-z'’-]{4,}(?:\s+[A-Za-z'’-]{4,})?)[\s,.]*$/i);
+        for (const word of tail ? tail[1].split(/\s+/).reverse() : []) {
+          if (CAPTION_PLACE_FILLER_WORDS.test(word)) continue;
+          const attempt = resolveWhatsappLocation(word, { allowText: true });
+          if (attempt?.status === 'matched'
+            && (Number(attempt.confidence || 0) >= 1 || attempt.match_type === 'spelling_variant')) {
+            placeBefore = attempt;
+            break;
+          }
+        }
+      }
       if (placeBefore?.status === 'matched' && !['district', 'region'].includes(normalizeInput(placeBefore.match?.level || ''))) {
         locationResolution = placeBefore;
       }
@@ -14915,6 +14931,14 @@ async function propertyNamedByPlace({ data = {}, propertyId = '', area = '' } = 
   return named.length === 1 ? { id: named[0].id, status: named[0].status } : null;
 }
 
+/*
+ * "That land is located in Kira Mbarwa near by Kagugube gardens please not in
+ * Kagugube" (22 Dec 2026), two minutes after it was saved in Kagugube, was kept
+ * as a new property and its photos were asked for. Where the one just saved
+ * is, and where it is not, is a fix; what it is near is a landmark.
+ */
+const PLACE_FIX = /\b(?:please\s+)?(?:not|isn'?t|is\s+not)\s+(?:in|at)\s+[a-z]|^(?:that|the|this)\s+(?:land|plot|property|house|home|one|place)\s+(?:is\s+)?(?:located|situated|found)\b/i;
+
 async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   if (data.whatsapp_agent_self_intake !== true) return null;
   const propertyId = data.current_property_id || (Array.isArray(data.property_ids) ? data.property_ids[data.property_ids.length - 1] : null);
@@ -14935,19 +14959,20 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   // made the place resolver settle for the district alone.
   let core = text;
   for (let i = 0; i < 5; i += 1) {
-    const next = core.replace(/^(?:sorry|correction|correct|actually|change|no|not|wrong|the|it'?s|its|it is|is|in|at|area|location|place|district|now|to|should be|price|bedrooms?)\b[\s,:.-]*/i, '');
+    const next = core.replace(/^(?:sorry|correction|correct|actually|change|no|not|wrong|the|that|this|it'?s|its|it is|is|in|at|area|location|place|district|now|to|should be|price|bedrooms?|(?:land|plot|property|house|home|one)\s+(?=is\b|located\b|situated\b|found\b)|located|situated|found)\b[\s,:.-]*/i, '');
     if (next === core) break;
     core = next;
   }
   // "Area is Mukono not nkaaseke" (12 Nov 2026): the place after "not" is the
   // wrong one we had, and it stopped the right one resolving.
-  core = core.replace(/[\s,]+(?:but\s+|and\s+)?(?:not|instead of|rather than)\s+[^\d]{1,40}$/i, '').trim() || core;
+  core = core.replace(/[\s,]+(?:but\s+|and\s+)?(?:please\s+)?(?:not|instead of|rather than)\s+[^\d]{1,40}$/i, '').trim() || core;
+  core = core.replace(/[\s,]+(?:near\s*by|nearby|near|close\s+to|next\s+to|opposite|behind)\s+[^\d]{1,60}$/i, '').trim() || core;
   const facts = resent ? resent.facts : employeePropertyFacts(/^(?:price|bedrooms?)\b/i.test(text) ? text : (core || text), data);
   // "The price reduced from 350M to 270M now" (21 Dec 2026), a minute after
   // that house was saved at 350M, was kept as a new property and its photos
   // were asked for. A new price for the one just saved is a fix.
   const looksLikeFix = /^(?:price|area|location|place|district|bedrooms?|rooms?|it'?s|its|it is|sorry|correction|correct|change|actually|not|no[, ]|wrong)\b/i.test(text)
-    || PRICE_CHANGE_FIX.test(text);
+    || PRICE_CHANGE_FIX.test(text) || PLACE_FIX.test(text);
   // The block, plot and names on its title, sent after it was saved, are a note
   // for the team on it: not a new property, and not a new place ("Kyadondo
   // Block 244" names the county on the title) (whatsapp-chats-1129).
