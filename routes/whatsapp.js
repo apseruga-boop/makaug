@@ -7981,7 +7981,23 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
     const namedBefore = resolvedName
       && new RegExp(`\\b${resolvedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(beforeLandmarkWords);
     if (resolvedName && !namedBefore) {
-      const placeBefore = resolveWhatsappLocation(beforeLandmarkWords, { allowText: true });
+      let placeBefore = resolveWhatsappLocation(beforeLandmarkWords, { allowText: true });
+      // "Land on sale located in Mbarwa near Kagugube gardens" (22 Dec 2026)
+      // went in under Kagugube: the words before "near" did not resolve as a
+      // phrase, but the place named in them, spelt the other Luganda way, is
+      // Mbalwa. The word or two after the last "in" or "at" are tried alone.
+      if (placeBefore?.status !== 'matched') {
+        const tail = beforeLandmarkWords.match(/\b(?:in|at)\s+([A-Za-z'’-]{4,}(?:\s+[A-Za-z'’-]{4,})?)[\s,.]*$/i);
+        for (const word of tail ? tail[1].split(/\s+/).reverse() : []) {
+          if (CAPTION_PLACE_FILLER_WORDS.test(word)) continue;
+          const attempt = resolveWhatsappLocation(word, { allowText: true });
+          if (attempt?.status === 'matched'
+            && (Number(attempt.confidence || 0) >= 1 || attempt.match_type === 'spelling_variant')) {
+            placeBefore = attempt;
+            break;
+          }
+        }
+      }
       if (placeBefore?.status === 'matched' && !['district', 'region'].includes(normalizeInput(placeBefore.match?.level || ''))) {
         locationResolution = placeBefore;
       }
@@ -14915,6 +14931,14 @@ async function propertyNamedByPlace({ data = {}, propertyId = '', area = '' } = 
   return named.length === 1 ? { id: named[0].id, status: named[0].status } : null;
 }
 
+/*
+ * "That land is located in Kira Mbarwa near by Kagugube gardens please not in
+ * Kagugube" (22 Dec 2026), two minutes after it was saved in Kagugube, was kept
+ * as a new property and its photos were asked for. Where the one just saved
+ * is, and where it is not, is a fix; what it is near is a landmark.
+ */
+const PLACE_FIX = /\b(?:please\s+)?(?:not|isn'?t|is\s+not)\s+(?:in|at)\s+[a-z]|^(?:that|the|this)\s+(?:land|plot|property|house|home|one|place)\s+(?:is\s+)?(?:located|situated|found)\b/i;
+
 async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   if (data.whatsapp_agent_self_intake !== true) return null;
   const propertyId = data.current_property_id || (Array.isArray(data.property_ids) ? data.property_ids[data.property_ids.length - 1] : null);
@@ -14935,19 +14959,20 @@ async function applyAgentCorrection({ data = {}, cleanBody = '' } = {}) {
   // made the place resolver settle for the district alone.
   let core = text;
   for (let i = 0; i < 5; i += 1) {
-    const next = core.replace(/^(?:sorry|correction|correct|actually|change|no|not|wrong|the|it'?s|its|it is|is|in|at|area|location|place|district|now|to|should be|price|bedrooms?)\b[\s,:.-]*/i, '');
+    const next = core.replace(/^(?:sorry|correction|correct|actually|change|no|not|wrong|the|that|this|it'?s|its|it is|is|in|at|area|location|place|district|now|to|should be|price|bedrooms?|(?:land|plot|property|house|home|one)\s+(?=is\b|located\b|situated\b|found\b)|located|situated|found)\b[\s,:.-]*/i, '');
     if (next === core) break;
     core = next;
   }
   // "Area is Mukono not nkaaseke" (12 Nov 2026): the place after "not" is the
   // wrong one we had, and it stopped the right one resolving.
-  core = core.replace(/[\s,]+(?:but\s+|and\s+)?(?:not|instead of|rather than)\s+[^\d]{1,40}$/i, '').trim() || core;
+  core = core.replace(/[\s,]+(?:but\s+|and\s+)?(?:please\s+)?(?:not|instead of|rather than)\s+[^\d]{1,40}$/i, '').trim() || core;
+  core = core.replace(/[\s,]+(?:near\s*by|nearby|near|close\s+to|next\s+to|opposite|behind)\s+[^\d]{1,60}$/i, '').trim() || core;
   const facts = resent ? resent.facts : employeePropertyFacts(/^(?:price|bedrooms?)\b/i.test(text) ? text : (core || text), data);
   // "The price reduced from 350M to 270M now" (21 Dec 2026), a minute after
   // that house was saved at 350M, was kept as a new property and its photos
   // were asked for. A new price for the one just saved is a fix.
   const looksLikeFix = /^(?:price|area|location|place|district|bedrooms?|rooms?|it'?s|its|it is|sorry|correction|correct|change|actually|not|no[, ]|wrong)\b/i.test(text)
-    || PRICE_CHANGE_FIX.test(text);
+    || PRICE_CHANGE_FIX.test(text) || PLACE_FIX.test(text);
   // The block, plot and names on its title, sent after it was saved, are a note
   // for the team on it: not a new property, and not a new place ("Kyadondo
   // Block 244" names the county on the title) (whatsapp-chats-1129).
@@ -19717,19 +19742,29 @@ async function handleEmployeeWhatsappIntake({
   return { handled: false };
 }
 
+// "The contact details of the caretaker are not listed on the page or I can't
+// find them" (22 Dec 2026, 07:52 in Kampala), from a guest about a stay we had
+// sent her, was answered with the listing questions. Something that is or is
+// not listed, and a question about a page, are not somebody listing a property.
+const PASSIVE_LISTED = /\b(?:not|isn'?t|aren'?t|wasn'?t|weren'?t|is|are|was|were|been|be|got)\s+(?:\w+\s+)?listed\b|\blisted\s+(?:on|in|at|here|there|by)\b/i;
+const ASKS_ABOUT_A_PAGE = /\b(?:contacts?|caretaker|landlord|number|phone|details|whatsapp)\b[^.?!]{0,60}\b(?:page|listing|post|advert|site|website|link)\b|\b(?:page|listing|post|advert|site|website|link)\b[^.?!]{0,60}\b(?:contacts?|caretaker|landlord|number|phone|details)\b/i;
+
 function isListingStartRequest(input, intentResult = {}) {
   const text = normalizeInput(input).toLowerCase();
   if (!text) return false;
   const confidence = Number(intentResult?.confidence || 0);
   const aiListingIntent = intentResult?.intent === 'property_listing' && confidence >= 0.45;
-  const listingWords = /\b(list|listing|listed|post|submit|upload|add|create|advertise)\b/i.test(text);
+  const listingWords = /\b(list|listing|post|submit|upload|add|create|advertise)\b/i.test(text)
+    || (/\blisted\b/i.test(text) && !PASSIVE_LISTED.test(text));
   const explicitListingRequest = (
     /\b(i|we)\b.{0,40}\b(want|need|would like|am looking|are looking|wanting)\b.{0,50}\b(to )?(list|post|submit|upload|add|create)\b/i.test(text)
     || /\b(help me|please help|can you|kindly)\b.{0,60}\b(list|post|submit|upload|add|create)\b/i.test(text)
     || /\b(list|post|submit|upload|add|create|advertise)\b.{0,90}\b(property|listing|house|home|land|plot|rental|room|apartment|commercial|student|for sale|to rent)\b/i.test(text)
     || /\b(property|house|home|land|plot|rental|room|apartment|commercial|student)\b.{0,90}\b(listing|listed|post|submit|upload)\b/i.test(text)
   );
-  return isNaturalSellerListingStatement(text) || explicitListingRequest || (aiListingIntent && (listingWords || isNaturalSellerListingStatement(text)));
+  if (isNaturalSellerListingStatement(text) || explicitListingRequest) return true;
+  if (ASKS_ABOUT_A_PAGE.test(text)) return false;
+  return aiListingIntent && listingWords;
 }
 
 function mapSearchTypeInput(input) {
@@ -29819,6 +29854,14 @@ async function nearPlacesAtRadius(points = [], searchType = 'any', filters = {},
  * only near it. A search that found nothing is still the no-match answer,
  * which goes to the team: this never turns nothing into something.
  */
+// Any word that says what kind of home a listing is.
+const HOME_KIND_SAID = /\b(?:houses?|homes?|bungalows?|villas?|mansions?|duplex(?:es)?|maisonettes?|town\s*houses?|semi[-\s]?detached|cottages?|apartments?|flats?|studios?|condos?|bedsitters?|(?:single|double)\s+rooms?|hostels?|shops?|offices?)\b/i;
+
+function homeKindUnsaid(row = {}) {
+  if (normalizeInput(row.property_type || '')) return false;
+  return !HOME_KIND_SAID.test(`${row.title || ''} ${row.description || ''}`);
+}
+
 async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   const exact = (Array.isArray(rows) ? rows : []).filter(Boolean);
   const want = WHATSAPP_PROPERTY_RESULT_LIMIT;
@@ -29851,7 +29894,13 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
       const id = String(row?.id || '');
       if (!id || seen.has(id)) continue;
       seen.add(id);
-      close.push({ ...row, close_match: why });
+      const reason = typeof why === 'function' ? why(row) : why;
+      if (reason) close.push({ ...row, close_match: reason });
+      else {
+        // What they asked for, counted by what is on the list.
+        const { total_count: _whole, size_count: _sizeWhole, ...asIs } = row;
+        close.push({ ...asIs, close_match: '' });
+      }
     }
   };
   // One look failing (no pin for the place, a slow query) costs them nothing they had.
@@ -29868,8 +29917,17 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   // one-bedroom "house", or a "1 bedroom & sitting room", in the place they
   // named is closer to a one-bedroom flat there than a flat two miles off.
   const wordLetGo = homeWordGivesWay(filters) && beds > 0 ? { ...filters, searchType, propertyType: null } : null;
+  // Asked for a house, one of the size asked whose advert does not say what
+  // kind of home it is is what they asked for (22 Dec 2026: "I want a two
+  // bedroom house self contained" in Kireka had five two-bedroom places, posts
+  // found online that never say "house", listed as only close, under a 3-bed
+  // and a 5-bed house). "House" is said of any home; "apartment" is not.
+  const houseAsked = /^(?:house|houses|home|homes)$/i.test(normalizeInput(filters.propertyType || ''));
   if (wordLetGo) {
-    await look('other_kind', async () => take((await byFilters(wordLetGo)).filter((row) => !(Number(row.bedrooms) > beds + 1)), 'other_kind'));
+    await look('other_kind', async () => take(
+      (await byFilters(wordLetGo)).filter((row) => !(Number(row.bedrooms) > beds + 1)),
+      (row) => (houseAsked && Number(row.bedrooms) === beds && homeKindUnsaid(row) ? '' : 'other_kind')
+    ));
   }
   // 1. The same thing, close by: nearest first. Close in size as well as in
   // place: a five-bedroom house at USh 3.5M came up as "close to" a search for
@@ -38014,7 +38072,8 @@ module.exports.__test = {
   placeAnswerFirst,
   looksLikeBusinessAutoReply,
   businessAutoReplyToUs,
-  // 22 Dec 2026, morning: short stays by size and dollars, several kinds, a country home
+  // 22 Dec 2026, morning: short stays by size and dollars, several kinds, a country home, the size asked
+  isListingStartRequest,
   withShortStayContext,
   shortStayNoneSuit,
   stayBedrooms,
@@ -38023,6 +38082,7 @@ module.exports.__test = {
   severalListingKinds,
   severalKindsHeard,
   isIdleResumeDue,
+  homeKindUnsaid,
   // 21 Dec 2026, evening: an agent's away message; where their properties stand
   autoReplyInAgentChat,
   agentSavedStanding,
