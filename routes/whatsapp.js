@@ -19742,19 +19742,29 @@ async function handleEmployeeWhatsappIntake({
   return { handled: false };
 }
 
+// "The contact details of the caretaker are not listed on the page or I can't
+// find them" (22 Dec 2026, 07:52 in Kampala), from a guest about a stay we had
+// sent her, was answered with the listing questions. Something that is or is
+// not listed, and a question about a page, are not somebody listing a property.
+const PASSIVE_LISTED = /\b(?:not|isn'?t|aren'?t|wasn'?t|weren'?t|is|are|was|were|been|be|got)\s+(?:\w+\s+)?listed\b|\blisted\s+(?:on|in|at|here|there|by)\b/i;
+const ASKS_ABOUT_A_PAGE = /\b(?:contacts?|caretaker|landlord|number|phone|details|whatsapp)\b[^.?!]{0,60}\b(?:page|listing|post|advert|site|website|link)\b|\b(?:page|listing|post|advert|site|website|link)\b[^.?!]{0,60}\b(?:contacts?|caretaker|landlord|number|phone|details)\b/i;
+
 function isListingStartRequest(input, intentResult = {}) {
   const text = normalizeInput(input).toLowerCase();
   if (!text) return false;
   const confidence = Number(intentResult?.confidence || 0);
   const aiListingIntent = intentResult?.intent === 'property_listing' && confidence >= 0.45;
-  const listingWords = /\b(list|listing|listed|post|submit|upload|add|create|advertise)\b/i.test(text);
+  const listingWords = /\b(list|listing|post|submit|upload|add|create|advertise)\b/i.test(text)
+    || (/\blisted\b/i.test(text) && !PASSIVE_LISTED.test(text));
   const explicitListingRequest = (
     /\b(i|we)\b.{0,40}\b(want|need|would like|am looking|are looking|wanting)\b.{0,50}\b(to )?(list|post|submit|upload|add|create)\b/i.test(text)
     || /\b(help me|please help|can you|kindly)\b.{0,60}\b(list|post|submit|upload|add|create)\b/i.test(text)
     || /\b(list|post|submit|upload|add|create|advertise)\b.{0,90}\b(property|listing|house|home|land|plot|rental|room|apartment|commercial|student|for sale|to rent)\b/i.test(text)
     || /\b(property|house|home|land|plot|rental|room|apartment|commercial|student)\b.{0,90}\b(listing|listed|post|submit|upload)\b/i.test(text)
   );
-  return isNaturalSellerListingStatement(text) || explicitListingRequest || (aiListingIntent && (listingWords || isNaturalSellerListingStatement(text)));
+  if (isNaturalSellerListingStatement(text) || explicitListingRequest) return true;
+  if (ASKS_ABOUT_A_PAGE.test(text)) return false;
+  return aiListingIntent && listingWords;
 }
 
 function mapSearchTypeInput(input) {
@@ -38063,6 +38073,7 @@ module.exports.__test = {
   looksLikeBusinessAutoReply,
   businessAutoReplyToUs,
   // 22 Dec 2026, morning: short stays by size and dollars, several kinds, a country home, the size asked
+  isListingStartRequest,
   withShortStayContext,
   shortStayNoneSuit,
   stayBedrooms,
