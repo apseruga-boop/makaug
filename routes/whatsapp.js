@@ -29819,6 +29819,14 @@ async function nearPlacesAtRadius(points = [], searchType = 'any', filters = {},
  * only near it. A search that found nothing is still the no-match answer,
  * which goes to the team: this never turns nothing into something.
  */
+// Any word that says what kind of home a listing is.
+const HOME_KIND_SAID = /\b(?:houses?|homes?|bungalows?|villas?|mansions?|duplex(?:es)?|maisonettes?|town\s*houses?|semi[-\s]?detached|cottages?|apartments?|flats?|studios?|condos?|bedsitters?|(?:single|double)\s+rooms?|hostels?|shops?|offices?)\b/i;
+
+function homeKindUnsaid(row = {}) {
+  if (normalizeInput(row.property_type || '')) return false;
+  return !HOME_KIND_SAID.test(`${row.title || ''} ${row.description || ''}`);
+}
+
 async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   const exact = (Array.isArray(rows) ? rows : []).filter(Boolean);
   const want = WHATSAPP_PROPERTY_RESULT_LIMIT;
@@ -29851,7 +29859,13 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
       const id = String(row?.id || '');
       if (!id || seen.has(id)) continue;
       seen.add(id);
-      close.push({ ...row, close_match: why });
+      const reason = typeof why === 'function' ? why(row) : why;
+      if (reason) close.push({ ...row, close_match: reason });
+      else {
+        // What they asked for, counted by what is on the list.
+        const { total_count: _whole, size_count: _sizeWhole, ...asIs } = row;
+        close.push({ ...asIs, close_match: '' });
+      }
     }
   };
   // One look failing (no pin for the place, a slow query) costs them nothing they had.
@@ -29868,8 +29882,17 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   // one-bedroom "house", or a "1 bedroom & sitting room", in the place they
   // named is closer to a one-bedroom flat there than a flat two miles off.
   const wordLetGo = homeWordGivesWay(filters) && beds > 0 ? { ...filters, searchType, propertyType: null } : null;
+  // Asked for a house, one of the size asked whose advert does not say what
+  // kind of home it is is what they asked for (22 Dec 2026: "I want a two
+  // bedroom house self contained" in Kireka had five two-bedroom places, posts
+  // found online that never say "house", listed as only close, under a 3-bed
+  // and a 5-bed house). "House" is said of any home; "apartment" is not.
+  const houseAsked = /^(?:house|houses|home|homes)$/i.test(normalizeInput(filters.propertyType || ''));
   if (wordLetGo) {
-    await look('other_kind', async () => take((await byFilters(wordLetGo)).filter((row) => !(Number(row.bedrooms) > beds + 1)), 'other_kind'));
+    await look('other_kind', async () => take(
+      (await byFilters(wordLetGo)).filter((row) => !(Number(row.bedrooms) > beds + 1)),
+      (row) => (houseAsked && Number(row.bedrooms) === beds && homeKindUnsaid(row) ? '' : 'other_kind')
+    ));
   }
   // 1. The same thing, close by: nearest first. Close in size as well as in
   // place: a five-bedroom house at USh 3.5M came up as "close to" a search for
@@ -38014,7 +38037,7 @@ module.exports.__test = {
   placeAnswerFirst,
   looksLikeBusinessAutoReply,
   businessAutoReplyToUs,
-  // 22 Dec 2026, morning: short stays by size and dollars, several kinds, a country home
+  // 22 Dec 2026, morning: short stays by size and dollars, several kinds, a country home, the size asked
   withShortStayContext,
   shortStayNoneSuit,
   stayBedrooms,
@@ -38023,6 +38046,7 @@ module.exports.__test = {
   severalListingKinds,
   severalKindsHeard,
   isIdleResumeDue,
+  homeKindUnsaid,
   // 21 Dec 2026, evening: an agent's away message; where their properties stand
   autoReplyInAgentChat,
   agentSavedStanding,
