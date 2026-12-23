@@ -216,14 +216,15 @@ async function listPosters(db, query = {}) {
   const values = [];
   const push = (v) => { values.push(v); return `$${values.length}`; };
 
-  const channelFilter = channel === 'all' ? 'TRUE' : `c.channel = ${push(channel)}`;
+  // Inside the "c" CTE the rows come from "classified"; "c" is not in scope there.
+  const channelFilter = channel === 'all' ? 'TRUE' : `classified.channel = ${push(channel)}`;
   const searchSql = search
     ? `AND (
-        COALESCE(c.lister_name, '') ILIKE ${push(`%${search}%`)}
-        OR COALESCE(c.lister_email, '') ILIKE ${push(`%${search}%`)}
-        OR COALESCE(c.title, '') ILIKE ${push(`%${search}%`)}
-        OR COALESCE(c.inquiry_reference, '') ILIKE ${push(`%${search}%`)}
-        OR right(regexp_replace(COALESCE(c.lister_phone, ''), '[^0-9]', '', 'g'), 3) = ${push(search.replace(/\D/g, '').slice(-3) || '___')}
+        COALESCE(classified.lister_name, '') ILIKE ${push(`%${search}%`)}
+        OR COALESCE(classified.lister_email, '') ILIKE ${push(`%${search}%`)}
+        OR COALESCE(classified.title, '') ILIKE ${push(`%${search}%`)}
+        OR COALESCE(classified.inquiry_reference, '') ILIKE ${push(`%${search}%`)}
+        OR right(regexp_replace(COALESCE(classified.lister_phone, ''), '[^0-9]', '', 'g'), 3) = ${push(search.replace(/\D/g, '').slice(-3) || '___')}
       )`
     : '';
   const followSql = followUp ? 'AND g.needs_follow_up = TRUE' : '';
@@ -286,7 +287,7 @@ async function listPosters(db, query = {}) {
         COALESCE(
           (array_agg(n.type || '/' || n.channel ORDER BY COALESCE(n.sent_at, n.created_at) DESC) FILTER (WHERE n.id IS NOT NULL))[1],
           (array_agg(e.template_key ORDER BY e.sent_at DESC NULLS LAST) FILTER (WHERE e.id IS NOT NULL))[1],
-          (array_agg('pay_link' ORDER BY pl.sent_at DESC NULLS LAST) FILTER (WHERE pl.sent_at IS NOT NULL))[1],
+          (array_agg('pay_link'::text ORDER BY pl.sent_at DESC NULLS LAST) FILTER (WHERE pl.sent_at IS NOT NULL))[1],
           (array_agg('call/' || coalesce(ca.outcome, ca.status) ORDER BY COALESCE(ca.ended_at, ca.shown_at) DESC) FILTER (WHERE ca.id IS NOT NULL))[1]
         ) AS last_contact_kind
       FROM grouped g
