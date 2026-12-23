@@ -151,7 +151,7 @@ test('listPosters asks the database for website posters by default and can filte
   assert.equal(result.data[0].needs_follow_up, true);
   assert.equal(result.data[0].dial_url, 'tel:+256700000364');
   assert.doesNotMatch(result.data[0].phone_masked, /700000364/);
-  assert.ok(calls[0].sql.includes("c.channel = $1"));
+  assert.ok(calls[0].sql.includes("classified.channel = $1"));
   assert.equal(calls[0].params[0], 'website');
   assert.match(calls[0].sql, /needs_follow_up = TRUE/);
 });
