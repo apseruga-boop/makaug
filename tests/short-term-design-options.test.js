@@ -25,7 +25,7 @@ assert.ok(!/wa\.me\/\d/.test(options), 'no phone number is hardcoded in the page
 assert.ok(!/tel:\+\d/.test(options), 'no tel number is hardcoded in the page');
 assert.ok(options.includes('blocksDirectContact'), 'imported stays are blocked before a link is built');
 assert.ok(options.includes('Found online'));
-assert.ok(options.includes('See original post'));
+assert.ok(options.includes("t('checkOriginal')"));
 assert.ok(!options.includes('>Original post</a>'));
 assert.ok(options.includes('Request these dates'));
 assert.ok(options.includes('Request stay'));
@@ -86,7 +86,7 @@ const withSource = sandbox.window.makaugShortTermOptions.detailHtml({
   quote: null,
   availability: null
 }, helpers);
-assert.match(withSource, /See original post/);
+assert.match(withSource, /checkOriginal/);
 assert.match(withSource, /https:\/\/www\.tiktok\.com\/@example\/video\/1/);
 assert.doesNotMatch(withSource, /Request these dates|Request a callback|Ask a question/);
 
