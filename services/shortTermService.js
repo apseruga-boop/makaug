@@ -600,6 +600,12 @@ function stayAvailabilityLabel(row = {}) {
   }
 }
 
+function stayDisplayTitle(row = {}) {
+  const title = shortStayDisplay.cleanStayTitle(row) || row.title || '';
+  const agent = row.agent_owned === true || row.agent_owned === 't';
+  return agent ? agentStayTitle(title) : title;
+}
+
 function normalizeShortTermListing(row = {}, options = {}) {
   if (!row || !row.id) return null;
   const includeContact = options.includeContact === true;
@@ -616,7 +622,7 @@ function normalizeShortTermListing(row = {}, options = {}) {
     reference: row.reference || null,
     slug: row.slug || null,
     url: row.slug ? `/short-term/${row.slug}` : null,
-    title: shortStayDisplay.cleanStayTitle(row) || row.title || '',
+    title: stayDisplayTitle(row),
     source_title: row.title || '',
     description: shortStayDisplay.cleanStayDescription(row.description || ''),
     district: row.district || '',
@@ -676,6 +682,8 @@ function normalizeShortTermListing(row = {}, options = {}) {
     is_private_listing: (row.source || 'direct') === 'direct',
     verified: staffVerifiedStay(row),
     source_url: publicSourceUrl(row),
+    ...publicStayVideo(row),
+    agent_owned: row.agent_owned === true || row.agent_owned === 't',
     found_online: stayBlocksDirectContact(row),
     do_not_message: stayBlocksDirectContact(row),
     ...publicHostIdStatus(row)
@@ -832,6 +840,68 @@ function buildSearchFilters(query = {}) {
 }
 
 // A stay with a real UGX price. POA (no price, or flagged POA) is not.
+
+// Whose short stay it is (23 Dec 2026, Arthur: agent properties first).
+// st_listing has no agent_id, and host_type is whatever the lister typed, so
+// neither says whose stay it is. A stay counts as a MakaUG agent's when the
+// listing it was moved from belongs to an approved agent, or when its host
+// phone or WhatsApp matches an approved agent (the same match billing uses).
+const AGENT_OWNED_SQL = `(
+  EXISTS (
+    SELECT 1 FROM properties mp JOIN agents ma ON ma.id = mp.agent_id
+     WHERE ma.status = 'approved' AND ma.removed_at IS NULL
+       AND mp.id::text IN (
+         SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(l.extra_fields->'moved_from_property_ids') = 'array' THEN l.extra_fields->'moved_from_property_ids' ELSE '[]'::jsonb END)
+         UNION ALL
+         SELECT l.extra_fields->>'moved_from_property_id' WHERE l.extra_fields->>'moved_from_property_id' IS NOT NULL
+       )
+  )
+  OR EXISTS (
+    SELECT 1 FROM agents pa
+     WHERE pa.status = 'approved' AND pa.removed_at IS NULL
+       AND (
+         (length(regexp_replace(COALESCE(l.host_phone, ''), '[^0-9]', '', 'g')) >= 9 AND (
+            RIGHT(regexp_replace(COALESCE(pa.phone, ''), '[^0-9]', '', 'g'), 9) = RIGHT(regexp_replace(l.host_phone, '[^0-9]', '', 'g'), 9)
+            OR RIGHT(regexp_replace(COALESCE(pa.whatsapp, ''), '[^0-9]', '', 'g'), 9) = RIGHT(regexp_replace(l.host_phone, '[^0-9]', '', 'g'), 9)))
+         OR (length(regexp_replace(COALESCE(l.host_whatsapp, ''), '[^0-9]', '', 'g')) >= 9 AND (
+            RIGHT(regexp_replace(COALESCE(pa.phone, ''), '[^0-9]', '', 'g'), 9) = RIGHT(regexp_replace(l.host_whatsapp, '[^0-9]', '', 'g'), 9)
+            OR RIGHT(regexp_replace(COALESCE(pa.whatsapp, ''), '[^0-9]', '', 'g'), 9) = RIGHT(regexp_replace(l.host_whatsapp, '[^0-9]', '', 'g'), 9)))
+       )
+  )
+)`;
+
+// The video a guest can play from the card, the same way the other listing
+// pages play theirs: the original TikTok, YouTube or X post for a stay found
+// online, or the agent's own mp4 on our media host. Only the URL is exposed.
+function publicStayVideo(row = {}) {
+  const extra = extraObject(row);
+  const social = publicSourceUrl(row);
+  if (social && /(tiktok\.com|youtube\.com|youtu\.be|(^|\/\/)(www\.)?(x|twitter)\.com)\//i.test(social)) {
+    const kind = /tiktok\.com/i.test(social) ? 'tiktok' : (/youtube\.com|youtu\.be/i.test(social) ? 'youtube' : 'x');
+    return { video_url: social, video_kind: kind };
+  }
+  const own = []
+    .concat(Array.isArray(extra.video_urls) ? extra.video_urls : [])
+    .concat(extra.video_url ? [extra.video_url] : [])
+    .concat(extra.stay_cover_source_url ? [extra.stay_cover_source_url] : [])
+    .map((value) => String(value || '').trim())
+    .find((value) => /^https:\/\/media\.makaug\.com\/\S+\.(mp4|mov|webm|m4v)(\?\S*)?$/i.test(value));
+  if (own) return { video_url: own.slice(0, 600), video_kind: 'mp4' };
+  return { video_url: null, video_kind: null };
+}
+
+// Agent stays moved over from the rental listings kept rental titles such as
+// "2-bed property for rent in Kulambiro". A guest on the short-stay page
+// should read them as short stays. Display only; the stored title is untouched.
+function agentStayTitle(title) {
+  const text = String(title || '');
+  return text
+    .replace(/\bproperty for rent in\b/i, 'short stay in')
+    .replace(/\bfor rent in\b/i, 'short stay in')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 const PRICED_SQL = `COALESCE(l.extra_fields->>'price_on_application', 'false') <> 'true'`;
 // A stay priced only in USD in its text ("USD 120 per night") counts as priced
 // for ordering, matching what the card shows.
@@ -846,15 +916,17 @@ const SORT_PRICE_SQL = `(CASE WHEN COALESCE(l.base_nightly_ugx, 0) > 0 AND ${PRI
     substring(${USD_TEXT_SQL} from '([0-9]{2,4})\\s?(?:usd|dollars?|\\$)\\s*(?:per|a|/|each)\\s*(?:night|nite|day)')
   )::bigint * 3700 END)`;
 
+const AGENT_FIRST_SQL = `(CASE WHEN ${AGENT_OWNED_SQL} THEN 0 ELSE 1 END) ASC`;
+
 function orderByFor(sort) {
   switch (String(sort || '').trim()) {
     // POA stays go last in either price order: they have no price to sort by.
-    case 'price_asc': return `${POA_LAST_SQL}, ${SORT_PRICE_SQL} ASC NULLS LAST, l.created_at DESC`;
-    case 'price_desc': return `${POA_LAST_SQL}, ${SORT_PRICE_SQL} DESC NULLS LAST, l.created_at DESC`;
-    case 'newest': return `${POA_LAST_SQL}, l.listed_at DESC NULLS LAST, l.created_at DESC`;
-    case 'rating': return 'review_average DESC NULLS LAST, review_count DESC, l.created_at DESC';
+    case 'price_asc': return `${AGENT_FIRST_SQL}, ${POA_LAST_SQL}, ${SORT_PRICE_SQL} ASC NULLS LAST, l.created_at DESC`;
+    case 'price_desc': return `${AGENT_FIRST_SQL}, ${POA_LAST_SQL}, ${SORT_PRICE_SQL} DESC NULLS LAST, l.created_at DESC`;
+    case 'newest': return `${AGENT_FIRST_SQL}, ${POA_LAST_SQL}, l.listed_at DESC NULLS LAST, l.created_at DESC`;
+    case 'rating': return `${AGENT_FIRST_SQL}, review_average DESC NULLS LAST, review_count DESC, l.created_at DESC`;
     // Default: stays with a price first, then the newest.
-    default: return `${POA_LAST_SQL}, l.listed_at DESC NULLS LAST, l.created_at DESC`;
+    default: return `${AGENT_FIRST_SQL}, ${POA_LAST_SQL}, l.listed_at DESC NULLS LAST, l.created_at DESC`;
   }
 }
 
@@ -871,7 +943,8 @@ async function searchShortTermListings(db, query = {}) {
       COALESCE(amen.slugs, '{}'::text[]) AS amenities,
       COALESCE(rev.review_count, 0) AS review_count,
       rev.review_average,
-      COUNT(*) OVER()::int AS total_matches
+      COUNT(*) OVER()::int AS total_matches,
+      ${AGENT_OWNED_SQL} AS agent_owned
     FROM st_listing l
     LEFT JOIN LATERAL (
       SELECT json_agg(json_build_object(
@@ -919,7 +992,8 @@ async function getShortTermListing(db, slugOrId, options = {}) {
        COALESCE(avail.items, '[]'::json) AS availability,
        COALESCE(rates.items, '[]'::json) AS rate_overrides,
        COALESCE(rev.review_count, 0) AS review_count,
-       rev.review_average
+       rev.review_average,
+       ${AGENT_OWNED_SQL} AS agent_owned
      FROM st_listing l
      LEFT JOIN LATERAL (
        SELECT json_agg(json_build_object(
@@ -1575,6 +1649,9 @@ module.exports = {
   publicDirectContact,
   publicSourceUrl,
   stayBlocksDirectContact,
+  publicStayVideo,
+  agentStayTitle,
+  AGENT_OWNED_SQL,
   buildStayWhatsAppMessage,
   recordStayContactClick,
   isStayAvailable,

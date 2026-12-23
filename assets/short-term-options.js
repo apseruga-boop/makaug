@@ -49,9 +49,11 @@
     var badge = helpers.badge(listing);
     if (preview) html += '<span class="st-opt-badge is-preview">' + helpers.esc(preview) + '</span>';
     if (badge && badge.label) {
-      html += '<span class="st-opt-badge' + (badge.approved ? ' is-approved' : '') + '">' + helpers.esc(badge.label) + '</span>';
+      html += '<span class="st-opt-badge' + (badge.agent ? ' is-agent' : (badge.approved ? ' is-approved' : '')) + '">' + (badge.agent ? '<i class="fas fa-user-check" aria-hidden="true"></i> ' : '') + helpers.esc(badge.label) + '</span>';
     }
-    if (listing.id_pending) {
+    if (listing.agent_owned === true) {
+      // A MakaUG agent's stay: no "ID still pending" beside the agent badge.
+    } else if (listing.id_pending) {
       html += '<span class="st-opt-badge is-id-pending">ID still pending</span>';
     } else if (listing.id_checked) {
       html += '<span class="st-opt-badge is-id-checked">ID checked</span>';
@@ -282,7 +284,8 @@
       + helpers.availabilityRowHtml(listing);
 
     return '<article class="st-opt-card" data-map-card-id="' + helpers.esc(id) + '" data-st-card-id="' + helpers.esc(id) + '">'
-      + '<a class="st-opt-media" href="' + helpers.esc(href) + '" data-st-link>' + media + badges(listing, helpers) + '</a>'
+      + '<div class="st-opt-mediawrap"><a class="st-opt-media" href="' + helpers.esc(href) + '" data-st-link>' + media + badges(listing, helpers) + '</a>'
+      + (helpers.videoPlayHtml ? helpers.videoPlayHtml(listing) : '') + '</div>'
       + '<div class="st-opt-body">' + body + '</div></article>';
   }
 
@@ -307,6 +310,22 @@
   }
 
   function contactActions(listing, helpers) {
+    // MakaUG agent stays (23 Dec 2026). None of the live agent stays can show
+    // the agent's own number (three have none saved, one is do-not-message),
+    // so "check availability with the agent" goes through makaug.com's own
+    // WhatsApp, the same "Ask makaug.com" route found-online stays already use.
+    if (listing && listing.agent_owned === true) {
+      var agentAsk = '<a class="st-opt-agentbtn" id="st-stay-ask" target="_blank" rel="noopener noreferrer" data-whatsapp-static="true" data-st-contact="agent-availability">'
+        + '<i class="fab fa-whatsapp" aria-hidden="true"></i> ' + helpers.esc(helpers.t('agentCheck')) + '</a>';
+      var digits = waDigits(listing);
+      if (!blocksDirectContact(listing) && digits) {
+        return '<div class="st-opt-agentbox"><p><i class="fas fa-user-check" aria-hidden="true"></i> ' + helpers.esc(helpers.t('agentLine')) + '</p>'
+          + '<a class="st-opt-wa" id="st-stay-wa" target="_blank" rel="noopener noreferrer"><i class="fab fa-whatsapp"></i> Request stay</a>'
+          + '<a class="st-opt-tel" id="st-stay-call"><i class="fas fa-phone"></i> Call</a></div>';
+      }
+      return '<div class="st-opt-agentbox"><p><i class="fas fa-user-check" aria-hidden="true"></i> ' + helpers.esc(helpers.t('agentLine')) + '</p>'
+        + agentAsk + '</div>';
+    }
     if (!blocksDirectContact(listing)) {
       return '<a class="st-opt-wa" id="st-stay-wa" target="_blank" rel="noopener noreferrer"><i class="fab fa-whatsapp"></i> Request stay</a>'
         + '<a class="st-opt-tel" id="st-stay-call"><i class="fas fa-phone"></i> Call</a>';
@@ -318,7 +337,10 @@
     var note = '<p class="st-opt-found-note">This stay was found online by makaug\'s search, the way a search engine finds pages. makaug did not post it and does not run it: check availability, dates and the place with the person who posted it before you pay anything.</p>';
     if (/^https:\/\//i.test(source) && !/^https:\/\/media\.makaug\.com\//i.test(source)) {
       return '<p class="st-opt-found">Found online</p>' + note
-        + '<a class="st-opt-source" href="' + helpers.esc(source) + '" target="_blank" rel="noopener noreferrer">See original post</a>'
+        + '<div class="st-avail-notice st-avail-notice--detail">'
+        + '<p class="st-avail-notice-text"><i class="far fa-calendar" aria-hidden="true"></i><span>' + helpers.esc(helpers.t('availNotice')) + '</span></p>'
+        + '<a class="st-avail-big" href="' + helpers.esc(source) + '" target="_blank" rel="noopener noreferrer" data-st-contact="original-post">' + helpers.esc(helpers.t('checkOriginal')) + ' <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>'
+        + '</div>'
         + ask;
     }
     return '<p class="st-opt-found">Found online</p>' + note

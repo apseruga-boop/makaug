@@ -58,6 +58,12 @@
   // speaker before anyone leans on them.
   var ST_I18N = {
   "ac": {
+    "availNotice": "Pe watwero moko ni tye. Wakwayi ni inen i coc mukwongo ka tye.",
+    "checkOriginal": "Nen i coc mukwongo ka tye",
+    "agentBadge": "Agent me MakaUG",
+    "agentLine": "MakaUG oketo man ki bot agent mwa",
+    "agentCheck": "Penj agent ka tye",
+    "playVideo": "Tug video",
     "availUnconfirmed": "Pe ki moko ka tye",
     "checkAvail": "Penj ka tye",
     "seeOriginal": "Nen coc mukwongo",
@@ -168,6 +174,12 @@
     "extrasFlights": "Ndege"
   },
   "am": {
+    "availNotice": "መገኘቱን ማረጋገጥ አንችልም። እባክዎ በዋናው ልጥፍ ላይ መገኘቱን ያረጋግጡ።",
+    "checkOriginal": "በዋናው ልጥፍ ላይ መገኘቱን ያረጋግጡ",
+    "agentBadge": "የMakaUG ወኪል",
+    "agentLine": "በMakaUG በኩል በወኪላችን የተመዘገበ",
+    "agentCheck": "መገኘቱን ወኪሉን ይጠይቁ",
+    "playVideo": "ቪዲዮ አጫውት",
     "availUnconfirmed": "መገኘቱ አልተረጋገጠም",
     "checkAvail": "መገኘቱን ያረጋግጡ",
     "seeOriginal": "ዋናውን ልጥፍ ይመልከቱ",
@@ -278,6 +290,12 @@
     "extrasFlights": "በረራዎች"
   },
   "ar": {
+    "availNotice": "لا يمكننا تأكيد التوفر. يرجى التحقق من التوفر في المنشور الأصلي.",
+    "checkOriginal": "تحقق من التوفر في المنشور الأصلي",
+    "agentBadge": "وكيل MakaUG",
+    "agentLine": "مدرج لدى MakaUG عن طريق وكيلنا",
+    "agentCheck": "اسأل الوكيل عن التوفر",
+    "playVideo": "تشغيل الفيديو",
     "availUnconfirmed": "التوفر غير مؤكد",
     "checkAvail": "تحقق من التوفر",
     "seeOriginal": "عرض المنشور الأصلي",
@@ -388,6 +406,12 @@
     "extrasFlights": "رحلات جوية"
   },
   "en": {
+    "availNotice": "We can't confirm availability. Please check availability on the original post.",
+    "checkOriginal": "Check availability on original post",
+    "agentBadge": "MakaUG agent",
+    "agentLine": "Listed with MakaUG by our agent",
+    "agentCheck": "Check availability with the agent",
+    "playVideo": "Play video",
     "availUnconfirmed": "Availability not confirmed",
     "checkAvail": "Check availability",
     "seeOriginal": "See original post",
@@ -498,6 +522,12 @@
     "extrasFlights": "Flights"
   },
   "lg": {
+    "availNotice": "Tetusobola kukakasa nti kiriwo. Nsaba okebere ku kyasooka okuteekebwako.",
+    "checkOriginal": "Kebera ku kyasooka okuteekebwako oba kiriwo",
+    "agentBadge": "Omukozi wa MakaUG",
+    "agentLine": "Kyateekebwawo ne MakaUG omukozi waffe",
+    "agentCheck": "Buuza omukozi oba kiriwo",
+    "playVideo": "Zannya vidiyo",
     "availUnconfirmed": "Tekinnakakasibwa nti weeri",
     "checkAvail": "Buuza oba weeri",
     "seeOriginal": "Laba ebyasooka okuteekebwa",
@@ -608,6 +638,12 @@
     "extrasFlights": "Ennyonyi"
   },
   "ny": {
+    "availNotice": "Titurikubaasa kukakasa ngu kiriho. Tukushabire oreebe aha kyabandize kuteebwaho.",
+    "checkOriginal": "Reeba aha kyabandize kuteebwaho ku kiraabe kiriho",
+    "agentBadge": "Omuhangi wa MakaUG",
+    "agentLine": "Kitairweho na MakaUG kuraba omu muhangi waitu",
+    "agentCheck": "Buuza omuhangi ku kiraabe kiriho",
+    "playVideo": "Zana vidiyo",
     "availUnconfirmed": "Tikikakasiibwe ngu kiriho",
     "checkAvail": "Kaguza ngu kiriho",
     "seeOriginal": "Reeba ebyabanza kuteebwaho",
@@ -718,6 +754,12 @@
     "extrasFlights": "Enyonyi"
   },
   "rn": {
+    "availNotice": "Titurikubaasa kukakasa ngu kiroho. Tukushabire orore aha kyabandize kuteebwaho.",
+    "checkOriginal": "Rora aha kyabandize kuteebwaho ku kiraabe kiroho",
+    "agentBadge": "Omuhangi wa MakaUG",
+    "agentLine": "Kitairweho na MakaUG kuraba omu muhangi waitu",
+    "agentCheck": "Buuza omuhangi ku kiraabe kiroho",
+    "playVideo": "Zana vidiyo",
     "availUnconfirmed": "Tikikakasiziibwe ngu kiroho",
     "checkAvail": "Buuza ngu kiroho",
     "seeOriginal": "Rora ebyabandize kuteebwaho",
@@ -828,6 +870,12 @@
     "extrasFlights": "Indege"
   },
   "sm": {
+    "availNotice": "Tetusobola kukakasa nti kiriwo. Tukusaba okebere ku kyasooka okuteekebwaku.",
+    "checkOriginal": "Kebera ku kyasooka okuteekebwaku oba kiriwo",
+    "agentBadge": "Omukozi wa MakaUG",
+    "agentLine": "Kyateekeibwaku ni MakaUG omukozi waife",
+    "agentCheck": "Buuza omukozi oba kiriwo",
+    "playVideo": "Zannya vidiyo",
     "availUnconfirmed": "Tekikakasiddwa nti kiriwo",
     "checkAvail": "Buuza oba kiriwo",
     "seeOriginal": "Laba ebyasooka okuteekebwa",
@@ -938,6 +986,12 @@
     "extrasFlights": "Ennyonyi"
   },
   "sw": {
+    "availNotice": "Hatuwezi kuthibitisha upatikanaji. Tafadhali angalia upatikanaji kwenye chapisho asili.",
+    "checkOriginal": "Angalia upatikanaji kwenye chapisho asili",
+    "agentBadge": "Wakala wa MakaUG",
+    "agentLine": "Imeorodheshwa na MakaUG kupitia wakala wetu",
+    "agentCheck": "Uliza wakala kama kinapatikana",
+    "playVideo": "Cheza video",
     "availUnconfirmed": "Upatikanaji haujathibitishwa",
     "checkAvail": "Angalia upatikanaji",
     "seeOriginal": "Tazama chapisho asili",
@@ -2260,6 +2314,7 @@
   }
 
   function sourceBadge(listing) {
+    if (listing.agent_owned === true) return { label: t('agentBadge'), approved: true, agent: true };
     if (listing.source === 'imported' || listing.found_online || listing.do_not_message) {
       var platform = sourcePlatform(listing);
       return { label: platform ? badgeText('bFrom', platform) : badgeText('bFound'), approved: false };
@@ -2290,16 +2345,41 @@
     if (q.guests) params.set('guests', q.guests);
     params.set('enquire', '1');
     var href = (listing.url || '#') + '?' + params.toString();
+    // MakaUG agent stays (23 Dec 2026): shown first, and the guest checks
+    // availability with the agent through makaug, never the original post.
+    if (listing.agent_owned === true) {
+      return '<div class="st-agent-line"><i class="fas fa-circle-check" aria-hidden="true"></i> ' + esc(t('agentLine')) + '</div>'
+        + '<a class="st-agent-btn" href="' + esc(listing.url || '#') + '" data-st-link data-st-contact="agent-availability"><i class="fab fa-whatsapp" aria-hidden="true"></i> ' + esc(t('agentCheck')) + '</a>';
+    }
+    if (isFoundOnlineStay(listing)) {
+      // Option A (Arthur, 23 Dec 2026): say plainly that makaug cannot confirm
+      // availability, and make the original post the obvious thing to tap.
+      var external = listing.source_url && /^https:\/\//i.test(listing.source_url);
+      return '<div class="st-avail-notice">'
+        + '<p class="st-avail-notice-text"><i class="far fa-calendar" aria-hidden="true"></i><span>' + esc(t('availNotice')) + '</span></p>'
+        + (external
+          ? '<a class="st-avail-big" href="' + esc(listing.source_url) + '" target="_blank" rel="noopener nofollow" data-st-contact="original-post">' + esc(t('checkOriginal')) + ' <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>'
+          : '<a class="st-avail-big" href="' + esc(listing.url || '#') + '" data-st-link>' + esc(t('viewStay')) + '</a>')
+        + '</div>';
+    }
     return '<div class="st-avail-row">'
-      + ((q.check_in || q.check_out || listing.source === 'imported')
+      + ((q.check_in || q.check_out)
         ? '<span class="st-avail-tag"><i class="far fa-calendar" aria-hidden="true"></i> ' + esc(t('availUnconfirmed')) + '</span>'
         : '')
-      + (isFoundOnlineStay(listing)
-        ? (listing.source_url
-          ? '<a class="st-avail-btn" href="' + esc(listing.source_url) + '" target="_blank" rel="noopener nofollow" data-st-contact="original-post">' + esc(t('seeOriginal')) + '</a>'
-          : '<a class="st-avail-btn" href="' + esc(listing.url || '#') + '" data-st-link>' + esc(t('viewStay')) + '</a>')
-        : '<a class="st-avail-btn" href="' + esc(href) + '" data-st-link data-st-contact="check-availability">' + esc(t('checkAvail')) + '</a>')
+      + '<a class="st-avail-btn" href="' + esc(href) + '" data-st-link data-st-contact="check-availability">' + esc(t('checkAvail')) + '</a>'
       + '</div>';
+  }
+
+  // Play button on the card photo, the same control the other listing pages
+  // put on their video cards (social-import-play-button). The click is handled
+  // by assets/short-term-video.js, which opens the site's own in-page player.
+  function videoPlayHtml(listing) {
+    if (!listing || !listing.video_url) return '';
+    var platform = listing.video_kind === 'tiktok' ? 'TikTok' : (listing.video_kind === 'youtube' ? 'YouTube' : (listing.video_kind === 'x' ? 'X' : ''));
+    return '<button type="button" class="social-import-play-button st-card-play" data-st-video-play="1"'
+      + ' data-video-url="' + esc(listing.video_url) + '" data-video-kind="' + esc(listing.video_kind || '') + '"'
+      + ' data-video-poster="' + esc(listing.primary_image || '') + '"'
+      + ' aria-label="' + esc((t('playVideo') + ' ' + platform).trim()) + '"><span><i class="fas fa-play" aria-hidden="true"></i></span></button>';
   }
 
   // Found-online hosts are never contacted (Arthur, 9 Nov 2026), so their
@@ -4344,6 +4424,7 @@
       qs: qs,
       badge: sourceBadge,
       availabilityRowHtml: availabilityRowHtml,
+      videoPlayHtml: videoPlayHtml,
       quoteHtml: quoteHtml,
       availabilityHtml: availabilityHtml,
       stayDayStrip: stayDayStrip

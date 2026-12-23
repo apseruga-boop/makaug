@@ -659,3 +659,115 @@
   #page-short-term .st-opt-grid .st-opt-form.is-pill button { grid-column: 1 / -1; margin-top: 6px; }
   #page-short-term .st-opt-grid .st-opt-aggregator { font-size: 12.5px; padding: 8px 10px; margin-top: 8px; }
 }
+
+/* Option A availability notice, MakaUG agent stays and card video play
+   (23 Dec 2026). */
+#page-short-term .st-opt .st-opt-mediawrap { position: relative; display: block; }
+#page-short-term .st-opt .st-opt-mediawrap .st-opt-media { display: block; }
+#page-short-term .st-opt .st-card-play { z-index: 3; }
+#page-short-term .st-opt .st-opt-cards { align-items: stretch; }
+#page-short-term .st-opt .st-opt-card { display: flex; flex-direction: column; }
+#page-short-term .st-opt .st-opt-body { display: flex; flex-direction: column; flex: 1; }
+#page-short-term .st-opt .st-avail-notice {
+  margin-top: auto;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  border-radius: 12px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#page-short-term .st-opt .st-opt-price + .st-avail-notice,
+#page-short-term .st-opt .st-opt-price + .st-agent-line { margin-top: auto; }
+#page-short-term .st-opt .st-avail-notice-text {
+  margin: 0;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: #78350f;
+}
+#page-short-term .st-opt .st-avail-notice-text i { margin-top: 2px; color: #b45309; }
+#page-short-term .st-opt .st-avail-big {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #0f6b3f;
+  color: #fff;
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+}
+#page-short-term .st-opt .st-avail-big:hover { background: #0b5130; color: #fff; }
+#page-short-term .st-opt .st-avail-notice--detail { margin: 8px 0; padding: 12px; }
+#page-short-term .st-opt .st-avail-notice--detail .st-avail-notice-text { font-size: 14px; }
+#page-short-term .st-opt .st-avail-notice--detail .st-avail-big { min-height: 48px; font-size: 15px; }
+#page-short-term .st-opt .st-opt-badge.is-agent { background: #0b3d91; color: #fff; }
+#page-short-term .st-opt .st-opt-badge.is-agent i { margin-inline-end: 4px; }
+#page-short-term .st-opt .st-opt-card:has(.st-opt-badge.is-agent) {
+  border: 2px solid #0b3d91;
+  border-radius: 18px;
+  background: #f7faff;
+  padding: 6px;
+}
+#page-short-term .st-opt .st-agent-line {
+  margin-top: auto;
+  padding-top: 10px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0b3d91;
+}
+#page-short-term .st-opt .st-agent-btn {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #0b3d91;
+  color: #fff;
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+}
+#page-short-term .st-opt .st-agent-btn:hover { background: #082f70; color: #fff; }
+#page-short-term .st-opt .st-opt-agentbox {
+  margin: 8px 0;
+  border: 1px solid #c7d8ff;
+  background: #eaf1ff;
+  border-radius: 12px;
+  padding: 12px;
+}
+#page-short-term .st-opt .st-opt-agentbox p { margin: 0 0 10px; color: #0b3d91; font-weight: 700; font-size: 14px; }
+#page-short-term .st-opt .st-opt-agentbtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  border-radius: 10px;
+  background: #0b3d91;
+  color: #fff;
+  font-weight: 800;
+  font-size: 15px;
+  text-decoration: none;
+}
+#page-short-term .st-opt .st-opt-agentbtn:hover { background: #082f70; color: #fff; }
