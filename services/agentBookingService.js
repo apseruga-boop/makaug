@@ -366,6 +366,15 @@ function formatClock(time) {
 }
 
 function formatWhen(date, time, timeZone = 'Africa/Kampala') {
+  // The database hands a date column back as a Date (23 Dec 2026, 07:03 in
+  // Kampala: "Reminder: … is still waiting (Thu Dec 24 2026 00:00:00 GMT+0000
+  // (Coordinated Universal Time), Any time)"). A Date, or an ISO time, is read
+  // for its day.
+  if (date instanceof Date && Number.isFinite(date.getTime())) {
+    date = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  } else if (/^\d{4}-\d{2}-\d{2}T/.test(String(date || ''))) {
+    date = String(date).slice(0, 10);
+  }
   const match = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return text([date, formatClock(time)].filter(Boolean).join(', '));
   const instant = wallTimeToUtc({
@@ -1123,6 +1132,13 @@ async function createAgentBooking(db, input = {}, deps = {}) {
   );
   const agent = agentResult.rows[0];
   if (!agent) throw bookingError('Agent not found', 404);
+  // An agent's own number booking a viewing of their own listing (22 Dec 2026,
+  // 21:50 in Kampala): he was told "We do not have a WhatsApp number for"
+  // himself, and overnight was reminded that he was "still waiting" for himself.
+  const tail9 = (value) => String(value || '').replace(/\D/g, '').slice(-9);
+  if (tail9(phone).length === 9 && [agent.phone, agent.whatsapp].some((own) => tail9(own) === tail9(phone))) {
+    throw bookingError('This is your own listing. Buyers who book here reach you on your WhatsApp number.', 409);
+  }
   let listing = null;
   if (input.listingId) {
     const listingResult = await db.query(

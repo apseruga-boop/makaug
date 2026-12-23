@@ -28,6 +28,7 @@ const filmLinks = require('../services/filmLinkService');
 const ownerFilm = require('../services/ownerFilmReplyService');
 const ownerListing = require('../services/ownerListingCommandService');
 const { handleAgentBookingReply } = require('../services/agentBookingService');
+const vehicleAdvert = require('../services/vehicleAdvert');
 const logger = require('../config/logger');
 const { withTrackedWork } = require('../utils/eventLoopLagMonitor');
 const { normalizeUgPhoneForWhatsApp } = require('../services/whatsappNotificationService');
@@ -1675,7 +1676,9 @@ function photoRejectedPrompt(lang, count = 0, reason = 'non_property', listingTy
   const nextLabel = photoRequirementLabel(count, code, listingType);
   const reasonText = reason === 'wrong_property_scene'
     ? 'That looks like a property photo, but it is not the requested room/view.'
-    : reason === 'unavailable'
+    : reason === 'vehicle'
+      ? 'That looks like a vehicle, not a property photo: makaug lists property only.'
+      : reason === 'unavailable'
       ? 'I could not verify that image safely.'
       : 'That looks like a screenshot, document, or unrelated image rather than a property photo.';
   const messages = {
@@ -3078,6 +3081,18 @@ function brokerContactReply(agent = {}, { profilePath = '' } = {}) {
   return lines.join('\n');
 }
 
+/** A broker who pressed WhatsApp on their own page: what a buyer gets there, and how to post. */
+function ownAgentPageReply(agent = {}) {
+  const host = HOME_URL.replace(/\/+$/, '').replace(/^https?:\/\//i, '');
+  return [
+    `🙂 That's your own makaug page: ${host}/agents/${agent.id}`,
+    '',
+    'When a buyer presses *WhatsApp* there, we send them your number and a chat link straight away, so they can reach you directly.',
+    '',
+    `To post a property, ${AGENT_HOW_TO_SEND_A_PROPERTY}`
+  ].join('\n');
+}
+
 function websiteAdvertiseReply() {
   return [
     `${whatsappBrandHeader('Advertising')}`,
@@ -3459,7 +3474,7 @@ function firstDistrictFromText(input = '') {
 
 // What a block EARNS, written just before the figure. "Making 1.8m", "earning
 // 900k monthly", "bringing in 2m". An income is never an asking price.
-const LISTING_INCOME_CUE = /(?:mak(?:ing|es)|earn(?:ing|s)?|collect(?:ing|s)?|generat(?:ing|es)|bring(?:ing|s)?(?:\s+in)?|fetch(?:ing|es)?|income|revenue|returns?|profits?)\s*[:=-]?\s*(?:of|at|is)?\s*[:=-]?\s*(?:(?:usd|ugx|ush)\s*)*$/i;
+const LISTING_INCOME_CUE = /(?:mak(?:ing|es)|earn(?:ing|s)?|collect(?:ing|s)?|generat(?:ing|es)|bring(?:ing|s)?(?:\s+in)?|fetch(?:ing|es)?|income|revenue|returns?|profits?)\s*[:;=-]?\s*(?:of|at|is)?\s*[:;=-]?\s*(?:(?:usd|ugx|ush)\s*)*$/i;
 
 // The figure the caption calls the price. "Fetching $20000 USD per month …
 // Price is $1.4Million USD" was listed at UGX 76M, its monthly income, and
@@ -3680,8 +3695,24 @@ function listingDetailSavedReply(lang, nextPrompt) {
   return messages[code] || messages.en;
 }
 
+// A number with a unit of its own is never a bedroom count (23 Dec 2026):
+// "120 acres … 25km from kiwoko town council … [Block 926 Plots 15-20] Price
+// per acre is ugx. 6m" went live as a 25-bed house. Distances, money, sizes,
+// plot and block numbers, dimensions and times leave before counting.
+const NOT_BEDROOM_FIGURES = [
+  /\b(?:plots?|block|blk|no\.?|number|lot)\s*#?\s*\d+(?:\s*(?:-|–|to|&|and)\s*\d+)*/gi,
+  /\b\d+(?:\.\d+)?\s*(?:x|by|\*)\s*\d+(?:\.\d+)?\b/gi,
+  /(?:ugx|ush|shs?|usd|\$)\s*\.?\s*(?:\d[\d,.]*\s*(?:m|mn|million|millions|bn|b|billion|k)\b|\d{1,3}(?:,\d{3})+\b|\d{4,}\b)/gi,
+  /\b\d[\d,.]*\s*(?:km|kms|kilomet(?:er|re)s?|k|m|mn|mil|million|millions|bn|b|billion|acres?|decimals?|dec|ft|fts|feet|metres?|meters?|sqm|sq\s*m|hectares?|minutes?|mins?|hours?|hrs?|years?|yrs?|months?|weeks?|days?|%|ugx|ush|shs?|bath(?:room)?s?|toilets?|showers?|kitchens?|garages?|stor(?:e)?ys?|floors?|levels?)\b/gi
+];
+
 function parseBedroomDraft(input) {
-  const clean = normalizeInput(input);
+  const said = normalizeInput(input);
+  let clean = said;
+  if (!/^\s*\d+\s*(?:-|to|and|,)?\s*\d*\s*$/.test(clean)) {
+    for (const pattern of NOT_BEDROOM_FIGURES) clean = clean.replace(pattern, ' ');
+    clean = clean.replace(/\s+/g, ' ').trim();
+  }
   const hasBedroomSignal = /\b(?:bedrooms?|beds?|br)\b/i.test(clean)
     || /^\s*\d+\s*$/.test(clean)
     || /\d+\s*(?:-|to|and|,)\s*\d+/.test(clean);
@@ -3693,14 +3724,15 @@ function parseBedroomDraft(input) {
   const positives = numbers.filter((value) => value > 0);
   const bedrooms = positives.length ? Math.max(...positives) : 0;
   const uniquePositives = [...new Set(positives)];
+  // Several counts, or one with "and above": a comma or an "and" between other
+  // words is not a range ("3 bedrooms, kitchen and store").
   const hasMultipleOptions = uniquePositives.length > 1
-    || /\b(?:range|between|to|and|or|above|plus)\b/i.test(clean)
-    || /[,/-]/.test(clean);
+    || /\d\s*(?:\+|plus\b|and\s+above\b|or\s+more\b|and\s+more\b)|\b(?:above|at\s+least|minimum)\s+\d/i.test(clean);
 
   return {
     bedrooms,
     ...(hasMultipleOptions ? {
-      bedroom_options_text: clean.slice(0, 120),
+      bedroom_options_text: said.slice(0, 120),
       bedroom_options_min: positives.length ? Math.min(...positives) : null,
       bedroom_options_max: positives.length ? Math.max(...positives) : null
     } : {})
@@ -4885,7 +4917,7 @@ const RENTAL_ROOMS_FOR_SALE = {
 
 // What a property earns is not what it costs: "MAKING 2.7M PER MONTH",
 // "earns 2.7M monthly", "monthly income of 2.5m", "collecting 600k per month".
-const INCOME_FIGURE = /\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earns?|earning|making|makes|collects?|collecting|returns?|generat(?:es|ing))\s*(?:of|is|at|about|around|:)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?)?\s*(?:per\s+month|monthly|\/\s*month|a\s+month|per\s+year|yearly|annually)?\s*\)?/gi;
+const INCOME_FIGURE = /\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earns?|earning|making|makes|collects?|collecting|returns?|generat(?:es|ing))\s*(?:of|is|at|about|around|:|;)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?)?\s*(?:per\s+month|monthly|\/\s*month|a\s+month|per\s+year|yearly|annually)?\s*\)?/gi;
 const SALE_WORDS = /\b(?:for\s+sale|on\s+sale|selling|sell|sale\s+price|sale)\b/i;
 // "rent", "for rent", "to let" — "rental" and "current" are not.
 const RENT_WORDS = /\b(?:for\s+rent|to\s+rent|to\s+let|rent)\b/i;
@@ -5803,6 +5835,8 @@ function employeeVideoBytesPlayable(bytes, mimeType = '') {
 // interview John Yan had already sent once (7 Nov 2026). Say what it is.
 function employeeMediaFailureMessage(error = null) {
   const text = [error?.message, error?.cause?.message].filter(Boolean).join(' ');
+  // Only vehicles in it (storeEmployeeMedia): said once (SAY_ONCE_NOTICES).
+  if (error?.vehicleMediaOnly === true) return vehicleAdvert.notice('car');
   const tooLarge = /exceeds the (\d+)MB intake limit/i.exec(text);
   if (tooLarge) {
     const isVideo = /\bvideo\b/i.test(text);
@@ -6229,6 +6263,14 @@ function employeeMediaMaxBytes(kind = '', { dataUrl = false } = {}) {
   return EMPLOYEE_DOCUMENT_MAX_BYTES;
 }
 
+/**
+ * A photo the vision check saw a car, a motorbike, an aircraft or a boat in
+ * (23 Dec 2026). It is not stored at all: not as a listing photo, and not as
+ * private evidence, where an agent's car photos were kept as if they were
+ * title deeds ("photos of documents are kept private").
+ */
+const VEHICLE_MEDIA_REJECTED = 'Vehicle media rejected from property storage';
+
 async function storeEmployeeMediaCandidate(candidate, {
   privateMedia = false,
   profilePhoto = false,
@@ -6289,6 +6331,7 @@ async function storeEmployeeMediaCandidate(candidate, {
       if (employeeMediaValidationIsIdentityDocument(mediaValidation)) {
         throw new Error('Private identity media rejected from property storage');
       }
+      if (!profilePhoto && mediaValidation?.vehicle === true) throw new Error(VEHICLE_MEDIA_REJECTED);
       // A logo is not a property photo, so the property-slot verdict says
       // nothing about it. The identity check above still stands: an ID sent by
       // mistake is never published.
@@ -6384,6 +6427,7 @@ async function storeEmployeeMediaCandidate(candidate, {
       if (employeeMediaValidationIsIdentityDocument(mediaValidation)) {
         throw new Error('Private identity media rejected from property storage');
       }
+      if (!profilePhoto && mediaValidation?.vehicle === true) throw new Error(VEHICLE_MEDIA_REJECTED);
       if (profilePhoto) publicEligible = true;
     }
     const keyPrefix = privateMedia
@@ -6433,6 +6477,10 @@ async function storeEmployeeMediaCandidate(candidate, {
       }
       if (employeeMediaValidationIsIdentityDocument(mediaValidation)) {
         throw new Error('Private identity media rejected from property storage');
+      }
+      if (!profilePhoto && mediaValidation?.vehicle === true) {
+        await removeSpillFile(filePath);
+        throw new Error(VEHICLE_MEDIA_REJECTED);
       }
       if (profilePhoto) publicEligible = true;
     }
@@ -6484,10 +6532,15 @@ async function storeEmployeeMediaCandidate(candidate, {
 async function storeEmployeeMedia(candidates = [], options = {}) {
   const stored = [];
   const failures = [];
+  let vehicles = 0;
   for (let index = 0; index < candidates.length; index += 1) {
     try {
       stored.push(await enqueueWhatsappMediaWork(() => storeEmployeeMediaCandidate(candidates[index], { ...options, index })));
     } catch (error) {
+      if (error?.message === VEHICLE_MEDIA_REJECTED) {
+        vehicles += 1;
+        continue;
+      }
       if (error?.message === 'Private identity media rejected from property storage') {
         logger.warn('Identity-classified employee property candidate discarded before storage', {
           candidate_index: index,
@@ -6512,9 +6565,15 @@ async function storeEmployeeMedia(candidates = [], options = {}) {
       { cause: first, employeeMediaFailures: failures.length }
     );
   }
+  // Nothing but vehicles: no property photo came, and the agent is told why
+  // (employeeMediaFailureMessage), not that their photos were kept.
+  if (!stored.length && vehicles) {
+    throw Object.assign(new Error(VEHICLE_MEDIA_REJECTED), { vehicleMediaOnly: true, vehicles });
+  }
   if (failures.length) {
     stored.partialFailureCount = failures.length;
   }
+  if (vehicles) stored.vehiclesLeftOut = vehicles;
   return stored;
 }
 
@@ -7717,7 +7776,9 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // Seeta rentals, 26 Oct 2026), so income phrases are set aside before the
   // price scan — but only when another figure is left to read. An income with
   // no asking price beside it is still the only number the agent gave.
-  const withoutEarnings = cleanCaption.replace(/\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earning|making|collects?|collecting|returns?)\s*(?:of|is|at|:|\.|-)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|per month|monthly|\/month|a month)?\s*\)?/gi, ' ');
+  // "MONTHLY INCOME; UGX 3.1M … PRICE; UGX 120M" (22 Dec 2026): a semicolon
+  // after the word, and rentals for sale went live as price on application.
+  const withoutEarnings = cleanCaption.replace(/\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earning|making|collects?|collecting|returns?)\s*(?:of|is|at|:|;|\.|-)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|per month|monthly|\/month|a month)?\s*\)?/gi, ' ');
   // "12 units of 1 bedroom income. 11m @ 1.2bn" (16 Dec 2026) went live at
   // UGX 11,000,000: a full stop or dash may sit between the income and its figure.
   // "Monthly rent: $1000 … Selling at 325m, 335m and 365m" (16 Dec 2026, 12:09
@@ -8909,6 +8970,11 @@ function unglueAgentCaption(value = '') {
   if (!text) return text;
   return text
     .replace(CAPTION_DOTS, '\n')
+    // "10 acers of Coffe plantation … 23m, per a cre" (23 Dec 2026) went live
+    // at UGX 23,000,000 for all ten acres: "acers" and "a cre" are acres.
+    .replace(/\bper\s+a\s?cre\b/gi, 'per acre')
+    .replace(/\bac(?:c)?ers\b/gi, 'acres')
+    .replace(/\bac(?:c)?er\b/gi, 'acre')
     .replace(/(\d)(bed(?:room)?s?|bdrms?|br|baths?|bathrooms?|decimals?|dec|acres?|sqm|sq\.?\s?(?:m|ft)|ft|plots?|units?|rooms?|floors?|stor(?:e)?ys?)\b/gi, '$1 $2')
     .replace(/\b(ugx|ush|shs?|usd)(\d)/gi, '$1 $2')
     .replace(/[ \t]*\n[ \t]*/g, '\n')
@@ -10797,6 +10863,15 @@ async function createEmployeeReviewProperty({
   storedMedia,
   sessionData
 } = {}) {
+  // A car, a motorbike, an aircraft or a boat is never saved as a property,
+  // however it reached here: a description waiting in a list from before, a
+  // settle, an import (23 Dec 2026: a Hilux's words went live on a house).
+  if (vehicleAdvert.isVehicleAdvert(caption)) {
+    logger.warn('A vehicle advert was not saved as a property', { phone_tail: String(phone || '').replace(/\D/g, '').slice(-3), kind: vehicleAdvert.read(caption).kind });
+    return null;
+  }
+  // Vehicle photos never go on a property, even as private evidence.
+  storedMedia = (Array.isArray(storedMedia) ? storedMedia : []).filter((item) => item?.mediaValidation?.vehicle !== true);
   const agent = sessionData.agent || null;
   const customer = sessionData.customer_details || null;
   // Same rule as the attach path: a photo already attached to another review
@@ -11964,7 +12039,9 @@ function isOwnAgentSelfIntake(session = {}, phone = '') {
   return Boolean(agentKey) && agentKey === sender;
 }
 
-const AGENT_COURTESY = /^(ok(ay)?|ouk|oke|okk|okie|thanks?|thank you|asante|webale|noted|alright|sure|fine|got it|cool|yes|yeah|yep|please|okay please|ok please|good|great|nice|👍|🙏|💪|✅)[\s.!👍🙏😊]*$/i;
+// "AGREE" (23 Dec 2026, 03:13 in Kampala) became the place of the advert
+// waiting for its area: "which district Agree is in".
+const AGENT_COURTESY = /^(ok(ay)?|ouk|oke|okk|okie|thanks?|thank you|asante|webale|noted|alright|sure|fine|got it|cool|yes|yeah|yep|please|okay please|ok please|good|great|nice|agreed?|i agree|we agree|understood|👍|🙏|💪|✅)[\s.!👍🙏😊]*$/i;
 // 24 Nov 2026: a new agent's "Sorry", a minute after his welcome, went to
 // Arthur and Ronald as a message "the assistant could not place", and he was
 // told it had been passed to the team. An agent who had asked for a person days
@@ -12492,14 +12569,17 @@ const agentUnplacedThankedAt = new Map();
 const AGENT_FEE_SUBJECT = /\b(?:50\s*k|50,?000|fees?|subscription|plan|package)\b/i;
 // "50k for how long" (15 Dec 2026, a removed agent who had just chosen to
 // rejoin) is the same question.
-const AGENT_FEE_TERM = /\b(?:every|each|per)\s+(?:advert|ad|ads|listing|property|post|upload)\b|\b(?:daily|weekly|monthly|yearly)\b|\b(?:a|per)\s+(?:day|week|month|year)\b|\bhow\s+much\b|\bhow\s+long\b|\bhow\s+many\s+(?:days|weeks|months)\b|\bonce\b/i;
+// "You mean l have to pay 50k before my houses are put on the platform?"
+// (22 Dec 2026, a removed agent) is too, and it waited unanswered.
+const AGENT_FEE_TERM = /\b(?:every|each|per)\s+(?:advert|ad|ads|listing|property|post|upload)\b|\b(?:daily|weekly|monthly|yearly)\b|\b(?:a|per)\s+(?:day|week|month|year)\b|\bhow\s+much\b|\bhow\s+long\b|\bhow\s+many\s+(?:days|weeks|months)\b|\bonce\b|\b(?:have|has|need|needs)\s+to\s+pay\b|\bmust\s+(?:i|we)\s+pay\b|\bpay\s+(?:it\s+)?(?:first|before)\b|\bbefore\s+(?:my|our|the)\s+(?:houses?|homes?|propert(?:y|ies)|listings?|adverts?|plots?|land)\b|\bdo\s+(?:i|we)\s+(?:have\s+to\s+)?pay\b/i;
+const AGENT_PAY_FIRST = /\b(?:have|has|need|needs)\s+to\s+pay\b|\bmust\s+(?:i|we)\s+pay\b|\b(?:first|before)\b/i;
 
 /** The same answer for an agent we took off makaug, with the way back. '' when it is not that question. */
 function formerAgentFeeReply(agent = {}, text = '', { linkSent = false } = {}) {
   const said = normalizeInput(text);
   if (!said || said.length > 200 || !AGENT_FEE_SUBJECT.test(said) || !AGENT_FEE_TERM.test(said)) return '';
   return [
-    `💳 It is ${agentMonthlyFeeLabel()} a month, not per advert. One payment a month covers all the properties you post, short stays included, and makaug takes no commission.`,
+    `💳 ${AGENT_PAY_FIRST.test(said) ? 'Yes: your page and properties go up once the plan is paid. ' : ''}It is ${agentMonthlyFeeLabel()} a month, not per advert. One payment a month covers all the properties you post, short stays included, and makaug takes no commission.`,
     '',
     linkSent
       ? "Your payment page is the link we sent you. As soon as it's paid, your profile and earlier listings go straight back up."
@@ -12620,6 +12700,38 @@ function agentPageNameIsStandIn(agent = {}) {
  * stand-in, or they gave a name a few minutes ago and are putting it right
  * ("Iam Mukas Joseph", then "Iam Mukasa Joseph"). The reply, or '' to go on as before.
  */
+/**
+ * "My name is Eria Bwire, not Geriad" (22 Dec 2026, 19:06 in Kampala): his page
+ * already said Eria Bwire, but every message greeted him by the name on his
+ * WhatsApp, and his correction had no answer at all. The name they give is
+ * how they are greeted from now on; the page takes it too when it showed a
+ * stand-in. Works for an agent we took off makaug as well (removedAgentReply).
+ * The thank-you, or '' when there is nothing to put right.
+ */
+async function greetAgentByTheirName(agent = {}, name = '') {
+  const given = normalizeInput(name);
+  if (!agent.id || !given) return '';
+  const first = given.split(' ')[0];
+  const greeting = normalizeInput(agentGreetingName(agent, ''));
+  const pageRight = normalizeInput(agent.full_name).toLowerCase() === given.toLowerCase();
+  const greetsRight = greeting && greeting.split(' ')[0].toLowerCase() === first.toLowerCase();
+  if (pageRight && greetsRight) return '';
+  const renamePage = !pageRight && agentPageNameIsStandIn(agent);
+  await db.query(
+    `UPDATE agents
+        SET greeting_name = $2,
+            full_name = CASE WHEN $3::boolean THEN $4 ELSE full_name END,
+            company_name = CASE WHEN $3::boolean AND COALESCE(company_name, '') IN ('', full_name) THEN $4 ELSE company_name END,
+            updated_at = NOW()
+      WHERE id = $1`,
+    [agent.id, first, renamePage, given]
+  );
+  require('../services/agentNameService').setCachedGreetingName(agent.id, first);
+  agent.greeting_name = first;
+  if (renamePage) agent.full_name = given;
+  return `👍 Thank you, ${first}! I'll call you ${first} from now on${renamePage || pageRight ? `, and your makaug page shows your name: *${renamePage ? given : normalizeInput(agent.full_name)}*` : ''}.`;
+}
+
 async function agentSelfIntroductionReply({ phone = '', data = {}, cleanBody = '', step = 'employee_property_media' } = {}) {
   const agent = data.agent || {};
   if (!agent.id || isTeamNumber(phone) || data.whatsapp_agent_self_intake !== true) return '';
@@ -12627,7 +12739,18 @@ async function agentSelfIntroductionReply({ phone = '', data = {}, cleanBody = '
   if (!name) return '';
   const current = normalizeInput(agent.full_name);
   const correcting = Date.now() - (Date.parse(data.agent_named_self_at || '') || 0) < NAME_CORRECTION_MS;
-  if (current.toLowerCase() === name.toLowerCase()) return '';
+  if (current.toLowerCase() === name.toLowerCase()) {
+    // The page has their name and the greeting does not.
+    const thanked = await greetAgentByTheirName(agent, name).catch((error) => {
+      logger.warn('Agent greeting name not saved', { error: error.message || String(error) });
+      return '';
+    });
+    if (thanked) {
+      data.agent = { ...agent };
+      await replaceEmployeeSession(phone, step || 'employee_property_media', data).catch(() => {});
+    }
+    return thanked;
+  }
   if (!correcting && !agentPageNameIsStandIn(agent)) return '';
   let fixed = null;
   try {
@@ -12658,6 +12781,11 @@ async function agentUnplacedReply({ phone = '', data = {}, cleanBody = '' } = {}
   }
   const feeAnswer = agentFeeQuestionReply(agent, cleanBody);
   if (feeAnswer && !isTeamNumber(phone)) return { message: feeAnswer, leftUnanswered: false };
+  // "1.5cc" (22 Dec 2026, a new agent's first car) went to the team as
+  // something to answer. A vehicle's advert is told, once, that we list
+  // property only (vehicleAdvert.notice, said once in half an hour).
+  const vehicle = vehicleAdvert.read(cleanBody);
+  if (vehicle.vehicle && !isTeamNumber(phone)) return { message: vehicleAdvert.notice(vehicle.kind), leftUnanswered: false };
   // A phone number goes to the team as words do (12 Dec 2026): it is never
   // how to post a property.
   if (!['other', 'number'].includes(agentTalkKind(cleanBody)) || isTeamNumber(phone)) {
@@ -14071,6 +14199,146 @@ async function settleAgentWaitingAdverts({ phone = '', currentStep = 'employee_p
   return { saved, alreadySaved, retired };
 }
 
+/**
+ * "9. wakiso" (22 Dec 2026, 13:20 in Kampala): an agent answered the ninth
+ * advert on the list of what was not saved yet, and "wakiso" went on the
+ * first, a helicopter, which went to review as a 24-bed house in Wakiso. A
+ * number and a short answer, while there is a list that long, answer that
+ * one: it comes to the front, and the answer is read as usual. A numbered
+ * description of a property ("1. House for sale in Kira 300m") is not this.
+ * The answer's words, or '' when it is not one.
+ */
+const NUMBERED_ADVERT_ANSWER = /^\s*(?:no\.?\s*|number\s+|#\s*)?(\d{1,2})\s*[.):\-–]\s*(\S[\s\S]*)$/i;
+
+function bringNumberedAdvertForward(data = {}, text = '') {
+  if (data.whatsapp_agent_self_intake !== true) return '';
+  const said = NUMBERED_ADVERT_ANSWER.exec(normalizeInput(text));
+  if (!said) return '';
+  const answer = normalizeInput(said[2]);
+  if (!answer || answer.length > 60 || looksLikePropertyCaption(answer)) return '';
+  const queue = employeePendingSubmissionQueue(data);
+  const frontCaption = normalizeInput(data.pending_property_caption || '');
+  const frontMedia = employeePendingStoredMedia(data);
+  const hasFront = Boolean(frontCaption || frontMedia.length);
+  const total = (hasFront ? 1 : 0) + queue.length;
+  const n = Number(said[1]);
+  if (total < 2 || n < 1 || n > total) return '';
+  if (n === 1 && hasFront) return answer;
+  const [chosen] = queue.splice(n - (hasFront ? 2 : 1), 1);
+  if (!chosen) return '';
+  const front = hasFront ? [{
+    caption: frontCaption,
+    inboundMessageId: normalizeInput(data.pending_property_media_message_id || ''),
+    storedAt: data.pending_property_media_stored_at || null,
+    senderMs: Number(data.pending_caption_sender_ms || 0) || 0,
+    media: frontMedia
+  }] : [];
+  delete data.pending_property_caption;
+  delete data.pending_caption_sender_ms;
+  clearEmployeePendingMedia(data);
+  data.pending_property_queue = [chosen, ...front, ...queue];
+  promoteEmployeeQueuedSubmission(data);
+  return answer;
+}
+
+/**
+ * COMPLETE from an agent posting their own properties (23 Dec 2026).
+ *
+ * 03:36 to 03:41 in Kampala an agent typed COMPLETE five times, as the
+ * held-photos notice had told him to ("Type COMPLETE so I can save what is
+ * ready"), and was told five times "I have not completed this batch because
+ * one property still needs a detail", with sixteen adverts behind it. An agent
+ * has no batch to close. COMPLETE saves every advert that has what it needs,
+ * wherever it is in the list; lets go of a vehicle's (vehicleAdvert) and of
+ * photos that came with no description, which would otherwise hold the
+ * 100-photo limit for good; keeps the ones still needing a detail; and says
+ * which, and what each needs. It never refuses.
+ */
+async function completeAgentSelfIntake({ phone = '', currentStep = 'employee_property_media', data = {}, savedBefore = [] } = {}) {
+  if (data.whatsapp_agent_self_intake !== true) return null;
+  const saved = [];
+  let vehicles = 0;
+  let copies = 0;
+  let looseMedia = employeeUnassignedMedia(data).length;
+  const items = [];
+  const frontCaption = normalizeInput(data.pending_property_caption || '');
+  const frontMedia = employeePendingStoredMedia(data);
+  if (frontCaption || frontMedia.length) {
+    items.push({
+      caption: frontCaption,
+      media: frontMedia,
+      inboundMessageId: normalizeInput(data.pending_property_media_message_id || ''),
+      storedAt: data.pending_property_media_stored_at || null,
+      senderMs: Number(data.pending_caption_sender_ms || 0) || 0
+    });
+  }
+  items.push(...employeePendingSubmissionQueue(data));
+  const waiting = [];
+  for (const item of items) {
+    if (!item.caption) { looseMedia += item.media.length; continue; }
+    if (vehicleAdvert.isVehicleAdvert(item.caption)) { vehicles += 1; continue; }
+    const facts = employeePropertyFacts(item.caption, data);
+    const missing = !item.media.length ? ['its photos or video'] : employeePropertyMissing(facts);
+    if (missing.length) { waiting.push({ item, missing }); continue; }
+    try {
+      if (await findEmployeeDuplicateProperty({ caption: item.caption, facts, sessionData: data })) { copies += 1; continue; }
+      const propertyId = await createEmployeeReviewProperty({
+        phone, inboundMessageId: item.inboundMessageId || '', caption: item.caption, facts, storedMedia: item.media, sessionData: data
+      });
+      if (!propertyId) { waiting.push({ item, missing: [] }); continue; }
+      noteEmployeePropertyCreated(data, propertyId, item.media, item.caption);
+      data.property_ids = [...new Set([...(Array.isArray(data.property_ids) ? data.property_ids : []), propertyId])];
+      data.total_media_count = Number(data.total_media_count || 0) + item.media.length;
+      alertTeamAgentPropertySubmitted({ agent: data.agent || {}, propertyId, facts, caption: item.caption });
+      saved.push(propertyId);
+    } catch (error) {
+      logger.error('COMPLETE could not save one of an agent\'s adverts', { error: error.message });
+      waiting.push({ item, missing: [] });
+    }
+  }
+  delete data.pending_property_caption;
+  delete data.pending_caption_sender_ms;
+  delete data.pending_caption_media_too_large;
+  delete data.pending_property_queue;
+  delete data.employee_unassigned_media;
+  delete data.employee_unassigned_notice_sent;
+  delete data.pending_media_from_burst;
+  delete data.not_property;
+  clearEmployeePendingMedia(data);
+  if (waiting.length) {
+    data.pending_property_queue = waiting.map(({ item }) => ({
+      caption: item.caption,
+      inboundMessageId: item.inboundMessageId || '',
+      storedAt: item.storedAt || null,
+      senderMs: item.senderMs || 0,
+      media: item.media
+    }));
+    promoteEmployeeQueuedSubmission(data);
+  }
+  if (phone) await replaceEmployeeSession(phone, currentStep, data);
+  const allSaved = [...new Set([...(Array.isArray(savedBefore) ? savedBefore : []).map(String), ...saved])];
+  const savedList = allSaved.length ? await agentHeldSavedSummary(allSaved).catch(() => '') : '';
+  const label = (caption) => {
+    const named = agentAdvertLabel(caption, data);
+    return named.charAt(0).toUpperCase() + named.slice(1);
+  };
+  return {
+    handled: true,
+    nextStep: currentStep,
+    batchComplete: false,
+    savedIds: allSaved,
+    message: [
+      savedList || (waiting.length ? 'Nothing more was ready to save yet.' : '✅ Nothing else is waiting.'),
+      waiting.length
+        ? `Still waiting for a detail, kept here for you:\n${waiting.slice(0, 12).map(({ item, missing }, index) => `${index + 1}. ${label(item.caption)}${missing.length ? ` — ${missing.join(', ')}` : ''}`).join('\n')}\n\nReply with what is missing, or send that property again with it.`
+        : '',
+      copies ? `${copies === 1 ? '1 was' : `${copies} were`} already on makaug, so I did not add ${copies === 1 ? 'it' : 'them'} again.` : '',
+      looseMedia ? `📷 ${looseMedia} photo${looseMedia === 1 ? '' : 's'}/video${looseMedia === 1 ? '' : 's'} came with no description, so I could not tell which property ${looseMedia === 1 ? 'it was' : 'they were'} and let ${looseMedia === 1 ? 'it' : 'them'} go. Send ${looseMedia === 1 ? 'it' : 'them'} again with the description: what it is, the area and the price.` : '',
+      vehicles ? `🚗 ${vehicles === 1 ? '1 advert was a vehicle' : `${vehicles} adverts were vehicles`}, not property, so I let ${vehicles === 1 ? 'it' : 'them'} go. makaug lists property only.` : ''
+    ].filter(Boolean).join('\n\n')
+  };
+}
+
 /** What an agent has waiting, one line each, for staff. */
 function agentWaitingAdvertsReport(data = {}) {
   const items = [];
@@ -14107,7 +14375,14 @@ function setAsideAgentSubmissions(data = {}, now = Date.now()) {
   for (const entry of employeePendingSubmissionQueue(data)) {
     setAside.push({ caption: entry.caption, media: entry.media, storedAt: entry.storedAt || null, retired_at: at, set_aside_by_staff: true });
   }
+  // Photos held with no description count towards the 100-photo limit too: set
+  // aside with the rest, or the agent's next photo is turned away (23 Dec 2026).
+  const loose = employeeUnassignedMedia(data);
+  if (loose.length) setAside.push({ caption: '', media: loose.slice(-20), storedAt: null, retired_at: at, set_aside_by_staff: true, loose_media: loose.length });
   if (!setAside.length) return 0;
+  delete data.employee_unassigned_media;
+  delete data.employee_unassigned_notice_sent;
+  delete data.not_property;
   delete data.pending_property_caption;
   delete data.pending_caption_sender_ms;
   delete data.pending_caption_media_too_large;
@@ -14212,12 +14487,17 @@ async function holdAgentSavedConfirmations(phone = '', earlierIds = [], property
 const PLAIN_ALREADY_WITH_US = /^👍 That property is already with us(?: and with our team for review)? — no need to send it again\.$/;
 const SAY_ONCE_NOTICES = Object.freeze([
   { re: /^🎙️ Got your voice note\. A voice note cannot go on a listing/, again: null },
-  { re: PLAIN_ALREADY_WITH_US, again: '👍 That one is already with us too — no need to send it again.' }
+  { re: PLAIN_ALREADY_WITH_US, again: '👍 That one is already with us too — no need to send it again.' },
+  // 23 Dec 2026, 03:31 to 03:45 in Kampala: every photo past the limit was
+  // answered with this, 35 times. Once in half an hour is enough.
+  { re: /^I am holding a lot of your photos and videos/, again: null, minutes: 30 },
+  { re: vehicleAdvert.NOTICE_START, again: null, minutes: 30 }
 ]);
 async function noticeSaidLately(phone = '', text = '', { minutes = 10 } = {}) {
   const body = String(text || '').trim();
   const notice = SAY_ONCE_NOTICES.find((item) => item.re.test(body));
   if (!notice) return null;
+  if (notice.minutes) minutes = notice.minutes;
   const digits = String(phone || '').replace(/\D/g, '');
   if (digits.length < 9) return null;
   const rows = (await db.query(
@@ -16795,6 +17075,52 @@ function employeeAdvertBeforeCount(words = '', data = {}) {
   return Boolean(Number(facts.price) > 0 || normalizeInput(facts.locationPatch?.area || facts.locationPatch?.district || ''));
 }
 
+// ---------------------------------------------------------------------------
+// Not a property: cars, motorbikes, aircraft, boats (23 Dec 2026)
+// ---------------------------------------------------------------------------
+// A new agent's two cars were saved as "Property for sale in Masanafu" and
+// "in Kireka", an agent's helicopter as a 24-bed house, and a dealer's car
+// list, forwarded at 03:34 in Kampala, as prices waiting for their areas:
+// "28m", "7m", "15m" and fifty photos. A vehicle's advert is answered once
+// (vehicleAdvert.notice, said once in half an hour), and what follows it in
+// the next ten minutes that is no property — its photos, its price, "It is
+// for sale", where the car is — is the rest of that advert, kept out of every
+// list and never saved. A property's words, or a question, end it.
+const NOT_PROPERTY_WINDOW_MS = 10 * 60 * 1000;
+
+function notPropertyWindow(data = {}, now = Date.now()) {
+  const open = data && data.not_property && typeof data.not_property === 'object' ? data.not_property : null;
+  if (!open) return null;
+  return now - Number(open.at || 0) < NOT_PROPERTY_WINDOW_MS ? open : null;
+}
+
+async function employeeNotPropertyGate({ phone = '', currentStep = 'employee_property_media', data = {}, words = '', hasMedia = false, now = Date.now() } = {}) {
+  const text = normalizeInput(words);
+  const read = text ? vehicleAdvert.read(text) : null;
+  if (read && read.vehicle) {
+    data.not_property = { kind: read.kind, at: now };
+    data.not_property_seen = Number(data.not_property_seen || 0) + 1;
+    if (phone) await replaceEmployeeSession(phone, currentStep, data);
+    return { handled: true, nextStep: currentStep, message: vehicleAdvert.notice(read.kind), notProperty: true };
+  }
+  const open = notPropertyWindow(data, now);
+  if (!open) {
+    if (data.not_property) delete data.not_property;
+    return null;
+  }
+  // A command, or their yes to the agent terms, is never part of the advert.
+  if (text && (/^(?:complete|cancel|menu|help|stop|staff|agent\s*007|007)[\s.!]*$/i.test(text) || AGENT_TERMS_AGREE.isAgreeReply(text))) return null;
+  if (text && !vehicleAdvert.fragmentLike(text)) {
+    delete data.not_property;
+    if (phone) await replaceEmployeeSession(phone, currentStep, data);
+    return null;
+  }
+  // Its photos keep the window open: a dealer's list is one long burst.
+  if (hasMedia) open.at = now;
+  if (phone) await replaceEmployeeSession(phone, currentStep, data);
+  return { handled: true, nextStep: currentStep, message: '', notProperty: true };
+}
+
 async function handleEmployeeWhatsappIntake({
   phone,
   body = '',
@@ -18349,6 +18675,16 @@ async function handleEmployeeWhatsappIntake({
           actorId: 'employee_held_media_paired'
         }).catch(() => {});
       }
+      // An agent posting their own properties: COMPLETE saves what is ready,
+      // keeps what needs a detail and never refuses (completeAgentSelfIntake).
+      if (data.whatsapp_agent_self_intake === true
+        && (employeeUnassignedMedia(data).length
+          || normalizeInput(data.pending_property_caption || '')
+          || employeePendingStoredMedia(data).length
+          || employeePendingSubmissionQueue(data).length)) {
+        const done = await completeAgentSelfIntake({ phone, currentStep, data, savedBefore: flushedIds });
+        if (done) return done;
+      }
       const pendingStoredMedia = employeePendingStoredMedia(data);
       const pendingCaption = normalizeInput(data.pending_property_caption || '');
       const queuedSubmissions = employeePendingSubmissionQueue(data);
@@ -18567,6 +18903,16 @@ async function handleEmployeeWhatsappIntake({
     // "Call or WhatsApp 07…" on a photo is no description of it (agentContactLineOnly).
     const contactOnlyCaption = candidates.length > 0 && data.whatsapp_agent_self_intake === true && agentContactLineOnly(cleanBody);
     const placeholderBody = planWords || contactOnlyCaption || /^\s*\[(?:image|video|document|media)\]\s*$/i.test(cleanBody);
+    // A car, a motorbike, an aircraft or a boat, and the rest of its advert
+    // sent in pieces, is never a property (employeeNotPropertyGate).
+    const notProperty = await employeeNotPropertyGate({
+      phone,
+      currentStep,
+      data,
+      words: placeholderBody ? '' : cleanBody,
+      hasMedia: candidates.length > 0
+    });
+    if (notProperty) return notProperty;
     if (!candidates.length) {
       if (!cleanBody || placeholderBody) {
         return { handled: true, nextStep: currentStep, message: 'No usable media bytes reached makaug. Please resend the photo, video or document.' };
@@ -18574,6 +18920,43 @@ async function handleEmployeeWhatsappIntake({
       // How to reach them, and nothing else, is no property and needs no answer.
       if (data.whatsapp_agent_self_intake === true && agentContactLineOnly(cleanBody)) {
         return { handled: true, nextStep: currentStep, message: '' };
+      }
+      // "Hi makaug, I'd like to contact this broker. Page: makaug.com/agents/…"
+      // from that broker's own phone (22 Dec 2026, 21:49 in Kampala: an agent
+      // tried his page's button and was told it had been passed to our team).
+      if (data.whatsapp_agent_self_intake === true && data.agent?.id) {
+        const button = websiteButtonMessage(cleanBody);
+        if (button && button.route === 'broker_contact' && button.agentId === String(data.agent.id).toLowerCase() && !button.own) {
+          return { handled: true, nextStep: currentStep, message: ownAgentPageReply(data.agent) };
+        }
+      }
+      // "AGREE" to the agent terms in their welcome, sent while adverts were
+      // waiting (23 Dec 2026, 03:13 in Kampala): it was taken for the place of
+      // one of them. It is their yes to the terms, as it is anywhere else.
+      if (data.whatsapp_agent_self_intake === true && data.agent?.id && AGENT_TERMS_AGREE.isAgreeReply(cleanBody)) {
+        const accepted = await AGENT_TERMS_AGREE.recordAcceptance(db, { agent: data.agent, phone }).catch(() => null);
+        if (accepted) {
+          if (accepted.recorded) {
+            require('../services/leadDeskService').sendToTeam(db, `✅ *${data.agent.full_name || 'An agent'} accepted the agent terms* (number ending ${String(phone).replace(/\D/g, '').slice(-3)}).`, 'agent_terms_accepted').catch(() => null);
+          }
+          return { handled: true, nextStep: currentStep, message: AGENT_TERMS_AGREE.thanksMessage({ name: agentGreetingName(data.agent, ''), repeat: !accepted.recorded }) };
+        }
+      }
+      // "9. wakiso" answers the ninth on the list of what is not saved yet
+      // (bringNumberedAdvertForward).
+      if (data.whatsapp_agent_self_intake === true) {
+        const answer = bringNumberedAdvertForward(data, cleanBody);
+        if (answer) {
+          await replaceEmployeeSession(phone, currentStep, data);
+          return handleEmployeeWhatsappIntake({
+            phone,
+            body: answer,
+            mediaUrl: '',
+            runtime: { ...runtime, sharedLocation: null, photoCandidates: [], mediaCandidates: [], mediaCount: 0, mediaType: '' },
+            inboundMessageId,
+            session: { ...session, current_step: currentStep, session_data: data }
+          });
+        }
       }
       if (data.whatsapp_agent_self_intake === true && AGENT_WHY.test(cleanBody)) {
         const settled = await settleAgentWaitingAdverts({ phone, currentStep, data }).catch((error) => {
@@ -25007,6 +25390,15 @@ async function removedAgentReply({ phone, body = '', hasMedia = false } = {}) {
   // What the plan costs is ours to answer (15 Dec 2026: "50k for how long", a
   // minute after the payment link, was passed to the team and waited all night).
   const feeAnswer = rejoinable && !property && !choice && !shopping ? formerAgentFeeReply(agent, said, { linkSent: linkIsFresh }) : '';
+  // "My name is Eria Bwire, not Geriad" (greetAgentByTheirName).
+  const givenName = !property && !choice && !feeAnswer ? selfIntroducedName(said) : '';
+  if (givenName) {
+    const thanked = await greetAgentByTheirName(agent, givenName).catch((error) => {
+      logger.warn('A removed agent\'s name was not saved', { error: error.message || String(error) });
+      return '';
+    });
+    if (thanked) return { message: thanked };
+  }
   // A question or a request goes to a person, with everything they write next.
   const asks = rejoinable && (linkIsFresh || greetingIsFresh) && Boolean(said) && !property && !choice && !shopping && !feeAnswer && formerAgentAsks(said);
   const lastNoted = formerAgentNotedAt.get(agent.id) || 0;
@@ -26165,6 +26557,67 @@ async function withAgentsOnTheList(text = '') {
   }
   return lines.length > 2 ? `${body}\n${lines.join('\n')}${closing}` : clean;
 }
+/**
+ * The same words do not go to one person again and again (23 Dec 2026).
+ *
+ * 03:31 to 03:45 in Kampala: an agent forwarded a dealer's car list after his
+ * land, and every photo past the 100-photo limit was answered "I am holding a
+ * lot of your photos and videos…": 35 copies in fifteen minutes, numbered up
+ * to "Again (11)". A burst like that is what WhatsApp restricted the number
+ * for in November. In half an hour the same words go to one person at most:
+ * three times when they typed again (the answer, "Here it is again", "Once
+ * more"); for a photo or a video, which asks nothing new, once in ten minutes
+ * and twice in all; otherwise twice. A repeat line ("🔁 …:") is not counted
+ * as new words.
+ */
+const SAME_WORDS_WINDOW_MINUTES = 30;
+
+function sameWordsKey(text = '', mediaUrl = '') {
+  return `${String(text || '').replace(/^🔁[^\n]{0,60}:\n\n/u, '').replace(/\s+/g, ' ').trim()}|${String(mediaUrl || '').trim()}`;
+}
+
+function sameWordsLimitReached({ copies = [], inboundKind = '', now = Date.now() } = {}) {
+  const sent = Array.isArray(copies) ? copies : [];
+  if (!sent.length) return false;
+  if (inboundKind === 'text') return sent.length >= 3;
+  if (inboundKind) {
+    const tenMinutesAgo = now - 10 * 60 * 1000;
+    return sent.some((at) => new Date(at).getTime() > tenMinutesAgo) || sent.length >= 2;
+  }
+  return sent.length >= 2;
+}
+
+async function sameWordsTooOften({ phone = '', text = '', mediaUrl = '', inboundMessageId = null, now = Date.now() } = {}) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  const wanted = sameWordsKey(text, mediaUrl);
+  if (digits.length < 9 || wanted.startsWith('|')) return false;
+  const rows = (await db.query(
+    `SELECT COALESCE(payload->>'text', '') AS text,
+            COALESCE(payload->>'media_url', '') AS media_url,
+            created_at
+       FROM outbound_message_queue
+      WHERE user_phone = ANY($1::text[])
+        AND channel = 'whatsapp'
+        AND status IN ('pending', 'retry', 'sent')
+        AND COALESCE(metadata->>'duplicate_suppressed', 'false') <> 'true'
+        AND created_at > NOW() - ($2::int * INTERVAL '1 minute')
+      ORDER BY created_at DESC
+      LIMIT 60`,
+    [[digits, `+${digits}`], SAME_WORDS_WINDOW_MINUTES]
+  )).rows || [];
+  const copies = rows.filter((row) => sameWordsKey(row.text, row.media_url) === wanted).map((row) => row.created_at);
+  if (!copies.length) return false;
+  let inboundKind = '';
+  if (inboundMessageId) {
+    const inbound = (await db.query(
+      `SELECT message_type FROM whatsapp_messages WHERE wa_message_id = $1 AND direction = 'inbound' LIMIT 1`,
+      [String(inboundMessageId)]
+    ).catch(() => ({ rows: [] }))).rows[0];
+    inboundKind = String(inbound?.message_type || '').toLowerCase();
+  }
+  return sameWordsLimitReached({ copies, inboundKind, now });
+}
+
 async function queueWhatsappWebBridgeAutoReply({
   phone,
   message,
@@ -26256,6 +26709,12 @@ async function queueWhatsappWebBridgeAutoReply({
   const onceNotice = await noticeSaidLately(phone, text).catch(() => null);
   if (onceNotice === 'skip') return null;
   if (onceNotice) text = onceNotice;
+
+  // The same words do not go again and again (sameWordsTooOften).
+  if (await sameWordsTooOften({ phone, text, mediaUrl, inboundMessageId }).catch(() => false)) {
+    logger.warn('The same reply was not sent again', { phone_tail: String(phone || '').replace(/\D/g, '').slice(-3), words: text.slice(0, 60) });
+    return null;
+  }
 
   // Words this person was sent a minute ago would be dropped by the bridge as
   // a repeat, and they would hear nothing. When they have asked again, the
@@ -37978,6 +38437,8 @@ async function importForwardedAdvert({ phone, agent, group, inboundMessageId }) 
   // Staff's answer to the question the caption leaves open (usually the
   // district), appended as an agent's reply would be.
   const caption = group.answer ? `${group.caption}\n${group.answer}` : group.caption;
+  // A car's advert forwarded with the properties is not imported (vehicleAdvert).
+  if (vehicleAdvert.isVehicleAdvert(caption)) return { skipped: 'vehicle', kind: vehicleAdvert.read(caption).kind };
   const facts = employeePropertyFacts(caption, sessionData);
   const missing = employeePropertyMissing(facts);
   if (missing.length) return { skipped: 'missing', missing };
@@ -38714,5 +39175,16 @@ module.exports.__test = {
   isActionableStepReply,
   listingStartReply,
   isListingAnswer,
-  buildNaturalListingDetailDraft
+  buildNaturalListingDetailDraft,
+  employeeNotPropertyGate,
+  notPropertyWindow,
+  completeAgentSelfIntake,
+  bringNumberedAdvertForward,
+  sameWordsLimitReached,
+  sameWordsKey,
+  sameWordsTooOften,
+  greetAgentByTheirName,
+  ownAgentPageReply,
+  parseBedroomDraft,
+  SAY_ONCE_NOTICES
 };

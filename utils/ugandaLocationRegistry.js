@@ -121,6 +121,11 @@ const DETAILED_LOCATIONS = [
   // (21 Dec 2026): the agent who sells there said so, and KCCA's notices on
   // the Buyala landfill put it in Muduma and Kiringente, Mpigi district.
   { name: 'Buyala', district: 'Mpigi', level: 'neighborhood', lat: 0.327, lng: 32.407, aliases: ['Buyala', 'Buyala Town', 'Buyala trading centre', 'Buyala Mityana road', 'Buyala Mpigi', 'Buyala Muduma'] },
+  // Buwaya by the lake, Kasanje, Wakiso (23 Dec 2026). "Land for sale in
+  // Buwaya" near the lake went live in Manafwa, the census's only Buwaya, at
+  // the other end of Uganda. "Buwaya, Manafwa" still finds that one. No pin
+  // of our own yet: staff place it.
+  { name: 'Buwaya', district: 'Wakiso', town: 'Kasanje', level: 'neighborhood', aliases: ['Buwaya', 'Buwaya Kasanje', 'Buwaya Wakiso', 'Buwaya beach', 'Buwaya landing site', 'Buwaya Entebbe road'] },
   { name: 'Nabweru', district: 'Wakiso', lat: 0.378, lng: 32.525 },
   { name: 'Wamala', district: 'Wakiso', lat: 0.373, lng: 32.506 },
   { name: 'Gganda', district: 'Wakiso', town: 'Nansana', lat: 0.352, lng: 32.536 },
@@ -196,6 +201,12 @@ const DETAILED_LOCATIONS = [
   // Campus point published by the university: 0°34'11.0"N, 32°38'31.0"E.
   { name: 'Bugema', district: 'Luwero', town: 'Bugema', level: 'town', lat: 0.569722, lng: 32.641944, aliases: ['Bugema', 'Bugema University', 'Bugema Trading Centre', 'Bugema Trading Center'] },
   { name: 'Ndibulungi', district: 'Luwero', aliases: ['Ndibulungi', 'Luwero Ndibulungi', 'Luweero Ndibulungi'] },
+  // 23 Dec 2026: "20 acres of land for sale in luweero ngogoro just 8km from
+  // the tarmac guru highway" waited for "which area of Luwero it is in".
+  { name: 'Ngogoro', district: 'Luwero', aliases: ['Ngogoro', 'Luwero Ngogoro', 'Luweero Ngogoro'] },
+  // The census writes Wakyato; agents write "wakyaato" (23 Dec 2026: "50 acres
+  // on sale wakyaato in nakaseke district" waited for the area of Nakaseke).
+  { name: 'Wakyato', district: 'Nakaseke', town: 'Wakyato', level: 'subcounty', aliases: ['Wakyato', 'Wakyaato', 'Wakyatto', 'WAKYATO'] },
 
   { name: 'Fort Portal', district: 'Kabarole', level: 'city', lat: 0.671, lng: 30.254, aliases: ['Fort Portal', 'Fort Portal City', 'Fort Portal Central'] },
   { name: 'Kijura', district: 'Kabarole', lat: 0.679, lng: 30.272 },
@@ -543,7 +554,9 @@ const KNOWN_MAJOR_LOCALITY_BY_ALIAS = new Map(Object.entries({
   // 13 Dec 2026: Kigumbya now also exists in Luwero (Kamira). A bare
   // "Kigumbya" with no district keeps meaning the Mukono village, as before.
   kigumbya: 'mukono:kigumbya',
-  kigombya: 'mukono:kigumbya'
+  kigombya: 'mukono:kigumbya',
+  // A bare "Buwaya" in an advert is the lakeside one in Wakiso (23 Dec 2026).
+  buwaya: 'wakiso:buwaya'
 }));
 
 
@@ -788,8 +801,18 @@ function resolveCanonicalUgandaLocationFromText(value = '', suppliedDistrict = '
     return { status: 'unmatched', match: null, candidates: [], confidence: 0, match_type: 'unmatched' };
   }
 
-  const bestTokenCount = Math.max(...found.map((row) => row.tokenCount));
-  const tokenMatches = found.filter((row) => row.tokenCount === bestTokenCount);
+  // "50 acres on sale wakyaato in nakaseke district" (23 Dec 2026): the
+  // district's two-word name outranked the one-word place inside it, and the
+  // advert waited for "which area of Nakaseke it is in". A place in the
+  // district that is named beats the district itself.
+  const districtsNamed = new Set(found.filter((row) => row.entry.level === 'district').map((row) => row.entry.district));
+  const inNamedDistrict = districtsNamed.size
+    ? found.filter((row) => row.entry.level !== 'district' && districtsNamed.has(row.entry.district))
+    : [];
+  const ranked = inNamedDistrict.length ? found.filter((row) => row.entry.level !== 'district') : found;
+
+  const bestTokenCount = Math.max(...ranked.map((row) => row.tokenCount));
+  const tokenMatches = ranked.filter((row) => row.tokenCount === bestTokenCount);
   const bestLevelPriority = Math.max(...tokenMatches.map((row) => row.levelPriority));
   // "19 acres of land in Gayaza" (16 Nov 2026) was asked which of six other
   // districts it is in: the census has villages called Gayaza in each, and the
