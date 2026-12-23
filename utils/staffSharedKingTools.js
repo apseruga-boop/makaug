@@ -38,6 +38,11 @@ function isStaffSharedKingTool(path, method = 'GET') {
   // targets and number review stay King-only.
   // Staff desk (Arthur, 21 Nov 2026): own home, pay and profile only.
   if (['/desk/home', '/desk/performance', '/desk/pay', '/desk/profile'].includes(p) && m === 'GET') return true;
+  // Notification Blackboard (19 Dec 2026): the staff desk loads it on every
+  // visit, but it was never shared, so staff and callers got 401. Reading is
+  // shared; it only says whether an agent has an ID, never the number.
+  // Saving (PATCH …/agents/:id) can write an ID number and stays King-only.
+  if (p === '/desk/blackboard' && m === 'GET') return true;
   if (p === '/desk/profile' && m === 'PUT') return true;
   // Staff desk 3b: own pipeline pages (outcome owed, pipeline, agents to approve, owes us money, missed calls).
   if (['/desk/owed', '/desk/pipeline', '/desk/approve', '/desk/approve/awaiting-hi', '/desk/owes', '/desk/missed', '/desk/badges'].includes(p) && m === 'GET') return true;
