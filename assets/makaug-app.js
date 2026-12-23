@@ -16883,7 +16883,8 @@ function staffDecisionQueueSnapshot() {
     foundOnline: {
       queued: (staffFoundOnlineState?.data?.queued_found_online || []).slice(),
       extra: (staffFoundOnlineState?.extra || []).slice(),
-      total: staffFoundOnlineState?.data?.queued_found_online_meta?.total
+      total: staffFoundOnlineState?.data?.queued_found_online_meta?.total,
+      searchRows: (staffFoundOnlineState?.search?.rows || []).slice()
     }
   };
 }
@@ -16909,9 +16910,14 @@ function staffRestoreDecisionQueueSnapshot(snapshot) {
     if (staffFoundOnlineState.data.queued_found_online_meta) {
       staffFoundOnlineState.data.queued_found_online_meta.total = snapshot.foundOnline.total;
     }
+    if (staffFoundOnlineState.search && Array.isArray(snapshot.foundOnline.searchRows)) {
+      staffFoundOnlineState.search.rows = snapshot.foundOnline.searchRows.slice();
+    }
     renderStaffFoundOnlineQueue();
   }
 }
+
+const staffFoundOnlineDecidedStatus = new Map();
 
 function staffOptimisticallyRemoveFoundOnline(propertyId) {
   const id = String(propertyId || "");
@@ -16921,6 +16927,16 @@ function staffOptimisticallyRemoveFoundOnline(propertyId) {
     data.queued_found_online = data.queued_found_online.filter((row) => String(row?.id || "") !== id);
   }
   staffFoundOnlineState.extra = (staffFoundOnlineState.extra || []).filter((row) => String(row?.id || "") !== id);
+  // Search results (a reference typed into the found-online search) are kept
+  // across refreshes, so a decided listing stayed there as "pending".
+  const search = staffFoundOnlineState.search;
+  if (search && Array.isArray(search.rows) && search.rows.some((row) => String(row?.id || "") === id)) {
+    const nextStatus = String(staffFoundOnlineDecidedStatus.get(id) || "").trim();
+    search.rows = nextStatus
+      ? search.rows.map((row) => String(row?.id || "") === id ? { ...row, status: nextStatus } : row)
+      : search.rows.filter((row) => String(row?.id || "") !== id);
+    renderStaffFoundOnlineQueue();
+  }
   if (staffFoundOnlineQueueView().rows.length === before) return false;
   const meta = data.queued_found_online_meta;
   if (meta && Number(meta.total) > 0) meta.total -= 1;
@@ -16943,7 +16959,9 @@ function staffOptimisticallyApplyDecision(propertyId, nextStatus) {
     if (Number.isFinite(Number(state.total)) && state.total > 0) state.total -= 1;
     staffPaintReviewQueue(segment === "search" && !state.term ? "main" : segment);
   });
+  if (["approved", "rejected"].includes(status)) staffFoundOnlineDecidedStatus.set(id, status);
   staffOptimisticallyRemoveFoundOnline(id);
+  staffFoundOnlineDecidedStatus.delete(id);
   if (["approved", "rejected"].includes(status)) {
     const listings = staffDashboardData?.summary?.listings;
     if (listings) {
@@ -21693,12 +21711,28 @@ async function staffMakeVideoCover(propertyId, videoUrl = "", options = {}) {
       adminActiveReview.extra_fields = response.data.extra_fields;
       adminActiveReview.media_check = response.data.media_check || adminActiveReview.media_check;
       const gallery = document.getElementById("staff-preview-photo-gallery");
+      // Redrawing the photos rebuilt the rights box unticked, so the frame
+      // choices just shown were disabled again. Keep the tick staff gave.
+      const rightsWereTicked = document.getElementById("staff-preview-photo-rights")?.checked === true;
       if (gallery) gallery.innerHTML = staffPreviewImagesHtml(response.data.images, propertyId, response.data.extra_fields?.staff_removed_images || []);
+      const rightsNow = document.getElementById("staff-preview-photo-rights");
+      if (rightsNow && rightsWereTicked) rightsNow.checked = true;
       if (adminActiveReview.media_check?.ok) dismissApprovalBlockerBanner();
     }
     queueStaffDashboardRefreshAfterModeration({ preservePreviewDraft: true });
     const added = Number(response.data.added || 0);
     const frameCount = Array.isArray(response.data.candidates) ? response.data.candidates.length : 0;
+    if (opts.preview && String(adminActiveReview?.id || "") === String(propertyId)) {
+      const host = document.querySelector("#staff-listing-preview-modal [data-staff-cover-frame-choices]");
+      const items = staffCoverCandidates(adminActiveReview);
+      if (host && items.length) {
+        const grid = document.createElement("div");
+        grid.className = "mt-2 grid grid-cols-2 gap-2";
+        grid.setAttribute("data-staff-cover-frame-choices", "true");
+        grid.innerHTML = items.map((item, index) => staffCoverFrameChoiceHtml(propertyId, item, index)).join("");
+        host.replaceWith(grid);
+      }
+    }
     if (opts.preview) toast(frameCount ? `${frameCount} frame choices ready. Pick one, or set a time.` : (response.data.note || "No frames could be read from this video."));
     else if (added) toast(`${added} still${added === 1 ? "" : "s"} from the video added.`);
     else if (Number(response.data.reused || 0) > 0) toast("That frame is already on the listing. It is the cover.");
@@ -21748,14 +21782,45 @@ function staffCoverVideoIsUsable(url = "") {
   return /(?:youtube\.com|youtu\.be)\//i.test(value);
 }
 
+// TikTok/Facebook page videos can't be opened, but the frame saved when the
+// post was imported can be offered as a cover (the server returns it).
+function staffCoverHarvestFrameUrl(review = adminActiveReview || {}) {
+  const extra = review?.extra_fields && typeof review.extra_fields === "object" ? review.extra_fields : {};
+  const url = String(extra.harvest_cover_frame_url || "").trim();
+  return /^https:\/\//i.test(url) ? url : "";
+}
+
+function staffCoverOnlyPageVideo() {
+  const choices = staffCoverVideoChoices(adminActiveReview || {});
+  return choices.length > 0 && !choices.some((url) => staffCoverVideoIsUsable(url));
+}
+
 function staffCoverDisableReason() {
   if (staffPhotoChangePending) return "A photo change is already running. Wait for it to finish.";
   const consent = document.getElementById("staff-preview-photo-rights")?.checked === true;
   if (!consent) return "Tick the rights box below to make a cover from this listing's video.";
   const choices = staffCoverVideoChoices(adminActiveReview || {});
   if (!choices.length) return "This listing has no video to take a cover from.";
-  if (!choices.some((url) => staffCoverVideoIsUsable(url))) return "This video is a TikTok or Facebook page, not a file we can open. Upload a photo instead.";
+  if (staffCoverOnlyPageVideo() && !staffCoverHarvestFrameUrl()) return "This video is a TikTok or Facebook page, not a file we can open, and no frame was saved when it was imported. Upload a photo instead.";
   return "";
+}
+
+// Visible note under the frame buttons (a tooltip is not seen on a phone).
+function staffSyncCoverFrameNote(reason = "") {
+  const picker = document.querySelector("#staff-listing-preview-modal [data-staff-cover-frame-picker]");
+  if (!picker) return;
+  let note = picker.querySelector("[data-staff-cover-frame-note]");
+  if (!note) {
+    note = document.createElement("p");
+    note.setAttribute("data-staff-cover-frame-note", "1");
+    note.className = "mt-2 text-xs font-bold text-blue-950";
+    picker.querySelector("#staff-cover-frame-preview")?.insertAdjacentElement("afterend", note);
+  }
+  let text = "";
+  if (reason && !staffPhotoChangePending) text = reason;
+  else if (!reason && staffCoverOnlyPageVideo() && staffCoverHarvestFrameUrl()) text = "This video is a TikTok or Facebook page. Show frame choices offers the frame saved when the post was imported.";
+  note.textContent = text;
+  note.hidden = !text;
 }
 
 function staffSyncPreviewPhotoActions() {
@@ -21799,6 +21864,15 @@ function staffSyncPreviewPhotoActions() {
     if (!staffCoverVideoIsUsable(url)) button.disabled = true;
   });
   if (upload) upload.disabled = !(consent && fileCount > 0);
+  // A page video has no seconds to pick from.
+  if (!reason && staffCoverOnlyPageVideo() && staffCoverHarvestFrameUrl()) {
+    const timeButton = document.getElementById("staff-cover-frame-time");
+    if (timeButton) {
+      timeButton.disabled = true;
+      timeButton.title = "This video is a TikTok or Facebook page, so a time can't be picked. Use the frame saved at import.";
+    }
+  }
+  staffSyncCoverFrameNote(reason);
   staffHydrateCoverVideoChoices();
 }
 
@@ -22882,6 +22956,7 @@ async function openStaffListingPreview(propertyId) {
 
 async function saveStaffListingPreview(propertyId, options = {}) {
   staffPreviewOpenSeq += 1;
+  const saveSeq = staffPreviewOpenSeq;
   const openId = staffOpenPreviewPropertyId();
   const requested = String(propertyId || "").trim();
   const targetId = openId || requested;
@@ -22907,6 +22982,19 @@ async function saveStaffListingPreview(propertyId, options = {}) {
       }
     });
     const saved = response?.data || {};
+    // 23 Dec 2026: 36CF6E was saved, then 33D3F8 was opened before the save
+    // answered. The late answer made 36CF6E the active listing behind 33D3F8's
+    // form, so "Use extracted source details" filled 33D3F8 with 36CF6E's text.
+    const openModal = document.getElementById("staff-listing-preview-modal");
+    const openNow = String(openModal?.dataset?.propertyId || "").trim();
+    if (saveSeq !== staffPreviewOpenSeq || (openNow && openNow !== targetId) || (!openModal && String(adminActiveReview?.id || "") !== targetId)) {
+      if (String(staffPreviewPreviousAdminReview?.id || "") === targetId) {
+        staffPreviewPreviousAdminReview = { ...staffPreviewPreviousAdminReview, ...saved, id: targetId };
+      }
+      queueStaffDashboardRefreshAfterModeration({ keepPreviewOpen: true });
+      if (!options.silent) toast("Saved. Another listing is open now, so this editor was left as it is.");
+      return saved.id ? saved : null;
+    }
     if (!staffPreviewResponseMatches(targetId, saved)) {
       toast("The save response was a different listing, so this editor was left unchanged.");
       return null;
@@ -22934,6 +23022,7 @@ async function saveStaffListingPreview(propertyId, options = {}) {
       staffPatchPreviewHeaderAfterSave(saved);
       const saveError = document.querySelector("#staff-listing-preview-modal [data-staff-save-error]");
       if (saveError) saveError.remove();
+      document.querySelector("#staff-listing-preview-modal [data-staff-stored-location]")?.remove();
       queueStaffDashboardRefreshAfterModeration({ keepPreviewOpen: true });
     }
     if (!options.silent) toast(noteSent ? "Note saved. Preview changes saved." : "Preview changes saved.");
@@ -22996,6 +23085,46 @@ function staffClearLocationBannerAfterSave(saved = {}) {
   }
 }
 
+function staffPreviewLocationErrorText(error = {}) {
+  const raw = String(error?.message || "Preview save failed.");
+  const parts = raw.split(": ").map((part) => part.trim()).filter(Boolean);
+  const unique = [...new Set(parts)];
+  return unique.join(": ");
+}
+
+function staffPreviewErrorIsLocation(error = {}) {
+  const text = [error?.message, ...(Array.isArray(error?.response?.details) ? error.response.details : [])].join(" ");
+  return /area|neighbou?rhood|location|district|town|city/i.test(text);
+}
+
+// After a refused save the form still shows what staff typed (for example a
+// district they changed), which looked as if the saved location was cleared.
+// Say which location is still stored.
+function staffShowStoredLocationAfterRefusedSave(review = {}) {
+  const modal = document.getElementById("staff-listing-preview-modal");
+  if (!modal || !review) return;
+  const extra = review.extra_fields && typeof review.extra_fields === "object" ? review.extra_fields : {};
+  const parts = [extra.neighborhood || extra.neighbourhood, review.area, extra.city || extra.town, review.district]
+    .map((part) => String(part || "").trim())
+    .filter(Boolean);
+  const stored = [...new Set(parts)].join(", ");
+  const lat = review.latitude;
+  const lng = review.longitude;
+  const hasPin = lat != null && lng != null && String(lat).trim() !== "" && String(lng).trim() !== "" && !(Number(lat) === 0 && Number(lng) === 0);
+  let note = modal.querySelector("[data-staff-stored-location]");
+  if (!note) {
+    note = document.createElement("p");
+    note.setAttribute("data-staff-stored-location", "1");
+    note.className = "mt-2 text-xs font-bold text-amber-900";
+    const anchor = modal.querySelector("#admin-review-area-edit")?.closest("label") || modal.querySelector("#admin-review-area-edit");
+    if (anchor) anchor.insertAdjacentElement("afterend", note);
+    else modal.appendChild(note);
+  }
+  note.textContent = stored
+    ? `Still saved: ${stored}. The boxes above show what you typed. Correct the area and save again.`
+    : "The saved location was not changed. Correct the area and save again.";
+}
+
 function staffShowPreviewSaveError(error = {}) {
   const modal = document.getElementById("staff-listing-preview-modal");
   if (!modal) return;
@@ -23004,22 +23133,32 @@ function staffShowPreviewSaveError(error = {}) {
     errorEl = document.createElement("p");
     errorEl.setAttribute("data-staff-save-error", "1");
     errorEl.setAttribute("role", "alert");
-    const notes = modal.querySelector("#admin-review-notes");
-    if (notes) notes.insertAdjacentElement("afterend", errorEl);
-    else modal.appendChild(errorEl);
+    modal.appendChild(errorEl);
+  }
+  const locationError = staffPreviewErrorIsLocation(error);
+  const areaAnchor = modal.querySelector("#admin-review-area-edit")?.closest("label") || modal.querySelector("#admin-review-area-edit");
+  if (locationError && areaAnchor) areaAnchor.insertAdjacentElement("afterend", errorEl);
+  else {
+    const saveButton = [...modal.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save preview changes");
+    if (saveButton) saveButton.insertAdjacentElement("afterend", errorEl);
+    else {
+      const notes = modal.querySelector("#admin-review-notes");
+      if (notes) notes.insertAdjacentElement("afterend", errorEl);
+    }
   }
   const noteSaved = error?.response?.note_saved === true || error?.note_saved === true;
   const fieldsSaved = error?.response?.fields_saved === true || error?.fields_saved === true;
-  const detail = error?.message || "Preview save failed.";
+  const detail = staffPreviewLocationErrorText(error);
   if (noteSaved && fieldsSaved) {
-    errorEl.textContent = `The area was not saved. ${detail} Title, description, price and the internal note were saved.`;
+    errorEl.textContent = `The area was not saved. ${detail}. Title, description, price and the internal note were saved.`;
   } else if (noteSaved) {
-    errorEl.textContent = `Your other changes were not saved. ${detail} The internal note was saved.`;
+    errorEl.textContent = `Your other changes were not saved. ${detail}. The internal note was saved.`;
   } else if (fieldsSaved) {
-    errorEl.textContent = `The area was not saved. ${detail} Title, description and price were saved.`;
+    errorEl.textContent = `The area was not saved. ${detail}. Title, description and price were saved.`;
   } else {
     errorEl.textContent = detail;
   }
+  if (locationError) staffShowStoredLocationAfterRefusedSave(adminActiveReview || {});
   // Note saved: say so where the moderator is looking (the header save line).
   const saveState = modal.querySelector("[data-staff-preview-save-state]");
   if (saveState && noteSaved && fieldsSaved) saveState.textContent = "Title, description, price and note were saved. The area was not saved.";
@@ -23035,6 +23174,7 @@ function staffShowPreviewSaveError(error = {}) {
   errorEl.style.color = "#991b1b";
   errorEl.style.fontSize = "14px";
   errorEl.style.fontWeight = "800";
+  if (locationError) errorEl.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 function openStaffOwnerStatusWhatsApp(statusData = {}, normalizedStatus = "", reason = "") {
@@ -36190,9 +36330,14 @@ function adminReviewDiscardStalePinForCanonicalLocation(location = {}, forceWhen
   if (!adminReviewShouldReplaceStalePin(latEl?.value, lngEl?.value, nextLat, nextLng)) {
     if (!(forceWhenUnknown && !canCompare && adminReviewHasUsableCoordinates(latEl?.value, lngEl?.value))) return false;
   }
-  adminSetReviewEditValue("admin-review-latitude-edit", "");
-  adminSetReviewEditValue("admin-review-longitude-edit", "");
-  return true;
+  // 23 Dec 2026: the old pin was blanked, so picking a place left Latitude and
+  // Longitude empty (Naluvule has no stored point). Use the new place's own
+  // point when it has one; otherwise keep the pin that is already there.
+  if (canCompare) {
+    adminSetReviewEditValue("admin-review-latitude-edit", Number(nextLat).toFixed(6));
+    adminSetReviewEditValue("admin-review-longitude-edit", Number(nextLng).toFixed(6));
+  }
+  return canCompare;
 }
 
 function applyAdminReviewCanonicalLocation(location = {}, options = {}) {
@@ -36980,7 +37125,10 @@ function showApprovalBlockerBanner(response = {}, propertyId = "") {
   if (!host) return false;
   const pendingAgentMessage = "This agent isn't approved yet. Approve the agent first, or unlink the listing.";
   const pendingAgentBlockedEarly = response?.code === "unapproved_agent" || response?.approval_blocker === "unapproved_agent";
-  const errorText = String((pendingAgentBlockedEarly && !(response?.pending_agent_override_required) ? pendingAgentMessage : null) || response?.error || "Approval blocked").trim();
+  const canonicalLocationBlocked = response?.code === "canonical_location_confirmation" || /canonical location confirmation is required/i.test(String(response?.error || ""));
+  const errorText = String((pendingAgentBlockedEarly && !(response?.pending_agent_override_required) ? pendingAgentMessage : null)
+    || (canonicalLocationBlocked ? "Not approved: the location is not confirmed. Choose the district, town and area from the location lists (use Find if the area is not listed), check the map pin, save, then approve again." : null)
+    || response?.error || "Approval blocked").trim();
   const details = Array.isArray(response?.details)
     ? response.details.map((item) => String(item || "").trim()).filter(Boolean)
     : (response?.details ? [String(response.details)] : []);
@@ -37645,8 +37793,21 @@ function adminSetReviewEditValue(id, value) {
   if (id === "admin-review-description-edit" && document.getElementById("staff-listing-preview-modal")) staffPreviewDescriptionDraft = next;
 }
 
+// The listing shown in the open staff preview, when the active review is a different one.
+function staffOpenPreviewListingMismatch() {
+  const modal = document.getElementById("staff-listing-preview-modal");
+  const openId = String(modal?.dataset?.propertyId || "").trim();
+  if (!openId) return false;
+  return String(adminActiveReview?.id || "") !== openId;
+}
+
 async function adminApplyExtractedReviewFacts() {
   if (!adminActiveReview) return;
+  if (staffOpenPreviewListingMismatch()) {
+    toast("These details belong to another listing. Close this review and open the listing again.");
+    return;
+  }
+  const extractedForId = String(adminActiveReview.id || "");
   const localFacts = adminExtractReviewFacts(adminActiveReview);
   let recovery = null;
   try {
@@ -37656,6 +37817,10 @@ async function adminApplyExtractedReviewFacts() {
     recovery = response?.data || null;
   } catch (error) {
     console.warn("Shared recovery proposal unavailable; retaining current form facts", error?.message || error);
+  }
+  if (String(adminActiveReview?.id || "") !== extractedForId || staffOpenPreviewListingMismatch()) {
+    toast("Another listing was opened while these details loaded, so nothing was filled in.");
+    return;
   }
   const priceProposal = recovery?.price?.status === "proposed" ? recovery.price.proposal : null;
   const locationProposal = recovery?.location?.status === "proposed" ? recovery.location.proposal : null;
@@ -37724,6 +37889,10 @@ async function adminApplyExtractedReviewFacts() {
 
 function adminUseConciseReviewDescription() {
   if (!adminActiveReview) return;
+  if (staffOpenPreviewListingMismatch()) {
+    toast("These details belong to another listing. Close this review and open the listing again.");
+    return;
+  }
   const facts = adminExtractReviewFacts(adminActiveReview);
   adminSetReviewEditValue("admin-review-description-edit", adminReviewBuildConciseDescription(adminActiveReview, facts));
   toast("Short description prepared.");
