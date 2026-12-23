@@ -34,6 +34,7 @@ const followThrough = require('./callingFollowThrough');
 const callingNames = require('./callingNames');
 const { phoneKey9, canonicalUgPhone, isUgandanPhone } = require('../utils/ugPhone');
 const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
+const onlinePosters = require('./onlinePosterFollowUp');
 
 const TZ = 'Africa/Kampala';
 const recallLib = require('./callingRecall');
@@ -306,6 +307,8 @@ function moneyScore(c = {}) {
     if (/^Payment lapsed/.test(r)) return 50;
     return 40;
   }
+  // Website self-posts due for their next-day payment and ID follow-up: near the top of the fresh numbers.
+  if (c.online_poster) return 87;
   if (c.source_kind === 'own') return 88;
   if (c.source_kind === 'lead' || c.source_kind === 'whatsapp') return 85;
   if (c.source_kind === 'listing') return c.found_online ? 66 : 72;
@@ -823,12 +826,17 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
     return out.filter((c) => c.phone_key && c.phone_key.length === 9 && !sandbox.isTestKey(c.phone_key));
   }
   for (let i = out.length - 1; i >= 0; i -= 1) if (sayHiKeys.has(out[i].phone_key)) out.splice(i, 1);
+  const beforeOwn = out.length;
   // The caller's own numbers (added on the screen) go to them first, in the mode they chose.
   const own = await safeRows(
     `SELECT id, full_name, phone, phone_key, how_known, note FROM call_number_submissions
       WHERE status = 'own' AND person_key = $1 AND COALESCE(mode, 'new_agents') = $2 ORDER BY added_at LIMIT $3`, [personKey, task.key, limit]);
   for (const r of own) out.push({ phone: r.phone, phone_key: r.phone_key, full_name: r.full_name, source_kind: 'own', source_label: `Own number · added by you${r.how_known ? ` · ${r.how_known}` : ''}`, reason: r.note || '', submission_id: r.id });
   if (task.queue_kind === 'new_agents') {
+    // Next-day follow-up for website self-posts (23 Dec 2026): from the Kampala day after they
+    // posted, near the top (after due callbacks), until a call is logged. Read only, no messages.
+    const posters = await onlinePosters.onlinePosterCandidates((sql, params) => db.query(sql, params), { today }).catch(() => []);
+    out.splice(beforeOwn, 0, ...posters);
     const list = await safeRows(
       // Earliest list day first (today's list before a batch loaded with a later day), then upload order.
       // Called and skipped rows stay in the list for good, oldest first, so once a
@@ -853,6 +861,7 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
               COALESCE(NULLIF(c.name, ''), l.metadata->>'name', l.metadata->>'contact_name') AS full_name, l.source, l.category, l.location, l.created_at
          FROM leads l LEFT JOIN contacts c ON c.id = l.contact_id
         WHERE l.created_at > NOW() - INTERVAL '14 days' AND COALESCE(l.is_test, false) = false AND l.deleted_at IS NULL
+          AND NOT ${onlinePosters.followUpWebsitePostPhoneSql("COALESCE(c.phone, c.whatsapp, l.metadata->>'phone', l.metadata->>'contact_phone')")}
         ORDER BY l.created_at DESC LIMIT $1`, [Math.min(limit, 150)]);
     for (const r of leads) {
       const k = phoneKey9(r.phone); if (!k) continue;
@@ -862,6 +871,7 @@ async function rawCandidates(task, personKey, { today = kampalaDay(), limit = 40
       `SELECT p.lister_phone AS phone, p.lister_name AS full_name, p.title, p.area, p.created_at, ${foundOnlinePropertySql('p')} AS found_online
          FROM properties p
         WHERE p.agent_id IS NULL AND COALESCE(p.lister_phone, '') <> '' AND p.created_at > NOW() - INTERVAL '30 days'
+          AND NOT ${onlinePosters.followUpWebsitePostPhoneSql('p.lister_phone')}
         ORDER BY p.created_at DESC LIMIT $1`, [Math.min(limit, 150)]);
     for (const r of listings) {
       const k = phoneKey9(r.phone); if (!k) continue;
@@ -1020,6 +1030,7 @@ const SOURCE_KIND_LABELS = Object.freeze({
 });
 function sourceKindLabel(a = {}) {
   const label = String(a.source_label || '');
+  if (label.startsWith(onlinePosters.LABEL_PREFIX)) return 'New online poster';
   if (/found online/i.test(label)) return 'Found online';
   if (/added by you|own number/i.test(label)) return 'Own number';
   if (/^Agent · Signed up/.test(label)) return 'Signed up, not paid';
