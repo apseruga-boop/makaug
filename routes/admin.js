@@ -12231,6 +12231,7 @@ router.post('/whatsapp/conversations/:phone/clear-held-media', async (req, res, 
       `SELECT current_step,
               COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(session_data->'pending_property_media') = 'array' THEN session_data->'pending_property_media' END), 0) AS held,
               COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(session_data->'media_retry_queue') = 'array' THEN session_data->'media_retry_queue' END), 0) AS retries,
+              COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(session_data->'employee_unassigned_media') = 'array' THEN session_data->'employee_unassigned_media' END), 0) AS loose,
               (CASE WHEN COALESCE(session_data->>'pending_property_caption', '') <> '' THEN 1 ELSE 0 END)
                 + COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(session_data->'pending_property_queue') = 'array' THEN session_data->'pending_property_queue' END), 0) AS drafts
          FROM whatsapp_sessions WHERE phone = $1`,
@@ -12242,6 +12243,7 @@ router.post('/whatsapp/conversations/:phone/clear-held-media', async (req, res, 
           SET session_data = COALESCE(session_data, '{}'::jsonb)
                 - 'pending_property_media' - 'pending_property_media_message_id'
                 - 'pending_property_media_stored_at' - 'pending_media_from_burst' - 'media_retry_queue'
+                - 'employee_unassigned_media' - 'employee_unassigned_notice_sent'
                 - (CASE WHEN $2::boolean THEN ARRAY['pending_property_caption', 'pending_caption_sender_ms', 'pending_caption_media_too_large',
                      'pending_property_queue', 'pending_orphan_sender_ms', 'employee_incomplete_notice'] ELSE ARRAY[]::text[] END)
         WHERE phone = $1`,
@@ -12249,6 +12251,7 @@ router.post('/whatsapp/conversations/:phone/clear-held-media', async (req, res, 
     );
     const cleared = {
       held_media: Number(before.rows[0].held || 0),
+      loose_media: Number(before.rows[0].loose || 0),
       retries: Number(before.rows[0].retries || 0),
       drafts: clearDrafts ? Number(before.rows[0].drafts || 0) : 0,
       step: before.rows[0].current_step

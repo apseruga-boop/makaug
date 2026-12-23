@@ -18,8 +18,14 @@ function isApartmentBlockText(value = '') {
   // "2 bedroom block for sale on a 50x100 plot" is a building, not the plot.
   // "block of land" with no dwelling word stays land.
   if (/\b(?:office|shopping|commercial)\s+blocks?\b/i.test(text)) return false;
-  return /\bblocks?\b/i.test(text)
-    && /\b(?:apartments?|flats?|rental\s+units?|bed(?:room)?s?)\b/i.test(text);
+  // "[Block 926 Plots 15-20]" is where land is registered, and "flat fertile
+  // land" is how it lies (23 Dec 2026: 120 acres in Nakaseke went live as a
+  // 25-bed house).
+  const words = text
+    .replace(/\bblocks?\s*(?:no\.?\s*)?\d+\b/gi, ' ')
+    .replace(/\bflat\s+(?:fertile|land|terrain|ground|area|plot|surface|and)\b/gi, ' ');
+  return /\bblocks?\b/i.test(words)
+    && /\b(?:apartments?|flats?|rental\s+units?|bed(?:room)?s?)\b/i.test(words);
 }
 
 function stripPlotDimensions(value = '') {

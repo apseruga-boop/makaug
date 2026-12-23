@@ -1446,7 +1446,7 @@ async function classifyWhatsappListingPhoto({ imageDataUrl = '', expectedSlot = 
       messages: [
         {
           role: 'system',
-          content: `You validate photos for a Uganda property listing form. Return JSON only with: is_property_photo (boolean), is_screenshot_or_document (boolean), scene_type (exterior|living_room|bedroom|kitchen|bathroom|other_property|non_property), matches_expected_slot (boolean), confidence (0..1), reason (short string), overlay_text (short string: any large text stamped or written over the image, such as SOLD, RENTED, FOR SALE, a price; empty if none), sold_stamp (boolean: the image carries a SOLD / RENTED / TAKEN / LET stamp or banner), is_floor_plan (boolean: the image is a floor plan, layout drawing or architectural plan of a home or building; it is a drawing, not a property photo). Reject screenshots, documents, app screens, chats, email screens, memes, people-only photos, products, food, and unrelated images. A real building exterior or interior is a property photo, and so is bare land: a plot, garden, field, boundary markers or the access road. matches_expected_slot is only a hint — any real photo of the property counts. Be conservative about screenshots and unrelated images.`
+          content: `You validate photos for a Uganda property listing form. Return JSON only with: is_property_photo (boolean), is_screenshot_or_document (boolean), scene_type (exterior|living_room|bedroom|kitchen|bathroom|other_property|non_property), matches_expected_slot (boolean), confidence (0..1), reason (short string), overlay_text (short string: any large text stamped or written over the image, such as SOLD, RENTED, FOR SALE, a price; empty if none), sold_stamp (boolean: the image carries a SOLD / RENTED / TAKEN / LET stamp or banner), is_floor_plan (boolean: the image is a floor plan, layout drawing or architectural plan of a home or building; it is a drawing, not a property photo), is_vehicle (boolean: the main subject is a vehicle for sale or on show: a car, pickup, truck, bus, motorbike, tractor, aircraft or helicopter, or a boat; a car parked in front of a house that is the subject is not). Reject screenshots, documents, app screens, chats, email screens, memes, people-only photos, products, food, and unrelated images. A real building exterior or interior is a property photo, and so is bare land: a plot, garden, field, boundary markers or the access road. matches_expected_slot is only a hint — any real photo of the property counts. Be conservative about screenshots and unrelated images.`
         },
         {
           role: 'user',
@@ -1469,11 +1469,15 @@ async function classifyWhatsappListingPhoto({ imageDataUrl = '', expectedSlot = 
     const isPropertyPhoto = parsed.is_property_photo === true;
     const isScreenshot = parsed.is_screenshot_or_document === true;
     const matchesExpectedSlot = parsed.matches_expected_slot !== false;
+    // A car, a motorbike, an aircraft or a boat is never a property photo
+    // (23 Dec 2026: an agent's car photos were kept as if they were titles).
+    const isVehicle = parsed.is_vehicle === true;
     // The requested view is a suggestion: any real photo of the property counts.
-    const accepted = isPropertyPhoto && !isScreenshot && confidence >= 0.62;
+    const accepted = isPropertyPhoto && !isScreenshot && !isVehicle && confidence >= 0.62;
     const result = {
       accepted,
-      verdict: accepted ? 'accepted' : (isScreenshot ? 'screenshot_or_document' : (isPropertyPhoto ? 'wrong_property_scene' : 'non_property')),
+      verdict: accepted ? 'accepted' : (isVehicle ? 'vehicle' : (isScreenshot ? 'screenshot_or_document' : (isPropertyPhoto ? 'wrong_property_scene' : 'non_property'))),
+      vehicle: isVehicle,
       scene_type: cleanText(parsed.scene_type, 40).toLowerCase() || 'unknown',
       matches_expected_slot: matchesExpectedSlot,
       confidence,

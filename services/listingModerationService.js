@@ -75,7 +75,8 @@ const REVIEW_CHECKS = [
   { key: 'pricing_checked', label: 'Price present for listing type' },
   { key: 'otp_verified', label: 'OTP verification completed' },
   { key: 'terms_accepted', label: 'Verification declarations accepted' },
-  { key: 'external_duplicate_checked', label: 'External duplicate scan status', overrideable: true }
+  { key: 'external_duplicate_checked', label: 'External duplicate scan status', overrideable: true },
+  { key: 'not_a_vehicle', label: 'A property, not a car, motorbike, aircraft or boat', overrideable: true }
 ];
 
 const REQUIRED_REVIEW_CHECK_KEYS = REVIEW_CHECKS.map((item) => item.key);
@@ -428,6 +429,21 @@ function checkResult(key, status, message, evidence = {}, blocking = status === 
   };
 }
 
+function vehicleCheck(listing = {}, extra = {}) {
+  const words = [listing.title, listing.description, extra.source_caption].filter(Boolean).join('\n');
+  const read = require('./vehicleAdvert').read(words);
+  const what = read.kind === 'aircraft' ? 'an aircraft' : read.kind === 'boat' ? 'a boat' : read.kind === 'motorbike' ? 'a motorbike' : 'a car';
+  return checkResult(
+    'not_a_vehicle',
+    read.vehicle ? 'warning' : 'pass',
+    read.vehicle
+      ? `The words read like ${what}'s advert (${read.signs.join(', ').replace(/_/g, ' ')}). makaug lists property only: check the photos and the description before approving.`
+      : 'Nothing in the words reads like a vehicle advert.',
+    { signs: read.signs },
+    false
+  );
+}
+
 function normalizeExternalDuplicateScan(scan = {}) {
   const source = scan && typeof scan === 'object' ? scan : {};
   if (!Object.keys(source).length) {
@@ -657,7 +673,11 @@ function buildAutomatedListingReview({
       externalScan.message,
       externalScan.evidence,
       externalScan.blocking
-    )
+    ),
+    // 23 Dec 2026, 08:38 in Kampala: a house in Garuga was approved with a
+    // Toyota Hilux's words ("Model 2021 available at 65 million UGX"). Words
+    // that read as a vehicle's advert are flagged for the reviewer.
+    vehicleCheck(listing, extra)
   ];
 
   const reviewedChecks = isWhatsappEmployeeIntakeListing(listing)
@@ -830,8 +850,32 @@ function kindWords(kind = '') {
   return `${/^[aeiou]/.test(said) ? 'an' : 'a'} ${said}`;
 }
 
+/*
+ * King's ready-made reasons (22 Dec 2026, 21:52 in Kampala): an agent was sent
+ * "Why: Rejected - the listing details could not be verified. Rejected - other
+ * moderation issue. Please review the notes." Agents cannot see King's notes,
+ * and "Rejected -" twice says nothing. Each one is said in the lister's words.
+ */
+const KING_PRESET_REASONS = [
+  [/\bother\s+moderation\s+issue\.?\s*(?:please\s+)?review\s+the\s+notes\.?/gi, 'something in it needs a closer look, and a person will tell you what if you reply here'],
+  [/\bthe\s+listing\s+details\s+could\s+not\s+be\s+verified\.?/gi, 'we could not check its details: what it is, where it is and the price'],
+  [/\bthis\s+listing\s+appears\s+to\s+be\s+prohibited\s+or\s+spam\s+content\.?/gi, 'it does not look like a property, and makaug lists houses, land, rentals, shops, offices and short stays only'],
+  [/\bthis\s+appears\s+to\s+be\s+a\s+duplicate\s+listing\.?/gi, 'it looks like a copy of a listing already on makaug'],
+  [/\bthe\s+listing\s+location\s+does\s+not\s+match\s+the\s+submitted\s+evidence\.?/gi, 'the area on the listing does not match what the photos, video or documents show'],
+  [/\b(?:please\s+)?review\s+the\s+notes\.?/gi, 'reply here and a person will tell you what to change']
+];
+
+function plainKingReason(typed = '') {
+  let plain = String(typed || '');
+  if (!/^\s*rejected\b/i.test(plain) && !KING_PRESET_REASONS.some(([re]) => { re.lastIndex = 0; return re.test(plain); })) return plain.trim();
+  for (const [re, words] of KING_PRESET_REASONS) { re.lastIndex = 0; plain = plain.replace(re, `${words}. `); }
+  plain = plain.replace(/\brejected\s*[-–—:]\s*/gi, ' ');
+  const sentences = [...new Set(plain.split(/\.\s+|\.$/).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean))];
+  return sentences.map((part, index) => (index ? part.charAt(0).toUpperCase() + part.slice(1) : part)).join('. ');
+}
+
 function listerFacingRejectionReason(reason = '', listing = {}) {
-  const typed = String(reason || '').trim();
+  const typed = plainKingReason(String(reason || '').trim());
   if (!typed || !STAFF_ONLY_REASON.test(typed)) return typed;
   const extra = listing && listing.extra_fields && typeof listing.extra_fields === 'object' ? listing.extra_fields : {};
   const ocr = extra.video_caption_ocr && typeof extra.video_caption_ocr === 'object' ? extra.video_caption_ocr : {};
