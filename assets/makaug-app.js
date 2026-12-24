@@ -21413,9 +21413,14 @@ async function renderStaffDashboardOnce() {
 function staffPreviewVideosHtml(preview = {}) {
   const urls = propertyVideoUrls(preview);
   const propertyId = String(preview?.id || "");
+  const ocrRecord = typeof adminVideoCaptionOcrRecord === "function" ? adminVideoCaptionOcrRecord(preview) : null;
+  const perVideoList = Array.isArray(ocrRecord?.per_video) ? ocrRecord.per_video : [];
   if (!urls.length) return `<div id="staff-preview-video-gallery">${staffEmpty("No property video is attached.")}</div>`;
   return `<div id="staff-preview-video-gallery" class="mb-4 grid lg:grid-cols-2 gap-3" data-staff-review-video-gallery="true">
-    ${urls.map((url, index) => `
+    ${urls.map((url, index) => {
+      const videoOcr = perVideoList.find((item) => item && (String(item.url || "") === String(url) || Number(item.index) === index + 1)) || null;
+      const videoOcrText = String(videoOcr?.text || "").trim();
+      return `
       <div data-staff-video-card>
         ${renderVideoEmbedCard(url, {
           clickToPlay: true,
@@ -21423,8 +21428,10 @@ function staffPreviewVideosHtml(preview = {}) {
           covers: typeof propertyVideoCoverCandidates === "function" ? propertyVideoCoverCandidates(preview, url) : [],
           sub: "Play the complete walkthrough here before approving it for the public listing."
         })}
+        ${videoOcrText ? `<div class="border-t border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] text-slate-800" data-staff-video-ocr-text="${index + 1}"><div class="font-black uppercase tracking-wide text-[10px] text-slate-500">Read from video ${index + 1}</div><div class="mt-0.5 whitespace-pre-wrap break-words" data-no-translate>${adminEscape(videoOcrText.slice(0, 400))}</div></div>` : ""}
         ${propertyId ? `<div class="border-t border-gray-200 bg-white" data-staff-video-move data-video-url="${adminAttr(url)}">
           <button type="button" data-staff-photo-action data-staff-remove-video="${adminAttr(url)}" onclick="staffRemovePreviewVideo(${propertyIdArg(propertyId)}, ${propertyIdArg(url)})" class="w-full bg-white px-2 py-2 text-xs font-black text-red-700 hover:bg-red-50">Remove video</button>
+          ${urls.length >= 2 ? `<button type="button" data-staff-photo-action data-staff-split-video="${adminAttr(url)}" onclick="staffSplitPreviewVideo(${propertyIdArg(propertyId)}, ${propertyIdArg(url)}, this)" class="w-full border-t border-gray-200 bg-amber-50 px-2 py-2 text-xs font-black text-amber-900 hover:bg-amber-100">Split into new listing</button>` : ""}
           <button type="button" data-staff-photo-action data-staff-video-move-open="1" onclick="staffToggleVideoMove(this)" class="w-full border-t border-gray-200 bg-white px-2 py-2 text-xs font-black text-slate-800 hover:bg-slate-50">Move/swap video</button>
           <form class="hidden space-y-2 border-t border-gray-200 p-2" data-staff-video-move-form onsubmit="return staffSubmitVideoMove(event, ${propertyIdArg(propertyId)}, ${propertyIdArg(url)})">
             <label class="block text-[11px] font-bold text-gray-700">Other listing id or MK ref
@@ -21443,7 +21450,8 @@ function staffPreviewVideosHtml(preview = {}) {
             <button type="submit" class="w-full rounded bg-slate-900 px-2 py-2 text-xs font-black text-white">Confirm move/swap</button>
           </form>
         </div>` : ""}
-      </div>`).join("")}
+      </div>`;
+    }).join("")}
   </div>`;
 }
 
@@ -22013,6 +22021,46 @@ async function staffRemovePreviewVideo(propertyId, videoUrl) {
     document.querySelectorAll("[data-staff-photo-action]").forEach((button) => { button.disabled = false; });
     staffSyncPreviewPhotoActions();
     setStaffPreviewDecisionBusy(false);
+  }
+}
+
+async function staffSplitPreviewVideo(propertyId, videoUrl, button) {
+  if (!propertyId || !videoUrl) return;
+  const confirmed = typeof window !== "undefined" && typeof window.confirm === "function"
+    ? window.confirm("Split this video into its own new pending listing? It will be removed from this listing and placed in the review queue.")
+    : true;
+  if (!confirmed) return;
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Splitting…";
+  }
+  try {
+    const result = await staffApiRequestWithTimeout(`/api/staff/properties/${encodeURIComponent(propertyId)}/videos/split`, {
+      method: "POST",
+      body: { url: videoUrl, confirm: true, note: "Split merged video into its own pending listing" }
+    }, STAFF_MODERATION_WRITE_TIMEOUT_MS, "Split video");
+    const newId = result?.data?.new_property_id || "";
+    const newRef = result?.data?.new_reference || "";
+    const response = await apiRequest(`/api/staff/properties/${encodeURIComponent(propertyId)}/preview`);
+    if (response?.data && staffPreviewMediaTargetOpen(propertyId, response.data)) {
+      adminActiveReview = { ...(adminActiveReview || {}), ...response.data, id: propertyId };
+      const videos = document.getElementById("staff-preview-video-gallery");
+      if (videos) videos.outerHTML = staffPreviewVideosHtml(adminActiveReview);
+      const updatedGallery = document.getElementById("staff-preview-video-gallery");
+      if (updatedGallery && newRef) {
+        const notice = document.createElement("div");
+        notice.className = "mb-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-950";
+        notice.innerHTML = `Split into new pending listing <a href="/staff-dashboard/review/${encodeURIComponent(newId)}" target="_blank" rel="noopener" class="underline font-black">${adminEscape(newRef)}</a>.`;
+        updatedGallery.parentNode?.insertBefore(notice, updatedGallery);
+      }
+    }
+    toast(newRef ? `Video split into new pending listing ${newRef}.` : "Video split into a new pending listing.");
+  } catch (error) {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Split into new listing";
+    }
+    toast(`Split video failed: ${error.message || "request failed"}`);
   }
 }
 
@@ -37364,7 +37412,8 @@ function adminVideoCaptionOcrPanelHtml(review = {}) {
     location: "Location",
     price: "Price",
     size: "Size",
-    type: "Property type"
+    type: "Property type",
+    category: "Category"
   };
   const statusLine = status === "not_checked"
     ? "Not checked"
@@ -37387,7 +37436,7 @@ function adminVideoCaptionOcrPanelHtml(review = {}) {
           <div class="text-[11px] font-black uppercase tracking-wide text-red-900">Why approval is blocked</div>
           <p class="mt-1 text-xs font-semibold text-red-900">Video facts conflict with the caption or listing.</p>
           <p class="mt-1 text-xs text-red-900">Approve stays blocked until the listing matches the video, or you record an override reason.</p>
-          <ul class="mt-2 space-y-1 text-xs text-red-950">${conflicts.map((item) => `<li><span class="font-black">${adminEscape(dimensionLabel[item.dimension] || item.dimension || "Conflict")}</span>: <span data-no-translate>${adminEscape([item.video, item.other, item.against].filter(Boolean).join(" / "))}</span></li>`).join("")}</ul>
+          <ul class="mt-2 space-y-1 text-xs text-red-950">${conflicts.map((item) => `<li><span class="font-black">${adminEscape(dimensionLabel[item.dimension] || item.dimension || "Conflict")}</span>: <span data-no-translate>${adminEscape(item.message || [item.video, item.other, item.against].filter(Boolean).join(" / "))}</span></li>`).join("")}</ul>
           <label class="mt-2 flex items-start gap-2 text-xs font-bold text-red-950">
             <input id="video-caption-ocr-override" type="checkbox" class="mt-0.5 h-4 w-4">
             <span>I checked the video text. Approve with this reason.</span>

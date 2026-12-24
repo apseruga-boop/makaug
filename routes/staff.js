@@ -6,7 +6,7 @@ const db = require('../config/database');
 const reviewQueueSplit = require('../utils/reviewQueueSplit');
 const logger = require('../config/logger');
 const { trackWork } = require('../utils/eventLoopLagMonitor');
-const { changeStaffPropertyImage, addStaffPropertyImages, removeStaffPropertyVideo, moveOrSwapStaffPropertyVideo } = require('../services/staffPropertyMediaService');
+const { changeStaffPropertyImage, addStaffPropertyImages, removeStaffPropertyVideo, moveOrSwapStaffPropertyVideo, splitStaffPropertyVideoToNewListing } = require('../services/staffPropertyMediaService');
 const { requireStaffAccess } = require('../middleware/auth');
 const { cleanText, isValidEmail, isValidPhone } = require('../middleware/validation');
 const { parsePagination, toPagination } = require('../utils/pagination');
@@ -5428,6 +5428,33 @@ router.post('/properties/:id/videos/move', async (req, res, next) => {
       targetType: 'property',
       targetId: req.params.id,
       metadata: { target_id: data.target_id, mode: data.mode }
+    });
+    res.set('Cache-Control', 'no-store');
+    return res.json({ ok: true, data });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ ok: false, error: error.message });
+    return next(error);
+  }
+});
+
+// Split one video off a listing into its own new pending listing for review.
+router.post('/properties/:id/videos/split', async (req, res, next) => {
+  try {
+    if (!toUuidOrNull(req.params.id)) return res.status(400).json({ ok: false, error: 'Invalid listing id' });
+    const data = await splitStaffPropertyVideoToNewListing({
+      propertyId: req.params.id,
+      videoUrl: req.body?.url || req.body?.video_url,
+      note: req.body?.note || req.body?.reason,
+      actorId: actorId(req),
+      confirm: req.body?.confirm === true || String(req.body?.confirm || '').toLowerCase() === 'true'
+    });
+    clearStaffFastDashboardCache();
+    require('./properties').clearPublicPropertiesCache(data.action);
+    invalidatePublicInventoryMetricsCache(data.action);
+    logStaffActivityInBackground(req, data.action, {
+      targetType: 'property',
+      targetId: req.params.id,
+      metadata: { new_property_id: data.new_property_id, new_reference: data.new_reference }
     });
     res.set('Cache-Control', 'no-store');
     return res.json({ ok: true, data });

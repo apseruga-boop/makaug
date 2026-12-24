@@ -5691,10 +5691,15 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
         videoCaptionDecision = { blocked: false, conflicts: [] };
       }
       if (videoCaptionDecision.blocked) {
+        const hasMultiVideoMismatch = (videoCaptionDecision.conflicts || []).some(
+          (item) => item && (item.against === 'video_1' || Number(item.video_index) >= 2)
+        );
         return res.status(400).json({
           ok: false,
           code: 'video_caption_conflict',
-          error: 'Video text conflicts with the caption or listing. Edit the listing to match the video, or record an override reason.',
+          error: hasMultiVideoMismatch
+            ? 'Attached videos describe different properties. Remove or split the extra video into its own listing, or record an override reason.'
+            : 'Video text conflicts with the caption or listing. Edit the listing to match the video, or record an override reason.',
           details: (videoCaptionDecision.conflicts || []).map((item) => item.message),
           conflicts: videoCaptionDecision.conflicts || [],
           approval_blocker: 'video_caption_conflict',
