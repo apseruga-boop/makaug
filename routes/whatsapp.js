@@ -3701,25 +3701,50 @@ function listingDetailSavedReply(lang, nextPrompt) {
 // plot and block numbers, dimensions and times leave before counting.
 const NOT_BEDROOM_FIGURES = [
   /\b(?:plots?|block|blk|no\.?|number|lot)\s*#?\s*\d+(?:\s*(?:-|–|to|&|and)\s*\d+)*/gi,
-  /\b\d+(?:\.\d+)?\s*(?:x|by|\*)\s*\d+(?:\.\d+)?\b/gi,
+  /\b\d+(?:\.\d+)?\s*(?:ft|fts|feet|m|metres?|meters?|1t)?\s*(?:x|by|\*)\s*\d+(?:\.\d+)?(?:\s*(?:ft|fts|feet|m|metres?|meters?)|[a-z]{1,3})?\b/gi,
+  /#\s*\d+\b/g,
   /(?:ugx|ush|shs?|usd|\$)\s*\.?\s*(?:\d[\d,.]*\s*(?:m|mn|million|millions|bn|b|billion|k)\b|\d{1,3}(?:,\d{3})+\b|\d{4,}\b)/gi,
   /\b\d[\d,.]*\s*(?:km|kms|kilomet(?:er|re)s?|k|m|mn|mil|million|millions|bn|b|billion|acres?|decimals?|dec|ft|fts|feet|metres?|meters?|sqm|sq\s*m|hectares?|minutes?|mins?|hours?|hrs?|years?|yrs?|months?|weeks?|days?|%|ugx|ush|shs?|bath(?:room)?s?|toilets?|showers?|kitchens?|garages?|stor(?:e)?ys?|floors?|levels?)\b/gi
 ];
 
+const ATTACHED_BEDROOM_COUNT = /(?:\b(\d+(?:\s*(?:-|–|to|&|and|,|\/)\s*\d+)*)\s*(?:(?:self[\s-]*contained|spacious|large|master|ensuite|en[\s-]*suite|double|single)\s+){0,2}(?:-\s*)?(?:bed\s*rooms?|bedrooms?|bedroomed|beds?|bdrm|br)\b|\b(?:bed\s*rooms?|bedrooms?|beds?)\s*[:=\-]\s*(\d+(?:\s*(?:-|–|to|&|and|,|\/)\s*\d+)*)\b)/gi;
+
 function parseBedroomDraft(input) {
   const said = normalizeInput(input);
   let clean = said;
-  if (!/^\s*\d+\s*(?:-|to|and|,)?\s*\d*\s*$/.test(clean)) {
+  const isBareCountAnswer = /^\s*\d+(?:\s*(?:-|–|to|and|,)\s*\d+)*\s*$/.test(clean);
+  if (!isBareCountAnswer) {
+    // Fix OCR "Sbedrooms" -> "5 bedrooms" before extracting counts.
+    clean = clean.replace(/\bS(bed\s*rooms?|bedrooms?)\b/g, '5 $1');
     for (const pattern of NOT_BEDROOM_FIGURES) clean = clean.replace(pattern, ' ');
     clean = clean.replace(/\s+/g, ' ').trim();
   }
-  const hasBedroomSignal = /\b(?:bedrooms?|beds?|br)\b/i.test(clean)
-    || /^\s*\d+\s*$/.test(clean)
-    || /\d+\s*(?:-|to|and|,)\s*\d+/.test(clean);
+  const hasBedroomWord = /\b(?:bed\s*rooms?|bedrooms?|bedroomed|beds?|bdrm|br)\b/i.test(clean);
+  const hasBedroomSignal = hasBedroomWord || isBareCountAnswer;
   if (!hasBedroomSignal) return null;
-  const numbers = Array.from(clean.matchAll(/\d+/g))
-    .map((match) => Number(match[0]))
-    .filter((value) => Number.isFinite(value) && value >= 0 && value <= 50);
+  let numbers = [];
+  if (hasBedroomWord && !isBareCountAnswer) {
+    // In a full caption, only count numbers attached to a bedroom word so
+    // unrelated figures (e.g. a plot dimension or stray OCR digit when the
+    // caption merely says "self-contained bedrooms") never become bedrooms.
+    for (const match of clean.matchAll(ATTACHED_BEDROOM_COUNT)) {
+      const group = match[1] || match[2] || '';
+      for (const d of group.matchAll(/\d+/g)) {
+        const value = Number(d[0]);
+        if (Number.isFinite(value) && value >= 0 && value <= 50) numbers.push(value);
+      }
+    }
+    // Short direct answer like "bedrooms 3" or "3, 4" with bedroom word
+    if (!numbers.length && clean.length <= 28) {
+      numbers = Array.from(clean.matchAll(/\d+/g))
+        .map((match) => Number(match[0]))
+        .filter((value) => Number.isFinite(value) && value >= 0 && value <= 50);
+    }
+  } else {
+    numbers = Array.from(clean.matchAll(/\d+/g))
+      .map((match) => Number(match[0]))
+      .filter((value) => Number.isFinite(value) && value >= 0 && value <= 50);
+  }
   if (!numbers.length) return null;
   const positives = numbers.filter((value) => value > 0);
   const bedrooms = positives.length ? Math.max(...positives) : 0;
@@ -8656,7 +8681,9 @@ const AREA_CANDIDATE_STOPWORDS = new Set([
   'squatter', 'squatters', 'cement', 'rock', 'rocks', 'stone', 'stones', 'pozolana', 'pozzolana',
   // 21 Dec 2026: "3 houses in perimeter wall with a gate" was filed in a place
   // called Perimeter, and a new agent was asked which district it is in.
-  'perimeter', 'wall', 'walls', 'walled', 'fence', 'fenced', 'fencing', 'gate', 'gates', 'compound'
+  'perimeter', 'wall', 'walls', 'walled', 'fence', 'fenced', 'fencing', 'gate', 'gates', 'compound',
+  // 24 Dec 2026: "5 acres in Ngogolo Greater Luwero" was filed as "Land for sale in Greater".
+  'greater', 'upper', 'lower', 'inner', 'outer', 'metro', 'metropolitan'
 ]);
 
 /**
@@ -8723,9 +8750,12 @@ function statedAreaBesideDistrict(caption = '', districtMatch = {}) {
     if (!districtNames.includes(tokens[i].word.toLowerCase())) continue;
     // Immediately after the district reads most naturally ("Wakiso Bulabakulu"),
     // so it is preferred over immediately before ("BULABAKULU ... WAKISO").
+    const modifierBefore = touching(tokens[i - 1], tokens[i])
+      && /^(?:greater|upper|lower|inner|outer|metro|metropolitan)$/i.test(tokens[i - 1]?.word || '');
     for (const neighbour of [
       touching(tokens[i], tokens[i + 1]) ? tokens[i + 1] : null,
-      touching(tokens[i - 1], tokens[i]) ? tokens[i - 1] : null
+      touching(tokens[i - 1], tokens[i]) ? tokens[i - 1] : null,
+      modifierBefore && touching(tokens[i - 2], tokens[i - 1]) ? tokens[i - 2] : null
     ]) {
       const area = acceptable(neighbour);
       if (area) return area;

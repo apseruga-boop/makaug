@@ -1013,7 +1013,10 @@ async function ocrVideoFileJob(videoPath, { signal, deadline } = {}) {
   for (const frame of distinct) {
     throwIfOcrExpired({ signal, deadline });
     try {
-      texts.push(await recognizeFrame(frame.path));
+      const raw = await recognizeFrame(frame.path);
+      const clean = readablePosterLines(raw);
+      if (clean) texts.push(clean);
+      else if (ocrTextIsReadable(raw)) texts.push(raw);
     } catch (error) {
       if (error.code === 'MODULE_NOT_FOUND' || /cannot find module/i.test(error.message || '')) {
         const missing = new Error('tesseract_unavailable');
@@ -1111,6 +1114,8 @@ function posterLineText(line = '') {
   return String(line || '')
     .replace(POSTER_PHONE, ' ')
     .replace(POSTER_SIZE, (all, left, by, right) => (/\d/.test(left + right) ? `${posterSizeDigits(left)}${by}${posterSizeDigits(right)}` : all))
+    .replace(/(\b\d{2,3}\s*(?:x|by|\*)\s*\d{2,3})1t\b/gi, '$1ft')
+    .replace(/\bS(bed\s*rooms?|bedrooms?)\b/g, '5 $1')
     .replace(/[^A-Za-z0-9\s.,:;'’&()/@$%+#-]/g, ' ')
     .replace(/(^|\s)[.,:;'’&()/@%+#-]+(?=\s|$)/g, ' ')
     .replace(/[\s,:;&(/@+#-]+$/, '')
@@ -1315,18 +1320,30 @@ async function runVideoCaptionOcrJob(propertyId) {
         video_count: read.videoCount
       });
     }
-    if (!ocrTextIsReadable(read.text)) {
-      return await saveAndLoad(propertyId, {
-        status: STATUS_UNREADABLE,
-        ocr_text: '',
-        parsed_facts: {},
-        conflicts: [],
-        error: UNREADABLE_TEXT,
-        frame_count: read.frameCount,
-        video_count: read.videoCount
-      });
+    let resolvedText = read.text;
+    if (!ocrTextIsReadable(resolvedText)) {
+      const extra = property.extra_fields && typeof property.extra_fields === 'object' ? property.extra_fields : {};
+      const fallbackRaw = String(
+        extra.video_on_screen_text
+        || (['video_first_frame', 'video_on_screen_text'].includes(String(extra.caption_source || '')) ? extra.source_caption : '')
+        || ''
+      ).trim();
+      const fallbackClean = readablePosterLines(fallbackRaw) || fallbackRaw;
+      if (fallbackClean && ocrTextIsReadable(fallbackClean)) {
+        resolvedText = fallbackClean;
+      } else {
+        return await saveAndLoad(propertyId, {
+          status: STATUS_UNREADABLE,
+          ocr_text: '',
+          parsed_facts: {},
+          conflicts: [],
+          error: UNREADABLE_TEXT,
+          frame_count: read.frameCount,
+          video_count: read.videoCount
+        });
+      }
     }
-    const facts = parseListingFacts(read.text);
+    const facts = parseListingFacts(resolvedText);
     const captionFacts = parseListingFacts(captionTextFromProperty(property));
     const listingFacts = factsFromListing(property);
     const conflicts = hasVideoFacts(facts)
@@ -1337,7 +1354,7 @@ async function runVideoCaptionOcrJob(propertyId) {
       : [];
     return await saveAndLoad(propertyId, {
       status: STATUS_DONE,
-      ocr_text: read.text,
+      ocr_text: resolvedText,
       parsed_facts: facts,
       conflicts,
       error: null,
