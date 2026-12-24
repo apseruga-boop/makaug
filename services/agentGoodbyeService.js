@@ -866,6 +866,14 @@ async function restoreRemovedAgent(client, agentId) {
       [item.id, item.previous_status]
     )).rows.length;
   }
+  let offPlanRestored = 0;
+  for (const item of Array.isArray(snap.off_plan_developments) ? snap.off_plan_developments : []) {
+    if (!item?.id || !['published', 'pending_review', 'changes_requested'].includes(item.previous_status)) continue;
+    offPlanRestored += (await client.query(
+      `UPDATE off_plan_developments SET status = $2, updated_at = NOW() WHERE id = $1 AND status = 'archived' RETURNING id`,
+      [item.id, item.previous_status]
+    )).rows.length;
+  }
   // The login closed at removal opens again. Deleted details (ID, NIN,
   // email, photo) cannot come back: staff ask the agent for them again.
   let loginReopened = false;
@@ -885,6 +893,7 @@ async function restoreRemovedAgent(client, agentId) {
     agent,
     snapshot: snap,
     listingsRestored,
+    offPlanRestored,
     loginReopened,
     personalDeleted: Array.isArray(snap.personal_deleted) ? snap.personal_deleted : []
   };

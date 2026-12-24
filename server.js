@@ -76,7 +76,7 @@ const { startTikTokCoverScheduler } = require('./services/tiktokCoverScheduler')
 const { startGreetingNameCache } = require('./services/agentNameService');
 const { startBillingScheduler } = require('./services/billingOpsService');
 const { startDailySourceMonitorScheduler } = require('./services/dailySourceMonitorScheduler');
-const { getPublicDevelopment, getPublicMarket, isPubliclyVisible, normalizeDevelopmentRow } = require('./services/offPlanService');
+const { PUBLIC_SOURCE_AGENT_EXISTS_SQL, getPublicDevelopment, getPublicMarket, isPubliclyVisible, normalizeDevelopmentRow } = require('./services/offPlanService');
 const {
   applyHarvestPublicSubmissionVisibility,
   harvestAutomationEnabled
@@ -646,7 +646,7 @@ app.get('/sitemap.xml', async (_req, res, next) => {
     urls.push({ loc: `${baseUrl}/off-plan`, changefreq: 'daily', priority: '0.8' });
     urls.push({ loc: `${baseUrl}/off-plan/overseas`, changefreq: 'weekly', priority: '0.7' });
     try {
-      const offPlan = await db.query("SELECT * FROM off_plan_developments WHERE country_code ~ '^[A-Z]{2}$' AND status = 'published' AND (verification_status = 'verified' OR (verification_status = 'partially_verified' AND extra_fields->>'public_preview_approved' = 'true')) ORDER BY updated_at DESC LIMIT 500");
+      const offPlan = await db.query(`SELECT d.* FROM off_plan_developments d WHERE d.country_code ~ '^[A-Z]{2}$' AND d.status = 'published' AND (d.verification_status = 'verified' OR (d.verification_status = 'partially_verified' AND d.extra_fields->>'public_preview_approved' = 'true')) AND ${PUBLIC_SOURCE_AGENT_EXISTS_SQL} ORDER BY d.updated_at DESC LIMIT 500`);
       const marketPaths = new Set();
       offPlan.rows.map(normalizeDevelopmentRow).filter(isPubliclyVisible).forEach((project) => {
         const countrySlug = String(project.extra_fields?.country_slug || project.extra_fields?.country_name || project.country_code).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

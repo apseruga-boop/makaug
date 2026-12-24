@@ -32546,12 +32546,13 @@ function countryFlag(code = '') {
 async function offPlanOverseasMarkets() {
   if (Date.now() - offPlanMarketsCache.at < 10 * 60 * 1000) return offPlanMarketsCache.rows;
   try {
-    const { isPubliclyVisible, normalizeDevelopmentRow } = require('../services/offPlanService');
+    const { PUBLIC_SOURCE_AGENT_EXISTS_SQL, isPubliclyVisible, normalizeDevelopmentRow } = require('../services/offPlanService');
     const result = await db.query(
-      `SELECT * FROM off_plan_developments
-        WHERE country_code ~ '^[A-Z]{2}$' AND country_code <> 'UG' AND status = 'published'
-          AND (verification_status = 'verified' OR (verification_status = 'partially_verified' AND extra_fields->>'public_preview_approved' = 'true'))
-        ORDER BY updated_at DESC LIMIT 500`);
+      `SELECT d.* FROM off_plan_developments d
+        WHERE d.country_code ~ '^[A-Z]{2}$' AND d.country_code <> 'UG' AND d.status = 'published'
+          AND (d.verification_status = 'verified' OR (d.verification_status = 'partially_verified' AND d.extra_fields->>'public_preview_approved' = 'true'))
+          AND ${PUBLIC_SOURCE_AGENT_EXISTS_SQL}
+        ORDER BY d.updated_at DESC LIMIT 500`);
     const markets = new Map();
     result.rows.map(normalizeDevelopmentRow).filter(isPubliclyVisible).forEach((project) => {
       const code = String(project.country_code || '').toUpperCase();

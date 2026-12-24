@@ -10229,6 +10229,7 @@ router.post('/agents/:id/remove', async (req, res, next) => {
   const client = await db.getClient();
   let agent;
   let listings = [];
+  let offPlanDevelopments = [];
   let loginClosed = false;
   let removedAt = null;
   let personalDeleteAfter = null;
@@ -10250,6 +10251,15 @@ router.post('/agents/:id/remove', async (req, res, next) => {
         RETURNING p.id, old.status AS previous_status`,
       [req.params.id]
     )).rows;
+    offPlanDevelopments = (await client.query(
+      `UPDATE off_plan_developments d SET status = 'archived', updated_at = NOW()
+         FROM (SELECT id, status FROM off_plan_developments
+                WHERE source_agent_id = $1::uuid
+                  AND status IN ('published', 'pending_review', 'changes_requested') FOR UPDATE) old
+        WHERE d.id = old.id
+        RETURNING d.id, old.status AS previous_status`,
+      [req.params.id]
+    )).rows;
     let previousStatus = agent.status;
     let billingCleared = false;
     if (reason.goodbye && agent.billing_suspended_at) {
@@ -10259,6 +10269,9 @@ router.post('/agents/:id/remove', async (req, res, next) => {
       const paused = agent.billing_snapshot || {};
       for (const item of Array.isArray(paused.listings) ? paused.listings : []) {
         if (item?.id && !listings.some((l) => String(l.id) === String(item.id))) listings.push({ id: item.id, previous_status: item.previous_status });
+      }
+      for (const item of Array.isArray(paused.off_plan_developments) ? paused.off_plan_developments : []) {
+        if (item?.id && !offPlanDevelopments.some((d) => String(d.id) === String(item.id))) offPlanDevelopments.push({ id: item.id, previous_status: item.previous_status });
       }
       if (['approved', 'pending'].includes(paused.previous_status)) previousStatus = paused.previous_status;
       billingCleared = true;
@@ -10275,6 +10288,7 @@ router.post('/agents/:id/remove', async (req, res, next) => {
     const snapshot = {
       previous_status: previousStatus,
       listings,
+      off_plan_developments: offPlanDevelopments,
       reason_code: reason.code,
       login_closed: loginClosed,
       personal_delete_after: personalDeleteAfter,
@@ -10308,11 +10322,13 @@ router.post('/agents/:id/remove', async (req, res, next) => {
     full_name: agent.full_name,
     reason_code: reason.code,
     listings_hidden: listings.length,
+    off_plan_hidden: offPlanDevelopments.length,
     login_closed: loginClosed,
     personal_delete_after: personalDeleteAfter
   };
   await writeAudit('admin_agent_removed', {
     agent_id: agent.id, reason: reasonText, reason_code: reason.code, listings_hidden: listings.length,
+    off_plan_hidden: offPlanDevelopments.length,
     login_closed: loginClosed, personal_delete_after: personalDeleteAfter, goodbye: Boolean(reason.goodbye)
   }, actor);
   try {
@@ -10838,6 +10854,8 @@ router.post('/agents/:id/restore', async (req, res, next) => {
       .catch((error) => ({ imported: 0, error: error.message || String(error) }));
     await writeAudit('admin_agent_restored', {
       agent_id: req.params.id,
+      listings_restored: restored.listingsRestored || 0,
+      off_plan_restored: restored.offPlanRestored || 0,
       login_reopened: loginReopened,
       details_to_ask_again: personalDeleted,
       adverts_imported: imported.imported || 0,
@@ -10851,6 +10869,8 @@ router.post('/agents/:id/restore', async (req, res, next) => {
       data: {
         id: agent.id,
         full_name: agent.full_name,
+        listings_restored: restored.listingsRestored || 0,
+        off_plan_restored: restored.offPlanRestored || 0,
         login_reopened: loginReopened,
         details_to_ask_again: personalDeleted,
         adverts_imported: imported.imported || 0,

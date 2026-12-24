@@ -15,6 +15,7 @@ const {
   getPublicMarket,
   getManagedDevelopment,
   getPublicDevelopment,
+  PUBLIC_SOURCE_AGENT_EXISTS_SQL,
   isPubliclyVisible,
   listEnquiries,
   listManagedDevelopments,
@@ -121,10 +122,11 @@ publicRouter.get('/', asyncRoute(async (req, res) => {
 publicRouter.get('/locations', asyncRoute(async (req, res) => {
   const countryCode = publicCountryCode(req.query.country_code || req.query.country);
   const result = await db.query(
-    `SELECT * FROM off_plan_developments
-     WHERE country_code = $1 AND status = 'published'
-       AND (verification_status = 'verified' OR (verification_status = 'partially_verified' AND extra_fields->>'public_preview_approved' = 'true'))
-     ORDER BY district, area`,
+    `SELECT d.* FROM off_plan_developments d
+     WHERE d.country_code = $1 AND d.status = 'published'
+       AND (d.verification_status = 'verified' OR (d.verification_status = 'partially_verified' AND d.extra_fields->>'public_preview_approved' = 'true'))
+       AND ${PUBLIC_SOURCE_AGENT_EXISTS_SQL}
+     ORDER BY d.district, d.area`,
     [countryCode]
   );
   const counts = new Map();
@@ -161,9 +163,10 @@ publicRouter.post('/enquiries', leadFormLimiter, leadHoneypot, asyncRoute(async 
   if (requestedDevelopmentId) {
     if (!isUuid(requestedDevelopmentId)) return res.status(404).json({ ok: false, error: 'Off-plan project not found' });
     const publicMatch = await db.query(
-      `SELECT slug, country_code FROM off_plan_developments
-       WHERE id = $1 AND country_code ~ '^[A-Z]{2}$' AND status = 'published'
-         AND (verification_status = 'verified' OR (verification_status = 'partially_verified' AND extra_fields->>'public_preview_approved' = 'true'))
+      `SELECT d.slug, d.country_code FROM off_plan_developments d
+       WHERE d.id = $1 AND d.country_code ~ '^[A-Z]{2}$' AND d.status = 'published'
+         AND (d.verification_status = 'verified' OR (d.verification_status = 'partially_verified' AND d.extra_fields->>'public_preview_approved' = 'true'))
+         AND ${PUBLIC_SOURCE_AGENT_EXISTS_SQL}
        LIMIT 1`,
       [requestedDevelopmentId]
     );
