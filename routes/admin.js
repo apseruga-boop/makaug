@@ -4110,7 +4110,9 @@ router.get('/properties/review-queue', async (req, res, next) => {
         exactTotalAvailable = !countFallbackReason;
       }
 
-      const imageSelect = includeImages ? 'img.url AS primary_image_url' : 'NULL::text AS primary_image_url';
+      const imageSelect = includeImages
+        ? "COALESCE(img.url, NULLIF(p.extra_fields->>'primary_image_url', ''), NULLIF(p.extra_fields->'video_still_urls'->>0, '')) AS primary_image_url"
+        : "COALESCE(NULLIF(p.extra_fields->>'primary_image_url', ''), NULLIF(p.extra_fields->'video_still_urls'->>0, '')) AS primary_image_url";
       const imageJoin = includeImages
         ? `LEFT JOIN LATERAL (
            SELECT i.url
@@ -4256,7 +4258,9 @@ router.get('/properties/actioned', async (req, res, next) => {
         exactTotalAvailable = !countFallbackReason;
       }
 
-      const imageSelect = includeImages ? 'img.url AS primary_image_url' : 'NULL::text AS primary_image_url';
+      const imageSelect = includeImages
+        ? "COALESCE(img.url, NULLIF(p.extra_fields->>'primary_image_url', ''), NULLIF(p.extra_fields->'video_still_urls'->>0, '')) AS primary_image_url"
+        : "COALESCE(NULLIF(p.extra_fields->>'primary_image_url', ''), NULLIF(p.extra_fields->'video_still_urls'->>0, '')) AS primary_image_url";
       const imageJoin = includeImages
         ? `LEFT JOIN LATERAL (
            SELECT i.url

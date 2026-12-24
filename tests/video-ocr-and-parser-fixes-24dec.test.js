@@ -78,3 +78,16 @@ test('video OCR filters per-frame noise and falls back to first-frame text when 
   assert.match(source, /extra.video_on_screen_text/);
   assert.match(source, /caption_source/);
 });
+
+test('apartments with colloquial "house" wording parse as apartment, while "flat house" stays house', () => {
+  assert.strictEqual(route.advertPropertyType('2bativoom apartments fumished house for rent at buziga $1300. per month', 'rent'), 'apartment');
+  assert.strictEqual(route.advertPropertyType('Quick deal Flat house for sale Located Munyonyo Seated on 18 decimals on 820m ugx', 'sale'), 'house');
+});
+
+test('video still backfill writes primary_image_url and admin queue falls back to video_still_urls', () => {
+  const backfillSrc = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'backfill-whatsapp-video-stills.js'), 'utf8');
+  assert.ok(backfillSrc.includes('primary_image_url: finalPrimaryUrl'));
+  assert.ok(backfillSrc.includes('public_image_count: finalPublicCount'));
+  const adminSrc = fs.readFileSync(path.join(__dirname, '..', 'routes', 'admin.js'), 'utf8');
+  assert.ok(adminSrc.includes("video_still_urls'->>0"));
+});

@@ -728,8 +728,18 @@ async function attachStills(propertyId, uploaded, {
       })),
       video_count: extractVideoUrls(property.extra_fields).length
     };
+    const finalImages = await client.query(
+      `SELECT COUNT(*) FILTER (WHERE url ~* '^https?://')::int AS public_count,
+              (ARRAY_AGG(url ORDER BY is_primary DESC, sort_order ASC, created_at ASC) FILTER (WHERE url ~* '^https?://'))[1] AS primary_url
+         FROM property_images
+        WHERE property_id = $1`,
+      [propertyId]
+    );
+    const finalPrimaryUrl = String(finalImages.rows[0]?.primary_url || '').trim() || null;
+    const finalPublicCount = Number(finalImages.rows[0]?.public_count || 0);
     const nextExtra = {
       ...textExtra,
+      ...(finalPrimaryUrl ? { primary_image_url: finalPrimaryUrl, public_image_count: finalPublicCount } : {}),
       video_still_urls: [...new Set([
         ...(Array.isArray(currentExtra.video_still_urls) ? currentExtra.video_still_urls : []),
         ...selectedUploads.map((item) => item.url)
