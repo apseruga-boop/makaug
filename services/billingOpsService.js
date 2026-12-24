@@ -452,6 +452,7 @@ async function takeDownAgentForBilling(db, { agentId, actor = 'admin' }) {
   const client = await db.getClient();
   let agent;
   let hidden = [];
+  let hiddenOffPlan = [];
   try {
     await client.query('BEGIN');
     agent = (await client.query('SELECT id, status, billing_suspended_at, fee_exempt FROM agents WHERE id = $1::uuid FOR UPDATE', [agentId])).rows[0];
@@ -465,10 +466,19 @@ async function takeDownAgentForBilling(db, { agentId, actor = 'admin' }) {
         RETURNING p.id, old.status AS previous_status`,
       [agentId]
     )).rows;
+    hiddenOffPlan = (await client.query(
+      `UPDATE off_plan_developments d SET status = 'archived', updated_at = NOW()
+         FROM (SELECT id, status FROM off_plan_developments
+                WHERE source_agent_id = $1::uuid
+                  AND status IN ('published', 'pending_review', 'changes_requested') FOR UPDATE) old
+        WHERE d.id = old.id
+        RETURNING d.id, old.status AS previous_status`,
+      [agentId]
+    )).rows;
     await client.query(
       `UPDATE agents SET billing_suspended_at = NOW(), status = 'suspended',
               billing_snapshot = $2::jsonb, updated_at = NOW() WHERE id = $1::uuid`,
-      [agentId, JSON.stringify({ previous_status: agent.status, listings: hidden, by: actor, at: new Date().toISOString() })]
+      [agentId, JSON.stringify({ previous_status: agent.status, listings: hidden, off_plan_developments: hiddenOffPlan, by: actor, at: new Date().toISOString() })]
     );
     await client.query('COMMIT');
   } catch (error) {
@@ -478,7 +488,7 @@ async function takeDownAgentForBilling(db, { agentId, actor = 'admin' }) {
     client.release();
   }
   const notice = await sendAgentBillingMessage(db, { agentId, kind: 'taken_down', actor }).catch((error) => ({ error: error.message }));
-  return { listings_hidden: hidden.length, notice };
+  return { listings_hidden: hidden.length, off_plan_hidden: hiddenOffPlan.length, notice };
 }
 
 /** Everything back exactly as it was. Called automatically when a payment is recorded. */
@@ -494,10 +504,18 @@ async function reinstateAgentAfterPayment(db, { agentId, actor = 'payment', noti
   if (!agent?.billing_suspended_at) return { reinstated: false };
   const snap = agent.billing_snapshot || {};
   const client = transactionClient || await db.getClient();
+  let offPlanRestored = 0;
   try {
     if (!transactionClient) await client.query('BEGIN');
     for (const item of Array.isArray(snap.listings) ? snap.listings : []) {
       await client.query(`UPDATE properties SET status = $2, updated_at = NOW() WHERE id = $1 AND status = 'hidden'`, [item.id, item.previous_status]);
+    }
+    for (const item of Array.isArray(snap.off_plan_developments) ? snap.off_plan_developments : []) {
+      if (!item?.id || !['published', 'pending_review', 'changes_requested'].includes(item.previous_status)) continue;
+      offPlanRestored += (await client.query(
+        `UPDATE off_plan_developments SET status = $2, updated_at = NOW() WHERE id = $1 AND status = 'archived' RETURNING id`,
+        [item.id, item.previous_status]
+      )).rows.length;
     }
     await client.query(
       `UPDATE agents SET billing_suspended_at = NULL, billing_snapshot = NULL,
@@ -514,7 +532,7 @@ async function reinstateAgentAfterPayment(db, { agentId, actor = 'payment', noti
   const notice = notify
     ? await sendAgentBillingMessage(db, { agentId, kind: 'reinstated', actor, force: true }).catch((error) => ({ error: error.message }))
     : null;
-  return { reinstated: true, listings_restored: (snap.listings || []).length, notice };
+  return { reinstated: true, listings_restored: (snap.listings || []).length, off_plan_restored: offPlanRestored, notice };
 }
 
 /**
@@ -545,7 +563,7 @@ async function rejoinAfterPayment(db, { agent, actor = 'payment', notify = true,
   const later = () => welcomeBackAfterRejoin(db, { agentId: agent.id, removedAt, restored, actor, notify: true, amountUgx })
     .catch((error) => logger.warn('Welcome back after a rejoin failed', { agent_id: agent.id, error: error.message }));
   setTimeout(later, transactionClient ? 4000 : 0);
-  return { reinstated: true, rejoined: true, listings_restored: restored.listingsRestored };
+  return { reinstated: true, rejoined: true, listings_restored: restored.listingsRestored, off_plan_restored: restored.offPlanRestored || 0 };
 }
 
 async function welcomeBackAfterRejoin(db, { agentId, removedAt, restored = {}, actor = 'payment', notify = true, amountUgx = 0 }) {

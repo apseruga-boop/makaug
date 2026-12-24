@@ -6,6 +6,9 @@ const DEVELOPMENT_STATUSES = ['draft', 'pending_review', 'changes_requested', 'p
 const VERIFICATION_STATUSES = ['needs_verification', 'partially_verified', 'verified'];
 const ENQUIRY_CHANNELS = ['whatsapp', 'email', 'call'];
 const COUNTRY_CODE_RE = /^[A-Z]{2}$/;
+const RESTORABLE_OFF_PLAN_STATUSES = ['published', 'pending_review', 'changes_requested'];
+const PUBLIC_SOURCE_AGENT_ACTIVE_SQL = "(a.id IS NULL OR (a.removed_at IS NULL AND a.billing_suspended_at IS NULL AND COALESCE(a.status, '') <> 'suspended'))";
+const PUBLIC_SOURCE_AGENT_EXISTS_SQL = "(d.source_agent_id IS NULL OR EXISTS (SELECT 1 FROM agents sa WHERE sa.id = d.source_agent_id AND sa.removed_at IS NULL AND sa.billing_suspended_at IS NULL AND COALESCE(sa.status, '') <> 'suspended'))";
 const JSON_ARRAY_FIELDS = ['unit_types', 'payment_plan', 'images', 'videos', 'floor_plans', 'amenities', 'nearby_places'];
 const JSON_OBJECT_FIELDS = ['brochure_settings', 'walkthrough_settings', 'extra_fields'];
 
@@ -267,6 +270,9 @@ function withManagementReadiness(raw = {}) {
 }
 
 function isPubliclyVisible(raw = {}) {
+  if (raw && (raw.source_agent_removed_at || raw.source_agent_billing_suspended_at || String(raw.source_agent_status || '').toLowerCase() === 'suspended')) {
+    return false;
+  }
   const row = normalizeDevelopmentRow(raw);
   if (!COUNTRY_CODE_RE.test(row.country_code) || row.status !== 'published') return false;
   return isPublicationReady(row) || publicPreviewBlockers(row).length === 0;
@@ -351,6 +357,8 @@ function publicSelect() {
     CASE WHEN a.status = 'approved' THEN a.phone ELSE NULL END AS source_agent_phone,
     CASE WHEN a.status = 'approved' THEN a.email ELSE NULL END AS source_agent_email,
     a.status AS source_agent_status,
+    a.removed_at AS source_agent_removed_at,
+    a.billing_suspended_at AS source_agent_billing_suspended_at,
     walkthrough.output_video_url AS walkthrough_output_video_url
     FROM off_plan_developments d
     LEFT JOIN agents a ON a.id = d.source_agent_id
@@ -367,7 +375,7 @@ async function listPublicDevelopments(db, query = {}) {
   const requestedCountry = cleanText(query.country_code || query.country || 'UG', 2).toUpperCase();
   const countryCode = COUNTRY_CODE_RE.test(requestedCountry) ? requestedCountry : 'UG';
   const values = [countryCode];
-  const filters = [`d.country_code = $1`, `d.status = 'published'`, `(d.verification_status = 'verified' OR (d.verification_status = 'partially_verified' AND d.extra_fields->>'public_preview_approved' = 'true'))`];
+  const filters = [`d.country_code = $1`, `d.status = 'published'`, `(d.verification_status = 'verified' OR (d.verification_status = 'partially_verified' AND d.extra_fields->>'public_preview_approved' = 'true'))`, PUBLIC_SOURCE_AGENT_ACTIVE_SQL];
   const add = (sql, value) => {
     values.push(value);
     filters.push(sql.replace('?', `$${values.length}`));
@@ -395,7 +403,7 @@ async function getPublicDevelopment(db, slug, countryCode = 'UG') {
   const requestedCountry = cleanText(countryCode, 2).toUpperCase();
   const normalizedCountry = COUNTRY_CODE_RE.test(requestedCountry) ? requestedCountry : 'UG';
   const result = await db.query(
-    `${publicSelect()} WHERE d.country_code = $1 AND d.slug = $2 AND d.status = 'published' AND (d.verification_status = 'verified' OR (d.verification_status = 'partially_verified' AND d.extra_fields->>'public_preview_approved' = 'true')) LIMIT 1`,
+    `${publicSelect()} WHERE d.country_code = $1 AND d.slug = $2 AND d.status = 'published' AND (d.verification_status = 'verified' OR (d.verification_status = 'partially_verified' AND d.extra_fields->>'public_preview_approved' = 'true')) AND ${PUBLIC_SOURCE_AGENT_ACTIVE_SQL} LIMIT 1`,
     [normalizedCountry, slugify(slug)]
   );
   const development = result.rows[0] ? normalizeDevelopmentRow(result.rows[0]) : null;
@@ -428,6 +436,7 @@ async function listPublicMarkets(db) {
   const result = await db.query(
     `${publicSelect()} WHERE d.country_code <> 'UG' AND d.status = 'published'
       AND (d.verification_status = 'verified' OR (d.verification_status = 'partially_verified' AND d.extra_fields->>'public_preview_approved' = 'true'))
+      AND ${PUBLIC_SOURCE_AGENT_ACTIVE_SQL}
       ORDER BY d.published_at DESC NULLS LAST, d.created_at DESC`
   );
   const markets = new Map();
@@ -735,6 +744,9 @@ async function updateWalkthroughJob(db, id, input = {}, { actorId = null, actorR
 
 module.exports = {
   DEVELOPMENT_STATUSES,
+  RESTORABLE_OFF_PLAN_STATUSES,
+  PUBLIC_SOURCE_AGENT_ACTIVE_SQL,
+  PUBLIC_SOURCE_AGENT_EXISTS_SQL,
   VERIFICATION_STATUSES,
   buildOffPlanPaymentSchedule,
   createEnquiry,
