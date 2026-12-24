@@ -20686,9 +20686,12 @@ const PROPERTY_TYPE_KEYWORDS = [
   // "Studio apartment in Kulambiro or Kisaasi" (1 Dec 2026) was read as any
   // apartment, and opened with a three-bedroom flat at USh 3M.
   { value: 'studio', re: /\bstudio\s+(?:apartments?|flats?|rooms?|units?|houses?)\b/i },
+  // "2 bathroom apartments furnished house for rent" is an apartment, while
+  // "Flat house for sale" (single-storey house) stays a house.
+  { value: 'apartment', re: /\b(apartments?)\b/i },
   { value: 'house', re: /\b(houses?|home)\b/i },
   { value: 'villa', re: /\b(villas?)\b/i },
-  { value: 'apartment', re: /\b(apartments?|flats?)\b/i },
+  { value: 'apartment', re: /\b(flats?)\b/i },
   { value: 'townhouse', re: /\b(townhouses?)\b/i },
   { value: 'bungalow', re: /\b(bungalows?)\b/i },
   { value: 'single room', re: /\b(single\s+rooms?|bed[-\s]?sitters?|one\s+room)\b/i },
