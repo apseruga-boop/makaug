@@ -575,6 +575,210 @@ async function syncListingImageSummaryAfterVideoCover(client, propertyId) {
   return summary;
 }
 
+
+function generateSplitReference() {
+  const crypto = require('crypto');
+  const d = new Date();
+  const ymd = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
+  return `MK-${ymd}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
+// Split one video off a listing into its own new pending listing for separate
+// review, inheriting broker/source ownership and moving any attributed stills.
+async function splitStaffPropertyVideoToNewListing({
+  propertyId,
+  videoUrl,
+  note = '',
+  actorId,
+  confirm = false
+}, database = db) {
+  if (confirm !== true) throw mediaError(400, 'Confirm before splitting a video into a new listing.');
+  const sourceUrl = String(videoUrl || '').trim();
+  if (!/^https?:\/\//i.test(sourceUrl)) throw mediaError(400, 'Choose a video to split.');
+  const auditNote = String(note || '').trim() || 'Split merged video into its own pending listing';
+  const client = await database.getClient();
+  let resultPayload = null;
+  try {
+    await client.query('BEGIN');
+    const source = (await client.query('SELECT * FROM properties WHERE id = $1 FOR UPDATE', [propertyId])).rows[0];
+    if (!source) throw mediaError(404, 'Property not found');
+    const sourceExtraBefore = source.extra_fields && typeof source.extra_fields === 'object' ? source.extra_fields : {};
+    const sourceVideos = collectListingVideoUrls(sourceExtraBefore, source);
+    const moving = sourceVideos.find((url) => sameVideoUrl(url, sourceUrl));
+    if (!moving) throw mediaError(404, 'That video is not attached to this listing.');
+
+    // Check if per-video OCR facts exist for this specific video.
+    const perVideoList = Array.isArray(sourceExtraBefore?.video_caption_ocr?.per_video)
+      ? sourceExtraBefore.video_caption_ocr.per_video
+      : [];
+    const matchedOcr = perVideoList.find((entry) => entry && sameVideoUrl(entry.url, moving)) || null;
+    const ocrFacts = matchedOcr?.facts && typeof matchedOcr.facts === 'object' ? matchedOcr.facts : {};
+
+    const detached = detachVideoFromExtra(sourceExtraBefore, moving);
+    const images = (await client.query(
+      'SELECT * FROM property_images WHERE property_id = $1 ORDER BY is_primary DESC, sort_order ASC, created_at ASC, id ASC',
+      [source.id]
+    )).rows;
+    const attributed = attributedStillUrls(sourceExtraBefore, moving);
+    const movingImages = images.filter((image) => VIDEO_STILL_SLOT_RE.test(String(image.slot_key || '')) && attributed.has(image.url));
+    if (movingImages.length) {
+      await client.query(
+        'DELETE FROM property_images WHERE property_id = $1 AND id = ANY($2::uuid[])',
+        [source.id, movingImages.map((image) => image.id)]
+      );
+    }
+
+    const stamp = new Date().toISOString();
+    const newRef = generateSplitReference();
+    const newArea = String(ocrFacts.location?.name || source.area || 'Kampala').trim();
+    const newDistrict = String(ocrFacts.location?.district || source.district || 'Kampala').trim();
+    const newListingType = ocrFacts.category === 'rent'
+      ? 'rent'
+      : (ocrFacts.type === 'land' ? 'land' : (['sale', 'rent', 'land', 'commercial', 'student'].includes(String(source.listing_type || '').toLowerCase()) ? String(source.listing_type).toLowerCase() : 'sale'));
+    const newPropertyType = ocrFacts.type || source.property_type || null;
+    const hasOcrPrice = Number(ocrFacts.price) > 1;
+    const newPrice = hasOcrPrice ? Number(ocrFacts.price) : 0;
+    const newPriceOnApplication = !hasOcrPrice;
+    const newTitle = ocrFacts.category === 'short_stay'
+      ? `Short-stay / Airbnb in ${newArea} (split video)`
+      : `Property in ${newArea} (split from ${source.inquiry_reference || 'video'})`;
+    const newDescription = matchedOcr?.text
+      ? `Split from ${source.inquiry_reference || source.id}. Video text: ${String(matchedOcr.text).slice(0, 500)}`
+      : `Split from ${source.inquiry_reference || source.id} for separate review. Watch the attached video and confirm details before approval.`;
+
+    const newExtra = {
+      video_url: moving,
+      video_urls: [moving],
+      video_tours: [{ label: 'WhatsApp property video 1', sort_order: 0, url: moving }],
+      video_count: 1,
+      public_image_count: movingImages.length,
+      image_count: movingImages.length,
+      primary_image_url: movingImages[0]?.url || null,
+      review_only: true,
+      auto_publish: false,
+      price_on_application: newPriceOnApplication,
+      split_from_property_id: source.id,
+      split_from_reference: source.inquiry_reference || null,
+      split_note: auditNote,
+      split_at: stamp,
+      whatsapp_employee_intake: sourceExtraBefore.whatsapp_employee_intake === true,
+      source_platform: sourceExtraBefore.source_platform || null,
+      source_name: sourceExtraBefore.source_name || source.lister_name || null,
+      ...(ocrFacts.category === 'short_stay' ? { short_stay_candidate: true } : {})
+    };
+
+    const inserted = (await client.query(
+      `INSERT INTO properties (
+         listing_type, title, description, district, area, address,
+         price, price_currency, price_on_application, property_type,
+         lister_name, lister_phone, lister_email, lister_type, agent_id,
+         status, source, listed_via, moderation_stage, inquiry_reference,
+         has_public_media, extra_fields, created_at, updated_at
+       ) VALUES (
+         $1,$2,$3,$4,$5,$6,
+         $7,'UGX',$8,$9,
+         $10,$11,$12,$13,$14,
+         'pending',$15,$16,'submitted',$17,
+         true,$18::jsonb,NOW(),NOW()
+       ) RETURNING id, inquiry_reference, title, status`,
+      [
+        newListingType,
+        newTitle,
+        newDescription,
+        newDistrict,
+        newArea,
+        source.address || null,
+        newPrice,
+        newPriceOnApplication,
+        newPropertyType,
+        source.lister_name || null,
+        source.lister_phone || null,
+        source.lister_email || null,
+        source.lister_type || 'agent',
+        source.agent_id || null,
+        source.source || 'whatsapp_employee_intake',
+        source.listed_via || 'whatsapp',
+        newRef,
+        JSON.stringify(newExtra)
+      ]
+    )).rows[0];
+
+    for (let i = 0; i < movingImages.length; i += 1) {
+      const img = movingImages[i];
+      await client.query(
+        `INSERT INTO property_images (property_id, url, is_primary, sort_order, slot_key, room_label, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,NOW())`,
+        [inserted.id, img.url, i === 0, i, img.slot_key || `video_key_frame_${i + 1}`, img.room_label || null]
+      );
+    }
+
+    let sourceExtra = stripStillsForVideo(detached.extra, moving, attributed);
+    if (sourceExtra.video_caption_ocr && Array.isArray(sourceExtra.video_caption_ocr.per_video)) {
+      sourceExtra = {
+        ...sourceExtra,
+        video_caption_ocr: {
+          ...sourceExtra.video_caption_ocr,
+          per_video: sourceExtra.video_caption_ocr.per_video.filter((entry) => !entry || !sameVideoUrl(entry.url, moving))
+        }
+      };
+    }
+    const splitHistory = Array.isArray(sourceExtra.staff_split_videos) ? sourceExtra.staff_split_videos : [];
+    sourceExtra = {
+      ...sourceExtra,
+      staff_media_edited_at: stamp,
+      staff_split_videos: [
+        ...splitHistory,
+        { url: moving, new_property_id: inserted.id, new_reference: inserted.inquiry_reference, split_at: stamp, split_by: actorId || null, note: auditNote }
+      ]
+    };
+    await client.query('UPDATE properties SET extra_fields = $2::jsonb, updated_at = NOW() WHERE id = $1', [source.id, JSON.stringify(sourceExtra)]);
+    await syncListingImageSummary(client, source.id);
+
+    const delivery = {
+      video_url: moving,
+      source_id: source.id,
+      source_reference: source.inquiry_reference || null,
+      new_property_id: inserted.id,
+      new_reference: inserted.inquiry_reference,
+      note: auditNote
+    };
+    await client.query(
+      `INSERT INTO property_moderation_events (property_id, actor_id, action, reason, notes, delivery)
+       VALUES ($1,$2,'staff_listing_video_split_out',$3,$3,$4::jsonb)`,
+      [source.id, actorId || null, auditNote, JSON.stringify(delivery)]
+    );
+    await client.query(
+      `INSERT INTO property_moderation_events (property_id, actor_id, action, reason, notes, delivery)
+       VALUES ($1,$2,'staff_listing_video_split_in',$3,$3,$4::jsonb)`,
+      [inserted.id, actorId || null, auditNote, JSON.stringify(delivery)]
+    );
+    await client.query('COMMIT');
+    resultPayload = {
+      id: source.id,
+      action: 'staff_listing_video_split',
+      video_url: moving,
+      new_property_id: inserted.id,
+      new_reference: inserted.inquiry_reference,
+      new_title: inserted.title,
+      extra_fields: sourceExtra
+    };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+  // Refresh OCR in the background on both listings so conflicts update cleanly.
+  try {
+    const { scheduleVideoCaptionOcr } = require('./videoCaptionOcrService');
+    if (typeof scheduleVideoCaptionOcr === 'function') {
+      scheduleVideoCaptionOcr(resultPayload.id);
+      scheduleVideoCaptionOcr(resultPayload.new_property_id);
+    }
+  } catch (_) {}
+  return resultPayload;
+}
+
 module.exports = {
   syncListingImageSummary,
   syncListingImageSummaryAfterVideoCover,
@@ -582,6 +786,7 @@ module.exports = {
   addStaffPropertyImages,
   removeStaffPropertyVideo,
   moveOrSwapStaffPropertyVideo,
+  splitStaffPropertyVideoToNewListing,
   attachVideoToExtra,
   collectListingVideoUrls,
   detachVideoFromExtra,

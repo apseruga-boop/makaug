@@ -39,7 +39,7 @@ const UNREADABLE_TEXT = 'unreadable_text';
 const EXTERNAL_VIDEO_PAGE_HOSTS = ['youtube.com', 'youtu.be', 'youtube-nocookie.com', 'tiktok.com'];
 const FRAME_INTERVAL_SECONDS = 2;
 const MAX_FRAMES = 20;
-const MAX_VIDEOS = 2;
+const MAX_VIDEOS = 4;
 const MAX_DOWNLOAD_BYTES = 80 * 1024 * 1024;
 const JOB_TIMEOUT_MS = () => Math.max(8000, parseInt(process.env.VIDEO_OCR_TIMEOUT_MS || '45000', 10) || 45000);
 const FRAME_TIMEOUT_MS = () => Math.max(2000, parseInt(process.env.VIDEO_OCR_FRAME_TIMEOUT_MS || '8000', 10) || 8000);
@@ -65,7 +65,9 @@ const OCR_KNOWN_WORDS = new Set((
   + 'properties commercial residential office shop shops hostel student students negotiable square feet size view '
   + 'buy own invest visit tel phone agent agents ready kitchen parking fenced gated tarmac miles meters metres '
   + 'free deal offer mailo freehold leasehold kibanja ettaka mbale lira hoima arua fort portal kasese '
-  + 'sitting self contained furnished storey storeyed bungalow villa mansion duplex flat flats'
+  + 'sitting self contained furnished storey storeyed bungalow villa mansion duplex flat flats '
+  + 'airbnb short stay stays nightly night ac wifi lake views munyonyo buziga bunga nabbingo nabingo '
+  + 'bulenga nsambya muyenga kololo naguru bugolobi kigo lubowa bwerenga'
 ).split(' '));
 
 function ocrTextIsReadable(text = '') {
@@ -312,6 +314,20 @@ function parseLocation(text = '') {
   return null;
 }
 
+function parseListingCategory(text = '') {
+  const source = String(text || '');
+  if (/\b(?:airbnb|air\s*bnb|short[\s-]*stay|short[\s-]*term|per\s+night|nightly|\/?\s*night|a\s+night)\b/i.test(source)) {
+    return 'short_stay';
+  }
+  if (/\b(?:for\s+rent|to\s+let|per\s+month|monthly|\/?\s*month)\b/i.test(source)) {
+    return 'rent';
+  }
+  if (/\b(?:for\s+sale|on\s+sale|quick\s+sale|selling\s+(?:price|at)|agreement\s+sale|bank\s+pressure\s+sale)\b/i.test(source)) {
+    return 'sale';
+  }
+  return null;
+}
+
 function parseListingFacts(text = '') {
   const source = String(text || '');
   const price = choosePrice(parsePrices(source));
@@ -321,6 +337,7 @@ function parseListingFacts(text = '') {
   const beds = firstNumber(source, /(\d+)\s*[- ]?\s*(?:bed\s*rooms?|bedrooms?|beds?|bdrm)\b/i);
   const location = parseLocation(source);
   const type = parsePropertyKind(source);
+  const category = parseListingCategory(source);
   return {
     price: price.price,
     currency: price.currency,
@@ -329,7 +346,8 @@ function parseListingFacts(text = '') {
     sqm,
     beds,
     location,
-    type
+    type,
+    category
   };
 }
 
@@ -436,7 +454,93 @@ function conflictFacts(videoFacts = {}, otherFacts = {}, against = 'caption') {
   const size = sizeConflict(videoFacts, otherFacts);
   if (size) push('size', size.video, size.other);
   if (!typesCompatible(videoFacts.type, otherFacts.type)) push('type', videoFacts.type, otherFacts.type);
+  if (videoFacts.category && otherFacts.category && videoFacts.category !== otherFacts.category) {
+    push('category', videoFacts.category.replace('_', ' '), otherFacts.category.replace('_', ' '));
+  }
   return conflicts;
+}
+
+function formatCategoryLabel(value = '') {
+  if (value === 'short_stay') return 'short stay / Airbnb';
+  return String(value || '').replace(/_/g, ' ');
+}
+
+function normalizePerVideoEntries(perVideo = []) {
+  if (!Array.isArray(perVideo)) return [];
+  return perVideo
+    .filter((entry) => entry && typeof entry === 'object')
+    .map((entry, idx) => {
+      const text = String(entry.text || '').trim();
+      const readable = typeof entry.readable === 'boolean'
+        ? entry.readable
+        : Boolean(text && ocrTextIsReadable(text));
+      const facts = text && readable
+        ? parseListingFacts(text)
+        : (entry.facts && typeof entry.facts === 'object' ? entry.facts : {});
+      return {
+        index: Number(entry.index) || idx + 1,
+        url: String(entry.url || '').trim(),
+        text,
+        readable,
+        frameCount: Number(entry.frameCount || entry.frame_count || 0) || 0,
+        facts
+      };
+    });
+}
+
+function crossVideoConflicts(perVideo = [], listingFacts = null) {
+  const entries = normalizePerVideoEntries(perVideo);
+  if (entries.length < 2) return [];
+  const conflicts = [];
+  const primary = entries[0];
+  const primaryFacts = primary.facts || {};
+  for (let i = 1; i < entries.length; i += 1) {
+    const extra = entries[i];
+    const extraFacts = extra.facts || {};
+    if (!hasVideoFacts(extraFacts)) continue;
+    const label = `Video ${extra.index}`;
+    const pushMismatch = (dimension, extraVal, baseVal, baseLabel = 'Video 1', against = 'video_1') => {
+      conflicts.push({
+        dimension,
+        against,
+        video_index: extra.index,
+        video: `${label}: ${extraVal}`,
+        other: `${baseLabel}: ${baseVal}`,
+        message: `${label} describes a different property than ${baseLabel} (${dimension}: ${label} says ${extraVal}, ${baseLabel} says ${baseVal}).`
+      });
+    };
+    if (hasVideoFacts(primaryFacts)) {
+      if (extraFacts.location?.name && primaryFacts.location?.name && !locationsCompatible(extraFacts.location, primaryFacts.location)) {
+        pushMismatch('location', extraFacts.location.name, primaryFacts.location.name);
+      }
+      if (!typesCompatible(extraFacts.type, primaryFacts.type)) {
+        pushMismatch('type', extraFacts.type, primaryFacts.type);
+      }
+      if (extraFacts.category && primaryFacts.category && extraFacts.category !== primaryFacts.category) {
+        pushMismatch('category', formatCategoryLabel(extraFacts.category), formatCategoryLabel(primaryFacts.category));
+      }
+      const priceDiff = pricesConflict(extraFacts, primaryFacts);
+      if (priceDiff) {
+        pushMismatch('price', priceDiff.video, priceDiff.other);
+      }
+    }
+    if (listingFacts && hasVideoFacts(listingFacts)) {
+      if (extraFacts.location?.name && listingFacts.location?.name && !locationsCompatible(extraFacts.location, listingFacts.location)) {
+        pushMismatch('location', extraFacts.location.name, listingFacts.location.name, 'the listing', 'listing');
+      }
+      if (!typesCompatible(extraFacts.type, listingFacts.type)) {
+        pushMismatch('type', extraFacts.type, listingFacts.type, 'the listing', 'listing');
+      }
+      if (extraFacts.category && listingFacts.category && extraFacts.category !== listingFacts.category) {
+        pushMismatch('category', formatCategoryLabel(extraFacts.category), formatCategoryLabel(listingFacts.category), 'the listing', 'listing');
+      }
+      const priceDiff = pricesConflict(extraFacts, listingFacts);
+      if (priceDiff) {
+        pushMismatch('price', priceDiff.video, priceDiff.other, 'the listing', 'listing');
+      }
+    }
+  }
+  return dedupeConflicts(conflicts);
 }
 
 function dedupeConflicts(conflicts = []) {
@@ -495,6 +599,10 @@ function factsFromListing(property = {}) {
     key: null,
     level: 'area'
   } : parsed.location);
+  const rawListingType = String(row.listing_type || '').trim().toLowerCase();
+  const category = rawListingType === 'rent'
+    ? 'rent'
+    : (rawListingType === 'sale' || rawListingType === 'land' ? 'sale' : (parsed.category || null));
   return {
     price: price || null,
     currency: currency ? String(currency).toUpperCase() : null,
@@ -503,7 +611,8 @@ function factsFromListing(property = {}) {
     sqm: parsed.sqm,
     beds: Number.isFinite(bedrooms) ? bedrooms : null,
     location,
-    type
+    type,
+    category
   };
 }
 
@@ -539,7 +648,7 @@ function ocrableVideoUrls(property = {}) {
 }
 
 function hasVideoFacts(facts = {}) {
-  return Boolean(facts?.price || facts?.location?.name || facts?.type || facts?.beds || acresOf(facts));
+  return Boolean(facts?.price || facts?.location?.name || facts?.type || facts?.category || facts?.beds || acresOf(facts));
 }
 
 // Facts from the stored video text, read with today's parser, so a parser fix
@@ -554,6 +663,17 @@ function videoFactsForRecord(record = null) {
   return record.parsed_facts || record.facts || {};
 }
 
+function perVideoForRecord(record = null, property = {}) {
+  if (!record) return [];
+  const raw = Array.isArray(record.per_video)
+    ? record.per_video
+    : (Array.isArray(record.parsed_facts?._per_video) ? record.parsed_facts._per_video : []);
+  const entries = normalizePerVideoEntries(raw);
+  const currentUrls = allVideoUrls(property);
+  if (!currentUrls.length) return entries;
+  return entries.filter((item) => !item.url || currentUrls.includes(item.url));
+}
+
 function decideVideoCaptionApproval({
   record = null,
   property = {},
@@ -563,13 +683,16 @@ function decideVideoCaptionApproval({
   if (!record || record.status !== STATUS_DONE) return { blocked: false, conflicts: [] };
   if (record.override?.reason || record.resolution?.kind) return { blocked: false, conflicts: [] };
   const videoFacts = videoFactsForRecord(record);
-  if (!hasVideoFacts(videoFacts)) return { blocked: false, conflicts: [] };
   const captionFacts = parseListingFacts(captionTextFromProperty(property));
   const listingFacts = factsFromListing(property);
-  const listingConflicts = conflictFacts(videoFacts, listingFacts, 'listing');
-  const captionConflicts = conflictFacts(videoFacts, captionFacts, 'caption');
-  const conflicts = dedupeConflicts([...listingConflicts, ...captionConflicts]);
-  if (!listingConflicts.length) {
+  const perVideo = perVideoForRecord(record, property);
+  const multiVideoConflicts = crossVideoConflicts(perVideo, listingFacts);
+  if (!hasVideoFacts(videoFacts) && !multiVideoConflicts.length) return { blocked: false, conflicts: [] };
+  const listingConflicts = hasVideoFacts(videoFacts) ? conflictFacts(videoFacts, listingFacts, 'listing') : [];
+  const captionConflicts = hasVideoFacts(videoFacts) ? conflictFacts(videoFacts, captionFacts, 'caption') : [];
+  const blockingConflicts = dedupeConflicts([...multiVideoConflicts, ...listingConflicts]);
+  const conflicts = dedupeConflicts([...blockingConflicts, ...captionConflicts]);
+  if (!blockingConflicts.length) {
     return {
       blocked: false,
       conflicts: [],
@@ -674,6 +797,7 @@ function publicOcrView(record = null) {
     resolution: record.resolution || null,
     error: record.error || null,
     frame_count: record.frame_count || null,
+    per_video: Array.isArray(record.per_video) ? record.per_video : (Array.isArray(record.parsed_facts?._per_video) ? record.parsed_facts._per_video : []),
     updated_at: record.updated_at || null
   };
 }
@@ -686,16 +810,30 @@ function extraPatch(record) {
 
 async function saveVideoCaptionRecord(propertyId, record) {
   const db = database();
+  const perVideoList = Array.isArray(record.per_video) ? record.per_video : [];
   const facts = JSON.stringify(record.parsed_facts || {});
   const conflicts = JSON.stringify(record.conflicts || []);
   const override = record.override ? JSON.stringify(record.override) : null;
   const resolution = record.resolution ? JSON.stringify(record.resolution) : null;
+  const perVideoJson = perVideoList.length ? JSON.stringify(perVideoList) : null;
+  const baseParams = [
+    propertyId,
+    record.status,
+    record.ocr_text || null,
+    facts,
+    conflicts,
+    override,
+    resolution,
+    record.frame_count || null,
+    record.video_count || null,
+    record.error || null
+  ];
   try {
     await db.query(
       `INSERT INTO property_video_ocr (
          property_id, status, ocr_text, parsed_facts, conflicts, override, resolution,
-         frame_count, video_count, error, updated_at
-       ) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,$8,$9,$10,NOW())
+         frame_count, video_count, error, per_video, updated_at
+       ) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,$8,$9,$10,$11::jsonb,NOW())
        ON CONFLICT (property_id) DO UPDATE SET
          status = EXCLUDED.status,
          ocr_text = EXCLUDED.ocr_text,
@@ -706,22 +844,37 @@ async function saveVideoCaptionRecord(propertyId, record) {
          frame_count = EXCLUDED.frame_count,
          video_count = EXCLUDED.video_count,
          error = EXCLUDED.error,
+         per_video = EXCLUDED.per_video,
          updated_at = NOW()`,
-      [
-        propertyId,
-        record.status,
-        record.ocr_text || null,
-        facts,
-        conflicts,
-        override,
-        resolution,
-        record.frame_count || null,
-        record.video_count || null,
-        record.error || null
-      ]
+      [...baseParams, perVideoJson]
     );
   } catch (error) {
-    if (error.code !== '42P01') {
+    if (error.code === '42703') {
+      try {
+        await db.query(
+          `INSERT INTO property_video_ocr (
+             property_id, status, ocr_text, parsed_facts, conflicts, override, resolution,
+             frame_count, video_count, error, updated_at
+           ) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,$8,$9,$10,NOW())
+           ON CONFLICT (property_id) DO UPDATE SET
+             status = EXCLUDED.status,
+             ocr_text = EXCLUDED.ocr_text,
+             parsed_facts = EXCLUDED.parsed_facts,
+             conflicts = EXCLUDED.conflicts,
+             override = EXCLUDED.override,
+             resolution = EXCLUDED.resolution,
+             frame_count = EXCLUDED.frame_count,
+             video_count = EXCLUDED.video_count,
+             error = EXCLUDED.error,
+             updated_at = NOW()`,
+          baseParams
+        );
+      } catch (fallbackError) {
+        if (fallbackError.code !== '42P01') {
+          logger.warn('Video caption OCR table write failed', { property_id: propertyId, error: fallbackError.message });
+        }
+      }
+    } else if (error.code !== '42P01') {
       logger.warn('Video caption OCR table write failed', { property_id: propertyId, error: error.message });
     }
   }
@@ -737,13 +890,25 @@ async function loadVideoCaptionRecord(property = {}) {
   const extra = listingRecord(property).extra_fields.video_caption_ocr;
   if (!property.id) return extra || null;
   try {
-    const result = await database().query(
-      `SELECT property_id, status, ocr_text, parsed_facts, conflicts, override, resolution,
-              frame_count, video_count, error, updated_at
-         FROM property_video_ocr
-        WHERE property_id = $1`,
-      [property.id]
-    );
+    let result;
+    try {
+      result = await database().query(
+        `SELECT property_id, status, ocr_text, parsed_facts, conflicts, override, resolution,
+                frame_count, video_count, error, per_video, updated_at
+           FROM property_video_ocr
+          WHERE property_id = $1`,
+        [property.id]
+      );
+    } catch (colError) {
+      if (colError.code !== '42703') throw colError;
+      result = await database().query(
+        `SELECT property_id, status, ocr_text, parsed_facts, conflicts, override, resolution,
+                frame_count, video_count, error, updated_at
+           FROM property_video_ocr
+          WHERE property_id = $1`,
+        [property.id]
+      );
+    }
     if (result.rows[0]) {
       const row = result.rows[0];
       return {
@@ -755,6 +920,7 @@ async function loadVideoCaptionRecord(property = {}) {
         resolution: row.resolution || null,
         frame_count: row.frame_count,
         video_count: row.video_count,
+        per_video: Array.isArray(row.per_video) ? row.per_video : (Array.isArray(extra?.per_video) ? extra.per_video : []),
         error: row.error,
         updated_at: row.updated_at
       };
@@ -774,6 +940,7 @@ async function loadVideoCaptionRecord(property = {}) {
     resolution: extra.resolution || null,
     error: extra.error || null,
     frame_count: extra.frame_count || null,
+    per_video: Array.isArray(extra.per_video) ? extra.per_video : [],
     updated_at: extra.updated_at || null
   };
 }
@@ -1066,9 +1233,10 @@ async function ocrVideoFileJob(videoPath, { signal, deadline } = {}) {
 
 async function ocrPropertyVideosJob(property, { signal, deadline } = {}) {
   const urls = ocrableVideoUrls(property);
-  if (!urls.length) return { text: '', frameCount: 0, videoCount: 0 };
+  if (!urls.length) return { text: '', frameCount: 0, videoCount: 0, perVideo: [] };
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'makaug-video-ocr-'));
   const texts = [];
+  const perVideo = [];
   let frames = 0;
   try {
     for (let index = 0; index < urls.length; index += 1) {
@@ -1076,13 +1244,23 @@ async function ocrPropertyVideosJob(property, { signal, deadline } = {}) {
       const videoPath = path.join(dir, `video-${index}.mp4`);
       await downloadVideo(urls[index], videoPath, signal);
       const result = await ocrVideoFileJob(videoPath, { signal, deadline });
-      if (result.text) texts.push(result.text);
+      const videoText = String(result.text || '').trim();
+      const readable = Boolean(videoText && ocrTextIsReadable(videoText));
+      if (videoText) texts.push(videoText);
+      perVideo.push({
+        index: index + 1,
+        url: urls[index],
+        text: videoText,
+        readable,
+        frameCount: result.frameCount || 0,
+        facts: readable ? parseListingFacts(videoText) : {}
+      });
       frames += result.frameCount;
     }
   } finally {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
-  return { text: combineOcrText(texts), frameCount: frames, videoCount: urls.length };
+  return { text: combineOcrText(texts), frameCount: frames, videoCount: urls.length, perVideo };
 }
 
 /**
@@ -1212,6 +1390,58 @@ async function readPosterWordsJob(dataUrl, { deadline, deps = {} } = {}) {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
   return { text: combineOcrText(texts), readings: texts };
+}
+
+async function isBlankOrDarkFrame(dataUrl, deps = {}) {
+  const match = /^data:image\/(?:jpe?g|png|webp);base64,([a-z0-9+/=\s]+)$/i.exec(String(dataUrl || ''));
+  if (!match) return true;
+  const bytes = Buffer.from(match[1], 'base64');
+  if (bytes.length < POSTER_MIN_BYTES) return true;
+  try {
+    const sharp = deps.sharp || require('sharp');
+    const stats = await sharp(bytes).stats();
+    const channels = Array.isArray(stats?.channels) ? stats.channels.slice(0, 3) : [];
+    if (!channels.length) return true;
+    const maxStdev = Math.max(...channels.map((ch) => Number(ch.stdev || 0)));
+    const maxMean = Math.max(...channels.map((ch) => Number(ch.mean || 0)));
+    return maxStdev < 8 || (maxMean < 14 && maxStdev < 14);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function readLaterVideoFrameWords(videoUrl, { deadline, signal, deps = {} } = {}) {
+  const none = { text: '', readings: [] };
+  if (!/^https:\/\//i.test(String(videoUrl || '').trim()) || isExternalVideoPage(videoUrl)) return none;
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'makaug-later-frame-ocr-'));
+  try {
+    throwIfOcrExpired({ signal, deadline });
+    const videoPath = path.join(dir, 'video.mp4');
+    await (deps.downloadVideo || downloadVideo)(videoUrl, videoPath, signal);
+    const seekTimes = [2, 5, 10];
+    const readings = [];
+    for (let i = 0; i < seekTimes.length; i += 1) {
+      throwIfOcrExpired({ signal, deadline });
+      const framePath = path.join(dir, `later-${i}.jpg`);
+      try {
+        await (deps.extractFrame || extractFrame)(videoPath, seekTimes[i], framePath, { signal, deadline });
+        const bytes = await fsp.readFile(framePath);
+        if (bytes.length < POSTER_MIN_BYTES || bytes.length > POSTER_MAX_BYTES) continue;
+        const dataUrl = `data:image/jpeg;base64,${bytes.toString('base64')}`;
+        if (await isBlankOrDarkFrame(dataUrl, deps)) continue;
+        const res = await readPosterWordsJob(dataUrl, { deadline, deps });
+        if (res.readings?.length) {
+          readings.push(...res.readings);
+          break;
+        }
+      } catch (err) {
+        if (err.code === 'OCR_TIMEOUT') throw err;
+      }
+    }
+    return { text: combineOcrText(readings), readings };
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 // A video's picture is read in a lane of its own, with its own OCR worker. The
@@ -1378,20 +1608,26 @@ async function runVideoCaptionOcrJob(propertyId) {
         });
       }
     }
-    const facts = parseListingFacts(resolvedText);
+    const perVideo = Array.isArray(read.perVideo) ? read.perVideo : [];
+    const primaryPerVideo = perVideo[0];
+    const primaryText = primaryPerVideo?.readable && primaryPerVideo.text ? primaryPerVideo.text : resolvedText;
+    const facts = parseListingFacts(primaryText);
     const captionFacts = parseListingFacts(captionTextFromProperty(property));
     const listingFacts = factsFromListing(property);
-    const conflicts = hasVideoFacts(facts)
-      ? dedupeConflicts([
+    const multiVideoConflicts = crossVideoConflicts(perVideo, listingFacts);
+    const conflicts = dedupeConflicts([
+      ...multiVideoConflicts,
+      ...(hasVideoFacts(facts) ? [
         ...conflictFacts(facts, captionFacts, 'caption'),
         ...conflictFacts(facts, listingFacts, 'listing')
-      ])
-      : [];
+      ] : [])
+    ]);
     return await saveAndLoad(propertyId, {
       status: STATUS_DONE,
       ocr_text: resolvedText,
       parsed_facts: facts,
       conflicts,
+      per_video: perVideo,
       error: null,
       frame_count: read.frameCount,
       video_count: read.videoCount
@@ -1508,7 +1744,9 @@ module.exports = {
   MAX_FRAMES,
   MIN_OVERRIDE_REASON,
   parseListingFacts,
+  parseListingCategory,
   conflictFacts,
+  crossVideoConflicts,
   dedupeConflicts,
   factsFromListing,
   decideVideoCaptionApproval,
@@ -1527,6 +1765,8 @@ module.exports = {
   ocrVideoFile,
   ocrPropertyVideos,
   readPosterWords,
+  isBlankOrDarkFrame,
+  readLaterVideoFrameWords,
   readablePosterLines,
   posterImagesForOcr,
   videoUrlsFromProperty,

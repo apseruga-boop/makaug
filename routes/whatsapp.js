@@ -9318,7 +9318,7 @@ function isEmployeeNewPropertyCaptionBoundary(caption = '', facts = {}) {
   // "*KIWENDA-LUWUNGA ESTATE 100By50Fts @ 25M With Ready Landtitle*" is a new
   // property too: estates, land titles and plot sizes count, or its photo was
   // attached to whatever property came before it.
-  const hasPropertySignal = /\b(?:property|house|home|mansion|bungalow|villa|townhouse|apartments?|flats?|rentals?|units?|land|plots?|acres?|decimals?|commercial|shops?|offices?|warehouses?|bedrooms?|bathrooms?|estates?|landtitle|land\s+title)\b/i.test(clean)
+  const hasPropertySignal = /\b(?:property|house|home|mansion|bungalow|villa|townhouse|apartments?|flats?|rentals?|units?|land|plots?|acres?|decimals?|commercial|shops?|offices?|warehouses?|bedrooms?|bathrooms?|estates?|landtitle|land\s+title|airbnb|air\s*bnb|short[\s-]*stay|short[\s-]*term|furnished|studio|lodge|guest\s*house|hostel)\b/i.test(clean)
     || /\b\d{2,4}\s*(?:by|x)\s*\d{2,4}\s*(?:ft|fts|feet)?\b/i.test(clean);
   if (!hasPropertySignal) return false;
   const parsedSignal = Boolean(
@@ -9899,12 +9899,35 @@ function advertFromPosterReadings(readings = [], data = {}) {
       if (best) found.push(best);
     }
   }
-  if (!found.length) return null;
-  // The same picture read two ways, with two prices ("50by50-67m" and
-  // "50by50 (7m"): which is right cannot be told, and the video goes on as
-  // a video with no words.
-  if (found.some((entry) => Number(entry.facts.price) !== Number(found[0].facts.price))) return null;
-  return found[0];
+  if (found.length) {
+    // The same picture read two ways, with two prices ("50by50-67m" and
+    // "50by50 (7m"): which is right cannot be told, and the video goes on as
+    // a video with no words.
+    if (found.some((entry) => Number(entry.facts.price) !== Number(found[0].facts.price))) return null;
+    return found[0];
+  }
+  // Incomplete on-screen advert (e.g. "Airbnb in Munyonyo / Buziga / Bunga"
+  // with location and/or property type but no price): keep it as an incomplete
+  // new-property caption so it opens a draft waiting for its missing detail
+  // instead of falling through and attaching to the previous listing.
+  for (const reading of list) {
+    const clean = normalizeInput(String(reading || '').replace(/\s+/g, ' ')).slice(0, 300);
+    if (clean.length < 12) continue;
+    const facts = employeePropertyFacts(clean, data);
+    const hasLocation = Boolean(facts.locationPatch?.area || facts.locationPatch?.district);
+    const hasTypeOrCategory = Boolean(
+      facts.listingType
+      || facts.propertyType
+      || /\b(?:airbnb|air\s*bnb|short[\s-]*stay|short[\s-]*term|house|home|apartment|flat|plot|land|villa|bungalow|commercial|shop|office|rental|studio|hostel)\b/i.test(clean)
+    );
+    if (hasLocation && hasTypeOrCategory) {
+      return { text: clean, facts, incomplete: true };
+    }
+    if (isEmployeeNewPropertyCaptionBoundary(clean, facts)) {
+      return { text: clean, facts, incomplete: true };
+    }
+  }
+  return null;
 }
 
 // Captions read off a video's first frame, by chat, until the property they
@@ -9950,11 +9973,12 @@ function takePosterCaption(phone, caption = '') {
  * description waits for its photos, or in a batch staff say is one property,
  * still goes with that property, as before.
  */
-async function captionFromVideoPoster({ phone, session = {}, step = '', metadata = {}, mediaType = '' } = {}) {
+async function captionFromVideoPoster({ phone, session = {}, step = '', metadata = {}, mediaType = '', mediaUrl = '' } = {}) {
   if (String(process.env.WHATSAPP_VIDEO_WORDS || '').toLowerCase() === 'off') return null;
   const isVideo = mediaType === 'video' || mediaType.startsWith('video/') || /^video\//i.test(String(metadata.mime || ''));
   const poster = String(metadata.video_poster_data_url || '').trim();
-  if (!isVideo || !poster || metadata.video_poster_readable === false) return null;
+  const hasHttpsVideo = /^https:\/\//i.test(String(mediaUrl || '').trim());
+  if (!isVideo || (!poster && !hasHttpsVideo) || (poster && metadata.video_poster_readable === false && !hasHttpsVideo)) return null;
   const data = session?.session_data || {};
   const posting = EMPLOYEE_INTAKE_STEPS.includes(step) && data.whatsapp_employee_intake === true;
   if (posting && (normalizeInput(data.pending_property_caption) || employeeOnePropertyStaffBatch(data))) return null;
@@ -9972,18 +9996,41 @@ async function captionFromVideoPoster({ phone, session = {}, step = '', metadata
   }
   if (typeof ocr.readPosterWords !== 'function') return null;
   const waitMs = Math.max(3000, Number(process.env.WHATSAPP_VIDEO_WORDS_TIMEOUT_MS || 15000) || 15000);
-  const read = await withTimeout(
-    withTrackedWork('wa video_poster_words', () => ocr.readPosterWords(poster, { deadline: Date.now() + waitMs - 500 }))
-      .catch((error) => {
-        if (error?.code !== 'OCR_TIMEOUT') logger.warn('Video first-frame words could not be read', { error: error.message || String(error) });
-        return null;
-      }),
-    waitMs,
-    null,
-    'WhatsApp video first-frame words'
-  );
-  if (!read || !read.readings?.length) return null;
-  const advert = advertFromPosterReadings(read.readings, factsData);
+  const deadline = Date.now() + waitMs - 500;
+  let read = null;
+  const posterBlank = poster && typeof ocr.isBlankOrDarkFrame === 'function'
+    ? await ocr.isBlankOrDarkFrame(poster).catch(() => false)
+    : !poster;
+  if (poster && !posterBlank) {
+    read = await withTimeout(
+      withTrackedWork('wa video_poster_words', () => ocr.readPosterWords(poster, { deadline }))
+        .catch((error) => {
+          if (error?.code !== 'OCR_TIMEOUT') logger.warn('Video first-frame words could not be read', { error: error.message || String(error) });
+          return null;
+        }),
+      waitMs,
+      null,
+      'WhatsApp video first-frame words'
+    );
+  }
+  let advert = read && read.readings?.length ? advertFromPosterReadings(read.readings, factsData) : null;
+  // If frame 1 was blank/black or yielded no advert, check later frames before deciding.
+  if (!advert && hasHttpsVideo && typeof ocr.readLaterVideoFrameWords === 'function' && Date.now() < deadline - 2000) {
+    const laterRead = await withTimeout(
+      withTrackedWork('wa video_later_frame_words', () => ocr.readLaterVideoFrameWords(mediaUrl, { deadline }))
+        .catch((error) => {
+          if (error?.code !== 'OCR_TIMEOUT') logger.warn('Video later-frame words could not be read', { error: error.message || String(error) });
+          return null;
+        }),
+      Math.max(2000, deadline - Date.now()),
+      null,
+      'WhatsApp video later-frame words'
+    );
+    if (laterRead && laterRead.readings?.length) {
+      read = laterRead;
+      advert = advertFromPosterReadings(laterRead.readings, factsData);
+    }
+  }
   if (!advert) return null;
   rememberPosterCaption(phone, advert.text, read.text);
   logger.info('Video first-frame words read as its caption', {
@@ -19623,8 +19670,25 @@ async function handleEmployeeWhatsappIntake({
     const facts = employeePropertyFacts(caption, data);
     const missing = employeePropertyMissing(facts);
     const shouldStartProperty = Boolean(caption) && !missing.length;
+    const currentPropertyMeta = data.current_property_id
+      ? (data.property_media_meta?.[String(data.current_property_id)] || null)
+      : null;
+    const captionArea = normalizeInput(facts.locationPatch?.area || '').toLowerCase();
+    const captionListingType = normalizeInput(facts.listingType || '').toLowerCase();
+    const captionPropertyType = normalizeInput(facts.propertyType || '').toLowerCase();
+    const captionShortStay = /\b(?:airbnb|air\s*bnb|short[\s-]*stay|short[\s-]*term|per\s+night|nightly)\b/i.test(String(caption || ''));
+    const captionConflictsWithCurrent = Boolean(
+      caption
+      && currentPropertyMeta
+      && (
+        (captionArea && currentPropertyMeta.area && captionArea !== currentPropertyMeta.area)
+        || (captionListingType && currentPropertyMeta.listing_type && captionListingType !== currentPropertyMeta.listing_type)
+        || (captionPropertyType && currentPropertyMeta.property_type && captionPropertyType !== currentPropertyMeta.property_type)
+        || (captionShortStay && !currentPropertyMeta.short_stay)
+      )
+    );
     const startsIncompleteNewProperty = Boolean(caption)
-      && isEmployeeNewPropertyCaptionBoundary(caption, facts);
+      && (isEmployeeNewPropertyCaptionBoundary(caption, facts) || captionConflictsWithCurrent);
     const continuesPendingProperty = (shouldStartProperty
       && pendingStoredMediaBeforeMessage.length > 0
       && employeeCaptionLikelySameProperty(pendingCaptionBeforeMessage, caption, data))
@@ -19710,6 +19774,23 @@ async function handleEmployeeWhatsappIntake({
     // between a Kasangati plot and the Kira caption, and went on the plot.
     // In a batch of one property there is no other property for a photo to be
     // (12 Dec 2026: three of six were held "in the middle of several adverts").
+    const incomingHasVideo = candidates.some((item) => {
+      const mt = String(item?.mediaType || item?.mimeType || item?.kind || '').toLowerCase();
+      return mt === 'video' || mt.startsWith('video/');
+    });
+    const AGENT_VIDEO_ALBUM_GAP_MS = 15 * 1000;
+    const currentVideoAtMs = Number(currentPropertyMeta?.sender_ms || currentPropertyMeta?.at || 0);
+    const videoGapMs = currentVideoAtMs > 0
+      ? Math.abs((Number(mediaSenderMs) > 0 ? Number(mediaSenderMs) : nowMs) - currentVideoAtMs)
+      : Number.POSITIVE_INFINITY;
+    // Never auto-attach a captionless video to a listing created from a
+    // different video unless it arrived within 15s as part of the same album.
+    const heldFromVideoSeparation = !caption
+      && incomingHasVideo
+      && Boolean(data.current_property_id)
+      && !employeeOnePropertyStaffBatch(data)
+      && currentPropertyMeta?.family === 'video'
+      && videoGapMs > AGENT_VIDEO_ALBUM_GAP_MS;
     const heldFromBurst = !caption
       && Boolean(data.current_property_id)
       && !employeeOnePropertyStaffBatch(data)
@@ -19720,7 +19801,7 @@ async function handleEmployeeWhatsappIntake({
     if (heldFromBurst) data.pending_media_from_burst = true;
     if (
       !shouldStartProperty
-      && (!data.current_property_id || heldFromBurst)
+      && (!data.current_property_id || heldFromBurst || heldFromVideoSeparation)
       && !(
         startsIncompleteNewProperty
         && pendingStoredMediaBeforeMessage.length
@@ -24025,12 +24106,19 @@ function noteEmployeePropertyCreated(data = {}, propertyId = '', storedMedia = [
       logger.warn('Off-plan draft check failed', { error: error.message || String(error) });
     }
     const media = Array.isArray(storedMedia) ? storedMedia : [];
+    const metaFacts = employeePropertyFacts(caption || '', data);
     data.property_media_meta = {
       ...(data.property_media_meta && typeof data.property_media_meta === 'object' ? data.property_media_meta : {}),
       [String(propertyId)]: {
         at: now,
+        sender_ms: Number(data.current_sender_ms || 0) || now,
         family: media.some((item) => employeeMediaFamily(item) === 'image') ? 'image'
           : media.some((item) => employeeMediaFamily(item) === 'video') ? 'video' : 'image',
+        area: normalizeInput(metaFacts.locationPatch?.area || '').toLowerCase(),
+        district: normalizeInput(metaFacts.locationPatch?.district || '').toLowerCase(),
+        listing_type: normalizeInput(metaFacts.listingType || '').toLowerCase(),
+        property_type: normalizeInput(metaFacts.propertyType || '').toLowerCase(),
+        short_stay: /\b(?:airbnb|air\s*bnb|short[\s-]*stay|short[\s-]*term|per\s+night|nightly)\b/i.test(String(caption || '')),
         label: shortEmployeeLabel(caption || 'Property', 50)
       }
     };
@@ -35888,13 +35976,14 @@ async function processInboundRuntimeUnlocked({
   // An agent's captionless video whose first frame shows a whole advert is
   // read with that advert as its caption (captionFromVideoPoster).
   let posterAdvert = null;
-  if (!effectiveBody && !isAudioNote && effectiveMediaUrl && inboundMetadata.video_poster_data_url) {
+  if (!effectiveBody && !isAudioNote && effectiveMediaUrl && (inboundMetadata.video_poster_data_url || normalizedMediaType === 'video' || normalizedMediaType.startsWith('video/'))) {
     posterAdvert = await captionFromVideoPoster({
       phone,
       session: sessionForMessage,
       step: sessionStep,
       metadata: inboundMetadata,
-      mediaType: normalizedMediaType
+      mediaType: normalizedMediaType,
+      mediaUrl: effectiveMediaUrl
     }).catch((error) => {
       logger.warn('Video first-frame caption check failed:', error.message || String(error));
       return null;
@@ -39107,6 +39196,8 @@ module.exports.__test = {
   bestCaptionFromOnScreenText,
   advertFromPosterReadings,
   captionFromVideoPoster,
+  advertFromPosterReadings,
+  isEmployeeNewPropertyCaptionBoundary,
   rememberPosterCaption,
   takePosterCaption,
   selfIntroducedName,
