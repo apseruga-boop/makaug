@@ -49,7 +49,18 @@ const TYPO_FIXES = [
   // "LAND F0R SALE ... I deal for real estate or industrial activities" (Kira,
   // 14 Dec 2026): a zero for the O, and "I deal" for "ideal".
   [/\bf0r\b/gi, 'for'],
-  [/\bi[ -]deal(?=\s+(?:for|use)\b)/gi, 'ideal']
+  [/\bi[ -]deal(?=\s+(?:for|use)\b)/gi, 'ideal'],
+  // Common video-frame OCR misreads (24 Dec 2026).
+  [/(\b\d{2,3}\s*(?:x|by|\*)\s*\d{2,3})1t\b/gi, '$1ft'],
+  [/\bS(bed\s*rooms?|bedrooms?)\b/g, '5 $1'],
+  [/\bseit\s+contained\b/gi, 'self-contained'],
+  [/\bfumished\b/gi, 'furnished'],
+  [/\bmaliotand\b/gi, 'mailo land'],
+  [/\bboysquetars?\b/gi, "boys' quarters"],
+  [/\b(\d{1,2})\s*bativoom\b/gi, '$1 bathroom'],
+  [/\bmasska\b/gi, 'Masaka'],
+  [/\bawalkable\b/gi, 'a walkable'],
+  [/\barce\b/gi, 'acre']
 ];
 
 // The spelling fixes that change what a caption is read as (a "hoouse" is a
@@ -61,6 +72,9 @@ function fixParsingTypos(text = '') {
   let out = String(text || '');
   for (const [re, to] of TYPO_FIXES.slice(0, PARSE_TYPO_COUNT)) out = out.replace(re, to);
   return out.replace(/\bm(?:ilo|olo|airo|iilo)\b(?=\s+(?:land|title|tittle))/gi, 'mailo')
+    .replace(/(\b\d{2,3}\s*(?:x|by|\*)\s*\d{2,3})1t\b/gi, '$1ft')
+    .replace(/\bS(bed\s*rooms?|bedrooms?)\b/g, '5 $1')
+    .replace(/\barce\b/gi, 'acre')
     // "I deal for industrial activities" is "ideal for": read as a use, not as
     // what is for sale.
     .replace(/\bi[ -]deal(?=\s+(?:for|use)\b)/gi, 'ideal');
@@ -219,7 +233,7 @@ function numbersIn(text = '') {
 }
 
 function draftKeepsFacts(draft = '', source = '') {
-  const allowed = new Set(numbersIn(source));
+  const allowed = new Set([...numbersIn(source), ...numbersIn(fixTypos(source))]);
   return numbersIn(draft).every((n) => allowed.has(n));
 }
 
