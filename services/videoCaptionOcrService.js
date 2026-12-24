@@ -257,14 +257,36 @@ const LAND_WORDS = /\b(?:land|plots?|acres?|decimals?|kibanja|bibanja)\b|decimal
 const SUITS_WORDS = /\b(?:suit(?:able|s|ed)?|suitat\w*|good\s+for|ideal\s+for|best\s+for|best\s+use|perfect\s+for|fit\s+for|great\s+for|recommended\s+for|can\s+(?:make|host|take|accommodate)|for\s+all\s+projects)\b/;
 const BUILT_WORDS = /\b(?:bed\s*rooms?|bedroomed|sitting\s+room|built|furnished|self[-\s]?contained|already\s+(?:has|have)|with\s+(?:a|an|\d+|two|three|four)?\s*(?:house|home|building|rentals?|units?|rooms?)|(?:house|building|rentals?|units?)\s+(?:on|sitting\s+on|seated\s+on))\b/;
 
+// In Uganda, "flat house" means a single-storey house (bungalow), not an
+// apartment, and "flat land/plot" describes level terrain.
+const APARTMENT_KIND_RE = /\b(?:apartments?|condos?|flats?(?![-\s]+(?:houses?|homes?|roof(?:ed)?|land|plots?|terrain|ground)\b))\b/;
+
 function parsePropertyKind(text = '') {
   const lower = String(text || '').toLowerCase();
   if (LAND_WORDS.test(lower) && SUITS_WORDS.test(lower) && !BUILT_WORDS.test(lower)) return 'land';
-  if (/\b(apartment|flat|condo)s?\b/.test(lower)) return 'apartment';
+  if (APARTMENT_KIND_RE.test(lower)) return 'apartment';
   if (/\b(warehouse|office|shop|retail|commercial)\b/.test(lower)) return 'commercial';
   if (/\b(house|home|bungalow|villa|mansion|duplex)\b/.test(lower)) return 'house';
   if (/\b(land|plot|acre|acres|decimal|decimals)\b/.test(lower)) return 'land';
   return null;
+}
+
+const ROAD_CORRIDOR_SUFFIX_RE = /^(?:road|rd|highway|hwy|street|avenue|ave|bypass|expressway)\b/i;
+
+function locationOnlyNamedAsRoad(text = '', placeName = '') {
+  const escaped = String(placeName || '').trim().toLowerCase().replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+  if (!escaped) return false;
+  const re = new RegExp(`\\b${escaped}\\b`, 'gi');
+  const source = String(text || '');
+  let sawAny = false;
+  let match = re.exec(source);
+  while (match) {
+    sawAny = true;
+    const after = source.slice(match.index + match[0].length).replace(/^[\s,.-]+/, '');
+    if (!ROAD_CORRIDOR_SUFFIX_RE.test(after)) return false;
+    match = re.exec(source);
+  }
+  return sawAny;
 }
 
 function parseLocation(text = '') {
@@ -273,6 +295,10 @@ function parseLocation(text = '') {
   try {
     const resolved = locationResolver().resolveCanonicalUgandaLocationFromText(value);
     if (resolved?.status === 'matched' && resolved.match?.name) {
+      // "along Masaka road" names the highway corridor out of Kampala/Wakiso,
+      // not a property inside Masaka district. Ignore a match that only
+      // appears immediately before "road"/"highway".
+      if (locationOnlyNamedAsRoad(value, resolved.match.name)) return null;
       return {
         name: resolved.match.name,
         district: resolved.match.district || null,
@@ -438,8 +464,17 @@ function factsFromListing(property = {}) {
     row.property_type
   ].filter(Boolean).join('\n'));
   const columnPrice = Number(row.price);
-  const price = Number.isFinite(columnPrice) && columnPrice > 1 ? columnPrice : parsed.price;
-  const currency = row.price_original_currency || row.extra_fields.price_original_currency || parsed.currency || (price ? 'UGX' : null);
+  const originalPrice = Number(row.price_original);
+  const originalCurrency = String(row.price_original_currency || row.extra_fields.price_original_currency || '').trim().toUpperCase();
+  const useOriginalPrice = Number.isFinite(originalPrice) && originalPrice > 1 && originalCurrency && originalCurrency !== 'UGX';
+  const price = useOriginalPrice
+    ? originalPrice
+    : (Number.isFinite(columnPrice) && columnPrice > 1 ? columnPrice : parsed.price);
+  const currency = useOriginalPrice
+    ? originalCurrency
+    : (Number.isFinite(columnPrice) && columnPrice > 1
+      ? String(row.price_currency || 'UGX').trim().toUpperCase()
+      : (originalCurrency || parsed.currency || (price ? 'UGX' : null)));
   const bedrooms = row.bedrooms === null || row.bedrooms === undefined || row.bedrooms === ''
     ? parsed.beds
     : Number(row.bedrooms);

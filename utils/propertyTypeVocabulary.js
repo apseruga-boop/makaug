@@ -12,7 +12,7 @@ const PROPERTY_TYPE_RULES = Object.freeze([
   { property_type: 'warehouse', physical_type: 'commercial', pattern: /\b(?:warehouse|industrial\s+(?:space|property|building)|factory)\b/i },
   { property_type: 'office', physical_type: 'commercial', pattern: /\b(?:office(?:\s+space)?|showroom|business\s+premises)\b/i },
   { property_type: 'retail shop', physical_type: 'commercial', pattern: /\b(?:shop|retail|arcade|commercial\s+(?:building|property|premises|space))\b/i },
-  { property_type: 'apartment', physical_type: 'residential', pattern: /\b(?:apartment(?:\s+block)?|appartment|flat|condo)\b/i },
+  { property_type: 'apartment', physical_type: 'residential', pattern: /\b(?:apartment(?:\s+block)?|appartment|flat(?![-\s]+(?:houses?|homes?|roof(?:ed)?|land|plots?|terrain|ground)\b)|condo)\b/i },
   { property_type: 'mansion', physical_type: 'residential', pattern: /\b(?:mansion)\b/i },
   { property_type: 'duplex', physical_type: 'residential', pattern: /\b(?:duplex|townhouse)\b/i },
   { property_type: 'villa', physical_type: 'residential', pattern: /\b(?:villa)\b/i },

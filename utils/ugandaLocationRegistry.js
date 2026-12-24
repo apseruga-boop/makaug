@@ -143,7 +143,7 @@ const DETAILED_LOCATIONS = [
   { name: 'Nsangi', district: 'Wakiso', town: 'Nsangi', level: 'town', lat: 0.24, lng: 32.456 },
   { name: 'Zana', district: 'Wakiso', lat: 0.251, lng: 32.56 },
   { name: 'Kisubi', district: 'Wakiso', lat: 0.119, lng: 32.533 },
-  { name: 'Nabbingo', district: 'Wakiso', lat: 0.295, lng: 32.477 },
+  { name: 'Nabbingo', district: 'Wakiso', lat: 0.295, lng: 32.477, aliases: ['Nabbingo', 'Nabingo'] },
   // "Along masaka road after kyengela" (an agent's rentals, 17 Dec 2026) was
   // filed under Masaka district, 120 km away, from the road's name.
   { name: 'Kyengera', district: 'Wakiso', level: 'city', lat: 0.294, lng: 32.501, aliases: ['Kyengera', 'Kyengera Town', 'Kyengela', 'Kyengela Town'] },
