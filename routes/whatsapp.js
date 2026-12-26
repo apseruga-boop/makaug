@@ -21605,7 +21605,7 @@ function parseAreaFromText(text, sessionData = {}) {
     // The place ends where the person starts explaining it: "near the head
     // office where I'm doing my internship" names the head office.
     let candidate = areaMatch[1]
-      .split(/\b(for|under|max|with|within|around|budget|monthly|per|a month|near me|my location|phone|call|rent|sale|buy|where|which|that|because|since|while|when|who|please|thanks|thank you|i am|i'm|im|we are|we're)\b/i)[0]
+      .split(/\b(for|under|max|with|within|around|budget|monthly|per|a month|near me|my location|phone|call|rent|sale|buy|where|which|that|because|since|while|when|who|please|thanks|thank you|i am|i'm|im|we are|we're|dates?|guests?)\b/i)[0]
       .trim();
     candidate = candidate.replace(/[^a-z\s'-]/gi, '').replace(/\s+/g, ' ').trim();
     // "near campus", "in town", "close to work": a kind of place, not the name of one.
@@ -29302,10 +29302,17 @@ function shortStayAsk(text = '') {
   const guestsMatch = clean.match(/\b(\d{1,2})\s*(?:people|persons?|guests?|adults?|pax)\b/);
   const nightlyMatch = clean.match(/(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\s*(?:ugx|shs?|ush)?\s*(?:per|a|each)\s+(?:night|day)\b/);
   const usd = stayNightlyUsd(clean);
-  const arrive = stayArrivalDay(clean);
+  // The stay page's own message (assets/short-term-options.js): "Dates: 26 Dec
+  // to 28 Dec 2026 (2 nights). Guests: 1." (26 Dec 2026: both were asked again).
+  const pageDates = clean.match(STAY_PAGE_DATES);
+  const pageGuests = clean.match(STAY_PAGE_GUESTS);
+  const arrive = pageDates
+    ? `${Number(pageDates[1])} ${pageDates[2].charAt(0).toUpperCase()}${pageDates[2].slice(1, 3).toLowerCase()}`
+    : stayArrivalDay(clean);
+  const pageGuestCount = pageGuests ? Number(pageGuests[1]) : 0;
   return {
     nights: nightsMatch ? Math.min(365, Number(nightsMatch[1])) : null,
-    guests: guestsMatch ? Number(guestsMatch[1]) : null,
+    guests: guestsMatch ? Number(guestsMatch[1]) : (pageGuestCount >= 1 && pageGuestCount <= 30 ? pageGuestCount : null),
     nightlyMax: (nightlyMatch ? nightlyAmount(nightlyMatch[1], nightlyMatch[2]) : null) || (usd ? usdNightInUgx(usd) : null),
     ...(usd ? { nightlyMaxUsd: usd } : {}),
     ...(stayBedrooms(clean) ? { bedrooms: stayBedrooms(clean) } : {}),
@@ -29392,6 +29399,33 @@ const SHORT_STAY_ARRIVAL = new RegExp('\\b(?:today|tonight|tomorrow|this weekend
   + `|(?:${SHORT_STAY_MONTHS}|may)\\s+\\d{1,2}(?:st|nd|rd|th)?`
   + '|\\d{1,2}\\s*[/.-]\\s*\\d{1,2}(?:\\s*[/.-]\\s*\\d{2,4})?)\\b', 'i');
 
+// The stay page's own message: "Dates: 26 Dec to 28 Dec 2026 (2 nights). Guests: 1."
+const STAY_PAGE_DATES = new RegExp(`\\bdates?\\s*:\\s*(\\d{1,2})\\s+(${SHORT_STAY_MONTHS}|may)\\b`, 'i');
+const STAY_PAGE_GUESTS = /\bguests?\s*:\s*(\d{1,2})\b/i;
+// "26-28", "26 to 28", "from the 26th to the 28th": the days they stay, after
+// a stay was asked about (26 Dec 2026: "26-28" was searched as a date).
+const STAY_DAY_RANGE = new RegExp(`^(?:from\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|to|till|until)\\s*(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+(?:of\\s+)?(${SHORT_STAY_MONTHS}|may))?$`, 'i');
+// "Open", "anywhere": no place in particular (26 Dec 2026: "Open" was searched as a place).
+const STAY_ANY_AREA = /^(?:open|any\s*where|any\s+(?:area|place|location|where)|every\s*where|open\s+to\s+any(?:where|thing|\s+area|\s+place)?|not\s+specific|no\s+preference|flexible|any(?:\s*where)?\s+(?:is\s+)?(?:fine|ok(?:ay)?|good))$/i;
+// "1 budget 70k", "budget 70k", "70k budget": a budget said with the word.
+const STAY_BUDGET_THEN_FIGURE = /\b(?:budget|max(?:imum)?|up\s+to|not\s+more\s+than|below|under|less\s+than)\s*(?:is|of|:|=)?\s*(?:ugx|ush|shs?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\b/i;
+const STAY_FIGURE_THEN_BUDGET = /(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\s*(?:ugx|ush|shs?)?\s+budget\b/i;
+
+/** A budget a night said with the word "budget", "max" or "up to": its shillings, or null. */
+function stayBudgetSaid(text = '') {
+  const lower = String(text || '').toLowerCase();
+  const before = lower.match(STAY_BUDGET_THEN_FIGURE);
+  const fromBefore = before ? nightlyAmount(before[1], before[2]) : null;
+  if (fromBefore) return fromBefore;
+  const after = lower.match(STAY_FIGURE_THEN_BUDGET);
+  return after ? nightlyAmount(after[1], after[2]) : null;
+}
+
+function dayOfMonthSaid(day = 0) {
+  const suffix = day % 10 === 1 && day !== 11 ? 'st' : day % 10 === 2 && day !== 12 ? 'nd' : day % 10 === 3 && day !== 13 ? 'rd' : 'th';
+  return `the ${day}${suffix}`;
+}
+
 // "I want to book", "is it still available?", "how do I pay?" after the stays were sent.
 const SHORT_STAY_BOOKING = /\b(?:book|booking|reserve|reservation|i(?:'ll| will) take (?:it|this|that|one)|i want (?:it|this|that|this one|that one|the first|the second)|how (?:do|can) i (?:pay|book|reserve|get it)|can i (?:pay|book|reserve|come)|(?:is it|are they) (?:still )?available|still available|availability|deposit)\b/i;
 
@@ -29437,18 +29471,52 @@ function shortStayFollowUp(text = '', sessionData = {}) {
   // Asking for something that is not a stay ("land in Mukono", "2 bedroom to rent")
   // is a new request. "3 bedrooms" alone, after the stays, is the size of the stay (22 Dec 2026).
   if (/\b(?:land|plots?|acres?|decimals?|for sale|to buy|buy|sell|selling|rent|rental|renting|to let|lease|list|listing|agents?|per month|a month|monthly|shop|office)\b/.test(lower)) return null;
+  // "Open", "anywhere": the stays anywhere, with what they said before.
+  if (STAY_ANY_AREA.test(lower.replace(/[.!]+$/, '').trim())) {
+    return {
+      ask: {
+        nightlyMax: context.nightlyMax || null,
+        ...(context.nightlyMaxUsd ? { nightlyMaxUsd: context.nightlyMaxUsd } : {}),
+        guests: context.guests || null,
+        nights: context.nights || null,
+        arrive: normalizeInput(context.arrive || '') || null,
+        ...(context.bedrooms ? { bedrooms: context.bedrooms } : {})
+      },
+      area: '',
+      anyArea: true
+    };
+  }
+  const range = lower.replace(/[.!]+$/, '').trim().match(STAY_DAY_RANGE);
+  const dayRange = range && Number(range[1]) >= 1 && Number(range[2]) <= 31 && Number(range[2]) > Number(range[1])
+    ? { from: Number(range[1]), nights: Number(range[2]) - Number(range[1]), month: range[3] || '' }
+    : null;
   const money = lower.match(/^(?:ugx|ush|shs?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\s*(?:ugx|shs?|ush)?\s*(?:(?:a|per|each)\s+(?:night|day))?$/);
   const usd = money ? null : stayNightlyUsd(lower);
-  const nightlyMax = (money ? nightlyAmount(money[1], money[2]) : null) || (usd ? usdNightInUgx(usd) : null);
+  // "1 budget 70k" (26 Dec 2026): one guest, UGX 70,000 a night.
+  const budgetValue = !money && !usd ? stayBudgetSaid(lower) : null;
+  const nightlyMax = (money ? nightlyAmount(money[1], money[2]) : null) || budgetValue || (usd ? usdNightInUgx(usd) : null);
   const bedrooms = stayBedrooms(lower);
   const guestsMatch = lower.match(/\b(\d{1,2})\s*(?:people|persons?|guests?|adults?|pax)\b/);
-  const guests = guestsMatch ? Number(guestsMatch[1]) : null;
+  const countBeforeBudget = budgetValue && !guestsMatch
+    ? lower.match(/^(\d{1,2})\s*(?:,|and|&|\+)?\s*(?=(?:budget|max(?:imum)?|up\s+to|not\s+more|below|under|less)\b)/)
+    : null;
+  const guests = guestsMatch
+    ? Number(guestsMatch[1])
+    : (countBeforeBudget && Number(countBeforeBudget[1]) >= 1 && Number(countBeforeBudget[1]) <= 30 ? Number(countBeforeBudget[1]) : null);
   // The answer to "which date do you arrive?": "15th December", "tomorrow", "20/12", "from 24th".
-  const dateMatch = !money && clean.split(/\s+/).length <= 10 ? lower.match(SHORT_STAY_ARRIVAL) : null;
-  const arrive = (dateMatch ? normalizeInput(clean.slice(dateMatch.index, dateMatch.index + dateMatch[0].length)).slice(0, 40) : '')
+  const dateMatch = !money && !dayRange && clean.split(/\s+/).length <= 10 ? lower.match(SHORT_STAY_ARRIVAL) : null;
+  // "26-28" after the stay asked about from the 26th is that arrival, said again.
+  const contextArrive = normalizeInput(context.arrive || '');
+  const rangeArrive = dayRange
+    ? (dayRange.month
+      ? `${dayRange.from} ${dayRange.month.charAt(0).toUpperCase()}${dayRange.month.slice(1, 3).toLowerCase()}`
+      : (new RegExp(`^(?:the\\s+)?${dayRange.from}(?:st|nd|rd|th)?\\b`, 'i').test(contextArrive) ? contextArrive : dayOfMonthSaid(dayRange.from)))
+    : '';
+  const arrive = rangeArrive
+    || (dateMatch ? normalizeInput(clean.slice(dateMatch.index, dateMatch.index + dateMatch[0].length)).slice(0, 40) : '')
     || (!money ? stayArrivalDay(lower) : '');
   const nightsMatch = lower.match(/\b(\d{1,3})\s*(?:nights?|days?)\b/);
-  const area = !money && !usd && !guestsMatch && !arrive && !bedrooms ? shortStayFollowUpPlace(clean) : '';
+  const area = !money && !usd && !budgetValue && !guestsMatch && !arrive && !bedrooms ? shortStayFollowUpPlace(clean) : '';
   if (!nightlyMax && !guests && !area && !arrive && !bedrooms) return null;
   const usdNow = usd || (nightlyMax ? null : context.nightlyMaxUsd) || null;
   return {
@@ -29456,7 +29524,7 @@ function shortStayFollowUp(text = '', sessionData = {}) {
       nightlyMax: nightlyMax || context.nightlyMax || null,
       ...(usdNow ? { nightlyMaxUsd: usdNow } : {}),
       guests: guests || context.guests || null,
-      nights: (nightsMatch ? Math.min(365, Number(nightsMatch[1])) : null) || context.nights || null,
+      nights: (nightsMatch ? Math.min(365, Number(nightsMatch[1])) : null) || (dayRange ? dayRange.nights : null) || context.nights || null,
       arrive: arrive || normalizeInput(context.arrive || '') || null,
       ...((bedrooms || context.bedrooms) ? { bedrooms: bedrooms || context.bedrooms } : {})
     },
@@ -29530,12 +29598,39 @@ function namedStayLines(stay = {}) {
   return lines;
 }
 
-async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionData = {}, areaOverride = '' } = {}) {
-  const named = await stayNamedInMessage(text).catch(() => null);
-  const namedFoundOnline = Boolean(named && (named.found_online === true || named.do_not_message === true));
-  const area = normalizeInput(areaOverride) || normalizeInput(named?.area || '') || shortStayArea(text, sessionData);
+/** A stay found online, which nobody at makaug has checked or can message. */
+function stayFoundOnline(stay = {}) {
+  return stay.found_online === true || stay.do_not_message === true;
+}
+
+/**
+ * How a list of stays is ordered: our hosts' first, then ones found online,
+ * each cheapest first. "The cheapest" is said only when that is what it is
+ * (26 Dec 2026: "here are the cheapest" led with UGX 250,000 a night, while
+ * stays found online at 60,000 and 70,000 were left off).
+ */
+function stayListOrder(stays = []) {
+  const online = stays.filter(stayFoundOnline).length;
+  if (!stays.length || online === stays.length) return 'cheapest';
+  return online ? 'mixed' : 'hosts';
+}
+
+async function shortStayGuestReply(options = {}) {
+  return (await shortStayGuestAnswer(options)).reply;
+}
+
+/**
+ * The reply, the place it was about and the stays it numbered, so a "1" after
+ * it is the first of them (26 Dec 2026: a guest's "1" started the listing
+ * questions) and the place kept is the stay's own, not "Freedom City Dates".
+ */
+async function shortStayGuestAnswer({ phone = '', text = '', ask = {}, sessionData = {}, areaOverride = '', anyArea = false, pickedRef = '' } = {}) {
+  const named = (await stayNamedInMessage(text).catch(() => null))
+    || (pickedRef && !anyArea ? await stayNamedInMessage(pickedRef).catch(() => null) : null);
+  const namedFoundOnline = Boolean(named && stayFoundOnline(named));
+  const area = anyArea ? '' : (normalizeInput(areaOverride) || normalizeInput(named?.area || '') || shortStayArea(text, sessionData));
   const { searchShortTermListings } = require('../services/shortTermService');
-  const base = { limit: 4, sort: 'price_asc' };
+  const base = { limit: named ? 5 : 4, sort: 'price_asc' };
   if (ask.guests) base.guests = ask.guests;
   if (ask.nightlyMax) base.max_price = ask.nightlyMax;
   if (ask.bedrooms) base.bedrooms = ask.bedrooms;
@@ -29544,21 +29639,24 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
   // Nothing of that size at that price: the same size at any price, cheapest
   // first, said as the closest (22 Dec 2026), never the cheapest of any size.
   let overBudget = false;
+  // The stay asked about is not one of the others: when it is the only one
+  // there, the others come from further out (26 Dec 2026).
+  const notNamed = (rows = []) => (named ? rows.filter((stay) => String(stay.reference || '') !== String(named.reference)) : rows);
   const findAround = async (filters) => {
     let found = [];
     let at = '';
     if (area) {
-      found = (await searchShortTermListings(db, { ...filters, area })).listings || [];
+      found = notNamed((await searchShortTermListings(db, { ...filters, area })).listings || []);
       at = found.length ? area : '';
       if (!found.length) {
         const district = require('../utils/ugandaLocationHierarchy').districtForKnownArea(area);
         if (district) {
-          found = (await searchShortTermListings(db, { ...filters, district })).listings || [];
+          found = notNamed((await searchShortTermListings(db, { ...filters, district })).listings || []);
           at = found.length ? district : '';
         }
       }
     }
-    if (!found.length) found = (await searchShortTermListings(db, filters)).listings || [];
+    if (!found.length) found = notNamed((await searchShortTermListings(db, filters)).listings || []);
     return { found, at };
   };
   try {
@@ -29594,24 +29692,33 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
       extraNote: arriving
     });
   }
-  const others = named ? stays.filter((stay) => String(stay.reference || '') !== String(named.reference)).slice(0, 3) : stays;
+  const others = (named ? stays.slice(0, 3) : stays).slice(0, 4);
+  const order = stayListOrder(others);
+  const orderWords = order === 'mixed' ? ", our hosts' first, then ones found online" : ', cheapest first';
+  const listedOnline = others.filter(stayFoundOnline).length;
   const size = ask.bedrooms ? `${ask.bedrooms}-bedroom ` : '';
   const budgetWords = ask.nightlyMaxUsd
     ? `$${ask.nightlyMaxUsd} a night`
     : (ask.nightlyMax ? `UGX ${Number(ask.nightlyMax).toLocaleString('en-US')} a night` : '');
+  const sizeWords = size ? ` with ${ask.bedrooms} bedroom${ask.bedrooms === 1 ? '' : 's'} or more` : '';
+  const lead = area ? `None in ${area} yet, so here` : 'Here';
   const lines = named
-    ? [...namedStayLines(named), ...(others.length ? ['', `Other stays${where ? ` near ${where}` : ''}, cheapest first:`] : [])]
+    ? [...namedStayLines(named), ...(others.length ? ['', `Other stays${where ? ` near ${where}` : ''}${orderWords}:`] : [])]
     : [
       `🛏️ *${size ? `${size.trim().replace(/^./, (c) => c.toUpperCase())} short stays` : 'Short stays'}${where ? ` near ${where}` : ' on makaug'}*`,
       overBudget
-        ? `We don't have a ${size}stay at up to ${budgetWords} yet. The closest, cheapest first:`
+        ? `We don't have a ${size}stay at up to ${budgetWords} yet. The closest${orderWords}:`
         : 'makaug lists furnished rooms and apartments by the night. ' + (stays.length
-          ? (where ? 'Some near there, cheapest first:' : `${area ? `None in ${area} yet, so here` : 'Here'} are the cheapest${size ? ` with ${ask.bedrooms} bedroom${ask.bedrooms === 1 ? '' : 's'} or more` : ''}:`)
+          ? (where
+            ? `Some near there${orderWords}:`
+            : (order === 'mixed'
+              ? `${lead} are some${sizeWords}, our hosts' first, then ones found online:`
+              : (order === 'hosts' ? `${lead} are our hosts' cheapest${sizeWords}:` : `${lead} are the cheapest${sizeWords}:`)))
           : 'None match that right now, so a person on our team will look for you.')
     ];
-  others.slice(0, 4).forEach((stay, index) => {
+  others.forEach((stay, index) => {
     const price = stay.nightly_display ? `${stay.nightly_display} a night` : 'price on request';
-    lines.push('', `${index + 1}. ${stay.title}${stay.area && !String(stay.title || '').includes(stay.area) ? `, ${stay.area}` : ''} — ${price}`);
+    lines.push('', `${index + 1}. ${stay.title}${stay.area && !String(stay.title || '').includes(stay.area) ? `, ${stay.area}` : ''} — ${price}${stayFoundOnline(stay) ? ' · found online' : ''}`);
     if (stay.url) lines.push(`${HOME_URL}${stay.url}`);
   });
   lines.push('', `More places: ${HOME_URL}/short-term`);
@@ -29623,14 +29730,109 @@ async function shortStayGuestReply({ phone = '', text = '', ask = {}, sessionDat
   const asked = stillToAsk.length > 2
     ? `${stillToAsk.slice(0, -1).join(', ')}, and ${stillToAsk[stillToAsk.length - 1]}`
     : stillToAsk.join(' and ');
-  if (ask.arrive && !overBudget) lines.push('', `Arriving ${ask.arrive}: a person on our team will check that date with the host and reply to you here.`);
+  // A stay found online is not ours to check (26 Dec 2026: the guest was told
+  // both that, and that a person would check the date with the host).
+  if (ask.arrive && !overBudget && !namedFoundOnline) {
+    if (!named && others.length && listedOnline === others.length) {
+      lines.push('', `Arriving ${ask.arrive}: these were found online, so we cannot check them for you. To ask about your dates, use the post on each one's page. Our team will also look for a stay we can check for you, and reply to you here.`);
+    } else if (!named && listedOnline) {
+      lines.push('', `Arriving ${ask.arrive}: for our hosts' places, a person on our team will check that date with the host and reply to you here. For ones found online, use the post on each one's page.`);
+    } else {
+      lines.push('', `Arriving ${ask.arrive}: a person on our team will check that date with the host and reply to you here.`);
+    }
+  }
   if (named && !namedFoundOnline && !ask.arrive) {
     const need = ['which date you arrive', ask.guests ? '' : 'how many people are staying'].filter(Boolean).join(' and ');
     lines.push('', `To check ${named.reference} for you, tell me ${need}. A person on our team will ask the host and reply to you here.`);
   } else if (named && namedFoundOnline) {
-    lines.push('', 'Or tell me which date you arrive and how many people are staying, and our team will look for a stay they can check for you.');
+    // The dates and guests from the stay page are not asked again.
+    const forWhom = [ask.arrive ? `arriving ${ask.arrive}` : '', ask.guests ? `for ${ask.guests} ${ask.guests === 1 ? 'guest' : 'guests'}` : ''].filter(Boolean).join(' ');
+    lines.push('', ask.arrive
+      ? `Our team will also look for a stay we can check for you${forWhom ? `, ${forWhom}` : ''}, and reply to you here.`
+      : 'Or tell me which date you arrive and how many people are staying, and our team will look for a stay they can check for you.');
   } else if (stillToAsk.length) {
     lines.push('', `${ask.arrive ? 'To help them' : 'To find the right one'}: ${asked}?`);
+  }
+  return {
+    reply: lines.join('\n'),
+    area,
+    shown: others.map((stay) => String(stay.reference || '').toUpperCase()).filter((ref) => /^ST-\d{6}$/.test(ref))
+  };
+}
+
+/** Our list of stays: "1. Studio in Zana — UGX 70,000 a night" and its link. */
+function isShortStayListText(text = '') {
+  const clean = String(text || '');
+  return /^🛏️ \*/u.test(clean) && /\n1\. [^\n]+\nhttps?:\/\/\S+\/short-term\//.test(clean);
+}
+
+/** Whether the last thing we sent this number was a list of stays. */
+async function lastReplyWasStays(phone = '') {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 9) return false;
+  const result = await db.query(
+    `SELECT payload->>'text' AS text
+       FROM outbound_message_queue
+      WHERE user_phone = ANY($1::text[]) AND channel = 'whatsapp'
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [[...new Set([String(phone), digits, `+${digits}`])]]
+  ).catch(() => ({ rows: [] }));
+  return isShortStayListText(result.rows[0]?.text || '');
+}
+
+/**
+ * "1" after the stays we sent (26 Dec 2026, 19:38 in Kampala) started the
+ * listing questions, and the guest who wanted the first stay was asked whether
+ * they were its owner or an agent. A number after a list of stays is that
+ * stay, for half an hour, and after that while the list is still the last
+ * thing we sent. A list of properties sent since is the one a number is about.
+ */
+async function handleShortStayPick({ phone = '', step = '', text = '', sessionData = {} } = {}) {
+  if (!['main_menu', 'greeting', ''].includes(String(step || ''))) return null;
+  const context = sessionData && typeof sessionData.short_stay_followup === 'object' ? sessionData.short_stay_followup : null;
+  const shown = Array.isArray(context?.shown)
+    ? context.shown.map((ref) => String(ref || '').toUpperCase()).filter((ref) => /^ST-\d{6}$/.test(ref))
+    : [];
+  if (!shown.length) return null;
+  const at = Date.parse(context.at || '');
+  if (!Number.isFinite(at) || Date.now() - at > SHORT_STAY_FOLLOW_UP_HOURS * 3600000) return null;
+  const resultsAt = Date.parse(sessionData.last_results_at || '');
+  if (Number.isFinite(resultsAt) && resultsAt > at) return null;
+  const meant = listNumberMeant(text, shown.length);
+  if (!meant.n || meant.n > shown.length) return null;
+  if (Date.now() - at > RESULTS_PICK_MINUTES * 60000 && !(await lastReplyWasStays(phone))) return null;
+  const stay = await stayNamedInMessage(shown[meant.n - 1]).catch(() => null);
+  if (!stay) return `Number ${meant.n} is no longer on makaug. Tell me another one on the list, or what you are looking for.`;
+  const lines = namedStayLines(stay);
+  if (!stayFoundOnline(stay)) {
+    const arrive = normalizeInput(context.arrive || '');
+    if (arrive) {
+      lines.push('', `Arriving ${arrive}: a person on our team will check that date with the host and reply to you here.`);
+      if (phone) {
+        createNoMatchLead({
+          userPhone: phone,
+          searchType: 'short_term',
+          preferredArea: normalizeInput(stay.area || ''),
+          notes: [
+            `Short stay picked on WhatsApp: ${stay.reference}.`,
+            `Arriving ${arrive}.`,
+            context.nights ? `About ${context.nights} nights.` : '',
+            context.guests ? `${context.guests} guests.` : ''
+          ].filter(Boolean).join(' '),
+          filters: { maxBudgetUgx: context.nightlyMax || null, pricePeriod: 'night' },
+          queryText: text,
+          extraNote: `Arriving ${arrive}.`
+        });
+      }
+    } else {
+      const need = ['which date you arrive', context.guests ? '' : 'how many people are staying'].filter(Boolean).join(' and ');
+      lines.push('', `To check ${stay.reference} for you, tell me ${need}. A person on our team will ask the host and reply to you here.`);
+    }
+  }
+  lines.push('', `More places: ${HOME_URL}/short-term`);
+  if (phone) {
+    await patchSessionData(phone, { short_stay_followup: { ...context, picked: stay.reference, at: new Date().toISOString() } });
   }
   return lines.join('\n');
 }
@@ -33564,6 +33766,13 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     if (where === 'uganda') return respond(offPlanUgandaReply(), 'main_menu');
     return respond(offPlanWhereQuestion(), 'off_plan_where');
   }
+  // A number after the stays we sent is one of those stays (26 Dec 2026).
+  const stayPick = await handleShortStayPick({ phone, step, text: cleanBody, sessionData }).catch((error) => {
+    logger.warn('Short-stay pick failed:', error.message || String(error));
+    return null;
+  });
+  if (stayPick) return respond(stayPick, 'main_menu');
+
   // A number, MORE or CONTACT right after results is about the results.
   const resultsReply = await handleResultsReply({ phone, step, text: cleanBody, sessionData, lang }).catch((error) => {
     logger.warn('Results reply failed:', error.message || String(error));
@@ -34256,12 +34465,23 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     ? shortStayFollowUp(cleanBody, sessionData)
     : null;
   if (stayFollow) {
-    const reply = await shortStayGuestReply({ phone, text: cleanBody, ask: stayFollow.ask, sessionData, areaOverride: stayFollow.area });
+    const before = sessionData.short_stay_followup || {};
+    // The stay they picked stays the one being asked about, until they name another place.
+    const pickedRef = !stayFollow.anyArea && before.picked && normalizeInput(stayFollow.area || '').toLowerCase() === normalizeInput(before.area || '').toLowerCase()
+      ? String(before.picked)
+      : '';
+    const answer = await shortStayGuestAnswer({ phone, text: cleanBody, ask: stayFollow.ask, sessionData, areaOverride: stayFollow.area, anyArea: stayFollow.anyArea === true, pickedRef });
     await patchSessionData(phone, {
       pending_search_filters: null,
-      short_stay_followup: { ...stayFollow.ask, area: stayFollow.area || null, at: new Date().toISOString() }
+      short_stay_followup: {
+        ...stayFollow.ask,
+        area: stayFollow.anyArea ? null : (normalizeInput(answer.area || '') || stayFollow.area || null),
+        ...(answer.shown.length ? { shown: answer.shown } : (Array.isArray(before.shown) ? { shown: before.shown } : {})),
+        ...(pickedRef ? { picked: pickedRef } : {}),
+        at: new Date().toISOString()
+      }
     });
-    return respond(reply, 'main_menu');
+    return respond(answer.reply, 'main_menu');
   }
 
   // A room by the night is a short stay, not a property search (23 Nov 2026),
@@ -34270,11 +34490,17 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     ? withShortStayContext(shortStayAsk(cleanBody), sessionData)
     : null;
   if (stayAsk) {
-    const reply = await shortStayGuestReply({ phone, text: cleanBody, ask: stayAsk, sessionData });
+    const answer = await shortStayGuestAnswer({ phone, text: cleanBody, ask: stayAsk, sessionData });
     await patchSessionData(phone, {
-      short_stay_followup: { ...stayAsk, area: shortStayArea(cleanBody, sessionData) || null, at: new Date().toISOString() }
+      short_stay_followup: {
+        ...stayAsk,
+        // The stay's own place, never the words around it ("Freedom City Dates", 26 Dec 2026).
+        area: normalizeInput(answer.area || '') || null,
+        ...(answer.shown.length ? { shown: answer.shown } : {}),
+        at: new Date().toISOString()
+      }
     });
-    return respond(reply, 'main_menu');
+    return respond(answer.reply, 'main_menu');
   }
 
   if (
@@ -39004,6 +39230,10 @@ module.exports.__test = {
   shortStayAsk,
   shortStayArea,
   shortStayGuestReply,
+  shortStayGuestAnswer,
+  handleShortStayPick,
+  isShortStayListText,
+  stayListOrder,
   captionSellsNotLets,
   isRentingProcessQuestion,
   rentingProcessReply,
