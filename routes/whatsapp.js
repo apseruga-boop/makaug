@@ -10982,22 +10982,31 @@ async function findListingWithSameMedia(storedMedia = [], price = 0) {
   return result.rows[0] || null;
 }
 
+/**
+ * A listing sent again at a new price takes the new price. Whether it did is
+ * returned, and only then is the agent told "I updated its price": until
+ * 26 Dec 2026 the untyped date in jsonb_build_object failed every time
+ * ("could not determine data type of parameter $4"), and agents were told
+ * their price had changed when it had not (a "QUICK SALE ... at 140m" stayed
+ * at 160M).
+ */
 async function applyEmployeePriceDrop(existing, facts) {
   const next = Number(facts?.price) || 0;
-  if (!existing?.id || !(next > 0)) return;
-  await db.query(
+  if (!existing?.id || !(next > 0)) return false;
+  const result = await db.query(
     `UPDATE properties
         SET price = $2,
             updated_at = NOW(),
             extra_fields = COALESCE(extra_fields, '{}'::jsonb) || jsonb_build_object(
               'previous_price', $3::text,
               'price_updated_from_repeat_intake', true,
-              'price_updated_at', $4
+              'price_updated_at', $4::text
             )
       WHERE id = $1
         AND status IN ('pending','approved')`,
     [existing.id, next, String(existing.price ?? ''), new Date().toISOString()]
   );
+  return Number(result?.rowCount || 0) > 0;
 }
 
 /** "12 decimals", "2.5 acres", "1 hectare" → { value, unit } for the listing row. */
@@ -19575,8 +19584,9 @@ async function handleEmployeeWhatsappIntake({
         }
         if (existingProperty) {
           if (existingProperty.match_type === 'price_update') {
-            await applyEmployeePriceDrop(existingProperty, textOnlyFacts).catch((error) => {
+            existingProperty.price_updated = await applyEmployeePriceDrop(existingProperty, textOnlyFacts).catch((error) => {
               logger.error('employee price drop update failed', { error: error.message });
+              return false;
             });
           }
           if (propertyAttemptRecorded) {
@@ -19607,7 +19617,7 @@ async function handleEmployeeWhatsappIntake({
             message: data.whatsapp_agent_self_intake === true
               ? (savedHereJustNow(data, existingProperty.id) && existingProperty.match_type !== 'price_update'
                 ? (promotedPrompt ? agentPendingNotice(data) : '')
-                : `👍 That property is already with us${String(existingProperty.status) === 'pending' ? ' and with our team for review' : ''}${existingProperty.match_type === 'price_update' ? ' I updated its price.' : ''} — no need to send it again.${promotedPrompt ? `\n\n${agentPendingNotice(data)}` : ''}`)
+                : `👍 That property is already with us${String(existingProperty.status) === 'pending' ? ' and with our team for review' : ''}${existingProperty.price_updated === true ? ' I updated its price.' : ''} — no need to send it again.${promotedPrompt ? `\n\n${agentPendingNotice(data)}` : ''}`)
               : (data.property_batch_mode || 'multiple') === 'multiple'
               ? promotedPrompt
               : employeeOnePropertyDuplicateMessage(existingProperty)
@@ -20128,8 +20138,9 @@ async function handleEmployeeWhatsappIntake({
       propertyAttemptRecorded = recordEmployeePropertyAttempt(data, { inboundMessageId, caption });
       if (existingProperty && !recoveredExistingProperty) {
         if (existingProperty.match_type === 'price_update') {
-          await applyEmployeePriceDrop(existingProperty, facts).catch((error) => {
+          existingProperty.price_updated = await applyEmployeePriceDrop(existingProperty, facts).catch((error) => {
             logger.error('employee price drop update failed', { error: error.message });
+            return false;
           });
         }
         if (propertyAttemptRecorded) data.properties_duplicate_count = Number(data.properties_duplicate_count || 0) + 1;
@@ -20158,7 +20169,7 @@ async function handleEmployeeWhatsappIntake({
         }
         noteEmployeeDuplicateFound(data, existingProperty);
         await replaceEmployeeSession(phone, currentStep, data);
-        const priceSaid = existingProperty.match_type === 'price_update' ? ' I updated its price.' : '';
+        const priceSaid = existingProperty.price_updated === true ? ' I updated its price.' : '';
         return {
           handled: true,
           nextStep: currentStep,
@@ -39049,6 +39060,7 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  applyEmployeePriceDrop,
   agentUploadStep,
   agentUploadCaptionAllows,
   storeAgentProfileImage,
