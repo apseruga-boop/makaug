@@ -209,8 +209,15 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     source: 'makaug_verified_location_override'
   },
 
+  {
+    // "1 Arce for sale at Mutundwe top hill" (26 Dec 2026) resolved to Kasese's
+    // "Top Hill" ward because two-word "top hill" outranked "Mutundwe".
+    name: 'Mutundwe', district: 'Kampala', town: 'Rubaga', level: 'area',
+    aliases: ['Mutundwe', 'Mutundwe Hill', 'Mutundwe Top Hill', 'Mutundwe Kampala'],
+    source: 'makaug_verified_location_override'
+  },
   ...rows([
-    'Najjanankumbi', 'Mutundwe', 'Bukasa', 'Kitintale', 'Mbuya', 'Luzira',
+    'Najjanankumbi', 'Bukasa', 'Kitintale', 'Mbuya', 'Luzira',
     'Kyambogo', 'Kibuli', 'Nsooba', 'Kabuusu', 'Salaama', 'Kawaala',
     'Nakulabye', 'Kavule', 'Namungoona', 'Kitebi', 'Lubya', 'Nabulagala',
     'Wankulukuku', 'Gangu', 'Kulambiro', 'Kisugu', 'Namuwongo',

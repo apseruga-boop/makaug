@@ -3899,7 +3899,7 @@ async function staffPreviewOcr(property = {}) {
   try {
     const { loadVideoCaptionRecord, publicOcrView } = require('../services/videoCaptionOcrService');
     const record = await loadVideoCaptionRecord(property);
-    return record ? publicOcrView(record) : null;
+    return record ? publicOcrView(record, property) : null;
   } catch (error) {
     logger.warn('Staff preview OCR record failed', { property_id: property.id, message: error.message });
     return null;
@@ -5469,7 +5469,8 @@ router.post('/properties/:id/video-caption-ocr', async (req, res, next) => {
     if (!toUuidOrNull(req.params.id)) return res.status(400).json({ ok: false, error: 'Invalid listing id' });
     const { runVideoCaptionOcr, publicOcrView } = require('../services/videoCaptionOcrService');
     const record = await runVideoCaptionOcr(req.params.id);
-    const view = publicOcrView(record) || { status: 'not_checked', text: '', facts: {}, conflicts: [] };
+    const propRow = await safeOne('SELECT * FROM properties WHERE id = $1::uuid LIMIT 1', [req.params.id], null);
+    const view = publicOcrView(record, propRow) || { status: 'not_checked', text: '', facts: {}, conflicts: [] };
     res.set('Cache-Control', 'no-store');
     return res.json({ ok: true, data: { id: req.params.id, video_caption_ocr: view } });
   } catch (error) {

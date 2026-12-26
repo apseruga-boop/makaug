@@ -23376,10 +23376,12 @@ async function staffApprovePreviewListing(propertyId, options = {}) {
   const humanApprovalOverride = options?.humanApprovalOverride === true || options?.integrityOverride === true;
   const pendingAgentOverride = options?.pendingAgentOverride === true;
   const pendingAgentOverrideReason = String(options?.pendingAgentOverrideReason || "").trim();
+  const videoCaptionOverride = options?.videoCaptionOverride === true;
+  const videoCaptionOverrideReason = String(options?.videoCaptionOverrideReason || "").trim();
   try {
     if (!propertyIdForRequest) throw new Error("Missing listing id for approval request");
-    if (adminVideoCaptionConflictsRemain()) {
-      toast("Video text conflicts with the caption or listing. Edit the listing to match the video, or record an override reason.");
+    if (!(videoCaptionOverride && videoCaptionOverrideReason.length >= 8) && adminVideoCaptionConflictsRemain()) {
+      adminPromptVideoCaptionOverrideMissing();
       return;
     }
     const foundOnlineApproval = staffSafeFoundOnlineApproval(adminActiveReview);
@@ -23415,7 +23417,7 @@ async function staffApprovePreviewListing(propertyId, options = {}) {
       location_confirmed: locationConfirmation.confirmed,
       location_confirmation_source: locationConfirmation.source,
       location_confirmation_fields: locationConfirmation.fields,
-      ...adminVideoCaptionOverridePayload(),
+      ...adminVideoCaptionOverridePayload(videoCaptionOverride ? { override: true, reason: videoCaptionOverrideReason } : {}),
       fast_admin_render: true,
       manual_notification_only: true,
       ...(humanApprovalOverride ? { human_approval_override: true, integrity_override: true } : {}),
@@ -23441,6 +23443,7 @@ async function staffApprovePreviewListing(propertyId, options = {}) {
       toast(statusRes?.message || `Moved to short stays${stay.reference ? ` as ${stay.reference}` : ""}. It is waiting in the Short stays queue for review.`);
       return;
     }
+    adminVideoCaptionClearDraft(propertyIdForRequest);
     staffApprovalDiagnostic("completed", { propertyId: propertyIdForRequest, status: statusRes?.data?.status || "unknown" });
     const messageOpened = openStaffOwnerStatusWhatsApp(statusRes?.data || {}, "approved");
     closeStaffListingPreview();
@@ -37197,7 +37200,10 @@ function showApprovalBlockerBanner(response = {}, propertyId = "") {
   const pendingAgentBlocked = response?.code === "unapproved_agent" || response?.approval_blocker === "unapproved_agent";
   const pendingAgentOverrideAvailable = pendingAgentBlocked && response?.pending_agent_override_available === true;
   const pendingAgentMin = Number(response?.pending_agent_override_min_length || 8);
-  const overrideAvailable = !pendingAgentBlocked && response?.human_approval_override_available === true;
+  const videoCaptionBlocked = response?.code === "video_caption_conflict" || response?.approval_blocker === "video_caption_conflict" || response?.video_caption_override_required === true;
+  const videoCaptionMin = Number(response?.video_caption_override_min_length || 8);
+  const videoCaptionDraft = adminVideoCaptionSavedDraft(propertyId || adminActiveReview?.id || "");
+  const overrideAvailable = !pendingAgentBlocked && !videoCaptionBlocked && response?.human_approval_override_available === true;
   const photoBlocked = response?.code === "no_real_hosted_photo";
   const shownDetails = photoBlocked
     ? details.map((detail) => REAL_PHOTO_BLOCK_REASONS[detail] || detail)
@@ -37233,6 +37239,14 @@ function showApprovalBlockerBanner(response = {}, propertyId = "") {
       ${pendingAgentOverrideAvailable ? `<label class="mt-3 block text-xs font-black text-red-950" for="staff-pending-agent-override-reason">Super-admin override reason</label>
       <textarea id="staff-pending-agent-override-reason" rows="3" minlength="${pendingAgentMin}" class="mt-1 w-full rounded-lg border-2 border-red-300 bg-white p-2 text-sm font-semibold text-red-950" placeholder="Required. Why should this listing go live before the agent is approved?"></textarea>
       <button type="button" onclick="approvePendingAgentOverride()" class="mt-3 w-full rounded-lg bg-red-800 px-3 py-2 text-sm font-black text-white hover:bg-red-700">Override and approve (super admin)</button>` : ""}
+      ${videoCaptionBlocked ? `<div class="mt-3 rounded-lg border border-red-300 bg-white/90 p-3" data-video-caption-blocker-override="1">
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-xs font-black text-red-950" for="staff-video-caption-blocker-override-reason">Override reason (min ${videoCaptionMin} chars)</label>
+          <span class="text-xs font-black ${videoCaptionDraft.reason.trim().length >= videoCaptionMin ? "text-emerald-700" : "text-red-700"}" data-video-caption-blocker-counter>${videoCaptionDraft.reason.trim().length >= videoCaptionMin ? `Override ready (${videoCaptionDraft.reason.trim().length}/${videoCaptionMin})` : `${videoCaptionDraft.reason.trim().length}/${videoCaptionMin}`}</span>
+        </div>
+        <textarea id="staff-video-caption-blocker-override-reason" rows="3" minlength="${videoCaptionMin}" oninput="updateVideoCaptionBlockerCounter(this, ${videoCaptionMin})" class="mt-1 w-full rounded-lg border-2 border-red-300 bg-white p-2 text-sm font-semibold text-red-950" placeholder="Which property does this video show, and why is the listing right?">${adminEscape(videoCaptionDraft.reason)}</textarea>
+        <button type="button" onclick="approveVideoCaptionConflictOverride()" class="mt-2 w-full rounded-lg bg-red-800 px-3 py-2 text-sm font-black text-white hover:bg-red-700">Override video conflict and approve</button>
+      </div>` : ""}
     </div>`;
   // "nearest" keeps the editor where it is when the banner is already on screen,
   // instead of jumping the whole editor to centre a banner near the bottom.
@@ -37257,6 +37271,52 @@ async function approvePendingAgentOverride() {
   await staffApprovePreviewListing(propertyId, {
     pendingAgentOverride: true,
     pendingAgentOverrideReason: reason
+  });
+}
+
+function updateVideoCaptionBlockerCounter(textarea, minLength = 8) {
+  const reason = String(textarea?.value || "").trim();
+  const min = Number(minLength || 8);
+  const counter = textarea?.closest?.("[data-video-caption-blocker-override]")?.querySelector("[data-video-caption-blocker-counter]");
+  if (counter) {
+    counter.textContent = reason.length >= min ? `Override ready (${reason.length}/${min})` : `${reason.length}/${min}`;
+    counter.classList.toggle("text-emerald-700", reason.length >= min);
+    counter.classList.toggle("text-red-700", reason.length < min);
+  }
+  const propertyId = String(activeHumanApprovalBlocker?.propertyId || adminActiveReview?.id || "").trim();
+  if (propertyId) adminVideoCaptionSaveDraft(propertyId, { checked: reason.length > 0, reason: String(textarea?.value || "") });
+}
+
+async function approveVideoCaptionConflictOverride() {
+  const textarea = document.getElementById("staff-video-caption-blocker-override-reason");
+  const reason = String(textarea?.value || "").trim();
+  const minLength = Number(activeHumanApprovalBlocker?.response?.video_caption_override_min_length || 8);
+  if (reason.length < minLength) {
+    toast(`Type an override reason of at least ${minLength} characters (currently ${reason.length}/${minLength}) to approve.`);
+    textarea?.focus();
+    return;
+  }
+  const propertyId = String(activeHumanApprovalBlocker?.propertyId || adminActiveReview?.id || "").trim();
+  if (!propertyId) {
+    toast("Open the listing preview again, then retry the override.");
+    return;
+  }
+  adminVideoCaptionSaveDraft(propertyId, { checked: true, reason });
+  const root = adminVideoCaptionActiveRoot();
+  const panelReason = root?.querySelector("#video-caption-ocr-override-reason");
+  const panelCheck = root?.querySelector("#video-caption-ocr-override");
+  if (panelReason) panelReason.value = reason;
+  if (panelCheck) panelCheck.checked = true;
+  if (document.getElementById("staff-listing-preview-modal")) {
+    await staffApprovePreviewListing(propertyId, {
+      videoCaptionOverride: true,
+      videoCaptionOverrideReason: reason
+    });
+    return;
+  }
+  await adminSetListingStatus(propertyId, "approved", propertyId, {
+    video_caption_ocr_override: true,
+    video_caption_ocr_override_reason: reason
   });
 }
 
@@ -37372,10 +37432,56 @@ function adminReviewOnPriceCurrencyChange() {
   }
 }
 
+const ADMIN_VIDEO_CAPTION_OVERRIDE_MIN_LENGTH = 8;
+const adminVideoCaptionOverrideDrafts = new Map();
+
+function adminVideoCaptionActiveRoot() {
+  if (typeof document === "undefined") return null;
+  return document.getElementById("staff-listing-preview-modal")
+    || document.getElementById("admin-review-content")
+    || document.getElementById("admin-review-panel")
+    || document;
+}
+
+function adminVideoCaptionActivePropertyId() {
+  const modal = typeof document !== "undefined" ? document.getElementById("staff-listing-preview-modal") : null;
+  const fromModal = String(modal?.dataset?.propertyId || "").trim();
+  if (fromModal) return fromModal;
+  return String(adminActiveReview?.id || "").trim();
+}
+
+function adminVideoCaptionSavedDraft(propertyId = "") {
+  const key = String(propertyId || adminVideoCaptionActivePropertyId() || "").trim();
+  if (!key || !adminVideoCaptionOverrideDrafts.has(key)) return { checked: false, reason: "" };
+  const entry = adminVideoCaptionOverrideDrafts.get(key) || {};
+  return {
+    checked: entry.checked === true,
+    reason: String(entry.reason || "")
+  };
+}
+
+function adminVideoCaptionSaveDraft(propertyId = "", draft = {}) {
+  const key = String(propertyId || adminVideoCaptionActivePropertyId() || "").trim();
+  if (!key) return;
+  const reason = String(draft.reason || "");
+  const checked = draft.checked === true || reason.trim().length > 0;
+  if (!checked && !reason) {
+    adminVideoCaptionOverrideDrafts.delete(key);
+    return;
+  }
+  adminVideoCaptionOverrideDrafts.set(key, { checked, reason });
+}
+
+function adminVideoCaptionClearDraft(propertyId = "") {
+  const key = String(propertyId || adminVideoCaptionActivePropertyId() || "").trim();
+  if (key) adminVideoCaptionOverrideDrafts.delete(key);
+}
+
 function adminVideoCaptionOcrRecord(review = {}) {
   const extra = adminReviewExtraFields(review);
   const fromPreview = review.video_caption_ocr && typeof review.video_caption_ocr === "object" ? review.video_caption_ocr : null;
-  const stored = extra.video_caption_ocr && typeof extra.video_caption_ocr === "object" ? extra.video_caption_ocr : fromPreview;
+  // Prefer the live server-recomputed view from the preview/review endpoint over stale extra_fields.
+  const stored = fromPreview || (extra.video_caption_ocr && typeof extra.video_caption_ocr === "object" ? extra.video_caption_ocr : null);
   const videos = []
     .concat(Array.isArray(extra.video_urls) ? extra.video_urls : [])
     .concat(extra.video_url ? [extra.video_url] : [])
@@ -37421,8 +37527,15 @@ function adminVideoCaptionOcrPanelHtml(review = {}) {
       ? "OCR pending"
       : (status === "pending" ? "Video text is still being read." : "");
   const propertyId = String(review.id || "");
+  const minLen = typeof ADMIN_VIDEO_CAPTION_OVERRIDE_MIN_LENGTH === "number" ? ADMIN_VIDEO_CAPTION_OVERRIDE_MIN_LENGTH : 8;
+  const draft = typeof adminVideoCaptionSavedDraft === "function" ? adminVideoCaptionSavedDraft(propertyId) : { checked: false, reason: "" };
+  const trimmedLen = draft.reason.trim().length;
+  const ready = trimmedLen >= minLen;
+  const counterText = ready
+    ? `Override ready (${trimmedLen}/${minLen})`
+    : `${trimmedLen}/${minLen}`;
   return `
-    <div class="rounded-lg border border-slate-200 bg-white p-2" data-video-caption-ocr="1" data-ocr-status="${adminAttr(status)}" data-video-facts="${adminAttr(encodeURIComponent(JSON.stringify(facts)))}" data-conflicts="${adminAttr(encodeURIComponent(JSON.stringify(conflicts)))}">
+    <div class="rounded-lg border border-slate-200 bg-white p-2" data-video-caption-ocr="1" data-property-id="${adminAttr(propertyId)}" data-ocr-status="${adminAttr(status)}" data-video-facts="${adminAttr(encodeURIComponent(JSON.stringify(facts)))}" data-conflicts="${adminAttr(encodeURIComponent(JSON.stringify(conflicts)))}">
       <div class="text-[11px] font-black uppercase tracking-wide text-slate-700">Extracted from video</div>
       ${statusLine ? `<p class="mt-1 text-xs font-semibold text-slate-700">${adminEscape(statusLine)}</p>` : ""}
       <div class="mt-2 text-[11px] font-black uppercase tracking-wide text-slate-500">Read from the video</div>
@@ -37435,22 +37548,39 @@ function adminVideoCaptionOcrPanelHtml(review = {}) {
         <div class="mt-2 rounded-lg border border-red-300 bg-red-50 p-2" data-video-caption-ocr-block>
           <div class="text-[11px] font-black uppercase tracking-wide text-red-900">Why approval is blocked</div>
           <p class="mt-1 text-xs font-semibold text-red-900">Video facts conflict with the caption or listing.</p>
-          <p class="mt-1 text-xs text-red-900">Approve stays blocked until the listing matches the video, or you record an override reason.</p>
+          <p class="mt-1 text-xs text-red-900">Edit the listing to match the video, or type an override reason (at least ${minLen} characters) to approve.</p>
           <ul class="mt-2 space-y-1 text-xs text-red-950">${conflicts.map((item) => `<li><span class="font-black">${adminEscape(dimensionLabel[item.dimension] || item.dimension || "Conflict")}</span>: <span data-no-translate>${adminEscape(item.message || [item.video, item.other, item.against].filter(Boolean).join(" / "))}</span></li>`).join("")}</ul>
           <label class="mt-2 flex items-start gap-2 text-xs font-bold text-red-950">
-            <input id="video-caption-ocr-override" type="checkbox" class="mt-0.5 h-4 w-4">
+            <input id="video-caption-ocr-override" type="checkbox" class="mt-0.5 h-4 w-4" ${draft.checked || trimmedLen > 0 ? "checked" : ""}>
             <span>I checked the video text. Approve with this reason.</span>
           </label>
-          <label class="mt-2 block text-xs font-bold text-red-950">Override reason
-            <textarea id="video-caption-ocr-override-reason" class="mt-1 w-full rounded border border-red-200 bg-white px-2 py-1 text-xs font-semibold text-slate-900" placeholder="Which property does this video show, and why is the other text wrong?"></textarea>
+          <label class="mt-2 block text-xs font-bold text-red-950">
+            <span class="flex items-center justify-between gap-2">
+              <span>Override reason</span>
+              <span data-video-caption-override-counter class="font-black ${ready ? "text-emerald-700" : "text-red-700"}">${adminEscape(counterText)}</span>
+            </span>
+            <textarea id="video-caption-ocr-override-reason" minlength="${minLen}" class="mt-1 w-full rounded border border-red-200 bg-white px-2 py-1 text-xs font-semibold text-slate-900" placeholder="Which property does this video show, and why is the other text wrong?">${adminEscape(draft.reason)}</textarea>
           </label>
+          <p data-video-caption-override-error class="mt-1 hidden text-xs font-black text-red-800"></p>
         </div>` : ""}
     </div>`;
 }
 
 let videoCaptionOcrGateBound = false;
+function adminVideoCaptionOverrideState(root = adminVideoCaptionActiveRoot()) {
+  const scope = root || (typeof document !== "undefined" ? document : null);
+  const checkbox = scope?.querySelector?.("#video-caption-ocr-override") || null;
+  const textarea = scope?.querySelector?.("#video-caption-ocr-override-reason") || null;
+  const raw = String(textarea?.value || "");
+  const reason = raw.trim();
+  const checked = checkbox?.checked === true;
+  const ready = reason.length >= ADMIN_VIDEO_CAPTION_OVERRIDE_MIN_LENGTH;
+  return { checkbox, textarea, raw, reason, checked, ready, minLength: ADMIN_VIDEO_CAPTION_OVERRIDE_MIN_LENGTH };
+}
+
 function adminVideoCaptionConflictsRemain() {
-  const panel = document.querySelector("[data-video-caption-ocr]");
+  const root = adminVideoCaptionActiveRoot();
+  const panel = root?.querySelector?.("[data-video-caption-ocr]");
   if (!panel || panel.getAttribute("data-ocr-status") !== "done") return false;
   let facts = {};
   let conflicts = [];
@@ -37461,9 +37591,9 @@ function adminVideoCaptionConflictsRemain() {
     return false;
   }
   if (!Array.isArray(conflicts) || !conflicts.length) return false;
-  const reason = String(document.getElementById("video-caption-ocr-override-reason")?.value || "").trim();
-  if (document.getElementById("video-caption-ocr-override")?.checked === true && reason.length >= 8) return false;
-  const read = (id) => String(document.getElementById(id)?.value || "");
+  const override = adminVideoCaptionOverrideState(root);
+  if (override.ready) return false;
+  const read = (id) => String((root?.querySelector?.(`#${id}`) || document.getElementById(id))?.value || "");
   const blob = [
     read("admin-review-area-edit"),
     read("admin-review-district-edit"),
@@ -37472,7 +37602,7 @@ function adminVideoCaptionConflictsRemain() {
     read("admin-review-title-edit"),
     read("admin-review-property-type-edit")
   ].join(" ").toLowerCase();
-  const price = Number(String(read("admin-review-price-edit")).replace(/[^\d.]/g, ""));
+  const price = Number(String(read("admin-review-price-edit")).replace(/[^d.]/g, ""));
   const propertyType = read("admin-review-property-type-edit").toLowerCase();
   const listingType = read("admin-review-listing-type-edit").toLowerCase();
   const dimensions = new Set(conflicts.map((item) => item.dimension));
@@ -37492,12 +37622,30 @@ function adminVideoCaptionConflictsRemain() {
   if (dimensions.has("type")) {
     const kind = String(facts.type || "").toLowerCase();
     const stated = `${propertyType} ${listingType} ${blob}`;
-    if (kind === "land" && !/\bland\b/.test(stated)) return true;
-    if (kind === "house" && !/\b(house|home|bungalow|villa|mansion)\b/.test(stated)) return true;
-    if (kind === "apartment" && !/\b(apartment|flat)\b/.test(stated)) return true;
-    if (kind === "commercial" && !/\b(commercial|office|shop|warehouse)\b/.test(stated)) return true;
+    if (kind === "land" && !/land/.test(stated)) return true;
+    if (kind === "house" && !/(house|home|bungalow|villa|mansion)/.test(stated)) return true;
+    if (kind === "apartment" && !/(apartment|flat)/.test(stated)) return true;
+    if (kind === "commercial" && !/(commercial|office|shop|warehouse)/.test(stated)) return true;
   }
   return false;
+}
+
+function adminPromptVideoCaptionOverrideMissing() {
+  const root = adminVideoCaptionActiveRoot();
+  const state = adminVideoCaptionOverrideState(root);
+  const message = `Type an override reason of at least ${state.minLength} characters (currently ${state.reason.length}/${state.minLength}) to approve.`;
+  const errorEl = root?.querySelector?.("[data-video-caption-override-error]");
+  if (errorEl) {
+    errorEl.textContent = message;
+    errorEl.classList.remove("hidden");
+  }
+  if (state.textarea) {
+    state.textarea.classList.add("border-red-600", "ring-2", "ring-red-300");
+    state.textarea.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    state.textarea.focus?.();
+  }
+  toast(message);
+  return message;
 }
 
 function adminRefreshVideoCaptionApproveGate() {
@@ -37506,25 +37654,66 @@ function adminRefreshVideoCaptionApproveGate() {
     const onEdit = (event) => {
       const root = event.target?.closest?.("#staff-listing-preview-modal, #admin-review-content, #admin-review-panel");
       if (!root) return;
+      if (event.target?.id === "video-caption-ocr-override-reason") {
+        const check = root.querySelector("#video-caption-ocr-override");
+        if (check && String(event.target.value || "").trim().length > 0 && !check.checked) {
+          check.checked = true;
+        }
+      }
       adminRefreshVideoCaptionApproveGate();
     };
     document.addEventListener("input", onEdit);
     document.addEventListener("change", onEdit);
   }
+  const root = adminVideoCaptionActiveRoot();
+  const panel = root?.querySelector?.("[data-video-caption-ocr]");
+  const propertyId = String(panel?.getAttribute("data-property-id") || adminVideoCaptionActivePropertyId() || "").trim();
+  const state = adminVideoCaptionOverrideState(root);
+  if (state.textarea && state.checkbox && state.reason.length > 0 && !state.checkbox.checked) {
+    state.checkbox.checked = true;
+  }
+  if (propertyId && (state.textarea || state.checkbox)) {
+    adminVideoCaptionSaveDraft(propertyId, { checked: state.checkbox?.checked === true, reason: state.raw });
+  }
+  const counter = root?.querySelector?.("[data-video-caption-override-counter]");
+  if (counter) {
+    counter.textContent = state.ready
+      ? `Override ready (${state.reason.length}/${state.minLength})`
+      : `${state.reason.length}/${state.minLength}`;
+    counter.classList.toggle("text-emerald-700", state.ready);
+    counter.classList.toggle("text-red-700", !state.ready);
+  }
+  const errorEl = root?.querySelector?.("[data-video-caption-override-error]");
+  if (errorEl && state.ready) {
+    errorEl.textContent = "";
+    errorEl.classList.add("hidden");
+  }
+  if (state.textarea && state.ready) {
+    state.textarea.classList.remove("border-red-600", "ring-2", "ring-red-300");
+  }
   const blocked = adminVideoCaptionConflictsRemain();
-  document.querySelectorAll("[data-video-caption-approve]").forEach((button) => {
-    if (!button.closest("#staff-listing-preview-modal, #admin-review-content, #admin-review-panel")) return;
-    button.disabled = blocked;
-    button.classList.toggle("opacity-50", blocked);
-    button.classList.toggle("cursor-not-allowed", blocked);
-    if (blocked) button.title = "Video facts conflict with the caption or listing.";
+  // Keep Approve clickable so clicking it when conflicts remain always explains
+  // what is missing and focuses the override reason box instead of doing nothing.
+  (root?.querySelectorAll?.("[data-video-caption-approve]") || []).forEach((button) => {
+    button.disabled = false;
+    button.classList.remove("opacity-50", "cursor-not-allowed");
+    button.dataset.videoCaptionConflictBlocked = blocked ? "true" : "false";
+    button.title = blocked ? "Type an override reason (8+ characters) or edit the listing to match the video." : "";
   });
 }
 
-function adminVideoCaptionOverridePayload() {
+function adminVideoCaptionOverridePayload(explicit = {}) {
+  const explicitReason = String(explicit?.reason || "").trim();
+  if (explicit?.override === true && explicitReason.length >= ADMIN_VIDEO_CAPTION_OVERRIDE_MIN_LENGTH) {
+    return {
+      video_caption_ocr_override: true,
+      video_caption_ocr_override_reason: explicitReason
+    };
+  }
+  const state = adminVideoCaptionOverrideState();
   return {
-    video_caption_ocr_override: document.getElementById("video-caption-ocr-override")?.checked === true,
-    video_caption_ocr_override_reason: String(document.getElementById("video-caption-ocr-override-reason")?.value || "").trim()
+    video_caption_ocr_override: state.checked === true || state.ready,
+    video_caption_ocr_override_reason: state.reason
   };
 }
 
@@ -39298,8 +39487,9 @@ async function adminSetListingStatus(localId, nextStatus, backendId = "", option
     }
     if (!confirmRejectClick(`admin:${backendId || localId}`, '[data-reject-button="admin-review"]')) return;
   }
-  if (normalizedStatus === "approved" && adminVideoCaptionConflictsRemain()) {
-    toast("Video text conflicts with the caption or listing. Edit the listing to match the video, or record an override reason.");
+  const explicitVideoOverride = statusOptions?.video_caption_ocr_override === true && String(statusOptions?.video_caption_ocr_override_reason || "").trim().length >= ADMIN_VIDEO_CAPTION_OVERRIDE_MIN_LENGTH;
+  if (normalizedStatus === "approved" && !explicitVideoOverride && adminVideoCaptionConflictsRemain()) {
+    adminPromptVideoCaptionOverrideMissing();
     return;
   }
 
@@ -39365,7 +39555,7 @@ async function adminSetListingStatus(localId, nextStatus, backendId = "", option
             location_confirmed: locationConfirmation.confirmed,
             location_confirmation_source: locationConfirmation.source,
             location_confirmation_fields: locationConfirmation.fields,
-            ...adminVideoCaptionOverridePayload()
+            ...adminVideoCaptionOverridePayload(explicitVideoOverride ? { override: true, reason: statusOptions.video_caption_ocr_override_reason } : {})
         }
       });
       statusResponse = response?.data || null;
