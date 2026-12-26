@@ -34,7 +34,8 @@ const DETAILED_LOCATIONS = [
   { name: 'Kizungu', district: 'Kampala', town: 'Makindye', level: 'neighborhood', lat: 0.276, lng: 32.590, aliases: ['Kizungu', 'Makindye Kizungu', 'Kizungu Makindye'] },
   { name: 'Muyenga', district: 'Kampala', lat: 0.285, lng: 32.594 },
   { name: 'Ggaba', district: 'Kampala', lat: 0.274, lng: 32.619, aliases: ['Ggaba', 'Gaba'] },
-  { name: 'Kansanga', district: 'Kampala', lat: 0.289, lng: 32.607 },
+  // "Muyenga, kasanga, Nsambya and Makindye" (23 Dec 2026): Kansanga, as it is often typed.
+  { name: 'Kansanga', district: 'Kampala', lat: 0.289, lng: 32.607, aliases: ['Kansanga', 'Kasanga'] },
   { name: 'Buziga', district: 'Kampala', lat: 0.277, lng: 32.596 },
   { name: 'Bunga', district: 'Kampala', lat: 0.262, lng: 32.623 },
   { name: 'Kabalagala', district: 'Kampala', lat: 0.298, lng: 32.603 },
@@ -104,7 +105,8 @@ const DETAILED_LOCATIONS = [
   { name: 'Naalya', district: 'Wakiso', lat: 0.366, lng: 32.636, aliases: ['Naalya', 'Naalya Estate'] },
   { name: 'Najjera', district: 'Wakiso', town: 'Kira', lat: 0.396, lng: 32.615, aliases: ['Najjera', 'Najjeera', 'Najeera'] },
   { name: 'Bulindo', district: 'Wakiso', lat: 0.418, lng: 32.633 },
-  { name: 'Sonde', district: 'Wakiso', lat: 0.378, lng: 32.698 },
+  // "Kira, Namugongo, Ssonde, Seeta" (26 Dec 2026): Sonde, as it is also spelled.
+  { name: 'Sonde', district: 'Wakiso', lat: 0.378, lng: 32.698, aliases: ['Sonde', 'Ssonde'] },
   { name: 'Kira-Mulawa', district: 'Wakiso', town: 'Kira', lat: 0.412, lng: 32.65, aliases: ['Kira-Mulawa', 'Kira Mulawa', 'Mulawa'] },
   { name: 'Kira-Nsasa', district: 'Wakiso', town: 'Kira', lat: 0.428, lng: 32.665, aliases: ['Kira-Nsasa', 'Kira Nsasa', 'Nsasa'] },
   // "Nansna" (12 Dec 2026, an agent's 3-bedroom) was not placed, and staff
@@ -126,6 +128,16 @@ const DETAILED_LOCATIONS = [
   // the other end of Uganda. "Buwaya, Manafwa" still finds that one. No pin
   // of our own yet: staff place it.
   { name: 'Buwaya', district: 'Wakiso', town: 'Kasanje', level: 'neighborhood', aliases: ['Buwaya', 'Buwaya Kasanje', 'Buwaya Wakiso', 'Buwaya beach', 'Buwaya landing site', 'Buwaya Entebbe road'] },
+  // Katende on the Masaka road, Mpigi (26 Dec 2026). "Country Home for sale …
+  // Katende, 2.5km off tarmac Masaka Rd." went live in Jinja, the census's
+  // only Katende (a ward of Jinja North). "Katende, Jinja" still finds that
+  // one. No pin until one is checked.
+  { name: 'Katende', district: 'Mpigi', level: 'town', aliases: ['Katende', 'Katende Town', 'Katende Town Council', 'Katende Mpigi', 'Katende Masaka road'] },
+  // Bulaga, beyond Bulenga on the Mityana road (26 Dec 2026: "12 decimals in
+  // bulaga mitiyina road"). No pin until one is checked.
+  { name: 'Bulaga', district: 'Wakiso', aliases: ['Bulaga', 'Bulaga Mityana road', 'Bulaga Wakiso'] },
+  // Kyambazi, Nsangi (23 Dec 2026, a seller: "eri nsangi kyambazi"). No pin.
+  { name: 'Kyambazi', district: 'Wakiso', town: 'Nsangi', aliases: ['Kyambazi', 'Nsangi Kyambazi'] },
   { name: 'Nabweru', district: 'Wakiso', lat: 0.378, lng: 32.525 },
   { name: 'Wamala', district: 'Wakiso', lat: 0.373, lng: 32.506 },
   { name: 'Gganda', district: 'Wakiso', town: 'Nansana', lat: 0.352, lng: 32.536 },
@@ -203,7 +215,8 @@ const DETAILED_LOCATIONS = [
   { name: 'Ndibulungi', district: 'Luwero', aliases: ['Ndibulungi', 'Luwero Ndibulungi', 'Luweero Ndibulungi'] },
   // 23 Dec 2026: "20 acres of land for sale in luweero ngogoro just 8km from
   // the tarmac guru highway" waited for "which area of Luwero it is in".
-  { name: 'Ngogoro', district: 'Luwero', aliases: ['Ngogoro', 'Luwero Ngogoro', 'Luweero Ngogoro'] },
+  // "5 acres in Ngogolo Greater Luwero" (24 Dec 2026): l and r are one sound in Luganda.
+  { name: 'Ngogoro', district: 'Luwero', aliases: ['Ngogoro', 'Luwero Ngogoro', 'Luweero Ngogoro', 'Ngogolo', 'Luwero Ngogolo', 'Luweero Ngogolo'] },
   // The census writes Wakyato; agents write "wakyaato" (23 Dec 2026: "50 acres
   // on sale wakyaato in nakaseke district" waited for the area of Nakaseke).
   { name: 'Wakyato', district: 'Nakaseke', town: 'Wakyato', level: 'subcounty', aliases: ['Wakyato', 'Wakyaato', 'Wakyatto', 'WAKYATO'] },
@@ -556,7 +569,12 @@ const KNOWN_MAJOR_LOCALITY_BY_ALIAS = new Map(Object.entries({
   kigumbya: 'mukono:kigumbya',
   kigombya: 'mukono:kigumbya',
   // A bare "Buwaya" in an advert is the lakeside one in Wakiso (23 Dec 2026).
-  buwaya: 'wakiso:buwaya'
+  buwaya: 'wakiso:buwaya',
+  // A bare "Semuto" is the town in Nakaseke, not the parish of that name in
+  // Kakumiro (26 Dec 2026: "location semuto plus coffee plants" was filed in
+  // Kakumiro). A bare "Katende" is the town on the Masaka road.
+  semuto: 'nakaseke:semuto',
+  katende: 'mpigi:katende'
 }));
 
 
@@ -763,7 +781,11 @@ const TEXT_LOCATION_ALIAS_STOP_KEYS = new Set([
 // cement rock (Pozolana) in Kapchorwa" went live as "Land for sale in Rock",
 // Mbale's Rock ward; "industrial land" and "near the railway" would have gone
 // the same way, to Mbale's Industrial division and Kasese's Railway ward.
-const WEAK_ENGLISH_PLACE_ALIASES = new Set(['complex', 'peace', 'rock', 'industrial', 'railway', 'top hill']);
+// 23–24 Dec 2026: "kyapa", the Luganda for a land title ("kyapa mu ngalo",
+// the title in hand), sent a seller's land to Kasese's Kyapa parish and a
+// buyer's lead to an agent; "Were are you offices?" was filed in Were,
+// Kapchorwa. Everyday words, in either language, count the same way.
+const WEAK_ENGLISH_PLACE_ALIASES = new Set(['complex', 'peace', 'rock', 'industrial', 'railway', 'top hill', 'were', 'kyapa']);
 
 function weakEnglishPlaceCorroborated(valueKey, entry) {
   const districtKey = normalizeLocationKey(entry?.district || '');

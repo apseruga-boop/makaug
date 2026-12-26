@@ -488,8 +488,38 @@ function shouldCatchUpWeekly(date, config = bookingConfig()) {
   return true;
 }
 
+/*
+ * 23–26 Dec 2026: Arthur was sent "A booking needs a person from MakaUG" six
+ * times, twice a day, for a viewing an agent had booked of his own listing,
+ * for Thu 24 Dec. A day after the viewing day has gone, nobody can be got
+ * there by one more alert; nor three days after a request with no day.
+ */
+const REALERT_AFTER_DAY_MS = 24 * 3600000;
+const REALERT_UNDATED_MS = 3 * 24 * 3600000;
+
+function bookingDayLongPast(request = {}, now = new Date()) {
+  const at = now instanceof Date ? now : new Date(now);
+  const raw = request.proposed_date || request.preferred_date || '';
+  const day = raw instanceof Date && !Number.isNaN(raw.getTime()) ? raw.toISOString().slice(0, 10) : String(raw).slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    // The end of that day in Kampala (UTC+3) is 21:00 UTC.
+    const endOfDay = Date.parse(`${day}T21:00:00Z`);
+    return Number.isFinite(endOfDay) && at.getTime() > endOfDay + REALERT_AFTER_DAY_MS;
+  }
+  const created = Date.parse(String(request.created_at || ''));
+  return Number.isFinite(created) && at.getTime() > created + REALERT_UNDATED_MS;
+}
+
+/** The visitor is the agent: an agent who booked a viewing of their own listing. */
+function bookedOwnListing(request = {}) {
+  const visitor = phoneTail(request.visitor_phone);
+  if (!visitor) return false;
+  return [request.agent_whatsapp, request.agent_phone].some((value) => phoneTail(value) === visitor);
+}
+
 function realertDue(request, now = new Date(), config = bookingConfig()) {
   if (!request || request.status !== 'escalated') return false;
+  if (bookingDayLongPast(request, now)) return false;
   const stamp = request.staff_alerted_at || request.escalated_at;
   if (!stamp) return true;
   const at = now instanceof Date ? now : new Date(now);
@@ -1759,6 +1789,15 @@ async function tickAgentBookings(db, now = new Date(), deps = {}) {
     }
     bookingRowsSeen += 1;
     const request = describeRequest(row, config);
+    // Nobody is waiting on a viewing an agent booked of their own listing
+    // (createAgentBooking refuses them since 23 Dec 2026; one came before).
+    // It is closed, and nothing is sent to anyone.
+    if (bookedOwnListing(request)) {
+      const closed = withEvent({ ...request, status: 'declined' }, 'closed_own_listing', now);
+      await saveRequest(db, closed);
+      summary.closed_own_listing = (summary.closed_own_listing || 0) + 1;
+      continue;
+    }
     const actions = dueActions(request, now, config);
     for (const action of actions) {
       if (action === 'remind') {
@@ -1999,6 +2038,8 @@ module.exports = {
   publicStaleAvailabilitySql,
   readToken,
   realertDue,
+  bookingDayLongPast,
+  bookedOwnListing,
   reminderDueAt,
   responseTimeLabel,
   shouldApplyOnOpen,

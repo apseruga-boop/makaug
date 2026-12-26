@@ -246,9 +246,16 @@ function withEnglishPropertyTerms(value = '') {
     const v = localNumber(n);
     return v ? ` UGX ${Math.round(v * multiplier)} ` : _m;
   };
+  // "Nina ttaaka50ku100.kyapa.mungalo mulukwanga,milion.30" (23 Dec 2026, a
+  // seller writing in Luganda: land of 50 by 100, the title in hand, 30
+  // million) was read as a search for a house in Kasese's Kyapa parish, and
+  // a buyer's lead went to an agent. "Milion" with one l, a stop between it
+  // and its figure, and "obukade" with one d are how the millions are written.
+  // A figure before the word ("1.5 million 2 bedrooms") is the million, and
+  // the number after it is something else.
   text = text
     .replace(new RegExp(`\\blaki\\s+(${LOCAL_NUMBER_RE})\\b`, 'gi'), money(100000))
-    .replace(new RegExp(`\\b(?:milioni|million[iy]?|obukadde|bukadde)\\s+(${LOCAL_NUMBER_RE})\\b`, 'gi'), money(1000000))
+    .replace(new RegExp(`(?<!\\d[.,]?\\s*)\\b(?:mil+ioni|mil+ion[iy]?|obukad+e|bukad+e)[\\s.,:]+(\\d{1,4}(?:[.,]\\d{1,2})?(?!\\d)|${Object.keys(LOCAL_NUMBER_WORDS).join('|')})\\b`, 'gi'), money(1000000))
     .replace(/\b(?:akakadde|kakadde)(?:\s+kamu)?\b/gi, ' UGX 1000000 ')
     .replace(new RegExp(`\\b(?:emitwalo|mitwalo)\\s+(${LOCAL_NUMBER_RE})\\b`, 'gi'), money(10000))
     .replace(/\b(?:shilingi|shillingi|ssente|sente)\b(?!\s+UGX)/gi, ' UGX ')
@@ -258,11 +265,22 @@ function withEnglishPropertyTerms(value = '') {
     new RegExp(`\\b(?:ebisenge|bisenge|ebisenge\\s+by'?okwebakamu|vyumba|vyumba\\s+vya\\s+kulala)\\s+(?:vi|bi)?(${LOCAL_NUMBER_RE})\\b`, 'gi'),
     (_m, n) => { const v = localNumber(n); return v ? ` ${v} bedrooms ` : _m; }
   );
+  // A plot's two sides in Luganda: "50 ku 100", "ft 30kwa50".
+  text = text.replace(/(?<!\d)(\d{2,4})\s*(?:ku|kwa)\s*(\d{2,4})(?!\d)/gi, ' $1 by $2 ');
   const swaps = [
     [/\b(?:ya\s+)?(?:o?ku?pangisa|okupangisa|kupangisha|inapangishwa|ya\s+kodi|eby'?okupangisa|ppangisa)\b/gi, ' for rent '],
     [/\b(?:ya\s+|ery'?|eky'?|ey'?)?(?:okutunda|kutunda|etundibwa|kitundibwa|kuuza|(?:ki|i|li|zi|vi)nauzwa|ya\s+kuuza)\b/gi, ' for sale '],
+    // "Ntunda" (I am selling), "tujitunda" (we are selling it), "ngitunda".
+    // Never "tunda" alone, which is Swahili for a fruit.
+    [/\b(?:n|tu|tw|a|ba)(?:ki|gi|ji|bi|li|zi|ya)?tunda\b/gi, ' for sale '],
     [/\b(?:ettaka|kiwanja|viwanja|shamba)\b/gi, ' land plot '],
-    [/\b(?:ennyumba|enyumba|nyumba)\b/gi, ' house '],
+    // "ttaaka" and "ttaka", and joined to its size ("ttaaka50ku100"). Never
+    // "taka" alone, which is Swahili for "want".
+    [/(?<![a-z])(?:ettaa?ka|ttaa?ka)(?![a-z])/gi, ' land plot '],
+    // "Kyapa" is a land title ("kyapa mu ngalo": the title in hand), and only
+    // a parish in Kasese when Kasese is named.
+    [/(?<![a-z])e?kyapa(?![a-z])/gi, ' title '],
+    [/\b(?:ennyumba|enyumba|nyumba|enju|ennju)\b/gi, ' house '],
     [/\b(?:edduuka|dduuka|duuka|duka|maduka)\b/gi, ' shop '],
     [/\b(?:buli\s+mwezi|kwa\s+mwezi|omwezi|mwezi)\b/gi, ' per month ']
   ];
@@ -278,12 +296,17 @@ function withEnglishPropertyTerms(value = '') {
 const QUESTION_OPENING = /^\s*(?:is|are|was|were|do|does|did|can|could|will|would|should|shall|has|have|how|what|why|when|where|who|whom|which|u mean|you mean|do you mean|so|but|ok but|please confirm|confirm)\b/i;
 const PROPERTY_THING = /\b(?:house|home|mansion|bungalow|villa|townhouse|apartments?|flats?|condo|rentals?|units?|land|plots?|acres?|decimals?|shops?|offices?|warehouses?|hostels?|bedrooms?|storey|duplex|building|title)\b|\b\d+\s*(?:bed|br)\b/i;
 const ABOUT_A_LEAD = /\b(?:client|customer|lead|they|them|their|someone|somebody|the person|this person|mistake|budget|really)\b/i;
+// "Were are you offices?" (24 Dec 2026, an agent): "offices" made it a
+// commercial property, in Kapchorwa's Were parish, waiting for its photos.
+// Where we are, and how to reach us, is a question to us.
+const ABOUT_US = /\b(?:your|you|ur|yo|makaug'?s?)\s+(?:offices?|office\s+location|location|address|premises|physical\s+address|headquarters|hq)\b|\bwhere\s+(?:are|r|is)\s+(?:you|u|makaug)\b|\b(?:are|r)\s+(?:you|u)\s+(?:located|based|found)\b|\b(?:do|does)\s+(?:you|u|makaug)\s+have\s+(?:an?\s+)?(?:physical\s+)?(?:offices?|premises)\b/i;
 
 /** A question to us, about a request we sent or anything else, rather than a property to post. */
 function isQuestionToUs(value = '') {
   const clean = cleanText(value);
   if (!clean || clean.length > 220) return false;
   if (!/\?\s*$/.test(clean) && !QUESTION_OPENING.test(clean)) return false;
+  if (ABOUT_US.test(clean)) return true;
   if (!PROPERTY_THING.test(clean)) return true;
   return ABOUT_A_LEAD.test(clean) && !/\b(?:for sale|for rent|to let|selling)\b/i.test(clean);
 }
@@ -725,6 +748,7 @@ module.exports = {
   parsePitchContact,
   looksLikePropertyCaption,
   isQuestionToUs,
+  ABOUT_US,
   withEnglishPropertyTerms,
   foldAdvertText,
   isEmployeeIntakeCancel,

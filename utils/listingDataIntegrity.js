@@ -479,7 +479,11 @@ function listingDataIntegrityReport(record = {}, options = {}) {
   }
   if (category === 'commercial') {
     const effectiveTransaction = effectiveCommercialTransaction;
-    if (effectiveTransaction === 'sale' && canonicalPeriod && !allowedPricePeriods('commercial', 'sale').has(canonicalPeriod)) {
+    // "Commercial acres for sale in Kayunga … 120 acres … Price per acre is
+    // ugx. 12m" (25 Dec 2026) went live at UGX 12M for the lot: this rule set
+    // the period to once. Commercial land is sold by the acre or the plot.
+    const landByTheUnit = commercialType === 'commercial_land' && ['acre', 'plot'].includes(canonicalPeriod);
+    if (effectiveTransaction === 'sale' && canonicalPeriod && !landByTheUnit && !allowedPricePeriods('commercial', 'sale').has(canonicalPeriod)) {
       add('commercial_sale_period_conflict', 'Commercial sales need a one-off, negotiable or POA price.', { proposed_price_period: 'once' });
     }
     if (effectiveTransaction === 'rent' && canonicalPeriod && !allowedPricePeriods('commercial', 'rent').has(canonicalPeriod)) {
