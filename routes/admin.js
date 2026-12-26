@@ -3212,8 +3212,18 @@ async function loadPropertyReview(propertyId) {
     externalDuplicateScan
   });
 
+  let videoCaptionOcr = null;
+  try {
+    const { loadVideoCaptionRecord, publicOcrView } = require('../services/videoCaptionOcrService');
+    const ocrRecord = await loadVideoCaptionRecord(listing);
+    videoCaptionOcr = ocrRecord ? publicOcrView(ocrRecord, listing) : null;
+  } catch (error) {
+    logger.warn('Admin review OCR record failed', { property_id: resolvedPropertyId, message: error.message });
+  }
+
   return {
     ...listing,
+    video_caption_ocr: videoCaptionOcr,
     owner_edit_token_hash: undefined,
     id_document_url: undefined,
     id_document_available: !!(listing.id_document_url || listing.extra_fields?.verify?.id_document_url),

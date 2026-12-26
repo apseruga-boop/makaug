@@ -763,7 +763,7 @@ const TEXT_LOCATION_ALIAS_STOP_KEYS = new Set([
 // cement rock (Pozolana) in Kapchorwa" went live as "Land for sale in Rock",
 // Mbale's Rock ward; "industrial land" and "near the railway" would have gone
 // the same way, to Mbale's Industrial division and Kasese's Railway ward.
-const WEAK_ENGLISH_PLACE_ALIASES = new Set(['complex', 'peace', 'rock', 'industrial', 'railway']);
+const WEAK_ENGLISH_PLACE_ALIASES = new Set(['complex', 'peace', 'rock', 'industrial', 'railway', 'top hill']);
 
 function weakEnglishPlaceCorroborated(valueKey, entry) {
   const districtKey = normalizeLocationKey(entry?.district || '');

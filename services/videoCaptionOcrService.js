@@ -255,9 +255,15 @@ function firstNumber(text, pattern) {
 // the video was read as an apartment, approval was blocked, and the plot was
 // turned down. Land said to suit buildings is land, unless the words say
 // something is built there.
-const LAND_WORDS = /\b(?:land|plots?|acres?|decimals?|kibanja|bibanja)\b|decimals?/;
+const LAND_WORDS = /\b(?:land|plots?|acres?|arces?|decimals?|kibanja|bibanja)\b|\b(?:private\s+)?mai[lk]o\s+(?:land|fand)\b|decimals?/;
 const SUITS_WORDS = /\b(?:suit(?:able|s|ed)?|suitat\w*|good\s+for|ideal\s+for|best\s+for|best\s+use|perfect\s+for|fit\s+for|great\s+for|recommended\s+for|can\s+(?:make|host|take|accommodate)|for\s+all\s+projects)\b/;
 const BUILT_WORDS = /\b(?:bed\s*rooms?|bedroomed|sitting\s+room|built|furnished|self[-\s]?contained|already\s+(?:has|have)|with\s+(?:a|an|\d+|two|three|four)?\s*(?:house|home|building|rentals?|units?|rooms?)|(?:house|building|rentals?|units?)\s+(?:on|sitting\s+on|seated\s+on))\b/;
+
+// Land adverts that mention a house sitting on the land ("1 acre of private
+// mailo land for sale ... with the house of bedrooms") are still land sales,
+// including common OCR typos ("arce", "maiko fand"). A house advert that names
+// its plot size ("3 bedroom house for sale on 15 decimals") stays a house.
+const PRIMARY_LAND_WITH_HOUSE_RE = /\b(?:\d+(?:\.\d+)?\s*(?:acres?|arces?|decimals?)\s+(?:of\s+)?(?:(?:private\s+)?mai[lk]o\s+)?(?:land|fand|plots?)|(?:private\s+)?mai[lk]o\s+(?:land|fand)|(?:land|fand|plots?)\s+(?:for\s+sale|on\s+sale|selling|available))\b[\s\S]*\b(?:with|has|have|includes?|including)\s+(?:a|an|the|an?\s+old|an?\s+existing)?\s*(?:house|home|bungalow|cottage|structure|building)\b/;
 
 // In Uganda, "flat house" means a single-storey house (bungalow), not an
 // apartment, and "flat land/plot" describes level terrain.
@@ -266,10 +272,11 @@ const APARTMENT_KIND_RE = /\b(?:apartments?|condos?|flats?(?![-\s]+(?:houses?|ho
 function parsePropertyKind(text = '') {
   const lower = String(text || '').toLowerCase();
   if (LAND_WORDS.test(lower) && SUITS_WORDS.test(lower) && !BUILT_WORDS.test(lower)) return 'land';
+  if (PRIMARY_LAND_WITH_HOUSE_RE.test(lower)) return 'land';
   if (APARTMENT_KIND_RE.test(lower)) return 'apartment';
   if (/\b(warehouse|office|shop|retail|commercial)\b/.test(lower)) return 'commercial';
   if (/\b(house|home|bungalow|villa|mansion|duplex)\b/.test(lower)) return 'house';
-  if (/\b(land|plot|acre|acres|decimal|decimals)\b/.test(lower)) return 'land';
+  if (/\b(land|plot|plots|acre|acres|arce|arces|decimal|decimals)\b|\b(?:private\s+)?mai[lk]o\s+(?:land|fand)\b/.test(lower)) return 'land';
   return null;
 }
 
@@ -651,16 +658,55 @@ function hasVideoFacts(facts = {}) {
   return Boolean(facts?.price || facts?.location?.name || facts?.type || facts?.category || facts?.beds || acresOf(facts));
 }
 
+function referencePriceTextsFromProperty(property = null) {
+  if (!property || typeof property !== 'object') return [];
+  const extra = listingRecord(property).extra_fields;
+  return [
+    extra.video_on_screen_text,
+    extra.source_caption_display,
+    extra.source_caption,
+    extra.caption
+  ].map((value) => String(value || '').trim()).filter(Boolean);
+}
+
+// OCR frequently drops the decimal dot in "1.5bn" -> "15bn" or "1.4bn" -> "14bn".
+// When the video OCR reads a clean 2-digit UGX billion figure (11bn–99bn) with
+// no decimal dot, and the listing's own on-screen text or source caption has
+// the exact 1/10th decimal billion price (e.g. 1.5bn), prefer the decimal price.
+function reconcileDroppedDecimalPrice(facts = {}, ocrText = '', property = null) {
+  if (!facts || typeof facts !== 'object') return facts;
+  const currency = String(facts.currency || 'UGX').toUpperCase();
+  const price = Number(facts.price);
+  if (currency !== 'UGX' || !Number.isFinite(price)) return facts;
+  const billions = price / 1_000_000_000;
+  if (!Number.isInteger(billions) || billions < 11 || billions > 99) return facts;
+  // Require that the OCR text actually had the integer billion token without a decimal.
+  const rawTokenRe = new RegExp(`(?:^|[^\\d.,])(${billions})\\s*(?:bn|b|billion)\\b`, 'i');
+  if (ocrText && !rawTokenRe.test(String(ocrText))) return facts;
+  const expectedDecimal = Math.round(price / 10);
+  const refTexts = referencePriceTextsFromProperty(property);
+  for (const refText of refTexts) {
+    const refPrices = parsePrices(refText);
+    const hasDecimalMatch = refPrices.some(
+      (item) => String(item.currency || 'UGX').toUpperCase() === 'UGX' && Math.abs(Number(item.amount) - expectedDecimal) <= 1000
+    );
+    if (hasDecimalMatch) {
+      return { ...facts, price: expectedDecimal };
+    }
+  }
+  return facts;
+}
+
 // Facts from the stored video text, read with today's parser, so a parser fix
 // also corrects records read before it (stored parsed_facts can be stale).
-function videoFactsForRecord(record = null) {
+function videoFactsForRecord(record = null, property = null) {
   if (!record) return {};
   if (record.status === STATUS_UNREADABLE) return {};
   const text = String(record.ocr_text || record.text || '').trim();
   // Records stored before the readability check still hold the noise.
   if (text && !ocrTextIsReadable(text)) return {};
-  if (text) return parseListingFacts(text);
-  return record.parsed_facts || record.facts || {};
+  const baseFacts = text ? parseListingFacts(text) : (record.parsed_facts || record.facts || {});
+  return reconcileDroppedDecimalPrice(baseFacts, text, property);
 }
 
 function perVideoForRecord(record = null, property = {}) {
@@ -682,7 +728,7 @@ function decideVideoCaptionApproval({
 } = {}) {
   if (!record || record.status !== STATUS_DONE) return { blocked: false, conflicts: [] };
   if (record.override?.reason || record.resolution?.kind) return { blocked: false, conflicts: [] };
-  const videoFacts = videoFactsForRecord(record);
+  const videoFacts = videoFactsForRecord(record, property);
   const captionFacts = parseListingFacts(captionTextFromProperty(property));
   const listingFacts = factsFromListing(property);
   const perVideo = perVideoForRecord(record, property);
@@ -783,16 +829,26 @@ function publicOcrText(record = {}, status = '') {
   return text && !ocrTextIsReadable(text) ? UNREADABLE_NOTE : text;
 }
 
-function publicOcrView(record = null) {
+function publicOcrView(record = null, property = null) {
   if (!record) return null;
   const status = record.status || STATUS_PENDING;
+  const facts = videoFactsForRecord(record, property);
+  let conflicts = Array.isArray(record.conflicts) && recordTextReadable(record) ? record.conflicts : [];
+  if (property && typeof property === 'object') {
+    if (status === STATUS_DONE) {
+      const decision = decideVideoCaptionApproval({ record, property });
+      conflicts = decision.blocked ? (decision.conflicts || []) : [];
+    } else {
+      conflicts = [];
+    }
+  }
   return {
     status,
     // The staff panel shows `text` under "Read from the video". For a page link
     // there is no text, so say why instead of leaving it blank.
     text: publicOcrText(record, status),
-    facts: videoFactsForRecord(record),
-    conflicts: Array.isArray(record.conflicts) && recordTextReadable(record) ? record.conflicts : [],
+    facts,
+    conflicts,
     override: record.override || null,
     resolution: record.resolution || null,
     error: record.error || null,
@@ -1611,7 +1667,7 @@ async function runVideoCaptionOcrJob(propertyId) {
     const perVideo = Array.isArray(read.perVideo) ? read.perVideo : [];
     const primaryPerVideo = perVideo[0];
     const primaryText = primaryPerVideo?.readable && primaryPerVideo.text ? primaryPerVideo.text : resolvedText;
-    const facts = parseListingFacts(primaryText);
+    const facts = reconcileDroppedDecimalPrice(parseListingFacts(primaryText), primaryText, property);
     const captionFacts = parseListingFacts(captionTextFromProperty(property));
     const listingFacts = factsFromListing(property);
     const multiVideoConflicts = crossVideoConflicts(perVideo, listingFacts);
@@ -1774,6 +1830,7 @@ module.exports = {
   isExternalVideoPage,
   captionTextFromProperty,
   publicOcrView,
+  reconcileDroppedDecimalPrice,
   reportId,
   LIVE_CONFLICT_SQL,
   BACKFILL_LIST_SQL
