@@ -7383,8 +7383,21 @@ const EMPLOYEE_INTAKE_MIN_PRICE = 10000;
  * the property held back for a missing price it had actually given. Every
  * common spelling is rewritten to the one form the parser reads.
  */
+/**
+ * "selling 5.8b ugx", "making 81m ugx selling 9b ugx", "for sale ... selling
+ * 1.3b ugx" (27 Dec 2026, Blue Wave Property): "b" after a figure is
+ * billions. Not read, the only figure left was the monthly income, and three
+ * blocks of apartments went to review at UGX 50M, 81M and 10.4M. Only after a
+ * price word or before the currency, so "3b" for bedrooms is left alone.
+ */
+function withBillionsSpelled(text = '') {
+  return String(text || '')
+    .replace(/(\d(?:[.,]\d+)?)\s*b\b(?=\s*(?:ugx|ush|shs?|\/=|only|negotiable|nego|cash)\b)/gi, '$1bn')
+    .replace(/(\b(?:selling|sells|sell|prices?|priced|asking|at|for|now|only|going)\b|@)(\s*(?:is|of|at|:|;|-|for)?\s*(?:ugx|ush|shs?)?\s*)(\d(?:[.,]\d+)?)\s*b\b/gi, '$1$2$3bn');
+}
+
 function normalizeCaptionPriceNotation(caption = '') {
-  return String(caption || '')
+  return withBillionsSpelled(String(caption || ''))
     // "Call or watsupp 07731…" (17 Dec 2026) went live priced at the phone
     // number, UGX 773,1…: a phone number is never a price.
     .replace(UGANDA_PHONE_NUMBER, ' ')
@@ -7836,7 +7849,7 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // "They make 81m ugx per month selling for 9bn ugx" (24 Dec 2026): six
   // blocks of apartments went live at UGX 81M. "Make", "generate" and
   // "bring in", with a figure straight after them, are what it earns.
-  const withoutEarnings = cleanCaption.replace(/\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earning|making|makes?|generat(?:es?|ing)|brings?\s+in|bringing\s+in|collects?|collecting|returns?)\s*(?:of|is|at|:|;|\.|-)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|per month|monthly|\/month|a month)?\s*\)?/gi, ' ');
+  const withoutEarnings = withBillionsSpelled(cleanCaption).replace(/\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earning|making|makes?|generat(?:es?|ing)|brings?\s+in|bringing\s+in|collects?|collecting|returns?)\s*(?:of|is|at|:|;|\.|-)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?|per month|monthly|\/month|a month)?\s*\)?/gi, ' ');
   // "12 units of 1 bedroom income. 11m @ 1.2bn" (16 Dec 2026) went live at
   // UGX 11,000,000: a full stop or dash may sit between the income and its figure.
   // "Monthly rent: $1000 … Selling at 325m, 335m and 365m" (16 Dec 2026, 12:09
@@ -7855,7 +7868,7 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
     .replace(/\b(?:was|were|previously|initially|formerly)\s+(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)\b(?=[\s\S]*\b(?:now|to)\b)/gi, ' ');
   const withoutDistances = withoutIncome.replace(DISTANCE_FIGURE, ' distance ');
   const stillHasMoneyFigure = /(?:ugx|ush|shs?|usd|\$)\s*\d|\d[\d,.]*\s*(?:m|k|bn|mn|million|billion|ugx|ush|shs?|usd)\b/i.test(withoutDistances);
-  const priceScanCaption = normalizeCaptionPriceNotation(maskPlotSizeFigures(stillHasMoneyFigure ? withoutDistances : cleanCaption.replace(DISTANCE_FIGURE, ' distance ')));
+  const priceScanCaption = normalizeCaptionPriceNotation(maskPlotSizeFigures(stillHasMoneyFigure ? withoutDistances : withBillionsSpelled(cleanCaption).replace(DISTANCE_FIGURE, ' distance ')));
   // listingPriceSourceFragment happily returns the first number after a cue word, so
   // "Selling 5 bedroom house in Kololo @600m UGX" yields "5" — the bedroom count — and the
   // listing went live at UGX 5. parseListingPriceDraft already applies the sanity floor and
@@ -8105,6 +8118,29 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // A road is a road, not the place (resolveNotByItsRoad).
   const roadStripped = locationCaption.replace(CAPTION_ROAD_PHRASE, ' ');
   if (roadStripped !== locationCaption) locationResolution = resolveNotByItsRoad(locationCaption, locationResolution);
+  // "12 acres on sale located in Kasanje,one of the Entebbe Wakiso district
+  // suburbs. You can connect to it via Nakiwogo by ferry ..." (27 Dec 2026)
+  // went live in Nakiwogo, the landing site on the way. The place an advert
+  // says it is located in is where it is.
+  // Only a place we know by that name, and in the same district as the place
+  // the caption already resolved to: "located at sekiwunga viewing ... akright
+  // Estate" stays in Akright City, as a Sekiwunga in another district is not it.
+  const locatedIn = locationCaption.match(/\b(?:located|situated|sitting|seated)\s+(?:in|at)\s+([A-Za-z'’-]{4,}(?:\s+[A-Za-z'’-]{4,})?)/i);
+  if (locatedIn) {
+    const phrase = locatedIn[1].trim();
+    const resolvedDistrict = locationResolution?.status === 'matched' ? normalizeInput(locationResolution.match?.district || '').toLowerCase() : '';
+    for (const words of [...new Set([phrase, phrase.split(/\s+/)[0]])]) {
+      if (CAPTION_PLACE_FILLER_WORDS.test(words)) continue;
+      const attempt = resolveWhatsappLocation(words, { allowText: true });
+      if (attempt?.status === 'matched'
+        && !['district', 'region'].includes(normalizeInput(attempt.match?.level || ''))
+        && Number(attempt.confidence || 0) >= 1
+        && (!resolvedDistrict || normalizeInput(attempt.match?.district || '').toLowerCase() === resolvedDistrict)) {
+        locationResolution = attempt;
+        break;
+      }
+    }
+  }
   // "A brand new house for sale in Nansana Kabulengwa ( near Pastor <name>
   // home)" went in under a town in Jinja: a landmark outranked the place the
   // advert is in. When the place the caption resolved to is named only after near /
@@ -8641,6 +8677,7 @@ function recognisedAreaInDistrict(caption = '', district = '', { spellingVariant
     if (central?.status === 'matched' && normalizeInput(central.match?.district || '').toLowerCase() === wanted) return central;
   }
   const seen = new Set();
+  const variants = [];
   const words = clean.match(/[A-Za-z'’]+(?:[-–—][A-Za-z'’]+)*/g) || [];
   for (const raw of words) {
     // "KASANJE–NAKAWUKA" is two places joined by a dash; try the pair and each half.
@@ -8651,6 +8688,10 @@ function recognisedAreaInDistrict(caption = '', district = '', { spellingVariant
       seen.add(lower);
       if (AREA_CANDIDATE_STOPWORDS.has(lower) || roads.has(lower)) continue;
       const resolved = resolveWhatsappLocation(word, { allowText: true });
+      if (resolved?.status === 'matched' && resolved.match_type === 'spelling_variant') {
+        variants.push(resolved);
+        continue;
+      }
       if (resolved?.status !== 'matched' || Number(resolved.confidence || 0) < 1) continue;
       const level = normalizeInput(resolved.match?.level || '').toLowerCase();
       if (['district', 'region'].includes(level)) continue;
@@ -8658,7 +8699,11 @@ function recognisedAreaInDistrict(caption = '', district = '', { spellingVariant
       return resolved;
     }
   }
-  return null;
+  // "8 ACRES FOR SALE AT KYENJOJO District KYALUSOZI BEACH OF LUGOMBE"
+  // (27 Dec 2026) was asked which area of Kyenjojo it is in: Kyarusozi and
+  // Rugombe, spelt the other Luganda way, inside the district it names.
+  return variants.find((resolved) => !['district', 'region'].includes(normalizeInput(resolved.match?.level || '').toLowerCase())
+    && normalizeInput(resolved.match?.district || '').toLowerCase() === wanted) || null;
 }
 
 const AREA_CANDIDATE_STOPWORDS = new Set([
@@ -8715,6 +8760,12 @@ const AREA_CANDIDATE_STOPWORDS = new Set([
   'urgent', 'distress', 'bargain', 'offer', 'special', 'exclusive', 'rare', 'perfect',
   'on', 'market', 'now', 'today', 'still', 'just', 'only', 'check', 'look', 'see', 'come',
   'located', 'location', 'size', 'seated', 'sitting', 'measuring', 'income', 'monthly', 'yearly',
+  // 27 Dec 2026: "Apartment in Kampala city for sale making 50m ugx per month"
+  // went to review "in Making", and "Kampala project of 6 blocks of
+  // apartments" "in Project". What it earns, a project and the way to get
+  // there ("via Nakiwogo by ferry") are never the area.
+  'making', 'earning', 'earns', 'fetching', 'fetches', 'project', 'projects', 'block', 'blocks',
+  'via', 'ferry', 'shortcut', 'suburb', 'suburbs', 'tenure',
   'fully', 'occupied', 'vacant', 'brand', 'clean', 'modern', 'spacious', 'secure', 'gated',
   // A region or the country is not an area either: the same caption then went
   // live as *Land for sale in Northern*.
@@ -12986,6 +13037,129 @@ async function agentSelfIntroductionReply({ phone = '', data = {}, cleanBody = '
   return `👍 Thank you, ${shown.split(' ')[0]}! Your makaug page now shows your name: *${shown}*.`;
 }
 
+// How long after "We couldn't put this one up yet" a place said alone is its area.
+const TURNED_DOWN_AREA_MINUTES = 60;
+const TURNED_DOWN_NOTICE = /^We couldn't put this one up yet\./;
+// The reasons King gives that are about where a property is.
+const TURNED_DOWN_FOR_ITS_PLACE = /\b(?:area|location|place|district|village|town|where it is|map|pin)\b/i;
+
+/**
+ * The listings of this agent we turned down for their place in the last hour,
+ * newest first, from the notices we sent them: [{ reference, title, why }].
+ */
+async function turnedDownForTheirPlace(phone = '') {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 9) return [];
+  const result = await db.query(
+    `SELECT payload->>'text' AS text, created_at
+       FROM outbound_message_queue
+      WHERE user_phone = ANY($1::text[]) AND channel = 'whatsapp'
+        AND created_at > NOW() - ($2::int * INTERVAL '1 minute')
+      ORDER BY created_at DESC
+      LIMIT 40`,
+    [[...new Set([String(phone), digits, `+${digits}`])], TURNED_DOWN_AREA_MINUTES]
+  ).catch(() => ({ rows: [] }));
+  const found = new Map();
+  for (const row of result.rows || []) {
+    const text = String(row.text || '');
+    if (!TURNED_DOWN_NOTICE.test(text)) continue;
+    const reference = (text.match(/^Ref\s+(\S+)\s*$/m) || [])[1] || '';
+    const why = normalizeInput((text.match(/^Why:\s*(.+)$/m) || [])[1] || '');
+    const title = normalizeInput(text.split('\n').map((line) => line.trim()).filter(Boolean)[1] || '');
+    if (!reference || found.has(reference) || !TURNED_DOWN_FOR_ITS_PLACE.test(why)) continue;
+    found.set(reference, { reference, title, why });
+  }
+  return [...found.values()];
+}
+
+/**
+ * "Mbuya" (27 Dec 2026, 10:26 in Kampala), three minutes after "We couldn't
+ * put this one up yet ... Why: No specific area", was thanked and passed to
+ * the team as something the assistant could not place. It was the area the
+ * notice had asked for. A place said alone, within the hour after one of the
+ * agent's listings was turned down for its place, goes on that listing, which
+ * goes back to our team for review. After several were turned down, the team
+ * is told which ones it could be for. Returns the reply, or ''.
+ */
+async function areaForTurnedDownListing({ phone = '', agent = {}, said = '' } = {}) {
+  const text = normalizeInput(said).replace(/[.!]+$/, '').trim();
+  if (!agent?.id || !text || text.length > 40 || /\d/.test(text) || text.split(/\s+/).length > 4) return '';
+  const place = resolveWhatsappLocation(text, { allowText: true });
+  if (place?.status !== 'matched'
+    || ['district', 'region'].includes(normalizeInput(place.match?.level || '').toLowerCase())
+    || !(Number(place.confidence || 0) >= 1 || place.match_type === 'spelling_variant')) return '';
+  const patch = canonicalWhatsappLocationPatch(place);
+  if (!patch.area || !patch.district) return '';
+  const turnedDown = await turnedDownForTheirPlace(phone);
+  if (!turnedDown.length) return '';
+  const first = agentGreetingName(agent, '');
+  const desk = require('../services/leadDeskService');
+  if (turnedDown.length > 1) {
+    deferWhatsappWork('area for a turned-down listing', async () => {
+      if (typeof desk.sendToTeam !== 'function') return;
+      await desk.sendToTeam(db, [
+        `📍 *${agent.full_name || 'An agent'} sent a place after we turned down listings for their place*`,
+        `They wrote: "${text}" (${patch.area}, ${patch.district}). It is the area of one of these:`,
+        ...turnedDown.map((item) => `• ${item.title || 'a listing'} · Ref ${item.reference} (${item.why})`),
+        `Put it on the right one in ${HOME_URL}/admin and send it back for review.`
+      ].join('\n'), 'agent_correction');
+    });
+    return `👍 Thanks${first ? ` ${first}` : ''}. I have passed *${patch.area}* to our team with the properties we couldn't put up for their area, so they can add it to the right one.`;
+  }
+  const notice = turnedDown[0];
+  const current = (await db.query(
+    `SELECT id::text AS id, title, area, district, status, agent_id::text AS agent_id
+       FROM properties
+      WHERE inquiry_reference = $1
+      LIMIT 1`,
+    [notice.reference]
+  ).catch(() => ({ rows: [] }))).rows[0];
+  if (!current || String(current.status) !== 'rejected' || String(current.agent_id || '') !== String(agent.id)) return '';
+  const savedTitle = normalizeInput(current.title || '');
+  const savedPlace = normalizeInput(current.area || '');
+  const title = savedPlace && savedTitle.toLowerCase().endsWith(` in ${savedPlace.toLowerCase()}`)
+    ? `${savedTitle.slice(0, savedTitle.length - savedPlace.length)}${patch.area}`
+    : savedTitle;
+  const stamp = new Date().toISOString();
+  const updated = await db.query(
+    `UPDATE properties
+        SET area = $2, district = $3, title = $4,
+            status = 'pending', moderation_stage = 'submitted',
+            moderation_notes = CONCAT_WS(E'\n', NULLIF(moderation_notes, ''), $5::text),
+            extra_fields = COALESCE(extra_fields, '{}'::jsonb) || $6::jsonb,
+            updated_at = NOW()
+      WHERE id = $1::uuid AND status = 'rejected' AND agent_id = $7::uuid
+      RETURNING id::text AS id`,
+    [
+      current.id,
+      patch.area,
+      patch.district,
+      title || savedTitle,
+      `[${stamp.slice(0, 10)}] The agent sent the area "${text}" after it was turned down (${notice.why}): back for review.`,
+      JSON.stringify({
+        canonical_location_id: patch.canonical_location_id,
+        area_after_turned_down: { at: stamp, said: text, area_before: savedPlace || null, why: notice.why }
+      }),
+      agent.id
+    ]
+  );
+  if (!updated.rows?.length) return '';
+  deferWhatsappWork('area for a turned-down listing', async () => {
+    if (typeof desk.sendToTeam !== 'function') return;
+    await desk.sendToTeam(db, [
+      `📍 *${agent.full_name || 'An agent'} sent the area for a listing we turned down*`,
+      `${title || savedTitle} · Ref ${notice.reference}`,
+      `It was turned down for: ${notice.why}. They wrote "${text}", so it is now in ${patch.area}, ${patch.district}, and back in review.`,
+      `${HOME_URL}/staff-dashboard/review/${current.id}`
+    ].join('\n'), 'agent_correction');
+  });
+  return [
+    `📍 Thank you${first ? ` ${first}` : ''}! I've put *${patch.area}, ${patch.district}* on *${title || savedTitle}* (Ref ${notice.reference}) and sent it back to our team for review.`,
+    '',
+    'As soon as it is approved it goes live under your name and I will send you the link.'
+  ].join('\n');
+}
+
 async function agentUnplacedReply({ phone = '', data = {}, cleanBody = '' } = {}) {
   const agent = data.agent || {};
   // 21 Dec 2026, 19:09 in Kampala: four seconds after "your property is live",
@@ -13016,6 +13190,12 @@ async function agentUnplacedReply({ phone = '', data = {}, cleanBody = '' } = {}
   if (!['other', 'number'].includes(agentTalkKind(cleanBody)) || isTeamNumber(phone)) {
     return { message: `To post a property, ${AGENT_HOW_TO_SEND_A_PROPERTY}\n\nReply *MENU* for everything else I can do.`, leftUnanswered: false };
   }
+  // The area a turned-down listing was missing (areaForTurnedDownListing).
+  const areaReply = await areaForTurnedDownListing({ phone, agent, said: cleanBody }).catch((error) => {
+    logger.warn('Area for a turned-down listing not applied', { error: error.message || String(error) });
+    return '';
+  });
+  if (areaReply) return { message: areaReply, leftUnanswered: false };
   noteAgentTalkForTeam({ phone, agent, said: cleanBody });
   const key = String(phone || '').replace(/\D/g, '');
   const thankedAt = agentUnplacedThankedAt.get(key) || 0;
@@ -15776,7 +15956,15 @@ function forwardedAdvertSummary(facts = {}) {
   const type = { land: 'Land', sale: 'For sale', rent: 'For rent', commercial: 'Commercial', student: 'Student housing' }[facts.listingType] || 'Property';
   const place = [facts.locationPatch?.area, facts.locationPatch?.district].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
   const beds = Number(facts.bedroomDraft?.bedrooms) > 0 ? `${facts.bedroomDraft.bedrooms}-bed` : '';
-  const price = Number(facts.price) > 0 ? formatPrice(facts.price, facts.pricePeriod) : '';
+  // "selling $5m" (27 Dec 2026) was confirmed as "USh 19.0B": the dollars
+  // they wrote come first.
+  const meta = facts.priceMetadata || {};
+  const dollars = String(meta.price_original_currency || '').toUpperCase() === 'USD' && Number(meta.price_original) > 0;
+  const price = Number(facts.price) > 0
+    ? (dollars
+      ? `USD ${Number(meta.price_original).toLocaleString('en-US')} (about ${formatPrice(facts.price, facts.pricePeriod)})`
+      : formatPrice(facts.price, facts.pricePeriod))
+    : '';
   return [type, beds, place, price].filter(Boolean).join(' · ');
 }
 
@@ -39060,6 +39248,9 @@ module.exports.importForwardedAdvert = importForwardedAdvert;
 module.exports.isVoiceNoteRow = isVoiceNoteRow;
 
 module.exports.__test = {
+  withBillionsSpelled,
+  areaForTurnedDownListing,
+  turnedDownForTheirPlace,
   applyEmployeePriceDrop,
   agentUploadStep,
   agentUploadCaptionAllows,
