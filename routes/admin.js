@@ -15,6 +15,7 @@ const { registerCallingRoutes } = require('./calling');
 const { registerKingDeskRoutes } = require('./kingDesk');
 const { registerStaffDeskRoutes, ownPersonOnly } = require('./staffDesk');
 const { grantVerifiedTickIfComplete } = require('../services/agentVerifiedTickService');
+const { hideFoundOnlineDuplicatesForPhones } = require('../services/socialSourceBlocklistService');
 const { registerAgentManagerRoutes, HAS_ID_DOCUMENT_SQL: AGENT_HAS_ID_DOCUMENT_SQL } = require('./adminAgentManager');
 const { asArray, cleanText, toNullableInt, toNullableFloat, isValidEmail, isValidPhone } = require('../middleware/validation');
 const {
@@ -9453,6 +9454,8 @@ router.post('/agents/direct-onboarding', async (req, res, next) => {
       );
       agentId = insertedAgent.rows[0].id;
     }
+    await hideFoundOnlineDuplicatesForPhones(client, [phone, whatsapp])
+      .catch((error) => console.warn('[found-online-dedupe] direct-onboarding hide failed:', error?.message || error));
 
     const directEvidenceFields = {
       direct_agent_authorised: true,
@@ -10398,6 +10401,19 @@ router.post('/agents/:id/remove', async (req, res, next) => {
     }).catch((error) => console.warn('[agent-goodbye] removal notice not sent:', error.message));
   });
   result.team_notified = true;
+  // Hide any Found Online duplicates for real removed platform agents (never test/not-interested rows).
+  if (['not_paying', 'leaving', 'rules', 'duplicate', 'other'].includes(reason.code)
+      && !/^(?:test|bug|said not interested)/i.test(String(reasonText || '').trim())) {
+    const foHidden = await hideFoundOnlineDuplicatesForPhones(db, [agent.phone, agent.whatsapp])
+      .catch((error) => {
+        console.warn('[found-online-dedupe] after-removal hide failed:', error?.message || error);
+        return null;
+      });
+    if (foHidden && (foHidden.hiddenProperties > 0 || foHidden.suspendedShortStays > 0)) {
+      result.found_online_duplicates_hidden = foHidden.hiddenProperties;
+      result.found_online_short_stays_suspended = foHidden.suspendedShortStays;
+    }
+  }
   // A staff removal request for this agent is now done.
   const closed = await agentRemovalRequests.approveForAgent(agent.id, { decidedBy: String(actor) });
   if (closed.length) result.removal_requests_closed = closed.length;
@@ -10613,6 +10629,8 @@ router.post('/agents/:id/merge-into', async (req, res, next) => {
       [sourceId, reason, adminActorId(req), JSON.stringify({ merged_into: targetId, listings_moved: moved.map((row) => row.id) })]
     );
     await client.query('COMMIT');
+    await hideFoundOnlineDuplicatesForPhones(db, [source.phone, source.whatsapp, target.phone, target.whatsapp])
+      .catch((error) => console.warn('[found-online-dedupe] after-merge hide failed:', error?.message || error));
     await writeAudit('admin_agent_merged', { source_agent_id: sourceId, target_agent_id: targetId, listings_moved: moved.length }, adminActorId(req));
     return res.json({ ok: true, data: { source_id: sourceId, target_id: targetId, listings_moved: moved.length, listings: moved } });
   } catch (error) {
@@ -11632,6 +11650,10 @@ router.patch('/agents/:id/status', async (req, res, next) => {
     }, adminActorId(req));
     if (status === 'approved') {
       await grantVerifiedTickIfComplete(db, req.params.id, { source: 'approval', actorId: adminActorId(req), writeAudit });
+    }
+    if (status === 'approved' || status === 'suspended') {
+      await hideFoundOnlineDuplicatesForPhones(db, [updated.rows[0]?.phone, updated.rows[0]?.whatsapp])
+        .catch((error) => console.warn('[found-online-dedupe] status-update hide failed:', error?.message || error));
     }
     if (approvalOverride) {
       const overrideActor = await adminActorDisplayName(req);

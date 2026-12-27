@@ -41,7 +41,11 @@ const { detectPropertyTypeEvidence } = require('../utils/propertyTypeVocabulary'
 const { factualListingTitle, isPlaceholderOrGenericTitle } = require('./publicListingCopy');
 const { isApartmentBlockText, modestPriceDrop, videoIdFromText } = require('../utils/listingIntakeQuality');
 const { correctedPinForNewListing } = require('./listingCoordinateRepairService');
-const { blockedSocialSourceMatch } = require('./socialSourceBlocklistService');
+const {
+  blockedSocialSourceMatch,
+  loadPlatformAgentExcludedPhones,
+  platformAgentPhoneExclusionMatch,
+} = require('./socialSourceBlocklistService');
 const {
   acceptEuropeanDecimalMagnitudes,
   CANONICAL_PROPERTY_CURRENCY,
@@ -3773,14 +3777,18 @@ async function queueFoundOnlineSourcePostListings({
   const items = (Array.isArray(posts) ? posts : [])
     .map((post, index) => normalizeFoundOnlineSourcePost(post, index))
     .filter((item) => item.sourceUrl || item.title);
-  const suppressedSources = await suppressedSourceRowsForItems(db, items);
+  const [suppressedSources, platformAgentExcludedPhones] = await Promise.all([
+    suppressedSourceRowsForItems(db, items),
+    loadPlatformAgentExcludedPhones(db),
+  ]);
   const evaluated = items.map((item) => ({
     item,
     agent: sourceAgentForItem(item),
     suppressed_source: suppressedSources.get(normalizedSourceUrlForItem(item)),
   })).map(({ item, agent, suppressed_source: suppressedSource }) => {
     const intake = sourcePostMeetsLaunchIntakeRule(item, agent);
-    const blockedSource = blockedSocialSourceMatch({ ...item, ...agent });
+    const blockedSource = blockedSocialSourceMatch({ ...item, ...agent })
+      || platformAgentPhoneExclusionMatch({ ...item, ...agent }, platformAgentExcludedPhones);
     return {
       item,
       agent,
