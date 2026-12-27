@@ -452,6 +452,8 @@ app.get('/api/version', (_req, res) => {
   });
 });
 
+// Visitor country -> suggested language (uncached, sets no cookies).
+app.use('/api/geo', require('./utils/geoLanguage').createGeoRouter());
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/properties', propertiesRoutes);

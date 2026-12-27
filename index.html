@@ -75,9 +75,36 @@
           savedMakaugLang = match ? decodeURIComponent(match[1]) : "";
         }
         savedMakaugLang = supportedMakaugLang[String(savedMakaugLang).toLowerCase()] ? String(savedMakaugLang).toLowerCase() : "";
-        if (savedMakaugLang) {
-          document.documentElement.lang = savedMakaugLang;
-          document.documentElement.dir = savedMakaugLang === "ar" ? "rtl" : "ltr";
+        // Country-based language (27 Dec 2026): a saved language only counts as
+        // the visitor's own choice when the manual marker is set or it is not
+        // English. Otherwise use ?lang= or the country suggestion cached for
+        // this browser session, so repeat page views do not flash English.
+        var earlyLang = "";
+        var isEarlyBot = /bot|crawl|spider|slurp|facebookexternalhit|whatsapp|telegrambot|embedly|preview|pingdom|uptimerobot|prerender|screaming frog|ia_archiver/i.test(String(navigator.userAgent || ""));
+        if (!isEarlyBot) {
+          var manualMarker = "";
+          try { manualMarker = localStorage.getItem("makaug_lang_manual") || ""; } catch (markerError) {}
+          if (manualMarker !== "1" && /(?:^|; )makaug_lang_manual=1(?:;|$)/.test(String(document.cookie || ""))) manualMarker = "1";
+          if (manualMarker === "1" || (savedMakaugLang && savedMakaugLang !== "en")) {
+            earlyLang = savedMakaugLang;
+          } else {
+            var queryLang = "";
+            try { queryLang = String(new URLSearchParams(window.location.search || "").get("lang") || "").toLowerCase(); } catch (queryError) {}
+            if (supportedMakaugLang[queryLang]) earlyLang = queryLang;
+            else {
+              try {
+                var cachedGeo = JSON.parse(sessionStorage.getItem("makaug_geo_lang") || "null");
+                var cachedLang = cachedGeo && cachedGeo.country ? String(cachedGeo.suggestedLang || "").toLowerCase() : "";
+                if (supportedMakaugLang[cachedLang]) earlyLang = cachedLang;
+              } catch (geoError) {}
+            }
+          }
+        }
+        if (earlyLang) {
+          document.documentElement.lang = earlyLang;
+          document.documentElement.dir = earlyLang === "ar" ? "rtl" : "ltr";
+        } else if (!isEarlyBot && savedMakaugLang === "en") {
+          document.documentElement.dir = "ltr";
         }
       } catch (error) {}
       window.__releaseMakaugBoot();

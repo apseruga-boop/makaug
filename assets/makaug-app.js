@@ -10406,15 +10406,201 @@ function persistMakaugLanguagePreference(lang) {
   } catch (error) {}
 }
 
+// ---------------------------------------------------------------------------
+// Country-based language personalization (27 Dec 2026).
+// Priority: bots stay English > manual visitor choice > ?lang= > visitor
+// country (GET /api/geo, cached per browser session, /cdn-cgi/trace fallback)
+// > browser language (only when the country is unknown) > English.
+// The server HTML stays English; this only runs in the visitor's browser.
+// ---------------------------------------------------------------------------
+const MAKAUG_MANUAL_LANG_KEY = "makaug_lang_manual";
+const MAKAUG_GEO_SESSION_KEY = "makaug_geo_lang";
+const MAKAUG_GEO_ARABIC_COUNTRIES = ["SD", "EG", "SA", "QA", "KW", "BH", "OM", "YE", "IQ", "JO", "LB", "SY", "PS", "LY", "TN", "DZ", "MA", "MR"];
+const MAKAUG_BOT_UA_PATTERN = /bot|crawl|spider|slurp|facebookexternalhit|whatsapp|telegrambot|embedly|preview|pingdom|uptimerobot|prerender|screaming frog|ia_archiver/i;
+let makaugGeoLanguageToken = 0;
+
+function makaugLanguageForCountry(country) {
+  const code = String(country || "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code) || code === "XX" || code === "T1") return null;
+  if (MAKAUG_GEO_ARABIC_COUNTRIES.includes(code)) return "ar";
+  if (code === "ET") return "am";
+  if (code === "TZ") return "sw";
+  return "en";
+}
+
+function isMakaugSearchOrPreviewBot() {
+  try {
+    return MAKAUG_BOT_UA_PATTERN.test(String(navigator.userAgent || ""));
+  } catch (error) {
+    return false;
+  }
+}
+
+function readMakaugCookieValue(name) {
+  try {
+    const match = String(document.cookie || "").match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
+    return match ? decodeURIComponent(match[1]) : "";
+  } catch (error) {
+    return "";
+  }
+}
+
+function readMakaugRawStoredLanguage() {
+  let stored = "";
+  try { stored = localStorage.getItem("makaug_lang") || ""; } catch (error) {}
+  return getSupportedMakaugLanguageCode(stored) || getSupportedMakaugLanguageCode(readMakaugCookieValue("makaug_lang"));
+}
+
+function hasMakaugManualLanguageMarker() {
+  try { if (localStorage.getItem(MAKAUG_MANUAL_LANG_KEY) === "1") return true; } catch (error) {}
+  return readMakaugCookieValue(MAKAUG_MANUAL_LANG_KEY) === "1";
+}
+
+// A manual choice: the visitor used a language switcher (marker set), or an
+// older saved non-English language (only ever saved by a real choice before
+// geo-targeting existed). An auto-saved "en" without the marker is NOT manual.
+function getMakaugManualLanguageChoice() {
+  const stored = readMakaugRawStoredLanguage();
+  if (hasMakaugManualLanguageMarker()) return stored || "en";
+  if (stored && stored !== "en") return stored;
+  return "";
+}
+
+function markMakaugLanguageChoiceManual() {
+  try { localStorage.setItem(MAKAUG_MANUAL_LANG_KEY, "1"); } catch (error) {}
+  try { document.cookie = `${MAKAUG_MANUAL_LANG_KEY}=1; Max-Age=31536000; Path=/; SameSite=Lax`; } catch (error) {}
+}
+
+function installMakaugManualLanguageChoiceTracking() {
+  if (window.__makaugManualLangTracking || typeof document.addEventListener !== "function") return;
+  window.__makaugManualLangTracking = true;
+  const switcherIds = new Set(["lang-sel", "lang-sel-spotlight", "lp-review-lang-sel", "auth-drawer-language"]);
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    if (target && switcherIds.has(target.id)) markMakaugLanguageChoiceManual();
+  }, true);
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    const button = target && typeof target.closest === "function" ? target.closest("[data-ai-lang]") : null;
+    if (button) markMakaugLanguageChoiceManual();
+  }, true);
+}
+
+function getMakaugQueryLanguage() {
+  try {
+    return getSupportedMakaugLanguageCode(new URLSearchParams(window.location.search || "").get("lang") || "");
+  } catch (error) {
+    return "";
+  }
+}
+
+function getMakaugBrowserLanguage() {
+  try {
+    const list = Array.isArray(navigator.languages) && navigator.languages.length ? navigator.languages : [navigator.language];
+    for (const entry of list) {
+      const code = getSupportedMakaugLanguageCode(String(entry || "").toLowerCase().split("-")[0]);
+      if (code) return code;
+    }
+  } catch (error) {}
+  return "";
+}
+
+// Pure decision function (unit-tested).
+function resolveMakaugPersonalizedLanguage({ isBot = false, manualLang = "", queryLang = "", geo = null, browserLang = "" } = {}) {
+  if (isBot) return "en";
+  if (manualLang) return normalizeMakaugLanguageCode(manualLang);
+  if (queryLang) return normalizeMakaugLanguageCode(queryLang);
+  if (geo && geo.country) {
+    const mapped = geo.suggestedLang && getSupportedMakaugLanguageCode(geo.suggestedLang)
+      ? geo.suggestedLang
+      : makaugLanguageForCountry(geo.country);
+    return mapped || "en";
+  }
+  if (browserLang && getSupportedMakaugLanguageCode(browserLang)) return browserLang;
+  return "en";
+}
+
+function readMakaugSessionGeo() {
+  try {
+    const raw = sessionStorage.getItem(MAKAUG_GEO_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+async function fetchMakaugVisitorGeo() {
+  const cached = readMakaugSessionGeo();
+  if (cached) return cached;
+  let geo = null;
+  try {
+    const response = await fetch("/api/geo", { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (response.ok) {
+      const data = await response.json();
+      if (data && typeof data === "object") geo = { country: data.country || null, suggestedLang: data.suggestedLang || null };
+    }
+  } catch (error) {}
+  if (!geo || !geo.country) {
+    try {
+      const trace = await fetch("/cdn-cgi/trace", { cache: "no-store", credentials: "same-origin" });
+      if (trace.ok) {
+        const match = String(await trace.text()).match(/(?:^|\n)loc=([A-Za-z]{2})/);
+        const country = match ? match[1].toUpperCase() : "";
+        const mapped = makaugLanguageForCountry(country);
+        if (mapped) geo = { country, suggestedLang: mapped };
+      }
+    } catch (error) {}
+  }
+  if (!geo) geo = { country: null, suggestedLang: null };
+  if (geo.country) {
+    try { sessionStorage.setItem(MAKAUG_GEO_SESSION_KEY, JSON.stringify(geo)); } catch (error) {}
+  }
+  return geo;
+}
+
+function applyMakaugPersonalizedLanguage(lang) {
+  const target = normalizeMakaugLanguageCode(lang);
+  if (target === (currentLang || "en")) {
+    if (document.documentElement.dir !== (target === "ar" ? "rtl" : "ltr")) document.documentElement.dir = target === "ar" ? "rtl" : "ltr";
+    return;
+  }
+  setLang(target, true, true);
+}
+
+async function startMakaugGeoLanguagePersonalization() {
+  installMakaugManualLanguageChoiceTracking();
+  if (isMakaugSearchOrPreviewBot()) return;
+  if (getMakaugManualLanguageChoice() || getMakaugQueryLanguage()) return;
+  const token = ++makaugGeoLanguageToken;
+  const geo = await fetchMakaugVisitorGeo();
+  if (token !== makaugGeoLanguageToken) return;
+  // Re-check: the visitor may have picked a language while we were fetching.
+  const manualLang = getMakaugManualLanguageChoice();
+  const queryLang = getMakaugQueryLanguage();
+  if (manualLang || queryLang) return;
+  const resolved = resolveMakaugPersonalizedLanguage({
+    isBot: false,
+    manualLang,
+    queryLang,
+    geo,
+    browserLang: getMakaugBrowserLanguage()
+  });
+  applyMakaugPersonalizedLanguage(resolved);
+}
+
 function getStartupLanguagePreference(savedLang = "") {
-  return normalizeMakaugLanguageCode(
-    getCurrentLanguageControlValue()
-    || getSupportedMakaugLanguageCode(savedLang)
-    || getStoredMakaugLanguagePreference()
-    || document.documentElement.lang
-    || currentLang
-    || "en"
-  );
+  // Manual choice and ?lang= are decided synchronously; the country-based
+  // suggestion is applied afterwards by startMakaugGeoLanguagePersonalization.
+  if (isMakaugSearchOrPreviewBot()) return "en";
+  const manualLang = getMakaugManualLanguageChoice();
+  if (manualLang) return normalizeMakaugLanguageCode(manualLang);
+  const queryLang = getMakaugQueryLanguage();
+  if (queryLang) return queryLang;
+  const controlLang = getCurrentLanguageControlValue();
+  if (controlLang) return controlLang;
+  return "en";
 }
 
 // When the site phrase pack for the chosen language arrives after the page has
@@ -75618,7 +75804,12 @@ function initializeMakaugApp({ yieldBetweenStages = false } = {}) {
       handleOAuthReturnFromUrl();
     },
     () => {
+      try { installMakaugManualLanguageChoiceTracking(); } catch (error) {}
       setLang(getStartupLanguagePreference(savedLang), true, false);
+      try {
+        const geoLanguageRun = startMakaugGeoLanguagePersonalization();
+        if (geoLanguageRun && typeof geoLanguageRun.catch === "function") geoLanguageRun.catch(() => {});
+      } catch (error) {}
       initFrontendAnalytics();
       initWebVitalsTracking();
     },
