@@ -138,6 +138,12 @@ const DETAILED_LOCATIONS = [
   { name: 'Bulaga', district: 'Wakiso', aliases: ['Bulaga', 'Bulaga Mityana road', 'Bulaga Wakiso'] },
   // Kyambazi, Nsangi (23 Dec 2026, a seller: "eri nsangi kyambazi"). No pin.
   { name: 'Kyambazi', district: 'Wakiso', town: 'Nsangi', aliases: ['Kyambazi', 'Nsangi Kyambazi'] },
+  // Kitemu on the Masaka road, Nsangi (27 Dec 2026: "2 bedroom house ... for
+  // sale kitemu masaka road wakiso district at only 60m" was asked for its
+  // area twice, then went live in Wakiso Central, 20 km away). The census only
+  // has the Kitemu in Mityana; a bare "Kitemu" is the trading centre on the
+  // Masaka road. No pin.
+  { name: 'Kitemu', district: 'Wakiso', town: 'Nsangi', level: 'area', aliases: ['Kitemu', 'Kitemu Nsangi', 'Kitemu Masaka road', 'Kitemu Wakiso'] },
   { name: 'Nabweru', district: 'Wakiso', lat: 0.378, lng: 32.525 },
   { name: 'Wamala', district: 'Wakiso', lat: 0.373, lng: 32.506 },
   { name: 'Gganda', district: 'Wakiso', town: 'Nansana', lat: 0.352, lng: 32.536 },
@@ -574,7 +580,9 @@ const KNOWN_MAJOR_LOCALITY_BY_ALIAS = new Map(Object.entries({
   // Kakumiro (26 Dec 2026: "location semuto plus coffee plants" was filed in
   // Kakumiro). A bare "Katende" is the town on the Masaka road.
   semuto: 'nakaseke:semuto',
-  katende: 'mpigi:katende'
+  katende: 'mpigi:katende',
+  // Kitemu (27 Dec 2026): the trading centre on the Masaka road, not the Mityana one.
+  kitemu: 'wakiso:kitemu'
 }));
 
 

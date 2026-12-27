@@ -8864,10 +8864,18 @@ function statedAreaBesideDistrict(caption = '', districtMatch = {}) {
     // so it is preferred over immediately before ("BULABAKULU ... WAKISO").
     const modifierBefore = touching(tokens[i - 1], tokens[i])
       && /^(?:greater|upper|lower|inner|outer|metro|metropolitan)$/i.test(tokens[i - 1]?.word || '');
+    // "for sale kitemu masaka road wakiso district" (27 Dec 2026): the road
+    // sits between the place and the district. The word before the road's
+    // name is the place.
+    const roadBefore = touching(tokens[i - 1], tokens[i])
+      && /^(?:road|rd|highway|hwy|bypass)$/i.test(tokens[i - 1]?.word || '')
+      && touching(tokens[i - 2], tokens[i - 1])
+      && touching(tokens[i - 3], tokens[i - 2]);
     for (const neighbour of [
       touching(tokens[i], tokens[i + 1]) ? tokens[i + 1] : null,
       touching(tokens[i - 1], tokens[i]) ? tokens[i - 1] : null,
-      modifierBefore && touching(tokens[i - 2], tokens[i - 1]) ? tokens[i - 2] : null
+      modifierBefore && touching(tokens[i - 2], tokens[i - 1]) ? tokens[i - 2] : null,
+      roadBefore ? tokens[i - 3] : null
     ]) {
       const area = acceptable(neighbour);
       if (area) return area;
