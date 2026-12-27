@@ -177,7 +177,15 @@ function propertyPriceMetadata(value, options = {}) {
   const originalAmount = parsed ? parsed.amount : null;
   // A dollar figure written with its million ("$20M", "USD 20 million") is
   // dollars, however large: the caller says so (10 Dec 2026).
-  if (currency === 'USD' && CANONICAL_PROPERTY_CURRENCY === 'UGX' && Number(originalAmount) > MAX_PLAUSIBLE_USD_ORIGINAL && options.usdMagnitudeWritten !== true) {
+  // "$5m" / "$5 million" written in the price text is dollars too, as long as
+  // the converted shilling price stays sensible (27 Dec 2026).
+  const usdEvidence = [prepared, options.evidenceText].map((part) => (typeof part === 'string' ? part : '')).join(' ');
+  const usdLooksLikeShillings = usdOriginalLooksLikeShillings(originalAmount, usdEvidence, {
+    category: options.category,
+    transactionType: options.transactionType,
+    pricePeriod: options.pricePeriod
+  });
+  if (currency === 'USD' && CANONICAL_PROPERTY_CURRENCY === 'UGX' && Number(originalAmount) > MAX_PLAUSIBLE_USD_ORIGINAL && options.usdMagnitudeWritten !== true && usdLooksLikeShillings) {
     return {
       price: null,
       price_currency: CANONICAL_PROPERTY_CURRENCY,
@@ -225,6 +233,91 @@ function propertyPriceMetadata(value, options = {}) {
   };
 }
 
+// A "USD" original above MAX_PLAUSIBLE_USD_ORIGINAL is usually a shilling
+// figure tagged USD. It is genuine dollars only when the listing's own text
+// writes that same figure as dollars ("$5m", "$5 million", "USD 5,000,000")
+// and the converted shilling price is sensible for the category.
+const { PRICE_BOUNDS_UGX, priceBoundKind } = require('./pricePlausibility');
+const IMPOSSIBLE_CONVERTED_UGX = 1e12;
+
+const DOLLAR_BEFORE = /(?:(?:us\s*)?\$|\b(?:usd|us\s*dollars?))\s*(\d+(?:[.,]\d+)*)\s*(bn|billions?|b|mn|millions?|mil|m|k|thousands?)?(?![a-z0-9])/gi;
+const DOLLAR_AFTER = /(?<![\d.,$])(\d+(?:[.,]\d+)*)\s*(bn|billions?|b|mn|millions?|mil|m|k|thousands?)?\s*(?:usd\b|us\s*dollars?\b|dollars?\b|\$)/gi;
+
+function dollarFigureAmount(numberText, suffix) {
+  let text = String(numberText || '');
+  const mult = MULTIPLIERS[String(suffix || '').toLowerCase()] || (String(suffix || '').toLowerCase() === 'mil' ? 1e6 : 1);
+  if (mult !== 1 && /^\d{1,3},\d{1,2}$/.test(text)) text = text.replace(',', '.'); // "3,5m"
+  else text = text.replace(/,/g, '');
+  const value = Number(text) * mult;
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : null;
+}
+
+function dollarAmountsWrittenInText(text) {
+  const raw = String(text ?? '');
+  const found = [];
+  for (const rx of [DOLLAR_BEFORE, DOLLAR_AFTER]) {
+    rx.lastIndex = 0;
+    let m;
+    while ((m = rx.exec(raw))) {
+      const suffix = String(m[2] || '').toLowerCase();
+      const after = raw.slice(m.index + m[0].length, m.index + m[0].length + 24);
+      // "$500m from the tarmac" is metres, not money.
+      if (/^m$/.test(suffix) && /^\s*(?:off|from)\s+(?:the\s+)?(?:tarmac|main\s+road|road)\b/i.test(after)) continue;
+      const amount = dollarFigureAmount(m[1], suffix);
+      if (amount) found.push(amount);
+    }
+  }
+  return found;
+}
+
+function textWritesDollarAmount(text, amount) {
+  const target = Number(amount);
+  if (!Number.isFinite(target) || target <= 0) return false;
+  return dollarAmountsWrittenInText(text).some((written) => Math.abs(written - target) <= Math.max(1, target * 0.001));
+}
+
+function convertedUgxSensibleForCategory(convertedUgx, options = {}) {
+  const ugx = Number(convertedUgx);
+  if (!Number.isFinite(ugx) || ugx <= 0 || ugx > IMPOSSIBLE_CONVERTED_UGX) return false;
+  const category = String(options.category || '').trim();
+  if (!category) return ugx <= PRICE_BOUNDS_UGX.sale[1];
+  const kind = priceBoundKind({
+    listing_type: category,
+    transaction_type: options.transactionType || options.transaction_type,
+    price_period: options.pricePeriod || options.price_period
+  });
+  return ugx <= PRICE_BOUNDS_UGX[kind][1];
+}
+
+function usdOriginalLooksLikeShillings(amount, evidenceText, options = {}) {
+  const value = Number(amount);
+  if (!Number.isFinite(value) || value <= MAX_PLAUSIBLE_USD_ORIGINAL) return false;
+  if (!textWritesDollarAmount(evidenceText, value)) return true;
+  const converted = Number(options.convertedUgx) > 0
+    ? Number(options.convertedUgx)
+    : value * configuredUsdToUgxRate();
+  if (!convertedUgxSensibleForCategory(converted, options)) return true;
+  return false;
+}
+
+// Title, description and stored source caption/text of a listing, plus any
+// text staff typed in this edit.
+function listingDollarEvidenceText(...rows) {
+  const parts = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    let extra = row.extra_fields;
+    if (typeof extra === 'string') { try { extra = JSON.parse(extra); } catch { extra = {}; } }
+    extra = extra && typeof extra === 'object' ? extra : {};
+    parts.push(
+      row.title, row.description, row.source_caption, row.source_text, row.source_title, row.source_visual_text,
+      extra.source_caption, extra.source_caption_display, extra.source_text, extra.source_title,
+      extra.source_description, extra.source_visual_text, extra.video_ocr_text, extra.frame_ocr_text
+    );
+  }
+  return parts.map((part) => (typeof part === 'string' ? part.trim() : '')).filter(Boolean).join(' \n ');
+}
+
 // One spelling per price period when saving (C20): the shared table in
 // config/pricePeriods.js covers every value the forms send (mo, yr, wk, sem,
 // neg, poa, acre, plot, acre_yr) plus older spellings.
@@ -249,5 +342,9 @@ module.exports = {
   normalizePropertyPriceCurrency,
   propertyPriceMetadata,
   sourceCurrencyForValue,
-  sourcePriceAmount
+  sourcePriceAmount,
+  usdOriginalLooksLikeShillings,
+  textWritesDollarAmount,
+  dollarAmountsWrittenInText,
+  listingDollarEvidenceText
 };
