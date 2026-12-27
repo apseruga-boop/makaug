@@ -175,6 +175,7 @@ function normalizeStateRow(row = {}) {
 
 async function ensureYouTubeSourceDripState(db) {
   const sourceCount = youtubeSourceCount();
+  const explicitBaseInterval = String(process.env.YOUTUBE_DRIP_BASE_INTERVAL_MINUTES || process.env.YOUTUBE_SOURCE_DRIP_BASE_INTERVAL_MINUTES || '').trim() !== '';
   const baseInterval = intervalMinutes(process.env.YOUTUBE_DRIP_BASE_INTERVAL_MINUTES || process.env.YOUTUBE_SOURCE_DRIP_BASE_INTERVAL_MINUTES);
   const jobMode = normalizeJobMode(process.env.YOUTUBE_DRIP_JOB_MODE || process.env.YOUTUBE_SOURCE_DRIP_JOB_MODE);
   const batchSize = numberInRange(process.env.YOUTUBE_DRIP_BATCH_SIZE || process.env.YOUTUBE_SOURCE_DRIP_BATCH_SIZE, DEFAULT_BATCH_SIZE, 1, MAX_BATCH_SIZE);
@@ -192,12 +193,19 @@ async function ensureYouTubeSourceDripState(db) {
        SET platform = 'youtube',
            source_count = EXCLUDED.source_count,
            batch_size = LEAST(source_drip_state.batch_size, 5),
-           base_interval_minutes = GREATEST(source_drip_state.base_interval_minutes, EXCLUDED.base_interval_minutes),
-           current_interval_minutes = GREATEST(source_drip_state.current_interval_minutes, EXCLUDED.base_interval_minutes),
+           -- An explicit interval setting may lower a saved interval (for example
+           -- 240 -> 120). Without one, a saved interval is only ever raised to the floor.
+           base_interval_minutes = CASE WHEN $10::boolean THEN EXCLUDED.base_interval_minutes
+             ELSE GREATEST(source_drip_state.base_interval_minutes, EXCLUDED.base_interval_minutes) END,
+           current_interval_minutes = CASE
+             WHEN $10::boolean AND COALESCE(source_drip_state.consecutive_rate_limited_runs, 0) = 0
+               THEN EXCLUDED.base_interval_minutes
+             WHEN $10::boolean THEN source_drip_state.current_interval_minutes
+             ELSE GREATEST(source_drip_state.current_interval_minutes, EXCLUDED.base_interval_minutes) END,
            monthly_read_cap = COALESCE(source_drip_state.monthly_read_cap, EXCLUDED.monthly_read_cap),
            updated_at = NOW()
      RETURNING *`,
-    [YOUTUBE_SOURCE_DRIP_KEY, sourceCount, baseInterval, batchSize, maxResults, jobMode, publishedAfter, TARGET_REVIEWABLE, monthlyReadCap]
+    [YOUTUBE_SOURCE_DRIP_KEY, sourceCount, baseInterval, batchSize, maxResults, jobMode, publishedAfter, TARGET_REVIEWABLE, monthlyReadCap, explicitBaseInterval]
   );
 }
 
