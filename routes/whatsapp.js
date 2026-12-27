@@ -30258,31 +30258,41 @@ function createNoMatchLead({
     userPhone, searchType, preferredArea, budget, bedsMin, propertyType, extraNote
   })) || (await countedOnLooserRequest({
     userPhone, searchType, preferredArea, budget, bedsMin, propertyType, extraNote
-  })) || db.query(
-    `INSERT INTO property_leads (phone, preferred_area, purpose, category, budget, notes, payload)
-     VALUES ($1, $2, 'search', $3, $4, $5, $6::jsonb)`,
-    [
-      userPhone,
-      preferredArea || null,
-      searchType || 'any',
-      budget,
-      notes || 'Auto-captured from WhatsApp no-match search.',
-      JSON.stringify({
-        source: 'whatsapp',
-        search_type: searchType || 'any',
-        preferred_area: preferredArea || null,
-        max_budget_ugx: budget,
-        // A budget said in dollars, as it was said ("USD 50–70"): the team
-        // reads the shillings beside it (8 Dec 2026).
-        ...(normalizeInput(filters.budgetSaid || '') ? { budget_said: normalizeInput(filters.budgetSaid) } : {}),
-        price_period: normalizeInput(filters.pricePeriod || '') || null,
-        beds_min: bedsMin,
-        property_type: propertyType,
-        canonical_location_id: filters.canonical_location_id || null,
-        query_text: normalizeInput(queryText).slice(0, 400) || null
-      })
-    ]
-  ));
+  })) || (async () => {
+    const inserted = await db.query(
+      `INSERT INTO property_leads (phone, preferred_area, purpose, category, budget, notes, payload)
+       VALUES ($1, $2, 'search', $3, $4, $5, $6::jsonb)
+       RETURNING id`,
+      [
+        userPhone,
+        preferredArea || null,
+        searchType || 'any',
+        budget,
+        notes || 'Auto-captured from WhatsApp no-match search.',
+        JSON.stringify({
+          source: 'whatsapp',
+          search_type: searchType || 'any',
+          preferred_area: preferredArea || null,
+          max_budget_ugx: budget,
+          // A budget said in dollars, as it was said ("USD 50–70"): the team
+          // reads the shillings beside it (8 Dec 2026).
+          ...(normalizeInput(filters.budgetSaid || '') ? { budget_said: normalizeInput(filters.budgetSaid) } : {}),
+          price_period: normalizeInput(filters.pricePeriod || '') || null,
+          beds_min: bedsMin,
+          property_type: propertyType,
+          canonical_location_id: filters.canonical_location_id || null,
+          query_text: normalizeInput(queryText).slice(0, 400) || null
+        })
+      ]
+    );
+    const insertedId = inserted?.rows?.[0]?.id;
+    if (insertedId && String(searchType || '').toLowerCase() === 'short_term') {
+      await require('../services/leadDeskService').syncAndAlertShortStayLead(db, insertedId).catch((err) => {
+        logger.warn('Short-stay instant staff alert failed', { propertyLeadId: insertedId, error: err.message });
+      });
+    }
+    return inserted;
+  })());
   // The CRM lead is what the admin "Message Match" desk works from: when a
   // matching listing goes live, staff send this person the match.
   deferWhatsappWork('WhatsApp no-match CRM lead', () => createLead(db, {

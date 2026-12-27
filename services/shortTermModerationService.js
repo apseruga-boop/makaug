@@ -382,6 +382,21 @@ function assertFoundOnlinePublicRule(listing) {
   ]);
 }
 
+// Direct / staff-assisted short stays must have a host phone or WhatsApp number
+// before approval so booking notifications (WAHA / email / status links) can be
+// delivered to the host. Found-online imported stays stay phone-free by policy.
+function assertHostContactForApproval(listing = {}) {
+  if (isFoundOnlineRow(listing)) return;
+  const phone = String(listing.host_phone || '').trim();
+  const whatsapp = String(listing.host_whatsapp || '').trim();
+  if (phone || whatsapp) return;
+  throw moderationError(
+    'Host phone or WhatsApp is required before this short stay can go live so booking notifications can be delivered.',
+    400,
+    ['Add a valid host phone or WhatsApp number in the listing details before approving.']
+  );
+}
+
 // The review sheet counts a found-online stay's photos from its media rows
 // (saved TikTok covers on media.makaug.com included). Approve used to call the
 // same check without those rows, so a stay whose one photo is a saved cover
@@ -468,6 +483,7 @@ async function applyStaffDecision(db, listingId, { action, checklist, reason, no
         );
       }
       assertFoundOnlinePublicRule(listing);
+      assertHostContactForApproval(listing);
       if (usableShortStayPhotoCount(listing, await loadListingMediaForPhotoCheck(client, listingId)) === 0) {
         throw moderationError(
           'This listing has no photos, so it cannot go live.',
@@ -588,6 +604,7 @@ async function applyKingDecision(db, listingId, { action, checklist, overrides, 
         );
       }
       assertFoundOnlinePublicRule(listing);
+      assertHostContactForApproval(listing);
       if (usableShortStayPhotoCount(listing, await loadListingMediaForPhotoCheck(client, listingId)) === 0) {
         throw moderationError(
           'This listing has no photos. Send it back rather than publishing it.',
@@ -677,6 +694,7 @@ module.exports = {
   STAGES,
   applyKingDecision,
   applyStaffDecision,
+  assertHostContactForApproval,
   buildAutomatedChecklist,
   canApprove,
   listingDoNotMessage,
