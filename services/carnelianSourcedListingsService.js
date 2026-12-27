@@ -14,6 +14,7 @@ const {
   loadPlatformAgentExcludedPhones,
   platformAgentPhoneExclusionMatch,
 } = require('./socialSourceBlocklistService');
+const { enqueueFoundOnlinePhones } = require('./foundOnlineCallQueueService');
 
 const CARNELIAN_SOURCE = SOURCE;
 const CARNELIAN_CHANNEL_URL = 'https://www.youtube.com/@CarnelianPropertiesuganda';
@@ -472,6 +473,14 @@ async function insertListing(client, listing, agentId) {
       }),
     ]
   );
+
+  await enqueueFoundOnlinePhones(client, {
+    phones: [listing.lister_phone, listing.description],
+    fullName: listing.lister_name,
+    whatTheyPosted: `${listing.title}${listing.district ? ` (${listing.district})` : ''}`,
+    leadSource: 'found_online',
+    listSource: 'found_online_auto',
+  });
 
   return {
     id: propertyId,

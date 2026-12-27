@@ -36,6 +36,7 @@ const {
   outsideFreeSourceLookback,
 } = require('./freeCategoryHashtagSources');
 const { insertFoundOnlineShortStayListing } = require('./foundOnlineShortStayIntake');
+const { enqueueFoundOnlinePhones } = require('./foundOnlineCallQueueService');
 const { plotSaleBeatsStudentWords } = require('../utils/listingCategorySignals');
 const { detectPropertyTypeEvidence } = require('../utils/propertyTypeVocabulary');
 const { factualListingTitle, isPlaceholderOrGenericTitle } = require('./publicListingCopy');
@@ -2734,6 +2735,14 @@ async function insertListing(client, listing, agentId) {
       }),
     ]
   );
+
+  await enqueueFoundOnlinePhones(client, {
+    phones: [listing.lister_phone, listing.description],
+    fullName: listing.lister_name,
+    whatTheyPosted: `${listing.title}${listing.district ? ` (${listing.district})` : ''}`,
+    leadSource: 'found_online',
+    listSource: 'found_online_auto',
+  });
 
   return {
     id: propertyId,

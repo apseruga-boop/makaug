@@ -37,6 +37,11 @@ const SHORT_STAY_HASHTAGS = Object.freeze([
   { tag: 'kampalashortstay', districts: ['Kampala'] },
   { tag: 'jinjashortstay', districts: ['Jinja'] },
   { tag: 'pernightkampala', districts: ['Kampala'] },
+  { tag: 'furnishedshortstaykampala', districts: ['Kampala'] },
+  { tag: 'shorttermstayuganda', districts: ['Kampala', 'Wakiso', 'Entebbe', 'Jinja'] },
+  { tag: 'kampalastaycation', districts: ['Kampala'] },
+  { tag: 'munyonyoairbnb', districts: ['Kampala'] },
+  { tag: 'kololoairbnb', districts: ['Kampala'] },
 ]);
 
 const NIGHTLY_TEXT = /\b(?:per\s+night|nightly|a\s+night|per\s+day|daily\s+rate)\b|\/\s*night\b/i;

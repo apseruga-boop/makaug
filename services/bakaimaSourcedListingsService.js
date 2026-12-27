@@ -8,6 +8,7 @@ const {
   loadPlatformAgentExcludedPhones,
   platformAgentPhoneExclusionMatch,
 } = require('./socialSourceBlocklistService');
+const { enqueueFoundOnlinePhones } = require('./foundOnlineCallQueueService');
 
 const BAKAIMA_SOURCE = SOURCE;
 const BAKAIMA_CONTACT = {
@@ -359,6 +360,14 @@ async function insertListing(client, listing) {
       }),
     ]
   );
+
+  await enqueueFoundOnlinePhones(client, {
+    phones: [listing.lister_phone, listing.description],
+    fullName: listing.lister_name,
+    whatTheyPosted: `${listing.title}${listing.district ? ` (${listing.district})` : ''}`,
+    leadSource: 'found_online',
+    listSource: 'found_online_auto',
+  });
 
   return {
     id: propertyId,

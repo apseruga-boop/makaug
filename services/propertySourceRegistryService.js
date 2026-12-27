@@ -493,7 +493,7 @@ const BASE_PROPERTY_SOURCE_REGISTRY = [
     key: 'carnelian-properties-uganda',
     name: 'Carnelian Properties Uganda',
     platform: 'youtube',
-    url: 'https://www.youtube.com/@CarnelianPropertiesuganda',
+    url: 'https://www.youtube.com/channel/UCGUlH8jHFdTf0hYzIjt6aUQ',
     handle: '@CarnelianPropertiesuganda',
     phone: '+256700294005',
     phoneAlt: '+256785599477',
@@ -2091,7 +2091,7 @@ function summarizePropertySourceRegistry() {
     reviewed_source_pages_count: reviewedSourcePagesCount,
     discovery_feed_count: discoveryFeedCount,
     direct_contact_sources: registry.filter((item) => item.canContactDirectly).length,
-    hashtags: [...new Set(registry.flatMap((item) => item.hashtags || []))].slice(0, 18),
+    hashtags: [...new Set(registry.flatMap((item) => item.hashtags || []))].slice(0, 30),
     samples: registry.slice(0, 10).map((item) => ({
       key: item.key,
       name: item.name,

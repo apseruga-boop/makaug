@@ -58,7 +58,7 @@ test('the sweep uses the yielding builders and walks the sources once in all mod
 });
 
 test('the drip runs a few times a day, not every 10 minutes', () => {
-  assert.ok(drip.MIN_INTERVAL_MINUTES >= 240, `floor ${drip.MIN_INTERVAL_MINUTES}`);
+  assert.ok(drip.MIN_INTERVAL_MINUTES >= 120, `floor ${drip.MIN_INTERVAL_MINUTES}`);
   const source = read('services/youtubeSourceDripService.js');
   assert.ok(source.includes('base_interval_minutes = GREATEST(source_drip_state.base_interval_minutes, EXCLUDED.base_interval_minutes)'),
     'a saved 10-minute interval is raised to the floor');

@@ -18,7 +18,7 @@ const YOUTUBE_SOURCE_DRIP_KEY = 'youtube_source_drip';
 // 68% of calls came back quota-limited. Each run also walks ~11,000 registry
 // sources. It now runs a few times a day: never more often than this floor,
 // whatever the saved interval says.
-const MIN_INTERVAL_MINUTES = Math.max(1, Number(process.env.YOUTUBE_DRIP_MIN_INTERVAL_MINUTES) || 240);
+const MIN_INTERVAL_MINUTES = Math.max(1, Number(process.env.YOUTUBE_DRIP_MIN_INTERVAL_MINUTES) || 120);
 const BASE_INTERVAL_MINUTES = MIN_INTERVAL_MINUTES;
 const MAX_BACKOFF_MINUTES = 1440;
 const MAX_BATCH_SIZE = 5;

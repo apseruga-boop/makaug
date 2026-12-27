@@ -12,6 +12,7 @@ const {
   loadPlatformAgentExcludedPhones,
   platformAgentPhoneExclusionMatch,
 } = require('./socialSourceBlocklistService');
+const { enqueueFoundOnlinePhones } = require('./foundOnlineCallQueueService');
 
 const MESSAGING_POLICY = 'found_online_never_message';
 
@@ -295,6 +296,29 @@ async function insertFoundOnlineShortStayListing(client, item = {}, agent = {}) 
     ]
   );
   const row = inserted.rows[0];
+  // Public short-stay pages stay 100% phone-free (host_phone='' / host_whatsapp=null),
+  // while candidate host numbers from the raw source item/agent are piped into
+  // the shared unassigned calling reserve so Uganda callers can onboard hosts.
+  const candidateHostPhones = [
+    agent?.phone,
+    agent?.whatsapp,
+    item?.phone,
+    item?.whatsapp,
+    item?.host_phone,
+    item?.host_whatsapp,
+    item?.sourceAgent?.phone,
+    item?.sourceAgent?.whatsapp,
+    item?.description,
+    item?.sourceText,
+    item?.caption,
+  ];
+  await enqueueFoundOnlinePhones(client, {
+    phones: candidateHostPhones,
+    fullName: record.host_name === FOUND_ONLINE_LABEL ? '' : record.host_name,
+    whatTheyPosted: `Short stay: ${record.title}${record.district ? ` (${record.district})` : ''}`,
+    leadSource: 'short_stay_found_online',
+    listSource: 'short_stay_found_online',
+  });
   for (const photo of record.photos || []) {
     await client.query(
       `INSERT INTO st_listing_media (listing_id, url, caption, is_primary, sort_order)

@@ -31,6 +31,7 @@ const { isFortune } = require('../utils/leaveFortuneAlone');
 const TARGET = 100;
 const RUN_FROM_MIN = 6 * 60;
 const RESERVE_DAY = '2099-01-01';
+const SHARED_RESERVE_PERSON_KEY = 'shared';
 const TICK_MS = 10 * 60 * 1000;
 const BOOT_DELAY_MS = 90 * 1000;
 const EAT_OFFSET_MS = 3 * 3600000;
@@ -124,6 +125,46 @@ async function insertRows(pk, day, rows, limit, startOrder) {
   return added;
 }
 
+/** Move uncalled rows from the shared unassigned reserve (person_key = 'shared') onto this caller's day. Atomic FOR UPDATE SKIP LOCKED ensures zero duplicate assignment across concurrent callers. */
+async function pullSharedReserve(pk, day, limit, startOrder = 0) {
+  if (limit <= 0 || !pk || pk === SHARED_RESERVE_PERSON_KEY) return 0;
+  const r = await db.query(
+    `WITH pick AS (
+       SELECT o.id, o.list_day,
+              ROW_NUMBER() OVER (ORDER BY o.added_at DESC, o.list_order ASC NULLS LAST, o.id) AS rn
+         FROM outreach_list_numbers o
+        WHERE o.person_key = $5 AND o.accepted IS TRUE AND o.list_day = $3::date
+          AND lower(trim(COALESCE(o.full_name, ''))) <> 'fortune'
+          AND NOT EXISTS (SELECT 1 FROM call_attempts a WHERE a.phone_key = o.phone_key)
+          AND NOT EXISTS (SELECT 1 FROM call_blocks b WHERE b.phone_key = o.phone_key)
+          AND NOT EXISTS (SELECT 1 FROM agent_prospects p WHERE p.phone_key = o.phone_key)
+          AND NOT EXISTS (SELECT 1 FROM agents a
+                           WHERE RIGHT(regexp_replace(COALESCE(a.phone, ''), '[^0-9]', '', 'g'), 9) = o.phone_key
+                              OR RIGHT(regexp_replace(COALESCE(a.whatsapp, ''), '[^0-9]', '', 'g'), 9) = o.phone_key)
+          AND NOT EXISTS (SELECT 1 FROM users u WHERE u.marketing_consent_wording_version = 'in_person_pre_2026_10_26'
+                           AND RIGHT(regexp_replace(COALESCE(u.phone, ''), '[^0-9]', '', 'g'), 9) = o.phone_key)
+        ORDER BY o.added_at DESC, o.list_order ASC NULLS LAST, o.id
+        LIMIT $4
+        FOR UPDATE SKIP LOCKED
+     ), logged AS (
+       INSERT INTO call_list_topup_log (day, person_key, outreach_id, source, old_list_day)
+       SELECT $2::date, $1, id, 'shared_reserve', list_day FROM pick
+       ON CONFLICT (outreach_id, day) DO NOTHING
+       RETURNING outreach_id
+     )
+     UPDATE outreach_list_numbers o
+        SET person_key = $1,
+            list_day = $2::date,
+            list_order = $6 + pick.rn
+       FROM pick
+       JOIN logged ON logged.outreach_id = pick.id
+      WHERE o.id = pick.id
+     RETURNING o.id`,
+    [pk, day, RESERVE_DAY, limit, SHARED_RESERVE_PERSON_KEY, Number(startOrder) || 0]
+  );
+  return r.rowCount || 0;
+}
+
 /** Move uncalled reserve rows onto the day. */
 async function pullReserve(pk, day, limit) {
   if (limit <= 0) return 0;
@@ -182,8 +223,8 @@ async function activeCallers() {
 
 /** One caller's top-up to their own daily target. Private rows (today / ledger) only go to the private list's own person_key. */
 async function topUpOne(pk, target, day, plan) {
-  const out = { day, person_key: pk, target, today_private: 0, reserve: 0, ledger: 0 };
-  const own = plan.person_key === pk;
+  const out = { day, person_key: pk, target, today_private: 0, reserve: 0, shared_reserve: 0, ledger: 0 };
+  const own = plan && plan.person_key === pk;
   let c = await dayCount(pk, day);
   if (own && plan.today && plan.today.day === day) {
     out.today_private = await insertRows(pk, day, plan.today.rows, plan.today.rows.length, c.last);
@@ -191,6 +232,10 @@ async function topUpOne(pk, target, day, plan) {
   }
   if (c.n < target) {
     out.reserve = await pullReserve(pk, day, target - c.n);
+    c = await dayCount(pk, day);
+  }
+  if (c.n < target) {
+    out.shared_reserve = await pullSharedReserve(pk, day, target - c.n, c.last);
     c = await dayCount(pk, day);
   }
   if (own && c.n < target) {
@@ -216,7 +261,7 @@ async function topUp({ now = new Date(), plan = parsePrivate(), callers = null }
         const out = await topUpOne(x.pk, x.target, k.day, plan);
         doneToday.add(`${x.pk}:${k.day}`);
         runs.push(out);
-        if (out.today_private || out.reserve || out.ledger) logger.info('Call list topped up', out);
+        if (out.today_private || out.reserve || out.shared_reserve || out.ledger) logger.info('Call list topped up', out);
       } catch (e) {
         logger.warn('Call list top-up failed for one caller', { person_key: x.pk, message: e.message });
       }
@@ -238,4 +283,4 @@ function startCallListTopUp() {
 
 function _resetForTests() { doneToday.clear(); running = false; }
 
-module.exports = { _resetForTests, activeCallers, topUpOne, TARGET, RESERVE_DAY, parsePrivate, ugKey, kampalaNow, topUp, startCallListTopUp, _blockedKeys: blockedKeys };
+module.exports = { _resetForTests, activeCallers, topUpOne, pullReserve, pullSharedReserve, TARGET, RESERVE_DAY, SHARED_RESERVE_PERSON_KEY, parsePrivate, ugKey, kampalaNow, topUp, startCallListTopUp, _blockedKeys: blockedKeys };
