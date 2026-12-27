@@ -38,6 +38,21 @@ const hashtags = Object.freeze([
   'ettakaliguzibwa',
   'ennyumbaeguzibwa',
   'ennyumbazapangisa',
+  // Short-stay / Airbnb / nightly stays (no monthly-rental tags)
+  'airbnbkampala',
+  'kampalaairbnb',
+  'airbnbuganda',
+  'ugandaairbnb',
+  'shortstayuganda',
+  'kampalashortstay',
+  'entebbeairbnb',
+  'jinjaairbnb',
+  'airbnbentebbe',
+  'entebbeshortstay',
+  'jinjashortstay',
+  'pernightkampala',
+  'furnishedshortstaykampala',
+  'kampalastaycation',
 ]);
 
 const searchTerms = Object.freeze([
@@ -56,6 +71,13 @@ const searchTerms = Object.freeze([
   'ennyumba ezipangisibwa Kampala',
   'amayumba agapangisibwa',
   'poloti etundibwa',
+  // Short-stay / Airbnb / furnished nightly stays
+  'Airbnb Kampala Uganda',
+  'short stay apartment Kampala',
+  'furnished apartment per night Kampala',
+  'Airbnb Entebbe Uganda',
+  'short stay Jinja Uganda',
+  'vacation rental Kampala Uganda',
 ]);
 
 const places = Object.freeze([
