@@ -158,7 +158,7 @@ const { pricePlausibility } = require('../utils/pricePlausibility');
 const { listingPhotoOrVideoCheck, summariseListingMedia, publicHasPhotoOrVideoSql, NO_REAL_PHOTO_CODE, NO_PHOTO_OR_VIDEO_MESSAGE } = require('../utils/realListingPhoto');
 const { publicListingAreaRedirectPath } = require('../services/publicSeoService');
 const { listingDataIntegrityReport } = require('../utils/listingDataIntegrity');
-const { CANONICAL_PROPERTY_CURRENCY, propertyPriceMetadata, configuredRateToCanonicalCurrency, normalizePricePeriodForWrite } = require('../utils/propertyPriceCurrency');
+const { CANONICAL_PROPERTY_CURRENCY, propertyPriceMetadata, configuredRateToCanonicalCurrency, normalizePricePeriodForWrite, usdOriginalLooksLikeShillings, listingDollarEvidenceText } = require('../utils/propertyPriceCurrency');
 const {
   HUMAN_APPROVAL_OVERRIDE_MARKER,
   HUMAN_INTEGRITY_OVERRIDE_MARKER,
@@ -853,10 +853,21 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
       }
     } else if (sourceCurrency !== CANONICAL_PROPERTY_CURRENCY) {
       const originalAmount = toNullableFloat(patch.price_original);
-      if (sourceCurrency === 'USD' && CANONICAL_PROPERTY_CURRENCY === 'UGX' && originalAmount > 3_000_000) {
+      const fxRate = toNullableFloat(patch.price_fx_rate_ugx ?? existing.price_fx_rate_ugx) || configuredRateToCanonicalCurrency(sourceCurrency);
+      // Above USD 3,000,000 is allowed only when the listing text writes that
+      // same figure as dollars and the shilling value is sensible.
+      if (sourceCurrency === 'USD' && CANONICAL_PROPERTY_CURRENCY === 'UGX' && usdOriginalLooksLikeShillings(
+        originalAmount,
+        listingDollarEvidenceText(existing, patch),
+        {
+          category: patch.listing_type || existing.listing_type,
+          transactionType: patch.transaction_type || existing.transaction_type,
+          pricePeriod: patch.price_period || existing.price_period,
+          convertedUgx: fxRate > 0 ? originalAmount * fxRate : undefined
+        }
+      )) {
         throw validateError('A USD amount above 3,000,000 looks like a shilling price. Enter it as UGX instead.');
       }
-      const fxRate = toNullableFloat(patch.price_fx_rate_ugx ?? existing.price_fx_rate_ugx) || configuredRateToCanonicalCurrency(sourceCurrency);
       if (!(originalAmount > 0) || !(fxRate > 0)) {
         throw validateError(`A positive original ${sourceCurrency} amount and ${CANONICAL_PROPERTY_CURRENCY} FX rate are required`);
       }
@@ -6900,6 +6911,7 @@ module.exports.publicListingDetail = async (id) => {
   return publicPropertyRow(property, images, { privileged: false });
 };
 module.exports._test = {
+  applyStatusListingPatchBeforeModeration,
   ownerStatusUnchanged,
   isDefaultStatusNoteReason,
   addCanonicalLocationSearchFilter,

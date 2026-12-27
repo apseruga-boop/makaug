@@ -2955,9 +2955,17 @@ function normalizeStaffListingPatch(existing = {}, patch = {}) {
     const originalAmount = toNullableFloat(normalized.price_original);
     const fxRate = toNullableFloat(normalized.price_fx_rate_ugx ?? existing.price_fx_rate_ugx) || require('../utils/propertyPriceCurrency').configuredUsdToUgxRate();
     if (originalAmount == null || originalAmount <= 0) errors.push('price_original must be a positive USD amount');
-    if (originalAmount > 3_000_000) errors.push('A USD amount above 3,000,000 looks like a shilling price; enter it as UGX');
+    // Above USD 3,000,000 is allowed only when the listing text writes that
+    // same figure as dollars and the shilling value is sensible.
+    const usdLooksLikeShillings = require('../utils/propertyPriceCurrency').usdOriginalLooksLikeShillings(originalAmount, require('../utils/propertyPriceCurrency').listingDollarEvidenceText(existing, normalized), {
+      category: normalized.listing_type || existing.listing_type,
+      transactionType: normalized.transaction_type || existing.transaction_type,
+      pricePeriod: normalized.price_period || existing.price_period,
+      convertedUgx: fxRate > 0 ? originalAmount * fxRate : undefined
+    });
+    if (usdLooksLikeShillings) errors.push('A USD amount above 3,000,000 looks like a shilling price; enter it as UGX');
     if (fxRate == null || fxRate <= 0) errors.push('price_fx_rate_ugx must be positive for USD prices');
-    if (originalAmount > 0 && originalAmount <= 3_000_000 && fxRate > 0) {
+    if (originalAmount > 0 && !usdLooksLikeShillings && fxRate > 0) {
       normalized.price = Math.round(originalAmount * fxRate);
       normalized.price_fx_rate_ugx = fxRate;
       normalized.price_fx_as_of = toIsoTimestampOrNull(normalized.price_fx_as_of) || toIsoTimestampOrNull(existing.price_fx_as_of) || new Date().toISOString();

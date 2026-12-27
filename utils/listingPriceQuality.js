@@ -2,6 +2,7 @@
 
 const { monthlyFactor, normalizePricePeriod } = require('../config/pricePeriods');
 const { pricePlausibility } = require('./pricePlausibility');
+const { usdOriginalLooksLikeShillings, listingDollarEvidenceText, configuredUsdToUgxRate } = require('./propertyPriceCurrency');
 
 const RECURRING_PERIODS = new Set([
   'month',
@@ -129,7 +130,13 @@ function listingPriceQuality(row = {}, options = {}) {
   const originalCurrency = clean(row.price_original_currency || row.priceOriginalCurrency).toUpperCase();
   const originalAmount = Number(row.price_original ?? row.priceOriginal);
   if (Number.isFinite(price) && price > IMPOSSIBLE_PRICE_UGX) hardReasons.push('price_impossible_above_1e12');
-  if (originalCurrency === 'USD' && Number.isFinite(originalAmount) && originalAmount > MAX_PLAUSIBLE_USD_ORIGINAL) {
+  if (originalCurrency === 'USD' && Number.isFinite(originalAmount) && originalAmount > MAX_PLAUSIBLE_USD_ORIGINAL
+    && usdOriginalLooksLikeShillings(originalAmount, [evidence, listingDollarEvidenceText(row)].join(' '), {
+      category,
+      transactionType: transaction,
+      pricePeriod: period,
+      convertedUgx: Number.isFinite(price) && price > 0 ? price : originalAmount * configuredUsdToUgxRate()
+    })) {
     hardReasons.push('usd_original_looks_like_ugx');
   }
 
