@@ -1302,6 +1302,43 @@
     }
   }
 
+  function propertyDetailHref(property) {
+    if (typeof window !== "undefined" && typeof window.getPropertyDetailPath === "function") {
+      return window.getPropertyDetailPath(property);
+    }
+    const id = String((property && (property.backend_id || property.id)) || "").trim();
+    return id ? "/property/" + encodeURIComponent(id) : "/property";
+  }
+
+  function agentProfileHref(agent) {
+    if (typeof window !== "undefined" && typeof window.getBrokerProfilePath === "function") {
+      return window.getBrokerProfilePath(agent);
+    }
+    const id = String((agent && agent.id) || agent || "").trim();
+    return id ? "/agents/" + encodeURIComponent(id) : "/brokers";
+  }
+
+  function canShowInlinePropertyDetail() {
+    return !!(typeof document !== "undefined"
+      && document.getElementById("page-detail")
+      && document.getElementById("detail-content"));
+  }
+
+  function canShowInlineAgentProfile() {
+    return !!(typeof document !== "undefined"
+      && (document.getElementById("page-broker-profile") || document.getElementById("broker-profile-content")));
+  }
+
+  function currentReturnUrl() {
+    if (typeof window === "undefined") return "";
+    return String(window.location.pathname || "/") + String(window.location.search || "");
+  }
+
+  function goToHref(href) {
+    if (!href || typeof window === "undefined") return;
+    window.location.assign(href);
+  }
+
   function openPropertyFromShuffle(property, state, actionName = "swipe_right") {
     if (!property || !property.id) return;
     recordShufflePropertyEngagement(property, actionName, {
@@ -1315,13 +1352,30 @@
       total: state.items.length,
       propertyId: String(property.id),
       ids: state.items.map((x) => String(x.id)),
+      returnUrl: currentReturnUrl(),
       savedAt: Date.now()
     });
+    const href = propertyDetailHref(property);
+    // Live category routes are fragments and do not include #page-detail.
+    // openDetail() returns true without showing anything, which left the
+    // swiped card flown off-screen as a blank pale deck.
+    if (!canShowInlinePropertyDetail()) {
+      goToHref(href);
+      return;
+    }
     if (typeof window !== "undefined" && typeof window.openDetail === "function") {
       Promise.resolve(window.openDetail(property.id, { source: "mobile_shuffle" })).then(() => {
+        const detail = document.getElementById("page-detail");
+        const opened = detail && detail.classList.contains("active");
+        if (!opened) {
+          goToHref(href);
+          return;
+        }
         mountBackToShuffleControls();
-      });
+      }).catch(() => goToHref(href));
+      return;
     }
+    goToHref(href);
   }
 
   function openAgentFromShuffle(agent, state, actionName = "swipe_right") {
@@ -1337,13 +1391,27 @@
       total: state.items.length,
       agentId: String(agent.id),
       ids: state.items.map((x) => String(x.id)),
+      returnUrl: currentReturnUrl(),
       savedAt: Date.now()
     });
+    const href = agentProfileHref(agent);
+    if (!canShowInlineAgentProfile()) {
+      goToHref(href);
+      return;
+    }
     if (typeof window !== "undefined" && typeof window.openBrokerProfile === "function") {
       Promise.resolve(window.openBrokerProfile(agent.id)).then(() => {
+        const profile = document.getElementById("page-broker-profile");
+        const opened = profile && profile.classList.contains("active");
+        if (!opened) {
+          goToHref(href);
+          return;
+        }
         mountBackToShuffleControls();
-      });
+      }).catch(() => goToHref(href));
+      return;
     }
+    goToHref(href);
   }
 
   function wireSwipeGestures(box, state, currentItem) {
@@ -1505,10 +1573,18 @@
           total: state.items.length,
           propertyId: String(currentItem.id),
           ids: state.items.map((x) => String(x.id)),
+          returnUrl: currentReturnUrl(),
           savedAt: Date.now()
         });
-        if (aid && typeof window.openBrokerProfile === "function") {
-          Promise.resolve(window.openBrokerProfile(aid)).then(() => mountBackToShuffleControls());
+        if (aid && canShowInlineAgentProfile() && typeof window.openBrokerProfile === "function") {
+          Promise.resolve(window.openBrokerProfile(aid)).then(() => {
+            const profile = document.getElementById("page-broker-profile");
+            const opened = profile && profile.classList.contains("active");
+            if (!opened) goToHref(agentProfileHref(aid));
+            else mountBackToShuffleControls();
+          }).catch(() => goToHref(agentProfileHref(aid)));
+        } else if (aid) {
+          goToHref(agentProfileHref(aid));
         } else {
           openPropertyFromShuffle(currentItem, state, "agent_strip_tap");
         }
@@ -1607,11 +1683,24 @@
 
     if (useShuffle && box) {
       grid.classList.add("hidden");
+      document.body.classList.add("mk-shuffle-active");
       renderDeckBox(box, state);
+      const restoreSession = loadShuffleSession();
+      if (restoreSession && restoreSession.restoreScroll) {
+        restoreSession.restoreScroll = false;
+        saveShuffleSession(restoreSession);
+        setTimeout(() => {
+          const host = document.getElementById("mk-shuffle-toggle-host-" + state.scope) || box;
+          if (host) host.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 120);
+      }
       return true;
     }
 
     grid.classList.remove("hidden");
+    if (!document.querySelector('[id^="mk-shuffle-deck-"]:not(.hidden)')) {
+      document.body.classList.remove("mk-shuffle-active");
+    }
     if (box) {
       box.innerHTML = "";
       box.classList.add("hidden");
@@ -1644,11 +1733,24 @@
 
     if (useShuffle && box) {
       grid.classList.add("hidden");
+      document.body.classList.add("mk-shuffle-active");
       renderDeckBox(box, state);
+      const restoreSession = loadShuffleSession();
+      if (restoreSession && restoreSession.restoreScroll) {
+        restoreSession.restoreScroll = false;
+        saveShuffleSession(restoreSession);
+        setTimeout(() => {
+          const host = document.getElementById("mk-shuffle-toggle-host-brokers") || box;
+          if (host) host.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 120);
+      }
       return true;
     }
 
     grid.classList.remove("hidden");
+    if (!document.querySelector('[id^="mk-shuffle-deck-"]:not(.hidden)')) {
+      document.body.classList.remove("mk-shuffle-active");
+    }
     if (box) {
       box.innerHTML = "";
       box.classList.add("hidden");
@@ -1691,6 +1793,26 @@
     setViewMode(targetScope, "shuffle");
     const state = getDeckState(targetScope);
     state.index = Math.max(0, Number(session.index || 0));
+
+    const scopePage = typeof document !== "undefined" ? document.getElementById("page-" + targetScope) : null;
+    const scopeRoutes = {
+      sale: "/for-sale",
+      rent: "/to-rent",
+      "short-term": "/short-term",
+      students: "/student-accommodation",
+      commercial: "/commercial",
+      land: "/land",
+      "off-plan": "/off-plan",
+      brokers: "/brokers",
+      featured: "/featured"
+    };
+    const returnHref = session.returnUrl || scopeRoutes[targetScope] || "";
+    if (!scopePage && returnHref) {
+      session.restoreScroll = true;
+      saveShuffleSession(session);
+      window.location.assign(returnHref);
+      return true;
+    }
 
     if (typeof window !== "undefined" && typeof window.showPage === "function") {
       window.showPage(targetScope);
@@ -1781,6 +1903,21 @@
         });
       }, 150);
     });
+    const bootBackToShuffle = () => {
+      const detail = document.getElementById("page-detail");
+      const profile = document.getElementById("page-broker-profile");
+      const onProperty = /^\/property\//.test(location.pathname);
+      const onAgent = /^\/agents\//.test(location.pathname);
+      if (detail && onProperty) detail.classList.add("active");
+      if (profile && onAgent) profile.classList.add("active");
+      if ((detail && detail.classList.contains("active")) || (profile && profile.classList.contains("active"))) {
+        mountBackToShuffleControls();
+      }
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootBackToShuffle);
+    else bootBackToShuffle();
+    window.addEventListener("pageshow", bootBackToShuffle);
+
     window.addEventListener("makaug:site-i18n-ready", () => {
       Object.keys(decks).forEach((scope) => {
         const state = decks[scope];

@@ -407,3 +407,30 @@
   gap: 10px;
   text-align: center;
 }
+
+/* Keep the floating Map button from covering the Shuffle card and actions. */
+body.mk-shuffle-active .mk-map-toggle {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .mk-shuffle-stack {
+    min-height: 0;
+  }
+  .mk-shuffle-media {
+    height: min(292px, 36dvh);
+  }
+  .mk-shuffle-media-agent {
+    height: min(268px, 34dvh);
+  }
+  .mk-shuffle-shell {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Keep the floating WhatsApp button off the Shuffle Details button. */
+body.mk-shuffle-active #floating-whatsapp-link {
+  bottom: auto !important;
+  top: 132px;
+  right: 10px;
+}
