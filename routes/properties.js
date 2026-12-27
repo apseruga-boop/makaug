@@ -2150,6 +2150,8 @@ function publicPropertyRow(property, images = [], { privileged = false } = {}) {
     primary_image_url: foundOnlinePublic ? (foundOnlineImages[0]?.url || null) : safeProperty.primary_image_url,
     image: foundOnlinePublic ? (foundOnlineImages[0]?.url || null) : safeProperty.image,
     images: foundOnlinePublic ? foundOnlineImages : images,
+    views_count: Math.max(0, Number(safeProperty.views_count || 0) || 0),
+    engagement_count: Math.max(0, Number(safeProperty.engagement_count || 0) || 0),
     third_party_discovery_result: foundOnlinePublic,
     listing_origin: foundOnlinePublic ? 'found_online' : (safeProperty.listed_by || (safeProperty.agent_id || safeProperty.lister_type === 'agent' ? 'agent' : 'private')),
     ...publicSizePriceFields(safeProperty)
@@ -3569,6 +3571,8 @@ async function listPropertiesHandler(req, res, next) {
           p.room_type,
           p.title_type,
           p.status,
+          COALESCE(NULLIF(to_jsonb(p)->>'views_count', '')::int, 0) AS views_count,
+          COALESCE(NULLIF(to_jsonb(p)->>'engagement_count', '')::int, 0) AS engagement_count,
           p.created_at,
           p.latitude,
           p.longitude,
@@ -3662,6 +3666,8 @@ async function listPropertiesHandler(req, res, next) {
           p.moderation_notes,
           p.moderation_reason,
           p.sold_at,
+          COALESCE(NULLIF(to_jsonb(p)->>'views_count', '')::int, 0) AS views_count,
+          COALESCE(NULLIF(to_jsonb(p)->>'engagement_count', '')::int, 0) AS engagement_count,
           p.created_at,
           p.latitude,
           p.longitude,
@@ -5305,6 +5311,156 @@ router.post('/', async (req, res, next) => {
       }
     });
   } catch (error) {
+    return next(error);
+  }
+});
+
+const UUID_RE_METRICS = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isMetricStorageUnavailableError(error) {
+  const msg = String(error?.message || error || '').toLowerCase();
+  return !process.env.DATABASE_URL
+    || msg.includes('database_url')
+    || msg.includes('does not exist')
+    || msg.includes('econnrefused')
+    || msg.includes('econnreset')
+    || msg.includes('enotfound')
+    || msg.includes('etimedout')
+    || msg.includes('timeout');
+}
+
+router.post('/:id/view', async (req, res, next) => {
+  try {
+    const propertyId = cleanText(req.params.id);
+    if (!UUID_RE_METRICS.test(propertyId)) {
+      return res.status(400).json({ ok: false, error: 'Invalid property id' });
+    }
+    const body = req.body || {};
+    const source = cleanText(body.source || 'property_card').slice(0, 80);
+    const surface = cleanText(body.surface || 'mobile_shuffle').slice(0, 80);
+    const sessionId = cleanText(body.session_id || body.client_id || (req.clientIp || req.ip)).slice(0, 120);
+    const pagePath = cleanText(body.page_path || '/').slice(0, 240);
+
+    let viewsCount = null;
+    let engagementCount = null;
+    try {
+      const updated = await db.query(
+        `UPDATE properties
+         SET views_count = COALESCE(views_count, 0) + 1
+         WHERE id = $1::uuid
+         RETURNING id, views_count, engagement_count`,
+        [propertyId]
+      );
+      if (!updated.rows.length) {
+        return res.status(404).json({ ok: false, error: 'Property not found' });
+      }
+      viewsCount = Number(updated.rows[0].views_count || 0);
+      engagementCount = Number(updated.rows[0].engagement_count || 0);
+    } catch (error) {
+      if (!isMetricStorageUnavailableError(error)) throw error;
+    }
+
+    try {
+      await db.query(
+        `INSERT INTO analytics_events (event_name, client_id, page_path, source, payload)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          'property_view',
+          sessionId || 'anonymous',
+          pagePath,
+          surface,
+          JSON.stringify({ property_id: propertyId, source, surface, session_id: sessionId })
+        ]
+      );
+    } catch (error) {
+      if (!isMetricStorageUnavailableError(error)) {
+        console.warn('[properties] analytics_events view insert skipped:', error.message);
+      }
+    }
+
+    return res.status(200).json({
+      ok: true,
+      data: {
+        property_id: propertyId,
+        views_count: viewsCount,
+        engagement_count: engagementCount
+      }
+    });
+  } catch (error) {
+    if (isMetricStorageUnavailableError(error)) {
+      return res.status(202).json({ ok: true, data: { property_id: cleanText(req.params.id), stored: false } });
+    }
+    return next(error);
+  }
+});
+
+router.post('/:id/engagement', async (req, res, next) => {
+  try {
+    const propertyId = cleanText(req.params.id);
+    if (!UUID_RE_METRICS.test(propertyId)) {
+      return res.status(400).json({ ok: false, error: 'Invalid property id' });
+    }
+    const body = req.body || {};
+    const action = cleanText(body.action || 'interact').slice(0, 60);
+    const source = cleanText(body.source || 'mobile_shuffle').slice(0, 80);
+    const surface = cleanText(body.surface || 'mobile_shuffle').slice(0, 80);
+    const direction = cleanText(body.direction || '').slice(0, 32);
+    const sessionId = cleanText(body.session_id || body.client_id || (req.clientIp || req.ip)).slice(0, 120);
+    const pagePath = cleanText(body.page_path || '/').slice(0, 240);
+    const alsoCountView = body.count_view === true || action === 'swipe_right' || action === 'open_detail';
+
+    let viewsCount = null;
+    let engagementCount = null;
+    try {
+      const updated = await db.query(
+        `UPDATE properties
+         SET engagement_count = COALESCE(engagement_count, 0) + 1,
+             views_count = COALESCE(views_count, 0) + $2
+         WHERE id = $1::uuid
+         RETURNING id, views_count, engagement_count`,
+        [propertyId, alsoCountView ? 1 : 0]
+      );
+      if (!updated.rows.length) {
+        return res.status(404).json({ ok: false, error: 'Property not found' });
+      }
+      viewsCount = Number(updated.rows[0].views_count || 0);
+      engagementCount = Number(updated.rows[0].engagement_count || 0);
+    } catch (error) {
+      if (!isMetricStorageUnavailableError(error)) throw error;
+    }
+
+    const eventName = (action === 'swipe_right' || action === 'open_detail') ? 'property_open' : 'property_engagement';
+    try {
+      await db.query(
+        `INSERT INTO analytics_events (event_name, client_id, page_path, source, payload)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          eventName,
+          sessionId || 'anonymous',
+          pagePath,
+          surface,
+          JSON.stringify({ property_id: propertyId, action, direction, source, surface, session_id: sessionId })
+        ]
+      );
+    } catch (error) {
+      if (!isMetricStorageUnavailableError(error)) {
+        console.warn('[properties] analytics_events engagement insert skipped:', error.message);
+      }
+    }
+
+    return res.status(200).json({
+      ok: true,
+      data: {
+        property_id: propertyId,
+        action,
+        views_count: viewsCount,
+        engagement_count: engagementCount
+      }
+    });
+  } catch (error) {
+    if (isMetricStorageUnavailableError(error)) {
+      return res.status(202).json({ ok: true, data: { property_id: cleanText(req.params.id), stored: false } });
+    }
     return next(error);
   }
 });
