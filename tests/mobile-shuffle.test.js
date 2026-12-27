@@ -227,3 +227,14 @@ test('migration 315 exists and adds persistent view & engagement columns', () =>
   assert.match(sql, /ALTER TABLE agents[\s\S]*profile_views_count/i);
   assert.match(sql, /ALTER TABLE agents[\s\S]*engagement_count/i);
 });
+
+test('mobile-shuffle: live category fragments navigate to the property page when #page-detail is absent', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'assets', 'mobile-shuffle.js'), 'utf8');
+  assert.match(src, /function canShowInlinePropertyDetail\(/);
+  assert.match(src, /if \(!canShowInlinePropertyDetail\(\)\) \{\s*goToHref\(href\);/);
+  assert.match(src, /\/property\//);
+  assert.match(src, /function canShowInlineAgentProfile\(/);
+  assert.match(src, /session\.returnUrl/);
+  const css = fs.readFileSync(path.join(__dirname, '..', 'assets', 'mobile-shuffle.css'), 'utf8');
+  assert.match(css, /body\.mk-shuffle-active \.mk-map-toggle/);
+});
