@@ -296,6 +296,8 @@ function mapRemoteAgentForUi(agent = {}) {
     verification_reason: agent.verification_reason || "",
     direct_agent_authorised: directAgentAuthorised,
     verified_by_makaug: agent.verified_by_makaug === true,
+    profile_views_count: Math.max(0, Number(agent.profile_views_count || 0) || 0),
+    engagement_count: Math.max(0, Number(agent.engagement_count || 0) || 0),
     response_time_label: agent.response_time_label || "",
     private_id_profile_reviewed: agent.private_id_profile_reviewed === true || String(agent.verification_reason || "").includes("[STAFF_REVIEWED_PRIVATE_ID_PROFILE]"),
     profile_claim_pending: typeof agent.profile_claim_pending === "boolean" ? agent.profile_claim_pending : (directAgentAuthorised && !agent.user_id),
@@ -12436,11 +12438,22 @@ function recordRemoteRecentlyViewed(propertyId, source = "property_detail") {
 function recordUserPropertyView(propertyId, source = "property_detail") {
   const pid = String(propertyId);
   siteMetrics.propertyViews[pid] = (parseInt(siteMetrics.propertyViews[pid] || 0, 10) || 0) + 1;
+  const prop = typeof findPropertyForUi === "function" ? findPropertyForUi(propertyId) : null;
+  if (prop) prop.views_count = Math.max(Number(prop.views_count || 0) + 1, siteMetrics.propertyViews[pid]);
   const act = getCurrentUserActivity();
   act.viewed[pid] = (parseInt(act.viewed[pid] || 0, 10) || 0) + 1;
   act.recentViewed = [propertyId, ...(act.recentViewed || []).filter((x) => String(x) !== String(propertyId))].slice(0, 24);
   saveDashboardState();
   recordRemoteRecentlyViewed(propertyId, source);
+  if (!String(source).startsWith("mobile_shuffle") && typeof fetch === "function" && /^[0-9a-f-]{36}$/i.test(pid)) {
+    fetch(API_BASE + "/api/properties/" + encodeURIComponent(pid) + "/view", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      keepalive: true,
+      body: JSON.stringify({ source, surface: "web", page_path: window.location?.pathname || "/" })
+    }).catch(() => {});
+  }
 }
 
 function recordUserPropertyInquiry(propertyId) {
@@ -12457,14 +12470,28 @@ function recordUserPropertyRoute(propertyId) {
   saveDashboardState();
 }
 
-function recordBrokerProfileView(brokerId) {
+function recordBrokerProfileView(brokerId, source = "broker_profile") {
   const bid = String(brokerId);
   siteMetrics.brokerProfileViews[bid] = (parseInt(siteMetrics.brokerProfileViews[bid] || 0, 10) || 0) + 1;
+  const broker = typeof findBrokerById === "function" ? findBrokerById(brokerId) : null;
+  if (broker) broker.profile_views_count = Math.max(Number(broker.profile_views_count || 0) + 1, siteMetrics.brokerProfileViews[bid]);
   saveDashboardState();
+  if (!String(source).startsWith("mobile_shuffle") && typeof fetch === "function" && /^[0-9a-f-]{36}$/i.test(bid)) {
+    fetch(API_BASE + "/api/agents/" + encodeURIComponent(bid) + "/view", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      keepalive: true,
+      body: JSON.stringify({ source, surface: "web", page_path: window.location?.pathname || "/brokers" })
+    }).catch(() => {});
+  }
 }
 
 function getPropertyViewCount(propertyId) {
-  return parseInt(siteMetrics.propertyViews[String(propertyId)] || 0, 10) || 0;
+  const local = parseInt(siteMetrics.propertyViews[String(propertyId)] || 0, 10) || 0;
+  const prop = typeof findPropertyForUi === "function" ? findPropertyForUi(propertyId) : null;
+  const remote = Math.max(0, Number(prop?.views_count || 0) || 0);
+  return Math.max(local, remote);
 }
 
 function getPropertySaveCount(propertyId) {
@@ -12472,7 +12499,10 @@ function getPropertySaveCount(propertyId) {
 }
 
 function getBrokerProfileViewCount(brokerId) {
-  return parseInt(siteMetrics.brokerProfileViews[String(brokerId)] || 0, 10) || 0;
+  const local = parseInt(siteMetrics.brokerProfileViews[String(brokerId)] || 0, 10) || 0;
+  const broker = typeof findBrokerById === "function" ? findBrokerById(brokerId) : null;
+  const remote = Math.max(0, Number(broker?.profile_views_count || 0) || 0);
+  return Math.max(local, remote);
 }
 
 function updateAdminAccessEntrypoints() {
@@ -58828,7 +58858,7 @@ function studentCardFooterText(p = {}) {
 	            ${availability ? `<div class="mt-3 text-xs font-semibold ${theme.accentText}"><i class="fas fa-calendar-check mr-1"></i>${availability}</div>` : ""}
 	            <div class="mt-3 text-xs text-gray-500">${adminEscape(footerText)}</div>
         <div class="mt-3 flex items-center justify-between gap-2 text-xs text-gray-500">
-          <span class="inline-flex items-center gap-1"><i class="fas fa-calendar-alt ${theme.iconText}"></i>${addedMeta}</span>
+          <span class="inline-flex items-center gap-2 flex-wrap"><span class="inline-flex items-center gap-1"><i class="fas fa-calendar-alt ${theme.iconText}"></i>${addedMeta}</span><span class="inline-flex items-center gap-1 font-semibold text-gray-600"><i class="fas fa-eye ${theme.iconText}" aria-hidden="true"></i><span data-property-views-count="${adminAttr(String(p.id))}">${getPropertyViewCount(p.id)} ${getPropertyViewCount(p.id) === 1 ? "view" : "views"}</span></span></span>
           <div class="flex items-center gap-1">
             ${renderPropertyShareActions(p, idArg, { stopPropagation: true })}
           </div>
@@ -59604,6 +59634,7 @@ function brokerCardHtml(b, options = {}) {
         <p class="broker-card-loc"><i class="fas fa-location-dot" aria-hidden="true"></i><span>${adminEscape(b.area || "")}</span></p>
       </div>
       <div class="broker-card-side">
+        <p class="text-[11px] font-semibold text-gray-500 mb-1 inline-flex items-center gap-1"><i class="fas fa-eye text-green-700" aria-hidden="true"></i><span data-agent-views-count="${adminAttr(String(b.id))}">${getBrokerProfileViewCount(b.id)} ${getBrokerProfileViewCount(b.id) === 1 ? "view" : "views"}</span></p>
         <p class="broker-card-count"><strong>${Number(b.listings) || 0}</strong> <span class="broker-card-count-long">${translateListingLabel("Active Listings")}</span><span class="broker-card-count-short">${translateListingLabel(`${Number(b.listings) || 0} ${Number(b.listings) === 1 ? "listing" : "listings"}`)}</span></p>
         ${brokerIconActionsHtml(b, { labels: true })}
       </div>
@@ -59618,7 +59649,12 @@ function renderBrokers(id, list) {
     directory,
     imageLoading: index < 8 ? "eager" : "lazy"
   })).join("");
-  if (directory) setBrokerMapMarkers(list);
+  if (directory) {
+    setBrokerMapMarkers(list);
+    if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderAgentShuffleOrList === "function") {
+      window.MakaugMobileShuffle.renderAgentShuffleOrList(list);
+    }
+  }
 }
 
 const savedListingHydrationTried = new Set();
@@ -62956,6 +62992,9 @@ function showPage(page, options = {}) {
     updateHomeAskAiLanguageCopy();
     if (options.history !== false) updateRouteHistoryForPage(targetPage, options.source || "show_page");
     ensurePublicPageModule(targetPage, previousPage);
+    if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.handlePageChange === "function") {
+      window.MakaugMobileShuffle.handlePageChange(targetPage);
+    }
   } else {
     const route = routeForPage(targetPage);
     if (route && window.location.pathname !== route) {
@@ -63301,6 +63340,10 @@ function installPublicRouteInterceptor() {
 }
 
 function returnToLastPageFromDetail() {
+  if (window.MakaugMobileShuffle && window.MakaugMobileShuffle.isMobileViewport() && window.MakaugMobileShuffle.loadShuffleSession()) {
+    window.MakaugMobileShuffle.returnBackToShuffle();
+    return false;
+  }
   const target = lastPage || "home";
   showPage(target);
   const route = routeForPage(target) || "/";
@@ -63414,6 +63457,8 @@ function mapRemotePropertyForUi(p, options = {}) {
     lat: parseFloatSafe(p?.latitude ?? p?.lat),
     lng: parseFloatSafe(p?.longitude ?? p?.lng),
     status: p?.status || "pending",
+    views_count: Math.max(0, Number(p?.views_count || 0) || 0),
+    engagement_count: Math.max(0, Number(p?.engagement_count || 0) || 0),
     sold_at: p?.sold_at || null,
     moderation_status: normalizeModerationStatus(p?.status),
     featured: p?.featured === true || String(extraFields.featured || "").toLowerCase() === "true",
@@ -64179,6 +64224,9 @@ function renderPublicCategoryPage(category, list = [], options = {}) {
   renderCanonicalThinResultsAlert(key, total);
   updateCanonicalMobileFilterCount(key, total);
   renderPublicCategoryPagination(key, { total, page: state.page, loading: state.loading });
+  if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === "function") {
+    window.MakaugMobileShuffle.renderPropertyShuffleOrList(key, pageRows, cardOptions);
+  }
   return pageRows;
 }
 
@@ -72916,7 +72964,7 @@ function replaceDetailSiblings(existing, next, retained, replacement) {
 function renderPropertyDetailContent(html, { propertyId, selectedPhotoSrc, preserveInitialHero = false } = {}) {
   const content = document.getElementById("detail-content");
   if (!content) return false;
-  const replaceNormally = () => { content.innerHTML = html; return false; };
+  const replaceNormally = () => { content.innerHTML = html; if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.mountBackToShuffleControls === "function") { setTimeout(() => window.MakaugMobileShuffle.mountBackToShuffleControls(), 20); } return false; };
   const id = String(propertyId || "");
   if (!preserveInitialHero || currentLang !== "en" || !id || !selectedPhotoSrc
     || normalizeRoutePath(window.location.pathname) !== `/property/${encodeURIComponent(id)}`) return replaceNormally();

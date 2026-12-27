@@ -531,6 +531,40 @@ router.get('/me', async (req, res, next) => {
 
     const leads = await fetchBrokerLeads(agent);
 
+    const dbListingViews = listings.reduce((sum, item) => sum + Number(item.views_count || 0), 0);
+    const dbListingEngagements = listings.reduce((sum, item) => sum + Number(item.engagement_count || 0), 0);
+    const dbProfileViews = Number(agent?.profile_views_count || 0);
+    const dbProfileEngagements = Number(agent?.engagement_count || 0);
+
+    const analyticsMetricsResult = agent?.id
+      ? await db.query(
+          `SELECT
+             COUNT(*) FILTER (
+               WHERE event_name IN ('property_view', 'property_open')
+                 AND ($1::text[] IS NOT NULL AND payload->>'property_id' = ANY($1::text[]))
+             )::int AS event_listing_views,
+             COUNT(*) FILTER (
+               WHERE event_name IN ('property_engagement', 'property_open')
+                 AND ($1::text[] IS NOT NULL AND payload->>'property_id' = ANY($1::text[]))
+             )::int AS event_listing_engagements,
+             COUNT(*) FILTER (
+               WHERE event_name IN ('broker_profile_view', 'broker_profile_open')
+                 AND COALESCE(payload->>'agent_id', payload->>'broker_id') = $2::text
+             )::int AS event_profile_views,
+             COUNT(*) FILTER (
+               WHERE event_name IN ('broker_engagement', 'broker_profile_open')
+                 AND COALESCE(payload->>'agent_id', payload->>'broker_id') = $2::text
+             )::int AS event_profile_engagements
+           FROM analytics_events`,
+          [linkedListingIds.map(String), String(agent.id)]
+        ).catch(() => ({ rows: [{}] }))
+      : { rows: [{}] };
+    const analyticsMetrics = analyticsMetricsResult.rows[0] || {};
+    const totalListingViews = Math.max(dbListingViews, Number(analyticsMetrics.event_listing_views || 0));
+    const totalListingEngagements = Math.max(dbListingEngagements, Number(analyticsMetrics.event_listing_engagements || 0));
+    const totalProfileViews = Math.max(dbProfileViews, Number(analyticsMetrics.event_profile_views || 0));
+    const totalProfileEngagements = Math.max(dbProfileEngagements, Number(analyticsMetrics.event_profile_engagements || 0));
+
     return res.json({
       ok: true,
       data: {
@@ -543,8 +577,10 @@ router.get('/me', async (req, res, next) => {
           pending_listings: listings.filter((item) => item.status === 'pending').length,
           listing_saves: Number(saveCountResult.rows[0]?.total || 0),
           lead_enquiries: listings.reduce((sum, item) => sum + Number(item.inquiry_count || 0), 0),
-          listing_views: 0,
-          profile_views: 0
+          listing_views: totalListingViews,
+          profile_views: totalProfileViews,
+          listing_engagements: totalListingEngagements,
+          profile_engagements: totalProfileEngagements
         },
         capabilities: {
           can_skip_listing_otp: true,
@@ -816,6 +852,8 @@ router.get('/', async (req, res, next) => {
         a.status,
         a.rating,
         a.sales_count,
+        COALESCE(NULLIF(to_jsonb(a)->>'profile_views_count', '')::int, 0) AS profile_views_count,
+        COALESCE(NULLIF(to_jsonb(a)->>'engagement_count', '')::int, 0) AS engagement_count,
         a.districts_covered,
         a.specializations,
         ${verifiedByMakaugSql('a')} AS verified_by_makaug,
@@ -948,6 +986,150 @@ async function findPublicAgentForEnquiry(agentId) {
   );
   return result.rows[0] || null;
 }
+
+function isAgentMetricStorageUnavailable(error) {
+  const msg = String(error?.message || error || '').toLowerCase();
+  return !process.env.DATABASE_URL
+    || msg.includes('database_url')
+    || msg.includes('does not exist')
+    || msg.includes('econnrefused')
+    || msg.includes('econnreset')
+    || msg.includes('enotfound')
+    || msg.includes('etimedout')
+    || msg.includes('timeout');
+}
+
+router.post('/:id/view', async (req, res, next) => {
+  try {
+    if (rejectMalformedAgentId(res, req.params.id)) return undefined;
+    const agentId = cleanText(req.params.id);
+    const body = req.body || {};
+    const source = cleanText(body.source || 'agent_card').slice(0, 80);
+    const surface = cleanText(body.surface || 'mobile_shuffle').slice(0, 80);
+    const sessionId = cleanText(body.session_id || body.client_id || (req.clientIp || req.ip)).slice(0, 120);
+    const pagePath = cleanText(body.page_path || '/brokers').slice(0, 240);
+
+    let profileViewsCount = null;
+    let engagementCount = null;
+    try {
+      const updated = await db.query(
+        `UPDATE agents
+         SET profile_views_count = COALESCE(profile_views_count, 0) + 1
+         WHERE id = $1::uuid
+         RETURNING id, profile_views_count, engagement_count`,
+        [agentId]
+      );
+      if (!updated.rows.length) {
+        return res.status(404).json({ ok: false, error: 'Agent not found' });
+      }
+      profileViewsCount = Number(updated.rows[0].profile_views_count || 0);
+      engagementCount = Number(updated.rows[0].engagement_count || 0);
+    } catch (error) {
+      if (!isAgentMetricStorageUnavailable(error)) throw error;
+    }
+
+    try {
+      await db.query(
+        `INSERT INTO analytics_events (event_name, client_id, page_path, source, payload)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          'broker_profile_view',
+          sessionId || 'anonymous',
+          pagePath,
+          surface,
+          JSON.stringify({ agent_id: agentId, broker_id: agentId, source, surface, session_id: sessionId })
+        ]
+      );
+    } catch (error) {
+      if (!isAgentMetricStorageUnavailable(error)) {
+        console.warn('[agents] analytics_events view insert skipped:', error.message);
+      }
+    }
+
+    return res.status(200).json({
+      ok: true,
+      data: {
+        agent_id: agentId,
+        profile_views_count: profileViewsCount,
+        engagement_count: engagementCount
+      }
+    });
+  } catch (error) {
+    if (isAgentMetricStorageUnavailable(error)) {
+      return res.status(202).json({ ok: true, data: { agent_id: cleanText(req.params.id), stored: false } });
+    }
+    return next(error);
+  }
+});
+
+router.post('/:id/engagement', async (req, res, next) => {
+  try {
+    if (rejectMalformedAgentId(res, req.params.id)) return undefined;
+    const agentId = cleanText(req.params.id);
+    const body = req.body || {};
+    const action = cleanText(body.action || 'interact').slice(0, 60);
+    const source = cleanText(body.source || 'mobile_shuffle').slice(0, 80);
+    const surface = cleanText(body.surface || 'mobile_shuffle').slice(0, 80);
+    const direction = cleanText(body.direction || '').slice(0, 32);
+    const sessionId = cleanText(body.session_id || body.client_id || (req.clientIp || req.ip)).slice(0, 120);
+    const pagePath = cleanText(body.page_path || '/brokers').slice(0, 240);
+    const alsoCountView = body.count_view === true || action === 'swipe_right' || action === 'open_profile';
+
+    let profileViewsCount = null;
+    let engagementCount = null;
+    try {
+      const updated = await db.query(
+        `UPDATE agents
+         SET engagement_count = COALESCE(engagement_count, 0) + 1,
+             profile_views_count = COALESCE(profile_views_count, 0) + $2
+         WHERE id = $1::uuid
+         RETURNING id, profile_views_count, engagement_count`,
+        [agentId, alsoCountView ? 1 : 0]
+      );
+      if (!updated.rows.length) {
+        return res.status(404).json({ ok: false, error: 'Agent not found' });
+      }
+      profileViewsCount = Number(updated.rows[0].profile_views_count || 0);
+      engagementCount = Number(updated.rows[0].engagement_count || 0);
+    } catch (error) {
+      if (!isAgentMetricStorageUnavailable(error)) throw error;
+    }
+
+    const eventName = (action === 'swipe_right' || action === 'open_profile') ? 'broker_profile_open' : 'broker_engagement';
+    try {
+      await db.query(
+        `INSERT INTO analytics_events (event_name, client_id, page_path, source, payload)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          eventName,
+          sessionId || 'anonymous',
+          pagePath,
+          surface,
+          JSON.stringify({ agent_id: agentId, broker_id: agentId, action, direction, source, surface, session_id: sessionId })
+        ]
+      );
+    } catch (error) {
+      if (!isAgentMetricStorageUnavailable(error)) {
+        console.warn('[agents] analytics_events engagement insert skipped:', error.message);
+      }
+    }
+
+    return res.status(200).json({
+      ok: true,
+      data: {
+        agent_id: agentId,
+        action,
+        profile_views_count: profileViewsCount,
+        engagement_count: engagementCount
+      }
+    });
+  } catch (error) {
+    if (isAgentMetricStorageUnavailable(error)) {
+      return res.status(202).json({ ok: true, data: { agent_id: cleanText(req.params.id), stored: false } });
+    }
+    return next(error);
+  }
+});
 
 router.post('/:id/enquiries', agentProfileEnquiryLimiter, leadHoneypot, async (req, res, next) => {
   try {

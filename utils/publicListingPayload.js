@@ -39,7 +39,7 @@ const PUBLIC_LISTING_KEYS = new Set([
   'public_contact_phone', 'public_copy_reviewed', 'found_online_notice', 'published_at', 'room_arrangement', 'room_type',
   'sold_at', 'source', 'status', 'student_universities', 'students_welcome',
   'third_party_discovery_result', 'title', 'title_type', 'transaction_type', 'updated_at',
-  'usable_size_sqm', 'year_built'
+  'usable_size_sqm', 'views_count', 'engagement_count', 'year_built'
 ]);
 
 // extra_fields keys a listing card or detail page on the public site reads.
@@ -142,7 +142,9 @@ function publicAgentPayload(row) {
     full_name: cleanName || rest.full_name,
     display_name: cleanName || rest.full_name || '',
     direct_agent_authorised: note.includes(DIRECT_AGENT_MARKER),
-    verified_by_makaug: verified
+    verified_by_makaug: verified,
+    profile_views_count: Math.max(0, Number(rest.profile_views_count || 0) || 0),
+    engagement_count: Math.max(0, Number(rest.engagement_count || 0) || 0)
   };
 }
 
