@@ -132,6 +132,76 @@ function slaHours() {
   return Number.isFinite(h) && h > 0 ? Math.min(h, 72) : 2;
 }
 
+// Short-term stay leads expire fast: guests often need a place tonight or tomorrow.
+// Default SLA is 60 minutes (30 minutes when check-in is same-day or next-day).
+function shortStaySlaMinutes(urgent = false) {
+  const raw = urgent
+    ? Number(process.env.LEAD_DESK_SHORT_TERM_URGENT_SLA_MINUTES || 30)
+    : Number(process.env.LEAD_DESK_SHORT_TERM_SLA_MINUTES || 60);
+  const fallback = urgent ? 30 : 60;
+  return Number.isFinite(raw) && raw >= 5 ? Math.min(Math.round(raw), 720) : fallback;
+}
+
+const SHORT_STAY_URGENT_WORDS = /\b(today|tonight|this\s+evening|this\s+afternoon|right\s+now|asap|urgent|tomorrow|check[\s-]?in\s+today|check[\s-]?in\s+tomorrow|checking\s+in\s+today|checking\s+in\s+tomorrow|leero|enkya|leo|kesho)\b/i;
+
+function kampalaDateKey(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Kampala' }).format(date);
+}
+
+function detectShortStayUrgency(lead = {}, now = new Date()) {
+  const want = text(lead.want, 'any').toLowerCase();
+  if (want !== 'short_term') {
+    return { isShortTerm: false, urgent: false, slaMinutes: Math.round(slaHours() * 60), reason: null };
+  }
+  const meta = lead.metadata && typeof lead.metadata === 'object' ? lead.metadata : {};
+  const combined = [lead.message, meta.query_text, meta.dates, meta.check_in].map((v) => text(v)).filter(Boolean).join(' ');
+  if (SHORT_STAY_URGENT_WORDS.test(combined)) {
+    return { isShortTerm: true, urgent: true, slaMinutes: shortStaySlaMinutes(true), reason: 'same_or_next_day_phrase' };
+  }
+  // Check explicit YYYY-MM-DD check-in dates in metadata or message.
+  const todayKey = kampalaDateKey(now);
+  const tomorrowKey = kampalaDateKey(new Date(now.getTime() + 86_400_000));
+  const isoMatches = combined.match(/\b20\d{2}-\d{2}-\d{2}\b/g) || [];
+  if (isoMatches.some((d) => d === todayKey || d === tomorrowKey)) {
+    return { isShortTerm: true, urgent: true, slaMinutes: shortStaySlaMinutes(true), reason: 'same_or_next_day_date' };
+  }
+  return { isShortTerm: true, urgent: false, slaMinutes: shortStaySlaMinutes(false), reason: 'standard_short_stay' };
+}
+
+async function applyShortStaySla(db, leadIds = null) {
+  const params = [];
+  let where = "first_sent_at IS NULL AND archived_at IS NULL AND want = 'short_term'";
+  if (Array.isArray(leadIds) && leadIds.length) {
+    params.push(leadIds);
+    where += ' AND id = ANY($1::uuid[])';
+  }
+  const rows = await db.query(
+    `SELECT id, want, message, asked_at, due_at, metadata FROM demand_leads WHERE ${where} LIMIT 500`,
+    params
+  ).catch(() => ({ rows: [] }));
+  let updated = 0;
+  for (const row of (rows.rows || [])) {
+    const u = detectShortStayUrgency(row);
+    const askedAt = row.asked_at ? new Date(row.asked_at) : new Date();
+    const targetDue = new Date(askedAt.getTime() + u.slaMinutes * 60_000);
+    const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    const needsUpdate = !row.due_at
+      || Math.abs(new Date(row.due_at).getTime() - targetDue.getTime()) >= 60_000
+      || Boolean(meta.short_stay_urgent) !== u.urgent
+      || Number(meta.sla_minutes) !== u.slaMinutes;
+    if (!needsUpdate) continue;
+    await db.query(
+      `UPDATE demand_leads
+          SET due_at = asked_at + make_interval(mins => $2::int),
+              metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('short_stay_urgent', $3::boolean, 'sla_minutes', $2::int)
+        WHERE id = $1`,
+      [row.id, u.slaMinutes, u.urgent]
+    );
+    updated += 1;
+  }
+  return updated;
+}
+
 // --- Is this a real property request? ---------------------------------------
 // The WhatsApp bot logs a "search with no match" whenever it could not find a
 // listing for what someone typed — including "thanks", "please do", "reply in
@@ -367,14 +437,17 @@ async function syncDemandLeads(db, { days = 365, full = false } = {}) {
     logger.warn('Lead desk screening failed', { error: error.message });
   }
 
-  // Every unsent request runs on the current target (LEAD_DESK_SLA_HOURS).
+  // Every unsent non-short-stay request runs on the current target (LEAD_DESK_SLA_HOURS);
+  // short-stay leads use their tighter 30m/60m response SLA.
   try {
     await db.query(
       `UPDATE demand_leads SET due_at = asked_at + make_interval(hours => $1::int)
         WHERE first_sent_at IS NULL AND archived_at IS NULL
+          AND want <> 'short_term'
           AND due_at IS DISTINCT FROM asked_at + make_interval(hours => $1::int)`,
       [Math.round(slaHours())]
     );
+    await applyShortStaySla(db);
   } catch (error) {
     logger.warn('Lead desk due-time update failed', { error: error.message });
   }
@@ -800,7 +873,14 @@ async function loadDesk(db, { view = 'open', source = '', want = '', limit = 300
     }
     const g = groups.get(key);
     const sent = Boolean(row.first_sent_at);
-    g.leads.push({ ...row, overdue: !sent && new Date(row.due_at).getTime() < now });
+    const urgency = detectShortStayUrgency(row, new Date(now));
+    const isOverdue = !sent && new Date(row.due_at).getTime() < now;
+    g.leads.push({
+      ...row,
+      overdue: isOverdue,
+      short_stay_urgent: urgency.urgent,
+      sla_minutes: urgency.slaMinutes
+    });
     g.sources.add(row.source);
     if (row.budget) {
       g.budget_min = g.budget_min == null ? Number(row.budget) : Math.min(g.budget_min, Number(row.budget));
@@ -866,8 +946,32 @@ async function loadDesk(db, { view = 'open', source = '', want = '', limit = 300
   const eligibleMatchesToSend = leads.rows.filter((r) =>
     !r.archived_at && Array.isArray(r.matches) && r.matches.length > 0 && !r.client_notified_at && r.phone && r.in_7d_window
   ).length;
+  const overdueShortStays = [];
+  let shortTermUrgentOpen = 0;
+  for (const g of list) {
+    if (g.want !== 'short_term') continue;
+    for (const l of g.leads) {
+      if (l.short_stay_urgent && !l.first_sent_at) shortTermUrgentOpen += 1;
+      if (l.overdue) overdueShortStays.push(l);
+    }
+  }
+  overdueShortStays.sort((a, b) => {
+    if (Boolean(a.short_stay_urgent) !== Boolean(b.short_stay_urgent)) return a.short_stay_urgent ? -1 : 1;
+    return new Date(a.asked_at) - new Date(b.asked_at);
+  });
+
   return {
-    summary: { ...summary.rows[0], eligible_matches_to_send: eligibleMatchesToSend, wrote_within_days: windowDays, sla_hours: slaHours() },
+    summary: {
+      ...summary.rows[0],
+      eligible_matches_to_send: eligibleMatchesToSend,
+      wrote_within_days: windowDays,
+      sla_hours: slaHours(),
+      short_term_sla_minutes: shortStaySlaMinutes(false),
+      short_term_urgent_sla_minutes: shortStaySlaMinutes(true),
+      short_term_overdue: overdueShortStays.length,
+      short_term_urgent_open: shortTermUrgentOpen
+    },
+    overdue_short_stays: overdueShortStays,
     groups: list,
     sources: SOURCES,
     responses: RESPONSES
@@ -1469,6 +1573,9 @@ async function buildDailyReport(db) {
     `Properties found to send to clients: ${s.matches_to_send || 0}`,
     `Open in total: ${s.open || 0}`
   ];
+  if (s.short_term_overdue || s.short_term_urgent_open) {
+    lines.push(`Short-stay SLA (${shortStaySlaMinutes(true)}m urgent / ${shortStaySlaMinutes(false)}m standard): ${s.short_term_overdue || 0} overdue, ${s.short_term_urgent_open || 0} urgent same-day/next-day open`);
+  }
   // Agents now post by WhatsApp; their properties wait in review until a person approves them.
   const agentQueue = await db.query(
     `SELECT COUNT(*)::int AS waiting,
@@ -1809,12 +1916,24 @@ async function sendNewLeadAlerts(db, { force = false } = {}) {
       LIMIT 25`
   );
   if (!fresh.rows.length) return { sent: 0 };
+  const ordered = fresh.rows.slice().sort((a, b) => {
+    const ua = detectShortStayUrgency(a);
+    const ub = detectShortStayUrgency(b);
+    if (ua.urgent !== ub.urgent) return ua.urgent ? -1 : 1;
+    if (ua.isShortTerm !== ub.isShortTerm) return ua.isShortTerm ? -1 : 1;
+    return new Date(a.asked_at) - new Date(b.asked_at);
+  });
   const lines = [
-    `New on the makaug lead desk (${fresh.rows.length}):`,
+    `New on the makaug lead desk (${ordered.length}):`,
     '',
-    ...fresh.rows.map(leadLine),
+    ...ordered.map((row) => {
+      const u = detectShortStayUrgency(row);
+      if (u.urgent) return `🚨 URGENT SHORT-STAY (${u.slaMinutes}m SLA): ${leadLine(row)}`;
+      if (u.isShortTerm) return `🏡 SHORT-STAY (${u.slaMinutes}m SLA): ${leadLine(row)}`;
+      return leadLine(row);
+    }),
     '',
-    `Send to an agent within ${slaHours()} hours: ${siteUrl()}/admin (Leads & Notifications)`
+    `Send to an agent within ${slaHours()} hours (short stays: ${shortStaySlaMinutes(true)}m urgent / ${shortStaySlaMinutes(false)}m standard): ${siteUrl()}/admin (Leads & Notifications)`
   ];
   const results = await sendToTeam(db, lines.join('\n'), 'lead_desk_new_alert');
   if (results.some((r) => ['queued', 'sent', 'simulated'].includes(r.status))) {
@@ -1824,6 +1943,104 @@ async function sendNewLeadAlerts(db, { force = false } = {}) {
     );
   }
   return { sent: fresh.rows.length, results };
+}
+
+/**
+ * Instant staff alert when a WhatsApp or web short-stay demand lead is created,
+ * highlighting urgent same-day / next-day check-ins and the short-stay response SLA.
+ */
+async function alertTeamShortStayLead(db, lead = {}, { force = false, send = sendToTeam, now = new Date() } = {}) {
+  if (!lead || !lead.id) return { skipped: 'no_lead' };
+  const meta = lead.metadata && typeof lead.metadata === 'object' ? lead.metadata : {};
+  if (meta.short_stay_alerted_at || meta.alerted_at) return { skipped: 'already_alerted' };
+  const u = detectShortStayUrgency(lead, now);
+  const header = u.urgent
+    ? '🚨 URGENT SHORT-STAY LEAD (same-day / next-day check-in)'
+    : '🏡 NEW SHORT-STAY LEAD';
+  const body = [
+    header,
+    '',
+    leadLine(lead),
+    '',
+    `Response SLA: respond within ${u.slaMinutes} minutes.`,
+    `Open the desk: ${siteUrl()}/admin (Leads & Notifications)`
+  ].join('\n');
+
+  let results = [];
+  if (!force && inQuietHours(now)) {
+    const held = await holdOrSendToTeam(db, {
+      conversationPhone: lead.phone || '',
+      body,
+      type: 'lead_desk_short_stay_alert',
+      kind: 'short_stay_lead'
+    });
+    if (held && held.held) {
+      await db.query(
+        `UPDATE demand_leads
+            SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+              'short_stay_alert_held_at', NOW(),
+              'short_stay_urgent', $2::boolean,
+              'sla_minutes', $3::int
+            )
+          WHERE id = $1`,
+        [lead.id, u.urgent, u.slaMinutes]
+      ).catch(() => {});
+      return { sent: 0, held: true, urgent: u.urgent, slaMinutes: u.slaMinutes };
+    }
+    return { sent: 0, skipped: held?.skipped || 'quiet_hours', urgent: u.urgent, slaMinutes: u.slaMinutes };
+  }
+
+  results = await send(db, body, 'lead_desk_short_stay_alert');
+  const delivered = Array.isArray(results) && results.some((r) => ['queued', 'sent', 'simulated'].includes(r.status));
+  if (delivered) {
+    await db.query(
+      `UPDATE demand_leads
+          SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+            'alerted_at', NOW(),
+            'short_stay_alerted_at', NOW(),
+            'short_stay_urgent', $2::boolean,
+            'sla_minutes', $3::int
+          )
+        WHERE id = $1`,
+      [lead.id, u.urgent, u.slaMinutes]
+    ).catch(() => {});
+  }
+  return { sent: delivered ? 1 : 0, urgent: u.urgent, slaMinutes: u.slaMinutes, results };
+}
+
+/**
+ * Immediately syncs a newly-inserted short-term property_leads row into demand_leads
+ * with its short-stay SLA due_at and sends an instant staff alert.
+ */
+async function syncAndAlertShortStayLead(db, propertyLeadId, opts = {}) {
+  const id = Number(propertyLeadId);
+  if (!Number.isFinite(id) || id <= 0) return { skipped: 'invalid_id' };
+  await loadExtraInternalPhones(db);
+  const internal = internalPhoneKeys();
+  await db.query(
+    `INSERT INTO demand_leads (source, source_ref, name, phone, phone_key, email, want, area, budget, message, asked_at, due_at, metadata)
+     SELECT 'whatsapp', 'property_leads:' || pl.id, NULL, NULLIF(TRIM(pl.phone), ''), ${PHONE_KEY_SQL('pl.phone')}, NULL,
+            'short_term', ${AREA_SQL('pl.preferred_area')},
+            CASE WHEN pl.budget IS NOT NULL AND pl.budget > 0 THEN pl.budget::bigint ELSE NULL END,
+            ${MESSAGE_SQL('pl.notes')}, pl.created_at,
+            pl.created_at + make_interval(mins => $3::int),
+            COALESCE(pl.payload, '{}'::jsonb) || jsonb_build_object('property_lead_id', pl.id)
+       FROM property_leads pl
+      WHERE pl.id = $1
+        AND ${NOT_INTERNAL_SQL('pl.phone')}
+     ON CONFLICT (source_ref) DO NOTHING`,
+    [id, internal, shortStaySlaMinutes(false)]
+  );
+  const found = await db.query(
+    `SELECT * FROM demand_leads WHERE source_ref = $1 LIMIT 1`,
+    [`property_leads:${id}`]
+  );
+  const lead = found.rows[0];
+  if (!lead) return { skipped: 'not_synced' };
+  await applyShortStaySla(db, [lead.id]);
+  const refreshed = await db.query('SELECT * FROM demand_leads WHERE id = $1 LIMIT 1', [lead.id]);
+  const finalLead = refreshed.rows[0] || lead;
+  return alertTeamShortStayLead(db, finalLead, opts);
 }
 
 /**
@@ -2284,12 +2501,25 @@ async function sendOverdueReminders(db, { force = false } = {}) {
       LIMIT 25`
   );
   if (!late.rows.length) return { sent: 0 };
+  const orderedLate = late.rows.slice().sort((a, b) => {
+    const ua = detectShortStayUrgency(a);
+    const ub = detectShortStayUrgency(b);
+    if (ua.urgent !== ub.urgent) return ua.urgent ? -1 : 1;
+    if (ua.isShortTerm !== ub.isShortTerm) return ua.isShortTerm ? -1 : 1;
+    return new Date(a.asked_at) - new Date(b.asked_at);
+  });
   const lines = [
-    `Reminder: ${late.rows.length} lead-desk request${late.rows.length === 1 ? ' has' : 's have'} passed the ${slaHours()}-hour mark without going to an agent:`,
+    `Reminder: ${orderedLate.length} lead-desk request${orderedLate.length === 1 ? ' has' : 's have'} passed SLA without going to an agent:`,
     '',
-    ...late.rows.map((l) => {
-      const hours = Math.max(1, Math.round((Date.now() - new Date(l.asked_at).getTime()) / 3600000));
-      return `${leadLine(l)} — waiting ${hours}h`;
+    ...orderedLate.map((l) => {
+      const u = detectShortStayUrgency(l);
+      const waitMins = Math.max(1, Math.round((Date.now() - new Date(l.asked_at).getTime()) / 60000));
+      const waitLabel = waitMins < 120 ? `${waitMins}m` : `${Math.round(waitMins / 60)}h`;
+      if (u.isShortTerm) {
+        const tag = u.urgent ? `🚨 URGENT SHORT-STAY OVERDUE (${u.slaMinutes}m SLA)` : `🏡 SHORT-STAY OVERDUE (${u.slaMinutes}m SLA)`;
+        return `${tag}: ${leadLine(l)} — waiting ${waitLabel}`;
+      }
+      return `${leadLine(l)} — waiting ${waitLabel}`;
     }),
     '',
     `Open the desk: ${siteUrl()}/admin (Leads & Notifications)`
@@ -2440,6 +2670,11 @@ module.exports = {
   alertRecipients,
   reportRecipients,
   slaHours,
+  shortStaySlaMinutes,
+  detectShortStayUrgency,
+  applyShortStaySla,
+  alertTeamShortStayLead,
+  syncAndAlertShortStayLead,
   internalPhoneKeys,
   loadExtraInternalPhones,
   teamRecipientsNow,

@@ -225,21 +225,45 @@ async function movePropertyToShortStay(database, { propertyId, patch = {}, actor
       const note = built.found_online
         ? 'Found online. Moved by a moderator from the moderation preview into the short-stay queue. Do not message this source.'
         : 'Moved by a moderator from the moderation preview into the short-stay queue.';
+      let hostName = built.found_online ? 'Found online' : 'Owner';
+      let hostPhone = '';
+      let hostWhatsapp = null;
+      let hostEmail = null;
+      let hostType = 'owner';
+      if (!built.found_online) {
+        let agent = null;
+        if (row.agent_id) {
+          const agentRes = await client.query(
+            `SELECT full_name, company_name, phone, whatsapp, email FROM agents WHERE id = $1::uuid LIMIT 1`,
+            [row.agent_id]
+          ).catch(() => ({ rows: [] }));
+          agent = agentRes.rows[0] || null;
+        }
+        const resolvedPhone = compact(agent?.phone || agent?.whatsapp || row.lister_phone || '');
+        const resolvedWhatsapp = compact(agent?.whatsapp || agent?.phone || row.lister_phone || '');
+        const resolvedName = compact(agent?.full_name || agent?.company_name || '');
+        const resolvedEmail = compact(agent?.email || '');
+        if (resolvedName) hostName = resolvedName;
+        if (resolvedPhone) hostPhone = resolvedPhone;
+        if (resolvedWhatsapp) hostWhatsapp = resolvedWhatsapp;
+        if (resolvedEmail) hostEmail = resolvedEmail;
+        if (agent) hostType = 'agent';
+      }
       const inserted = await client.query(
         `INSERT INTO st_listing (
            reference, slug, title, description, district, area, address, latitude, longitude,
            place_type, property_type, bedrooms, beds, bathrooms, max_guests,
-           base_nightly_ugx, host_name, host_phone, host_type,
+           base_nightly_ugx, host_name, host_phone, host_whatsapp, host_email, host_type,
            status, moderation_stage, moderation_notes, acquisition_notes,
            king_facts_confirmed, listing_fee_ugx, listing_fee_status,
            source, listed_via, extra_fields
          ) VALUES (
            $1,$2,$3,$4,$5,$6,$7,$8,$9,
            $10,$11,$12,$13,$14,$15,
-           $16,$17,'',$18,
-           'pending','submitted',$19,$19,
+           $16,$17,$18,$19,$20,$21,
+           'pending','submitted',$22,$22,
            FALSE,0,'waived',
-           $20,$21,$22::jsonb
+           $23,$24,$25::jsonb
          )
          RETURNING id::text AS id, reference, slug, status, moderation_stage, king_facts_confirmed`,
         [
@@ -259,8 +283,11 @@ async function movePropertyToShortStay(database, { propertyId, patch = {}, actor
           built.bathrooms,
           built.max_guests,
           built.base_nightly_ugx,
-          built.found_online ? 'Found online' : 'Owner',
-          'owner',
+          hostName,
+          hostPhone,
+          hostWhatsapp,
+          hostEmail,
+          hostType,
           note,
           built.found_online ? 'imported' : 'direct',
           built.found_online ? 'import' : 'staff_assisted',
