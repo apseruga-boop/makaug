@@ -10,6 +10,11 @@ const {
 const { SOURCE } = require('../scripts/seed-sourced-inventory-candidates');
 
 const CARNELIAN_BATCH_ID = 'carnelian_youtube_authorised_20260519';
+const {
+  loadPlatformAgentExcludedPhones,
+  platformAgentPhoneExclusionMatch,
+} = require('./socialSourceBlocklistService');
+
 const CARNELIAN_SOURCE = SOURCE;
 const CARNELIAN_CHANNEL_URL = 'https://www.youtube.com/@CarnelianPropertiesuganda';
 const CARNELIAN_CONTACT = {
@@ -484,6 +489,19 @@ async function seedCarnelianAuthorisedListings({ db, replace = true } = {}) {
   if (!db?.pool) throw new Error('db.pool is required');
   const client = await db.pool.connect();
   try {
+    const excludedPhones = await loadPlatformAgentExcludedPhones(client);
+    const excludedMatch = platformAgentPhoneExclusionMatch(CARNELIAN_CONTACT, excludedPhones);
+    if (excludedMatch) {
+      return {
+        ok: true,
+        skipped: true,
+        reason: excludedMatch.reason,
+        source: CARNELIAN_SOURCE,
+        batch_id: CARNELIAN_BATCH_ID,
+        created_properties: 0,
+        listings: [],
+      };
+    }
     await client.query('BEGIN');
     const agentId = await upsertCarnelianAgent(client);
     const cleanup = replace ? await cleanupCarnelianBatch(client) : null;

@@ -4,6 +4,11 @@ const { buildListingReference } = require('./listingReferenceService');
 const { SOURCE } = require('../scripts/seed-sourced-inventory-candidates');
 
 const BAKAIMA_BATCH_ID = 'bakaima_authorised_land_20260518';
+const {
+  loadPlatformAgentExcludedPhones,
+  platformAgentPhoneExclusionMatch,
+} = require('./socialSourceBlocklistService');
+
 const BAKAIMA_SOURCE = SOURCE;
 const BAKAIMA_CONTACT = {
   name: 'Bakaima Real Estate Agents',
@@ -369,6 +374,19 @@ async function seedBakaimaAuthorisedListings({ db, replace = true } = {}) {
   const listings = plannedBakaimaListings();
   const client = await db.pool.connect();
   try {
+    const excludedPhones = await loadPlatformAgentExcludedPhones(client);
+    const excludedMatch = platformAgentPhoneExclusionMatch(BAKAIMA_CONTACT, excludedPhones);
+    if (excludedMatch) {
+      return {
+        ok: true,
+        skipped: true,
+        reason: excludedMatch.reason,
+        source: BAKAIMA_SOURCE,
+        batch_id: BAKAIMA_BATCH_ID,
+        created_properties: 0,
+        listings: [],
+      };
+    }
     await client.query('BEGIN');
     const cleanup = replace ? await cleanupBakaimaBatch(client) : null;
     const created = [];

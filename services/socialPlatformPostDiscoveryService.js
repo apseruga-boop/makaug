@@ -39,6 +39,8 @@ const { tiktokSourceSweepEnabled } = require('../utils/harvestFeatureFlags');
 const {
   blockedSocialSourceMatch,
   isPermanentlyBlockedSocialSource,
+  loadPlatformAgentExcludedPhones,
+  platformAgentPhoneExclusionMatch,
 } = require('./socialSourceBlocklistService');
 
 const SOCIAL_PLATFORM_POST_DISCOVERY_BATCH_ID = 'social_platform_post_discovery_20260525';
@@ -1959,11 +1961,15 @@ async function importExactSocialSourcePosts({
   xBearerToken = '',
   fetchImpl = fetch,
 } = {}) {
+  const platformAgentExcludedPhones = await loadPlatformAgentExcludedPhones(db);
   const blockedInputs = [
     ...(Array.isArray(posts) ? posts : []),
     ...(Array.isArray(urls) ? urls : []),
   ].map((input) => typeof input === 'string' ? { url: input } : input)
-    .map((input) => ({ input, match: blockedSocialSourceMatch(input) }))
+    .map((input) => ({
+      input,
+      match: blockedSocialSourceMatch(input) || platformAgentPhoneExclusionMatch(input, platformAgentExcludedPhones),
+    }))
     .filter(({ match }) => match);
   if (blockedInputs.length) {
     return {
@@ -2597,6 +2603,7 @@ function youtubeKnownChannelSourceKey(url = '') {
 function buildKnownYouTubeChannelSourcesFromRows(rows = [], {
   limit = DEFAULT_MAX_SOURCES,
   offset = 0,
+  excludedPhones = null,
 } = {}) {
   const sourceLimit = cappedNumber(limit, DEFAULT_MAX_SOURCES, 1, MAX_PLATFORM_SWEEP_SOURCES);
   const startOffset = cappedOffset(offset);
@@ -2604,6 +2611,7 @@ function buildKnownYouTubeChannelSourcesFromRows(rows = [], {
   const sources = [];
   for (const row of Array.isArray(rows) ? rows : []) {
     if (isPermanentlyBlockedSocialSource(row)) continue;
+    if (platformAgentPhoneExclusionMatch(row, excludedPhones)) continue;
     const candidates = [
       row.youtube_channel_url,
       row.source_channel_url,
@@ -2653,10 +2661,13 @@ async function knownYouTubeChannelSourcesFromDb(db, {
   const sourceLimit = cappedNumber(limit, SOCIAL_SWEEP_FAST_DEFAULT_SOURCES, 1, SOCIAL_SWEEP_FAST_MAX_SOURCES);
   const sourceOffset = cappedOffset(offset);
   const rowLimit = Math.min(Math.max(sourceLimit * 12, 200), 720);
+  const excludedPhones = await loadPlatformAgentExcludedPhones(db);
   const sql = `
     SELECT
       title,
       listing_type,
+      lister_phone,
+      extra_fields->>'contact_phone' AS contact_phone,
       extra_fields->>'source_name' AS source_name,
       extra_fields->>'source_agent_name' AS source_agent_name,
       extra_fields->>'public_display_name' AS public_display_name,
@@ -2683,6 +2694,7 @@ async function knownYouTubeChannelSourcesFromDb(db, {
     const sources = buildKnownYouTubeChannelSourcesFromRows(result.rows || [], {
       limit: sourceLimit,
       offset: 0,
+      excludedPhones,
     });
     return {
       ok: true,

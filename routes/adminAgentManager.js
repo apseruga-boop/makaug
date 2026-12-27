@@ -7,6 +7,7 @@ const { addPublicWebAgentDirectoryFilters } = require('../services/publicAgentEl
 const { approvedAgentListingsCountSql } = require('../services/agentListingCount');
 const { pagination, paymentHistory, recordManagerPayment, publicListingUrl } = require('../services/adminManagerPaymentService');
 const { feeConfig, addDays } = require('../services/revenueService');
+const { hideFoundOnlineDuplicatesForPhones } = require('../services/socialSourceBlocklistService');
 
 // King → Agents: one place to see an agent, everything on file about them and
 // every listing they have, and to correct it. Nothing here hard-deletes: a
@@ -1091,6 +1092,10 @@ function registerAgentManagerRoutes(router, deps) {
       await writeAudit('agent_added', added, actor.id);
       await emitAgentAdded(added);
       await grantVerifiedTickIfComplete(db, inserted.id, { source: 'staff_manage', actorId: actor.id, writeAudit });
+      if (status === 'approved') {
+        await hideFoundOnlineDuplicatesForPhones(db, [patch.phone, patch.whatsapp])
+          .catch((error) => console.warn('[found-online-dedupe] staff-add hide failed:', error?.message || error));
+      }
       const saved = (await db.query(
         `SELECT a.id, a.full_name, a.status, a.agent_application_channel, a.registered_by_name,
                 (COALESCE(btrim(a.nin), '') <> '') AS has_nin, a.fee_exempt,

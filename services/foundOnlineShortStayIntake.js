@@ -8,6 +8,10 @@ const { foundOnlineStayPublicRule } = require('./shortStayDisplay');
 const { pricePlausibility } = require('../utils/pricePlausibility');
 const { FOUND_ONLINE_LABEL } = require('./freeCategoryHashtagSources');
 const { youtubePreviewFields, stableStaffImageUrl, isOurMediaHostUrl } = require('../utils/staffSourceMedia');
+const {
+  loadPlatformAgentExcludedPhones,
+  platformAgentPhoneExclusionMatch,
+} = require('./socialSourceBlocklistService');
 
 const MESSAGING_POLICY = 'found_online_never_message';
 
@@ -205,6 +209,23 @@ async function existingShortStayForSource(client, sourceUrl, sourceKey) {
 
 async function insertFoundOnlineShortStayListing(client, item = {}, agent = {}) {
   const record = buildFoundOnlineShortStayRecord(item, agent);
+  const excludedPhones = await loadPlatformAgentExcludedPhones(client);
+  const excludedMatch = platformAgentPhoneExclusionMatch(
+    { ...item, ...agent, host_phone: record.host_phone, host_whatsapp: record.host_whatsapp },
+    excludedPhones
+  );
+  if (excludedMatch) {
+    return {
+      already_present: false,
+      skipped: true,
+      destination: 'st_listing',
+      reason: excludedMatch.reason,
+      matched_phone: excludedMatch.matched_phone,
+      source: record.source,
+      title: record.title,
+      source_url: record.source_url,
+    };
+  }
   const existing = await existingShortStayForSource(client, record.source_url, record.extra_fields.source_listing_key);
   if (existing) {
     return {
