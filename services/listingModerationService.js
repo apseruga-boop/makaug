@@ -30,6 +30,25 @@ function whatsappBridge() {
   return require('./whatsappWebBridgeService');
 }
 
+/**
+ * 27 Dec 2026, 22:16 in Kampala: an agent was told "Your property is live" a
+ * quarter of an hour into the night, because the listing was approved then.
+ * A go-live notice approved between 22:00 and 07:00 in Kampala goes at 07:00
+ * (28 Dec 2026). LISTING_NOTICE_QUIET_HOURS=off sends it at once; under test
+ * it is off unless a test turns it on.
+ */
+function kampalaMorningIfNight(now = new Date(), env = process.env) {
+  const flag = String(env.LISTING_NOTICE_QUIET_HOURS || '').trim().toLowerCase();
+  if (['off', 'false', '0', 'no'].includes(flag)) return null;
+  if (!['on', 'true', '1', 'yes'].includes(flag) && (env.NODE_TEST_CONTEXT || String(env.NODE_ENV || '').toLowerCase() === 'test')) return null;
+  const kampala = new Date(new Date(now).getTime() + 3 * 3600000);
+  const hour = kampala.getUTCHours();
+  if (hour >= 7 && hour < 22) return null;
+  const morning = new Date(Date.UTC(kampala.getUTCFullYear(), kampala.getUTCMonth(), kampala.getUTCDate(), 4, 0, 0));
+  if (hour >= 22) morning.setUTCDate(morning.getUTCDate() + 1);
+  return morning;
+}
+
 async function deliverListingWhatsapp({ to, body, kind = 'listing_status', listingId = null, imageUrl = '' }) {
   const recipient = normalizeUgPhoneForWhatsApp(to);
   if (!recipient || recipient.length < 9) return { sent: false, reason: 'invalid_phone' };
@@ -37,19 +56,22 @@ async function deliverListingWhatsapp({ to, body, kind = 'listing_status', listi
     const bridge = whatsappBridge();
     const mode = bridge.getWhatsappDeliveryMode();
     if (mode !== 'test' && (mode === 'web_bridge' || bridge.isWhatsappWebBridgeEnabled())) {
+      const morning = /^status_approved/.test(String(kind || '')) ? kampalaMorningIfNight() : null;
       const queued = await bridge.queueWhatsappWebBridgeMessage({
         recipient,
         text: body,
         ...(imageUrl ? { mediaUrl: imageUrl, mediaType: 'image' } : {}),
         source: 'whatsapp_runtime',
         actorId: 'listing_moderation',
+        ...(morning ? { sendAt: morning.toISOString() } : {}),
         metadata: {
           message_kind: `listing_${kind}`,
           listing_id: listingId,
-          reply_dedupe_key: `listing_${kind}:${listingId || 'none'}`
+          reply_dedupe_key: `listing_${kind}:${listingId || 'none'}`,
+          ...(morning ? { held_for_kampala_morning: true } : {})
         }
       });
-      return { sent: true, queued: true, provider: 'whatsapp_web_bridge', id: queued?.id || null };
+      return { sent: true, queued: true, provider: 'whatsapp_web_bridge', id: queued?.id || null, ...(morning ? { held_until: morning.toISOString() } : {}) };
     }
   } catch (error) {
     // Fall through to the provider rather than losing the message outright.
@@ -1285,6 +1307,7 @@ async function sendOwnerListingSubmissionNotifications({ listing = {}, token = '
 
 module.exports = {
   deliverListingWhatsapp,
+  kampalaMorningIfNight,
   REVIEW_CHECKS,
   REQUIRED_REVIEW_CHECK_KEYS,
   STAFF_SOURCED_OWNER_CHECKLIST_NOTE,

@@ -187,7 +187,7 @@ test('only an agent\'s captionless video, with nothing waiting for it, is read',
 test('the inbound handler reads the first frame before anything else reads the message', () => {
   const source = require('node:fs').readFileSync(require.resolve('../routes/whatsapp'), 'utf8');
   const hook = source.indexOf('posterAdvert = await captionFromVideoPoster({');
-  const logged = source.indexOf("...(posterAdvert ? { effectiveBodySource: 'video_first_frame' } : {}),");
+  const logged = source.indexOf("...(posterAdvert ? { effectiveBodySource: posterAdvert.source || 'video_first_frame' } : {}),");
   const shortStay = source.indexOf('const shortStay = await shortStayWhatsapp.handleShortStayWhatsapp({');
   assert.ok(hook > 0 && logged > hook && shortStay > logged, 'read, logged as read, then handled');
   assert.match(source, /if \(posterAdvert\?\.text\) effectiveBody = posterAdvert\.text;/);

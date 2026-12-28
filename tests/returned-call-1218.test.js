@@ -52,9 +52,10 @@ test('it comes before any search, hands the chat to a person, and MENU brings th
   assert.ok(handler > 0, 'the handler is in the message flow');
   assert.ok(handler < src.indexOf('&& customerGivingUp(effectiveBody)'), 'before the rest of the flow');
   assert.ok(handler < src.indexOf('processed = await processMessage('), 'before the search');
-  const block = src.slice(handler, handler + 1500);
+  // A call returned about posting is answered first (28 Dec 2026); the hand-off follows it.
+  const block = src.slice(handler, handler + 3500);
   assert.match(block, /needs_person_reason: 'returned_our_call'/);
   assert.match(block, /alertTeamConversationNeedsPerson/);
-  assert.match(block, /extraRecipients: caller\.digits \? \[caller\.digits\] : \[\]/);
+  assert.match(block, /extraRecipients: needsPersonRecipients\(caller\.digits \? \[caller\.digits\] : \[\]\)/);
   assert.match(src, /\['asked_for_person', 'not_understood_twice', 'returned_our_call'\]\.includes/);
 });

@@ -566,6 +566,22 @@ function buildAreaMatchers(lead = {}) {
   return { exact, nearby };
 }
 
+// "A fully furnished 2-bedroom for a month" (25 Dec 2026) was sent a newly
+// built flat in Kira whose advert never says furnished (28 Dec 2026). A
+// furnished request is matched only with places that say they are furnished.
+const FURNISHED_WORD = /\b(?:fully\s+|semi[\s-]?)?furnished\b/i;
+const UNFURNISHED_WORD = /\bun-?furnished\b|\bnot\s+furnished\b|\bno\s+furniture\b/i;
+
+function leadWantsFurnished(message = '') {
+  const said = text(message);
+  return FURNISHED_WORD.test(said) && !UNFURNISHED_WORD.test(said);
+}
+
+function listingSaysFurnished(listing = {}) {
+  const said = `${text(listing.title)} ${text(listing.description)}`;
+  return FURNISHED_WORD.test(said) && !UNFURNISHED_WORD.test(said);
+}
+
 /**
  * Pure matching function for a demand lead against an approved live listing.
  * Returns null if not a fit, or { score, exactArea, priceUgx } if it fits.
@@ -584,6 +600,8 @@ function scoreLeadListingMatch(lead = {}, listing = {}, areaMatchers = null) {
   } else if (ltype !== effectiveWant) {
     return null;
   }
+
+  if (leadWantsFurnished(lead.message) && !listingSaysFurnished(listing)) return null;
 
   const listingPriceUgx = priceInUgx(listing.price, listing.price_currency);
   if (effectiveWant === 'commercial') {
@@ -1838,6 +1856,9 @@ async function sendToTeam(db, body, type, { extraRecipients = [] } = {}) {
   if (recipients.length > 1 && type !== 'team_member_quiet_notice') {
     await warnAboutQuietTeamMembers(db, recipients).catch(() => null);
   }
+  if (type !== 'team_member_window_nudge') {
+    await nudgeTeamMembersBeforeTheyGoQuiet(db, recipients).catch(() => null);
+  }
   return results;
 }
 
@@ -1901,6 +1922,91 @@ async function warnAboutQuietTeamMembers(db, recipients = [], { bridge = null, d
     told += 1;
   }
   return { quiet: quiet.length, told };
+}
+
+/** How many days before a team member's window closes the number asks them to write. */
+const TEAM_WINDOW_NUDGE_DAYS = 2;
+
+/** "Tue 29 Dec", in Kampala. */
+function kampalaDayName(date) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Kampala', weekday: 'short', day: 'numeric', month: 'short' })
+      .formatToParts(new Date(date)).reduce((acc, part) => ({ ...acc, [part.type]: part.value }), {});
+    return `${parts.weekday} ${parts.day} ${parts.month}`;
+  } catch (_) {
+    return '';
+  }
+}
+
+/** When this number last wrote to us (a call is not a message), or null. */
+async function lastWroteToUsAt(db, digits) {
+  const clean = String(digits || '').replace(/\D+/g, '');
+  if (clean.length < 9) return null;
+  const result = await db.query(
+    `SELECT MAX(created_at) AS at FROM whatsapp_messages
+      WHERE direction = 'inbound' AND message_type <> 'call' AND user_phone = ANY($1::text[])`,
+    [[clean, `+${clean}`]]
+  );
+  const at = result && result.rows && result.rows[0] ? result.rows[0].at : null;
+  const date = at ? new Date(at) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+}
+
+/** What a team member is asked, two days before their notes would stop. */
+function teamWindowNudgeMessage({ name = '', endsAt = null, days = 7 } = {}) {
+  const hello = name && !/^The team member/.test(name) ? `👋 Hi ${name}` : '👋 Hi';
+  const day = endsAt ? kampalaDayName(endsAt) : '';
+  return [
+    `${hello}, a quick one: please reply *hi* to this message.`,
+    `The makaug number only sends the team notes to people who have written to it in the last ${days} days, and your ${days} days end${day ? ` on ${day}` : ' soon'}. One word from you keeps them coming.`
+  ].join('\n');
+}
+
+/**
+ * Two days before a member of the team stops getting the notes, the number
+ * asks them to write, while it still may (28 Dec 2026). Until then the others
+ * were told only after the notes had stopped, and by then nobody could reach
+ * the member on WhatsApp: on 28 Dec Ronald, Sharon and the number ending 830
+ * had all gone quiet, Zam was a day from it, and the notes reached Arthur
+ * alone. Once for each message of theirs, never in quiet hours.
+ */
+async function nudgeTeamMembersBeforeTheyGoQuiet(db, recipients = [], { bridge = null, deliver = deliverWhatsapp, now = new Date(), lastWrote = null } = {}) {
+  let rule = bridge;
+  if (!rule) {
+    try { rule = require('./whatsappWebBridgeService'); } catch (_) { return { skipped: 'no_bridge' }; }
+  }
+  if (!rule.onlyToPeopleWhoWrote()) return { skipped: 'rule_off' };
+  if (!bridge && inQuietHours()) return { skipped: 'quiet_hours' };
+  const days = typeof rule.wroteWithinDays === 'function' ? rule.wroteWithinDays() : 7;
+  const ahead = Math.min(TEAM_WINDOW_NUDGE_DAYS, Math.max(1, days - 1)) * 86400000;
+  const readLast = typeof lastWrote === 'function' ? lastWrote : (digits) => lastWroteToUsAt(db, digits);
+  let nudged = 0;
+  const seen = new Set();
+  for (const to of recipients) {
+    const digits = String(to || '').replace(/\D+/g, '');
+    if (digits.length < 9 || seen.has(digits.slice(-9))) continue;
+    seen.add(digits.slice(-9));
+    const last = await readLast(digits).catch(() => null);
+    if (!last) continue;
+    const endsAt = new Date(last.getTime() + days * 86400000);
+    const left = endsAt.getTime() - new Date(now).getTime();
+    if (left <= 0 || left > ahead) continue;
+    const marked = await db.query(
+      `INSERT INTO whatsapp_conversation_state (phone, metadata)
+       VALUES ($1, jsonb_build_object('team_window_nudged_for', $2::text))
+       ON CONFLICT (phone) DO UPDATE
+         SET metadata = COALESCE(whatsapp_conversation_state.metadata, '{}'::jsonb)
+           || jsonb_build_object('team_window_nudged_for', $2::text)
+       WHERE COALESCE(whatsapp_conversation_state.metadata->>'team_window_nudged_for', '') <> $2::text
+       RETURNING phone`,
+      [digits, last.toISOString()]
+    ).catch(() => ({ rows: [] }));
+    if (!marked.rows.length) continue;
+    const body = teamWindowNudgeMessage({ name: teamMemberName(digits), endsAt, days });
+    await deliver({ to: digits, body, kind: 'team_member_window_nudge', leadId: null, nonce: Date.now() });
+    nudged += 1;
+  }
+  return { nudged };
 }
 
 /** A WhatsApp to the team the moment new requests land (one message per batch). */
@@ -2147,7 +2253,7 @@ function kampalaClock(date = new Date()) {
  * answered with houses for sale in Kira, twice. Nobody human saw it until
  * Arthur read the chat the next morning.
  */
-async function alertTeamConversationNeedsPerson(db, { phone = '', contactName = '', summary = '', reason = '', language = '', extraRecipients = [] } = {}) {
+async function alertTeamConversationNeedsPerson(db, { phone = '', contactName = '', summary = '', reason = '', language = '', extraRecipients = [], assistantStillAnswers = false } = {}) {
   if (!teamRecipients(extraRecipients).length) return { skipped: 'no_recipients' };
   const digits = String(phone || '').replace(/\D+/g, '');
   const body = [
@@ -2155,7 +2261,9 @@ async function alertTeamConversationNeedsPerson(db, { phone = '', contactName = 
     `${text(contactName, 'Unknown')}${digits ? ` · +${digits}` : ''}${language ? ` · ${language}` : ''}`,
     reason ? `Why: ${reason}` : '',
     summary ? `They said: "${String(summary).replace(/\s+/g, ' ').trim().slice(0, 400)}"` : '',
-    'The assistant has stopped replying to them until someone takes over.',
+    assistantStillAnswers
+      ? 'The assistant is still answering them.'
+      : 'The assistant has stopped replying to them until someone takes over.',
     digits ? `Reply: https://wa.me/${digits} · ${siteUrl()}/admin (WhatsApp inbox)` : `${siteUrl()}/admin (WhatsApp inbox)`
   ].filter(Boolean).join('\n');
   return holdOrSendToTeam(db, { conversationPhone: digits, body, type: 'whatsapp_needs_person', kind: 'needs_person', extraRecipients });
@@ -2663,6 +2771,10 @@ module.exports = {
   missedCallWho,
   kampalaWhen,
   warnAboutQuietTeamMembers,
+  leadWantsFurnished,
+  listingSaysFurnished,
+  nudgeTeamMembersBeforeTheyGoQuiet,
+  teamWindowNudgeMessage,
   teamMemberName,
   listingRejectedAlertBody,
   sendToTeam,
