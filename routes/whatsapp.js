@@ -2352,6 +2352,46 @@ function callBackReply(lang) {
   return messages[code] || messages.en;
 }
 
+/*
+ * 28 Dec 2026, 01:01 in Kampala: "Hello good morning its me <name> whom you
+ * earlier called for real estate postings." He was told someone would call
+ * him back, his chat waited for a person, and the eleven photos he sent next
+ * were answered "your message is now in the makaug support inbox". Somebody
+ * we rang about posting is asked for the properties, by the name they give.
+ */
+const RETURNED_CALL_ABOUT_POSTING = /\b(?:post(?:s|ing|ings)?|list(?:ing|ings)?|upload(?:ing)?|advertis(?:e|ing|ement)|real[\s-]*estate|propert(?:y|ies)|houses?|plots?|land|rentals?)\b/i;
+const NOT_A_NAME_AFTER_ME = /^(?:the|a|an|your|from|whom|who|that|here|there|calling|called|agent|broker|fine|good|ok|okay|back|returning|interested|ready|available|with|for|at|in|on|sorry|glad|happy|mr|mrs|ms|madam|sir|again|still)$/i;
+
+/** "Kato" from "its me Kato whom you earlier called", or ''. */
+function nameInReturnedCall(text = '') {
+  const said = normalizeInput(text).replace(/\s+/g, ' ');
+  const m = said.match(/\b(?:it['’]?s\s+me|this\s+is|i\s+am|i['’]?m|my\s+name\s+is)\s+([\p{L}'’-]{2,20})(?:\s+([\p{L}'’-]{2,20}))?/iu);
+  if (!m) return '';
+  const kept = [];
+  for (const word of [m[1], m[2]].filter(Boolean)) {
+    if (NOT_A_NAME_AFTER_ME.test(word) || RETURNED_CALL_ABOUT_POSTING.test(word)) break;
+    kept.push(word);
+  }
+  if (!kept.length || parseAreaFromText(kept.join(' '), {})) return '';
+  try {
+    return require('../services/callingNames').nameFromWhatsApp(kept.join(' ')) || '';
+  } catch (_) {
+    return kept.join(' ');
+  }
+}
+
+function postPropertiesAfterCallReply(lang, name = '') {
+  const code = resolveLangCode(lang);
+  const who = name ? ` ${name}` : '';
+  const messages = {
+    en: `👋 Hello${who}, thank you for getting back to us 🙏 Please send your properties here, one at a time: photos or a short video of each, with what it is, the area and the price written with it. Our team checks each one before it goes live on makaug, and I send you the link the moment it is.`,
+    lg: `👋 Gyebale ko${who}, weebale okutuddamu 🙏 Weereza wano ebintu byo, kimu ku kimu: ebifaananyi oba vidiyo ennyimpi eya buli kimu, ng'owandiise kiki, kiri wa, ne bbeeyi. Ttiimu yaffe ekebera buli kimu nga tekinnagenda ku makaug, era nkuweereza link amangu ddala nga kiri ku makaug.`,
+    sw: `👋 Habari${who}, asante kwa kurudi kwetu 🙏 Tafadhali tuma mali zako hapa, moja baada ya nyingine: picha au video fupi ya kila moja, pamoja na ni nini, eneo na bei. Timu yetu hukagua kila moja kabla haijawekwa kwenye makaug, na nitakutumia kiungo mara itakapowekwa.`
+  };
+  messages.sm = messages.lg;
+  return messages[code] || messages.en;
+}
+
 function callRequestReply(lang) {
   const code = resolveLangCode(lang);
   const messages = {
@@ -3183,7 +3223,8 @@ async function websiteButtonReply({ phone, lang = 'en', button = {}, sessionData
       contactName,
       summary: own,
       reason,
-      language: languageDisplayName(lang)
+      language: languageDisplayName(lang),
+      extraRecipients: needsPersonRecipients()
     }));
     return { message: advertising ? websiteAdvertiseReply() : websiteCareersReply(), nextStep: 'main_menu' };
   }
@@ -4950,6 +4991,9 @@ const RENTAL_ROOMS_FOR_SALE = {
 // "earns 2.7M monthly", "monthly income of 2.5m", "collecting 600k per month".
 const INCOME_FIGURE = /\b(?:monthly|total|net|gross|rental)?\s*(?:income|revenue|earnings?|earns?|earning|making|makes|collects?|collecting|returns?|generat(?:es|ing))\s*(?:of|is|at|about|around|:|;)?\s*\(?\s*(?:ugx|ush|shs?)?\s*#?\d[\d,.]*\s*(?:m|k|bn|mn|million|billion)?\s*(?:ugx|ush|shs?)?\s*(?:per\s+month|monthly|\/\s*month|a\s+month|per\s+year|yearly|annually)?\s*\)?/gi;
 const SALE_WORDS = /\b(?:for\s+sale|on\s+sale|selling|sell|sale\s+price|sale)\b/i;
+// "with expected rent of 15m per month" (28 Dec 2026) in an advert selling a
+// building is what it will earn: it does not let the building.
+const EXPECTED_RENT_FIGURE = /\b(?:expected|projected|estimated|anticipated|potential)\s+(?:monthly\s+|annual\s+)?rent(?:al)?s?(?:\s+income)?\s*(?:of|is|at|about|around|:|;)?\s*\(?\s*(?:ugx|ush|shs?)?\.?\s*\d+(?:[.,]\d+)?\s*(?:k|m|mn|million|bn|b|billion)?\b(?:\s*(?:per|a|\/)\s*(?:month|year|annum))?/gi;
 // "rent", "for rent", "to let" — "rental" and "current" are not.
 const RENT_WORDS = /\b(?:for\s+rent|to\s+rent|to\s+let|rent)\b/i;
 const MONTHLY_WORDS = /\bper\s+month\b|\bmonthly\b|\ba\s+month\b|\/\s*month\b|\bp\/m\b/i;
@@ -4988,11 +5032,13 @@ function titleHomeWord(propertyType = '') {
   return 'property';
 }
 
-function ownerForwardListingTitle({ listingType = '', area = '', bedrooms = null, propertyType = '', block = null, building = null } = {}) {
+function ownerForwardListingTitle({ listingType = '', area = '', bedrooms = null, propertyType = '', block = null, building = null, landSizes = null } = {}) {
   const place = normalizeInput(area) || 'Uganda';
   const bedPrefix = Number(bedrooms) > 0 ? `${Number(bedrooms)}-bed ` : '';
   const capitalised = (words) => words.charAt(0).toUpperCase() + words.slice(1);
   const home = titleHomeWord(propertyType);
+  // "Land for sale in Garuga, from UGX 160M" (28 Dec 2026): several sizes, each at its own price.
+  if (listingType === 'land' && landSizes?.sizes?.length) return `Land for sale in ${place}, from ${shortUgx(landSizes.lowest)}${landSizes.perAcreOnly ? ' an acre' : ''}`;
   if (listingType === 'land') return `Land for sale in ${place}`;
   // "Houses and rooms for rent in Nalumunye" (21 Dec 2026): several places in one advert.
   if (listingType === 'rent' && block?.rentPhrase) return capitalised(`${block.rentPhrase} for rent in ${place}`);
@@ -5173,6 +5219,67 @@ function rentalUnitsLine(block = {}) {
     .join(' · ');
 }
 
+/*
+ * 28 Dec 2026: "hill lake view land in garuga for sale in different sizes
+ * ranging from 100x100 at 320m ugs,100x50 at 160m ugs,half acer 520m ugs its
+ * around off of 4 acers each at 900m ugs" went live at UGX 320,000,000 an
+ * acre: the first plot's price, with the "each" of the four acres. A size
+ * with its own price is the price of that size. Several of them make one
+ * listing, priced from the lowest plot, with every size and price written in.
+ * { sizes, lowest, perAcreOnly }, or null when the advert prices one size.
+ */
+const LAND_SIZE_PRICE = /(\d{2,3}\s*(?:x|by|\*)\s*\d{2,3}(?:\s*(?:ft|feet))?|(?:half|quarter)\s+(?:of\s+)?(?:an?\s+)?ac(?:c)?(?:re|er)s?|(?:1\/2|½)\s*(?:an?\s+)?ac(?:c)?(?:re|er)s?|\d+(?:\.\d+)?\s*(?:ac(?:c)?(?:re|er)s?|decimals?))((?:\s*(?:plots?|each|per\s+ac(?:c)?(?:re|er)|an?\s+ac(?:c)?(?:re|er)|at|@|for|going\s+at|is|of|-|–|:|=|,))*)\s*(?:ugx|ush|shs?)?\.?\s*(\d+(?:[.,]\d+)?)\s*(m|mn|million|bn|b|billion)\b/gi;
+
+function landSizeLabel(size = '') {
+  const text = normalizeInput(size).toLowerCase().replace(/\bac(?:c)?ers?\b/g, (w) => (/s$/.test(w) ? 'acres' : 'acre'));
+  const dims = text.match(/(\d{2,3})\s*(?:x|by|\*)\s*(\d{2,3})/);
+  if (dims) return `${dims[1]} by ${dims[2]} ft`;
+  if (/^(?:half|1\/2|½)/.test(text)) return 'half an acre';
+  if (/^quarter/.test(text)) return 'a quarter acre';
+  const count = text.match(/(\d+(?:\.\d+)?)\s*(acres?|decimals?)/);
+  if (count) {
+    const n = Number(count[1]);
+    const word = count[2].replace(/s$/, '');
+    return `${count[1]} ${n === 1 ? word : `${word}s`}`;
+  }
+  return text;
+}
+
+function advertLandSizes(caption = '') {
+  const clean = normalizeInput(caption).replace(/[*_~#]+/g, ' ').replace(/\s+/g, ' ');
+  const sizes = [];
+  for (const match of clean.matchAll(LAND_SIZE_PRICE)) {
+    const size = match[1];
+    const between = String(match[2] || '').toLowerCase();
+    const figure = Number(String(match[3]).replace(',', '.'));
+    const amount = Math.round(figure * (/^(?:bn|b|billion)$/i.test(match[4]) ? 1e9 : 1e6));
+    if (!(amount >= 1e6 && amount <= 5e10)) continue;
+    const countedAcres = /\d\s*ac/i.test(size) && !/^(?:half|quarter|1\/2|½)/i.test(size.trim());
+    const perAcre = countedAcres && /\beach\b|per\s+ac|\ban?\s+ac/.test(between);
+    sizes.push({ label: landSizeLabel(size), price: amount, perAcre });
+  }
+  if (sizes.length < 2 || new Set(sizes.map((entry) => entry.price)).size < 2) return null;
+  const plots = sizes.filter((entry) => !entry.perAcre);
+  const lowest = Math.min(...(plots.length ? plots : sizes).map((entry) => entry.price));
+  return { sizes, lowest, perAcreOnly: !plots.length };
+}
+
+/** "UGX 160M", "UGX 1.4B": a price short enough for a title. */
+function shortUgx(amount = 0) {
+  const n = Number(amount) || 0;
+  const trim = (v) => String(Math.round(v * 100) / 100).replace(/\.0+$/, '');
+  if (n >= 1e9) return `UGX ${trim(n / 1e9)}B`;
+  if (n >= 1e6) return `UGX ${trim(n / 1e6)}M`;
+  return `UGX ${Math.round(n).toLocaleString('en-US')}`;
+}
+
+/** "100 by 50 ft: UGX 160,000,000 · 4 acres: UGX 900,000,000 an acre". */
+function landSizesLine(block = {}) {
+  return (Array.isArray(block.sizes) ? block.sizes : [])
+    .map((entry) => `${entry.label}: UGX ${Math.round(entry.price).toLocaleString('en-US')}${entry.perAcre ? ' an acre' : ''}`)
+    .join(' · ');
+}
+
 /** "9 two-bedroom apartments", "12 rental units", "7 single rooms and a main house". */
 function unitBlockWords(block = {}) {
   if (block.phrase) return block.phrase;
@@ -5223,6 +5330,9 @@ const HOUSE_ON_ITS_PLOT = /\b(?:maids?|boys?|staff|servants?)\s*(?:'s\s*)?quarte
 
 function ownerForwardPricePeriod(listingType = '', caption = '', price = 0) {
   const clean = normalizeInput(caption).toLowerCase();
+  // Several sizes, each at its own price: the listing's price is a plot's (advertLandSizes).
+  const landSizes = listingType === 'land' ? advertLandSizes(clean) : null;
+  if (landSizes) return landSizes.perAcreOnly ? 'acre' : 'once';
   const quotedUnit = pricePeriodForUnitQuote(clean);
   if (quotedUnit === 'acre' && /\b(?:per\s+year|a\s+year|yearly|annually|per\s+annum)\b/i.test(clean)) return 'acre_yr';
   if (quotedUnit === 'acre' || quotedUnit === 'plot') return quotedUnit;
@@ -5232,7 +5342,7 @@ function ownerForwardPricePeriod(listingType = '', caption = '', price = 0) {
     // Monthly only when the price is: rent, "to let", per month — never what
     // the building earns ("MAKING 2.7M PER MONTH"), and never on a caption
     // that sells it (23 Nov 2026).
-    const withoutIncome = clean.replace(INCOME_FIGURE, ' ');
+    const withoutIncome = clean.replace(INCOME_FIGURE, ' ').replace(EXPECTED_RENT_FIGURE, ' ');
     // "for sale or rent, 2.5bn or 30M a month": the price read is the sale one.
     const alsoSells = SALE_WORDS.test(withoutIncome) && Number(price) >= 50000000;
     if (RENT_WORDS.test(withoutIncome) && !alsoSells) return 'month';
@@ -8141,6 +8251,28 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
       }
     }
   }
+  // "Rental apartment Block on sale! Location; #seeta_Town Jinja RD Jinja city"
+  // (28 Dec 2026) went live in Jinja City, 60 km from Seeta: the place an
+  // advert gives after "Location:" is where it is, when we know it below
+  // district level and the place read from the rest is in another district.
+  // Within the same district the finer reading stays ("in Kamira- Kikyusa.
+  // Location: Kamira after kikyuusa Luweero" is Kikyusa, as before).
+  const labelledAt = locationCaption.match(/\blocation\s*[:;=–-]+\s*#?\s*([A-Za-z'’]{3,}(?:[\s_]+[A-Za-z'’]{3,})?)/i);
+  const readDistrict = locationResolution?.status === 'matched' ? normalizeInput(locationResolution.match?.district || '').toLowerCase() : '';
+  if (labelledAt && readDistrict) {
+    const phrase = labelledAt[1].replace(/_/g, ' ').trim();
+    for (const words of [...new Set([phrase, phrase.split(/\s+/)[0]])]) {
+      if (CAPTION_PLACE_FILLER_WORDS.test(words) || AREA_CANDIDATE_STOPWORDS.has(words.toLowerCase())) continue;
+      const attempt = resolveWhatsappLocation(words, { allowText: true });
+      if (attempt?.status === 'matched'
+        && !['district', 'region'].includes(normalizeInput(attempt.match?.level || ''))
+        && Number(attempt.confidence || 0) >= 1
+        && normalizeInput(attempt.match?.district || '').toLowerCase() !== readDistrict) {
+        locationResolution = attempt;
+        break;
+      }
+    }
+  }
   // "A brand new house for sale in Nansana Kabulengwa ( near Pastor <name>
   // home)" went in under a town in Jinja: a landmark outranked the place the
   // advert is in. When the place the caption resolved to is named only after near /
@@ -8566,19 +8698,24 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   // Several places to let in one advert, each at its own rent (21 Dec 2026):
   // priced from the lowest, a month, and no one place's bedrooms.
   const rentalUnits = !offPlan && listingType === 'rent' ? advertRentalUnits(cleanCaption) : null;
+  // Land in several sizes, each at its own price (28 Dec 2026): from the lowest plot.
+  const landSizes = !offPlan && !rentalUnits && listingType === 'land' ? advertLandSizes(cleanCaption) : null;
 
   return {
     cleanCaption,
     naturalDraft,
     hints,
     listingType,
-    price: rentalUnits ? rentalUnits.lowest : effectivePrice,
-    pricePeriod: rentalUnits ? 'month' : (offPlan ? 'once' : (perUnit.pricePeriod || pricePeriodForUnitQuote(cleanCaption) || ownerForwardPricePeriod(listingType, cleanCaption, price))),
+    price: rentalUnits ? rentalUnits.lowest : (landSizes ? landSizes.lowest : effectivePrice),
+    pricePeriod: rentalUnits ? 'month' : (landSizes ? (landSizes.perAcreOnly ? 'acre' : 'once') : (offPlan ? 'once' : (perUnit.pricePeriod || pricePeriodForUnitQuote(cleanCaption) || ownerForwardPricePeriod(listingType, cleanCaption, price)))),
     priceMetadata: rentalUnits
       ? { ...(priceMetadata || {}), price: rentalUnits.lowest, price_currency: 'UGX', price_original: rentalUnits.lowest, price_original_currency: 'UGX', price_fx_rate_ugx: null, price_fx_rate: null, supported: true }
-      : priceMetadata,
-    perUnitPrice: perUnit.perUnit && !rentalUnits ? perUnit : null,
+      : (landSizes
+        ? { ...(priceMetadata || {}), price: landSizes.lowest, price_currency: 'UGX', price_original: landSizes.lowest, price_original_currency: 'UGX', price_fx_rate_ugx: null, price_fx_rate: null, price_fx_as_of: null }
+        : priceMetadata),
+    perUnitPrice: perUnit.perUnit && !rentalUnits && !landSizes ? perUnit : null,
     rentalUnits,
+    landSizes,
     bedroomDraft: rentalUnits ? { ...(bedroomDraft || {}), bedrooms: null } : offPlanBedrooms(offPlan, bedroomDraft, cleanCaption),
     locationPatch,
     offPlan,
@@ -8715,6 +8852,9 @@ const AREA_CANDIDATE_STOPWORDS = new Set([
   'district', 'districts', 'region', 'regions', 'subcounty', 'county', 'parish', 'ward', 'division',
   'avenue', 'street', 'lane', 'drive', 'crescent', 'river', 'rivers', 'nile', 'lake', 'swamp',
   'square', 'miles', 'hectare', 'hectares', 'hotel', 'prestigious', 'prime',
+  // 28 Dec 2026: "An island seated on 10 acers lake victoria towards Mukono"
+  // was saved in a place called Towards. A direction is never a place.
+  'towards', 'toward', 'afriendly', 'friendly', 'figure', 'figures', 'paperwork', 'structures',
   // 10 Dec 2026: "Also this at 300k$ …" went live as a house "in Also", and
   // "at aprica of 27m" (a price of 27m) was asked "which district Aprica is
   // in". Words that join adverts, and the price misspelt, are never places.
@@ -10206,6 +10346,93 @@ async function captionFromVideoPoster({ phone, session = {}, step = '', metadata
   return advert;
 }
 
+// A picture is read once in a while from a number: an album of property
+// photos is photos, and only its first picture is looked at.
+const PICTURE_WORDS_GAP_MS = 90 * 1000;
+const pictureWordsReadAt = new Map();
+
+/** The picture's kind from its first bytes: only these three can be read. */
+function pictureMimeFromBytes(bytes) {
+  if (!bytes || bytes.length < 12) return '';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (bytes.slice(0, 4).toString('ascii') === 'RIFF' && bytes.slice(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return '';
+}
+
+/**
+ * A captionless picture that is itself an advert, read with its words as its
+ * caption, as an agent's video is (captionFromVideoPoster).
+ *
+ * 28 Dec 2026, 15:45 in Kampala: a newcomer said "<name> here" and sent one
+ * picture with no caption, an advert: "1 ACRE FOR SALE / Mukono, Namuzikiza,
+ * Mubanda Village / Titled / Lake View / PRICE: 250 MILLION". He was told
+ * "Sorry, I did not understand that", and waited for a person. Only a whole
+ * advert counts (a type, a place and a price); photos for a description that
+ * is waiting, a batch being forwarded, a photo asked for a profile, staff
+ * numbers, and the rest of an album are left as they were.
+ */
+async function captionFromAdvertPicture({ phone, session = {}, step = '', mediaType = '', mediaUrl = '', deps = {} } = {}) {
+  if (String(process.env.WHATSAPP_PICTURE_WORDS || '').toLowerCase() === 'off') return null;
+  const type = String(mediaType || '').toLowerCase();
+  if (!(type === 'image' || type.startsWith('image/'))) return null;
+  if (!/^https:\/\//i.test(String(mediaUrl || '').trim())) return null;
+  if (isTeamNumber(phone)) return null;
+  const data = session?.session_data || {};
+  if (data.awaiting_profile_photo === true) return null;
+  const posting = EMPLOYEE_INTAKE_STEPS.includes(step) && data.whatsapp_employee_intake === true;
+  if (posting && (normalizeInput(data.pending_property_caption) || employeeOnePropertyStaffBatch(data) || employeePendingStoredMedia(data).length)) return null;
+  const digits = String(phone || '').replace(/\D/g, '');
+  const now = Date.now();
+  const last = pictureWordsReadAt.get(digits) || 0;
+  pictureWordsReadAt.set(digits, now);
+  if (pictureWordsReadAt.size > 2000) pictureWordsReadAt.delete(pictureWordsReadAt.keys().next().value);
+  if (now - last < PICTURE_WORDS_GAP_MS) return null;
+  let ocr = deps.ocr || null;
+  if (!ocr) {
+    try {
+      ocr = require('../services/videoCaptionOcrService');
+    } catch (_) {
+      return null;
+    }
+  }
+  if (typeof ocr.readPosterWords !== 'function') return null;
+  const waitMs = Math.max(3000, Number(process.env.WHATSAPP_PICTURE_WORDS_TIMEOUT_MS || 12000) || 12000);
+  const deadline = now + waitMs - 500;
+  const fetchBytes = deps.fetchBytes || (async (url) => {
+    const response = await fetchEmployeeMediaWithRetry(url, { headers: { Accept: 'image/*' } });
+    if (!response.ok) return null;
+    return Buffer.from(await response.arrayBuffer());
+  });
+  const bytes = await withTimeout(Promise.resolve().then(() => fetchBytes(mediaUrl)).catch(() => null), Math.min(8000, waitMs), null, 'WhatsApp picture download');
+  const mime = pictureMimeFromBytes(bytes);
+  if (!mime || bytes.length > 12_000_000) return null;
+  const read = await withTimeout(
+    withTrackedWork('wa picture_words', () => ocr.readPosterWords(`data:${mime};base64,${bytes.toString('base64')}`, { deadline }))
+      .catch((error) => {
+        if (error?.code !== 'OCR_TIMEOUT') logger.warn('Picture words could not be read', { error: error.message || String(error) });
+        return null;
+      }),
+    Math.max(2000, deadline - Date.now()),
+    null,
+    'WhatsApp picture words'
+  );
+  if (!read || !read.readings?.length) return null;
+  let factsData = {};
+  const agent = await findApprovedAgentByPhone(phone).catch(() => null) || await findPendingAgentByPhone(phone).catch(() => null);
+  if (agent) factsData = agentSelfIntakeSessionData(agent);
+  const advert = advertFromPosterReadings(read.readings, factsData);
+  if (!advert || advert.incomplete) return null;
+  rememberPosterCaption(phone, advert.text, read.text);
+  logger.info('Picture words read as its caption', {
+    phone_end: digits.slice(-3),
+    chars: advert.text.length,
+    listing_type: advert.facts.listingType,
+    price: Number(advert.facts.price) || 0
+  });
+  return { ...advert, source: 'picture_words' };
+}
+
 // Tracked so an event_loop_stall names video text reading while it runs.
 function captionPendingVideosFromOnScreenText(input) {
   return withTrackedWork('wa video_text_reading', () => captionPendingVideosFromOnScreenTextUntracked(input));
@@ -11172,7 +11399,8 @@ async function createEmployeeReviewProperty({
       bedrooms: facts.bedroomDraft.bedrooms,
       propertyType: advertType,
       block: unitBlock,
-      building: commercialBuilding
+      building: commercialBuilding,
+      landSizes: facts.landSizes
     });
   const imageMedia = storedMedia.filter((item) => item.kind === 'image' && item.publicEligible !== false);
   const evidenceMedia = storedMedia.filter((item) => item.kind === 'image' && item.publicEligible === false);
@@ -11205,7 +11433,7 @@ async function createEmployeeReviewProperty({
     keyFrameCount: imageMedia.length,
     rewrittenCaption: captionRewrite?.text || null,
     propertyType: facts.offPlan ? '' : advertType
-  });
+  }) + (facts.landSizes?.sizes?.length ? `\n\nSizes and prices: ${landSizesLine(facts.landSizes)}.` : '');
   const extraFields = {
     review_only: true,
     auto_publish: false,
@@ -13997,7 +14225,7 @@ function agentPropertyDetailLines(facts = {}, caption = '') {
   const deal = facts.listingType === 'rent' || facts.listingType === 'student'
     ? 'for rent'
     : (facts.listingType === 'commercial'
-      ? (/\b(?:for rent|to let|rent)\b/i.test(english)
+      ? (/\b(?:for rent|to let|rent)\b/i.test(english.replace(INCOME_FIGURE, ' ').replace(EXPECTED_RENT_FIGURE, ' '))
         ? (/\b(?:sale|selling)\b/i.test(english) ? 'for sale or rent' : 'for rent')
         : (/\b(?:sale|selling)\b/i.test(english) ? 'for sale' : ''))
       : (facts.listingType ? 'for sale' : ''));
@@ -14014,6 +14242,11 @@ function agentPropertyDetailLines(facts = {}, caption = '') {
     const period = ownerForwardPricePeriod(facts.listingType, english, facts.price);
     const per = unit === 'acre' ? ' an acre' : (unit === 'plot' ? ' a plot' : (period === 'month' ? ' a month' : (period === 'semester' ? ' a semester' : '')));
     const outOfRange = Number(facts.price) > 0 && isPriceImplausible({ listing_type: facts.listingType, price_period: period, price: facts.price });
+    // Land in several sizes: from the lowest plot, with each size's price.
+    if (facts.landSizes?.sizes?.length) {
+      lines.push(`💰 from ${shown}${facts.landSizes.perAcreOnly ? ' an acre' : ''}`);
+      lines.push(`📐 ${landSizesLine(facts.landSizes)}`);
+    } else
     // Several places in one advert: from the lowest rent, with each one's.
     if (facts.rentalUnits?.units?.length) {
       lines.push(`💰 from ${shown} a month`);
@@ -21895,8 +22128,26 @@ function budgetInFullShillings(filters = {}, previousBudget = 0) {
   } else if (['sale', 'land'].includes(type)) {
     scale = 1_000_000;
   }
+  // "1 bedroom house in kisaasi, kyanja under 400" (28 Dec 2026), asked from a
+  // rental's own page, was searched as USh 400 and answered "about 1000× your
+  // budget". A home of up to three bedrooms, a flat, a studio or a room, at a
+  // bare 50 to 999, is the rent a month in thousands: a purchase budget is
+  // written with its millions.
+  let rentFromTheHome = false;
+  if (!scale && type === 'any' && budget >= 50) {
+    const kind = normalizeInput(filters.propertyType || '').toLowerCase();
+    const beds = Number(filters.bedsMin) || 0;
+    const land = /\b(land|plots?|acres?|decimals?|farm|shamba)\b/.test(kind);
+    const home = (beds >= 1 && beds <= 3)
+      || /\b(rooms?|studio|single|double|bedsitter|self[\s-]?contained|apartments?|flats?)\b/.test(kind);
+    if (!land && home && beds <= 3) {
+      scale = 1_000;
+      rentFromTheHome = true;
+    }
+  }
   if (!scale) return filters;
   const out = { ...filters, maxBudgetUgx: ceiling ? ceiling * scale : filters.maxBudgetUgx };
+  if (rentFromTheHome) out.searchType = 'rent';
   const min = Number(filters.minBudgetUgx) || 0;
   if (min > 0 && min < 1000) out.minBudgetUgx = min * scale;
   if (!out.budgetPeriod && scale === 1_000 && ['rent', 'student', 'any'].includes(type)) out.budgetPeriod = 'month';
@@ -33481,6 +33732,24 @@ function agentJoinNeedsReply({ sendingProperties = false } = {}) {
   ].join('\n');
 }
 
+/**
+ * Everyone who answers people on WhatsApp: Arthur, Ronald and the staff added
+ * to Agent 007 (28 Dec 2026). Only "talk to a person" and "seller wants an
+ * agent" carried this list. A chat the assistant did not understand twice, a
+ * call request, a website button, a returned call or an unclear voice note
+ * reached only the alert numbers: on 28 Dec a renter waited seven hours and a
+ * seller with a picture advert waited too, and Ronald and Zam were never told.
+ */
+function needsPersonRecipients(extra = []) {
+  let named = [];
+  try {
+    named = require('../services/agentFilmReplyService').agentJoinAlertRecipients(process.env, { staff: [] }) || [];
+  } catch (_ignored) {
+    named = [];
+  }
+  return [...named, ...(Array.isArray(extra) ? extra : [])];
+}
+
 /** Not understood twice in a row: a person takes it, and they are told so. */
 async function notUnderstoodTwiceReply({ phone, lang = 'en', contactName = '', text = '' } = {}) {
   const said = normalizeInput(text).slice(0, 400);
@@ -33500,7 +33769,8 @@ async function notUnderstoodTwiceReply({ phone, lang = 'en', contactName = '', t
     contactName,
     summary: said,
     reason: 'The assistant did not understand them twice in a row',
-    language: languageDisplayName(lang)
+    language: languageDisplayName(lang),
+    extraRecipients: needsPersonRecipients()
   }));
   return `Sorry, I did not understand that.\n\n${talkToPersonMessage(lang)}`;
 }
@@ -34033,7 +34303,8 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
       contactName: runtime.contactName || sessionData.contact_name || '',
       summary: own,
       reason: `Asked how to advertise their ${advertising} on makaug`,
-      language: languageDisplayName(lang)
+      language: languageDisplayName(lang),
+      extraRecipients: needsPersonRecipients()
     }));
     return respond(businessAdvertisingReply(advertising), 'main_menu');
   }
@@ -36648,6 +36919,19 @@ async function processInboundRuntimeUnlocked({
     });
     if (posterAdvert?.text) effectiveBody = posterAdvert.text;
   }
+  if (!effectiveBody && !posterAdvert && !isAudioNote && effectiveMediaUrl && /^image(\/|$)/.test(normalizedMediaType)) {
+    posterAdvert = await captionFromAdvertPicture({
+      phone,
+      session: sessionForMessage,
+      step: sessionStep,
+      mediaType: normalizedMediaType,
+      mediaUrl: effectiveMediaUrl
+    }).catch((error) => {
+      logger.warn('Picture words check failed:', error.message || String(error));
+      return null;
+    });
+    if (posterAdvert?.text) effectiveBody = posterAdvert.text;
+  }
 
   const fileNeverCame = inboundMetadata.media_missing === true && !effectiveMediaUrl && !sharedLocation;
   const messageType = sharedLocation
@@ -36666,7 +36950,7 @@ async function processInboundRuntimeUnlocked({
       provider,
       body: loggedBodyIsIdAnswer ? shortStayWhatsapp.redactIdNumbers(body) : body,
       effectiveBody: loggedBodyIsIdAnswer ? shortStayWhatsapp.redactIdNumbers(effectiveBody) : effectiveBody,
-      ...(posterAdvert ? { effectiveBodySource: 'video_first_frame' } : {}),
+      ...(posterAdvert ? { effectiveBodySource: posterAdvert.source || 'video_first_frame' } : {}),
       mediaUrl: effectiveMediaUrl,
       mediaType: normalizedMediaType,
       sharedLocation,
@@ -37506,7 +37790,8 @@ async function processInboundRuntimeUnlocked({
           contactName,
           summary: normalizeInput(effectiveBody).slice(0, 300),
           reason: 'Asked to be called on this number',
-          language: languageDisplayName(activeLang)
+          language: languageDisplayName(activeLang),
+          extraRecipients: needsPersonRecipients()
         }));
         return { message: callRequestReply(activeLang), nextStep: sessionStep };
       }
@@ -37542,6 +37827,22 @@ async function processInboundRuntimeUnlocked({
     && ASSISTANT_FREE_STEPS.has(String(sessionStep || '').trim().toLowerCase())
     && returnsOurCall(effectiveBody)) {
     const summary = normalizeInput(effectiveBody).slice(0, 300);
+    // Called about posting: asked for the properties, and the assistant stays on (28 Dec 2026).
+    if (RETURNED_CALL_ABOUT_POSTING.test(summary)) {
+      const name = nameInReturnedCall(summary);
+      const postingCaller = agentHelpContact();
+      deferWhatsappWork('returned-call alert', () => require('../services/leadDeskService').alertTeamConversationNeedsPerson(db, {
+        phone,
+        contactName: name || contactName,
+        summary,
+        reason: 'Returning a call from our team about posting properties. The assistant has asked them to send their properties here',
+        language: languageDisplayName(activeLang),
+        extraRecipients: needsPersonRecipients(postingCaller.digits ? [postingCaller.digits] : []),
+        assistantStillAnswers: true
+      }));
+      await updateSession(phone, { current_step: sessionStep, current_intent: 'listing' });
+      return { message: postPropertiesAfterCallReply(activeLang, name), nextStep: sessionStep };
+    }
     await safeConversationControl(phone, {
       status: 'needs_human',
       priority: 'high',
@@ -37557,7 +37858,7 @@ async function processInboundRuntimeUnlocked({
       summary,
       reason: 'Returning a call from our team. Please call them back',
       language: languageDisplayName(activeLang),
-      extraRecipients: caller.digits ? [caller.digits] : []
+      extraRecipients: needsPersonRecipients(caller.digits ? [caller.digits] : [])
     }));
     await updateSession(phone, { current_step: sessionStep, current_intent: 'support' });
     return { message: callBackReply(activeLang), nextStep: sessionStep };
@@ -37581,7 +37882,8 @@ async function processInboundRuntimeUnlocked({
       contactName,
       summary: theirWords,
       reason: `Customer gave up — nothing matched${briefText ? `. Looking for: ${briefText}` : ''}${brief?.results != null ? ` (last search returned ${brief.results})` : ''}`,
-      language: languageDisplayName(activeLang)
+      language: languageDisplayName(activeLang),
+      extraRecipients: needsPersonRecipients()
     }));
     if (brief) {
       createNoMatchLead({
@@ -37615,7 +37917,8 @@ async function processInboundRuntimeUnlocked({
           phone,
           contactName,
           heard: normalizeInput(transcriptRecord?.text || '').slice(0, 300),
-          language: languageDisplayName(activeLang)
+          language: languageDisplayName(activeLang),
+          extraRecipients: needsPersonRecipients()
         }));
       }
       await updateSession(phone, { current_step: sessionStep, current_intent: 'unknown' });
@@ -37635,7 +37938,8 @@ async function processInboundRuntimeUnlocked({
         contactName,
         summary,
         reason: `${transcriptRecord?.text ? 'Voice note' : 'Message'} about ${outside.cue} — not a property request`,
-        language: languageDisplayName(activeLang)
+        language: languageDisplayName(activeLang),
+        extraRecipients: needsPersonRecipients()
       }));
       await updateSession(phone, { current_step: sessionStep, current_intent: 'support' });
       return {
@@ -39867,6 +40171,13 @@ module.exports.__test = {
   advertFromPosterReadings,
   isEmployeeNewPropertyCaptionBoundary,
   rememberPosterCaption,
+  captionFromAdvertPicture,
+  nameInReturnedCall,
+  postPropertiesAfterCallReply,
+  advertLandSizes,
+  pictureMimeFromBytes,
+  pictureWordsReadAt,
+  needsPersonRecipients,
   takePosterCaption,
   selfIntroducedName,
   agentPageNameIsStandIn,
