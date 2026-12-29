@@ -2761,6 +2761,14 @@
         background: linear-gradient(to right, rgba(7,34,22,.94), rgba(7,34,22,0) 64%);
       }
     }
+    /* Mortgage mobile New Year 2027 banner (390-480px only).
+       Must be removed when the banners revert on 6 Jan 2027. */
+    @media (min-width: 390px) and (max-width: 480px) {
+      .mk-house-band--ny[data-house-placement="mortgage-results"] .mk-house-band__image {
+        object-fit: cover;
+        object-position: left top !important;
+      }
+    }
     /* Vibe Week house banners: dark neon copy panel over the synthwave art.
        Builds on the #838 campaign styles; used for every public house-ad band. */
     .mk-house-band--vibe-week {

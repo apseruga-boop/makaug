@@ -53636,8 +53636,8 @@ function buildRevenuePlacementMarkup(slotKey, context) {
   const nyPhone = nyBanner && nyMedia("(max-width: 640px)");
   const nyReducedMotion = nyBanner && nyMedia("(prefers-reduced-motion: reduce)");
   const nyBase = String(nyPhone ? mobileImage : image).split("/").pop().replace(/\.webp$/i, "");
-  const nyPosterUrl = "/assets/house-ads-v3/" + nyBase + "-poster.png?v=ny2027-1";
-  const nyVideoUrl = "/assets/house-ads-v3/" + nyBase + ".mp4?v=ny2027-1";
+  const nyPosterUrl = "/assets/house-ads-v3/" + nyBase + "-poster.png?v=" + (nyBase === "mortgage-mobile" ? "ny2027-mortgage-2" : "ny2027-1");
+  const nyVideoUrl = "/assets/house-ads-v3/" + nyBase + ".mp4?v=" + (nyBase === "mortgage-mobile" ? "ny2027-mortgage-2" : "ny2027-1");
   const xmasStillSources = "";
   const headlineKey = String((campaignCopy?.headline) || configured?.headline || fallback.headline).trim();
   const headline = translateListingLabel(headlineKey);
