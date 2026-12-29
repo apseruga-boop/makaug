@@ -10833,12 +10833,29 @@ function analyticsVisitorTimezone() {
   }
 }
 
+// What tells a robot from a buyer (29 Dec 2026): a browser driven by a
+// program says so in navigator.webdriver, and a server's clock reads "UTC".
+// The server decides (services/analyticsEventFilter.js); robots are kept out
+// of every view count an agent sees.
+function analyticsRobotSignals() {
+  let driven = false;
+  try {
+    driven = typeof navigator !== "undefined" && navigator.webdriver === true;
+  } catch (_) {
+    driven = false;
+  }
+  return {
+    visitor_timezone: analyticsVisitorTimezone(),
+    ...(driven ? { webdriver: true } : {})
+  };
+}
+
 function analyticsEventParams(params = {}) {
   return {
     page_path: currentAnalyticsPagePath(),
     page_location: window.location.href,
     page_title: document.title || "makaug.com",
-    visitor_timezone: analyticsVisitorTimezone(),
+    ...analyticsRobotSignals(),
     ...trafficAttributionParams(),
     ...params
   };
@@ -12451,7 +12468,7 @@ function recordUserPropertyView(propertyId, source = "property_detail") {
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
       keepalive: true,
-      body: JSON.stringify({ source, surface: "web", page_path: window.location?.pathname || "/" })
+      body: JSON.stringify({ source, surface: "web", page_path: window.location?.pathname || "/", ...analyticsRobotSignals() })
     }).catch(() => {});
   }
 }
@@ -12482,7 +12499,7 @@ function recordBrokerProfileView(brokerId, source = "broker_profile") {
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
       keepalive: true,
-      body: JSON.stringify({ source, surface: "web", page_path: window.location?.pathname || "/brokers" })
+      body: JSON.stringify({ source, surface: "web", page_path: window.location?.pathname || "/brokers", ...analyticsRobotSignals() })
     }).catch(() => {});
   }
 }

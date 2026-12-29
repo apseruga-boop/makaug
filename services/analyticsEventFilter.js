@@ -13,6 +13,20 @@ const VIEWER_KINDS = new Set([PUBLIC_VIEWER, STAFF_VIEWER, OWNER_PREVIEW_VIEWER]
 // Conservative: only strings that are almost never a real buyer's browser.
 const BOT_UA_RE = /(?:bot|crawler|spider|crawling|slurp|headless|phantomjs|puppeteer|playwright|selenium|scrapy|wget|curl\/|python-requests|go-http-client|libwww|okhttp|bytespider|petalbot|semrush|ahrefs|dotbot|ia_archiver|facebookexternalhit|meta-externalagent|twitterbot|linkedinbot|slackbot|discordbot|yandexbot|baiduspider|applebot|bingpreview)/i;
 
+// A browser running on a server keeps the server's clock (29 Dec 2026). No
+// phone or laptop a buyer uses reports "UTC": theirs say "Africa/Kampala",
+// "Europe/London", "Asia/Dubai". Robots that run a real browser, with a
+// normal browser's name, were counted as visitors from China and Singapore.
+const SERVER_TIMEZONES = [
+  'UTC', 'Etc/UTC', 'Etc/UCT', 'UCT', 'GMT', 'Etc/GMT', 'Etc/GMT0', 'Etc/GMT+0', 'Etc/GMT-0', 'GMT0',
+  'Etc/Universal', 'Universal', 'Etc/Zulu', 'Zulu', 'Etc/Greenwich', 'Greenwich'
+];
+const SERVER_TIMEZONE_SET = new Set(SERVER_TIMEZONES);
+
+function isServerTimezone(timezone) {
+  return SERVER_TIMEZONE_SET.has(String(timezone || '').trim());
+}
+
 function viewerKind(value) {
   const kind = String(value || '').trim().toLowerCase();
   return VIEWER_KINDS.has(kind) ? kind : PUBLIC_VIEWER;
@@ -31,6 +45,10 @@ function isLikelyBotUserAgent(userAgent) {
 
 function isLikelyBotRequest(req = {}, params = {}) {
   if (isTruthyFlag(params.is_bot)) return true;
+  // A browser driven by a program says so (navigator.webdriver), and a
+  // server's clock is not a buyer's (SERVER_TIMEZONES).
+  if (isTruthyFlag(params.webdriver)) return true;
+  if (isServerTimezone(params.visitor_timezone || params.visitorTimezone || params.tz)) return true;
   const headers = req && typeof req.get === 'function'
     ? (name) => req.get(name)
     : (name) => (req.headers || {})[String(name).toLowerCase()];
@@ -61,14 +79,20 @@ function isCountableListingView(payload = {}) {
 
 // Same rule as isCountableListingView, for analytics_events payload JSON.
 // Missing flags (legacy rows) are treated as public, non-bot.
+// Events saved before 29 Dec 2026 have no is_bot for a server's clock, so the
+// time zone each one carries is checked as well.
 function countableListingViewSql(alias = 'e') {
   const p = `${alias}.payload`;
+  const zones = SERVER_TIMEZONES.map((zone) => `'${zone}'`).join(', ');
   return `COALESCE(${p}->>'viewer_kind', 'public') = 'public'
-    AND COALESCE(${p}->>'is_bot', 'false') NOT IN ('true', '1', 'yes')`;
+    AND COALESCE(${p}->>'is_bot', 'false') NOT IN ('true', '1', 'yes')
+    AND COALESCE(${p}->>'visitor_timezone', '') NOT IN (${zones})`;
 }
 
 module.exports = {
   BOT_UA_RE,
+  SERVER_TIMEZONES,
+  isServerTimezone,
   OWNER_PREVIEW_VIEWER,
   PUBLIC_VIEWER,
   STAFF_VIEWER,

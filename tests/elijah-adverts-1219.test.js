@@ -72,6 +72,8 @@ test('prices still read as before', () => {
   const price = (text) => Number(route.employeePropertyFacts(text, AGENT).price);
   assert.strictEqual(price('TITLED PLOT FOR SALE @16M. Located in matugga kavule just 1km from tarmac. 50*100 ft'), 16000000);
   assert.strictEqual(price('3 rental units for sale in Kyanja making 1.8M UGX titled selling at 170M UGX'), 170000000);
-  // Only the income given: it is still the figure we have.
-  assert.strictEqual(price('Rentals for sale in Kyanja generating 2.7m monthly'), 2700000);
+  // Only the income given, for a sale: since 29 Dec 2026 the agent is asked
+  // the price. Seven rented bungalows went live "for sale at UGX 8,000,000",
+  // what they earn in a month (chat-sweep-1229).
+  assert.ok(!(price('Rentals for sale in Kyanja generating 2.7m monthly') > 0));
 });

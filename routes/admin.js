@@ -2357,6 +2357,9 @@ async function loadAdminCoreSummarySnapshot() {
   );
 }
 
+// King's traffic figures count real visitors: not our team, not robots (29 Dec 2026).
+const ADMIN_COUNTABLE_EVENT = require('../services/analyticsEventFilter').countableListingViewSql('analytics_events');
+
 async function loadAdminEngagementSummarySnapshot() {
   return adminSummaryOne(
     `SELECT
@@ -2365,12 +2368,13 @@ async function loadAdminEngagementSummarySnapshot() {
        COUNT(*) FILTER (WHERE event_name IN ('broker_profile_open','broker_profile_view'))::int AS broker_profile_views,
        COUNT(*) FILTER (WHERE event_name IN ('property_inquiry_submit','property_inquiry'))::int AS property_inquiries,
        COUNT(*) FILTER (WHERE event_name IN ('property_directions_open','directions_open','route_time_view'))::int AS route_events,
-       COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '2 days' AND event_name IN ('property_open','property_view'))::int AS property_views_48h,
-       COUNT(DISTINCT client_id) FILTER (WHERE created_at >= NOW() - INTERVAL '2 days' AND event_name IN ('property_open','property_view','page_view','property_search'))::int AS unique_visitors_48h,
-       COUNT(DISTINCT client_id) FILTER (WHERE created_at >= NOW() - INTERVAL '30 minutes' AND event_name IN ('property_open','property_view','page_view','property_search','page_open'))::int AS unique_visitors_30m,
+       COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '2 days' AND event_name IN ('property_open','property_view') AND ${ADMIN_COUNTABLE_EVENT})::int AS property_views_48h,
+       COUNT(DISTINCT client_id) FILTER (WHERE created_at >= NOW() - INTERVAL '2 days' AND event_name IN ('property_open','property_view','page_view','property_search') AND ${ADMIN_COUNTABLE_EVENT})::int AS unique_visitors_48h,
+       COUNT(DISTINCT client_id) FILTER (WHERE created_at >= NOW() - INTERVAL '30 minutes' AND event_name IN ('property_open','property_view','page_view','property_search','page_open') AND ${ADMIN_COUNTABLE_EVENT})::int AS unique_visitors_30m,
        COUNT(DISTINCT client_id) FILTER (
          WHERE created_at >= ((NOW() AT TIME ZONE 'Africa/Kampala')::date AT TIME ZONE 'Africa/Kampala')
            AND event_name IN ('property_open','property_view','page_view','property_search','page_open')
+           AND ${ADMIN_COUNTABLE_EVENT}
        )::int AS unique_visitors_today,
        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '2 days' AND event_name IN ('property_save','property_saved','save_property'))::int AS property_saves_48h,
        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '2 days' AND event_name IN ('property_inquiry_submit','property_inquiry'))::int AS property_inquiries_48h,
@@ -2400,6 +2404,7 @@ async function loadAdminLaunchTrafficSnapshot() {
        COUNT(*) FILTER (WHERE event_name IN ('property_directions_open','directions_open','route_time_view'))::int AS route_events_48h
      FROM analytics_events
      WHERE created_at >= NOW() - INTERVAL '2 days'
+       AND ${ADMIN_COUNTABLE_EVENT}
        AND event_name IN (
          'property_open','property_view','page_view','property_search','page_open',
          'property_save','property_saved','save_property',

@@ -73,7 +73,9 @@ test('the agent is told what was wrong and that sending it again is all it takes
   assert.match(message.whatsapp, /Land for sale in Ssisa/);
   assert.match(message.whatsapp, /Ref MK-20261031-C08F2A/);
   assert.match(message.whatsapp, /Why: No clear photos/);
-  assert.match(message.whatsapp, /send the property here again — I will put it up/);
+  // 29 Dec 2026: what to send for what was wrong, and a fixed listing goes back to the team.
+  assert.match(message.whatsapp, /Send the new photos or a short video of it here, on their own, and I will add them to this property and send it back to our team for review/);
+  assert.doesNotMatch(message.whatsapp, /I will put it up/);
   assert.match(message.whatsapp, /reply here and a person will look at it/);
   assert.doesNotMatch(message.whatsapp, /rejected during review/, 'no more curt system wording');
   assert.match(message.subject, /We couldn't approve your listing yet/);

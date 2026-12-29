@@ -65,7 +65,8 @@ test('a landmark, or a person with a title, is not where the property is', () =>
     return `${facts.locationPatch?.area || ''}, ${facts.locationPatch?.district || ''}`;
   };
   // The person: a name after "Pastor" that is also a town elsewhere.
-  assert.strictEqual(where('A brand new house for sale in Nansana Kabulengwa (near Pastor Kakira home) 3 bedrooms on 60*70ft. Price ugx 100m only'), 'Nansana, Wakiso');
+  // Since 29 Dec 2026 Kabulengwa, in Nansana, is on our map: the house is there, never in Kakira.
+  assert.strictEqual(where('A brand new house for sale in Nansana Kabulengwa (near Pastor Kakira home) 3 bedrooms on 60*70ft. Price ugx 100m only'), 'Kabulengwa, Wakiso');
   // The landmark: a real place, but only what the house is near.
   assert.strictEqual(where('House for sale in Nansana near Bugembe junction, 3 bedrooms, 100m'), 'Nansana, Wakiso');
   assert.strictEqual(where('House for sale in Kira near Naalya, 4 bedrooms, 300m'), 'Kira, Wakiso');

@@ -117,7 +117,9 @@ test('stray keys in the middle of a conversation get no menu', async () => {
   const guard = source.indexOf("if ((isStrayKeys(cleanBody) || isCourtesyOnly(cleanBody)) && await talkingWithThemJustNow(phone, { waMessageId: runtime.waMessageId })) {");
   const fallback = source.indexOf('await conversationalAssistantFallback({', guard);
   const routed = source.lastIndexOf('const next = await routeReply(lang, inferredRoute, { phone, text: cleanBody });', guard);
-  // Between them since 18 Nov: the answers for somebody who has asked to join.
-  assert.ok(routed > 0 && guard > routed && fallback > guard && fallback - guard < 1500);
+  // Between them since 18 Nov: the answers for somebody who has asked to join;
+  // since 29 Dec, an ok while a request is with our team, and what a room
+  // should have, said after a search.
+  assert.ok(routed > 0 && guard > routed && fallback > guard && fallback - guard < 3000);
   assert.match(source.slice(guard, guard + 200), /return respond\('', 'main_menu'\);/);
 });

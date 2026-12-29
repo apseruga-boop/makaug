@@ -114,7 +114,11 @@ test('lifetime stats: properties that went live, people, countries (no bare code
         { id: 'p3', title: 'Plot in Gayaza', area: 'Gayaza', district: 'Wakiso', status: 'pending', approved_at: null }
       ] };
     }
-    if (/COUNT\(DISTINCT e\.country_code\)/.test(sql)) return { rows: [{ views: 59, visitors: 41, country_count: 4 }] };
+    // Since 29 Dec 2026 counted by where the visitor is, robots left out.
+    if (/AS country_count/.test(sql)) {
+      assert.match(sql, /visitor_timezone', ''\) NOT IN \('UTC'/);
+      return { rows: [{ views: 59, visitors: 41, country_count: 4 }] };
+    }
     if (/GROUP BY 1\s+ORDER BY 2 DESC, 1/.test(sql)) return { rows: [{ code: 'UG', visitors: 31 }, { code: 'GB', visitors: 4 }, { code: 'BR', visitors: 2 }, { code: 'XX', visitors: 1 }] };
     if (/GROUP BY 1/.test(sql)) return { rows: [{ id: 'p1', views: 42, visitors: 30 }, { id: 'p2', views: 17, visitors: 11 }] };
     if (/FROM leads l/.test(sql)) return { rows: [{ enquiries: 1, whatsapp_clicks: 2 }] };
@@ -353,7 +357,7 @@ function stubDatabase({ reasonCode }) {
     log.push({ sql, params });
     if (/INSERT INTO audit_logs/.test(sql)) { audit.push({ action: params[1], details: JSON.parse(params[2]) }); return { rows: [] }; }
     if (/FROM properties p\s+WHERE p\.agent_id/.test(sql)) return { rows: [{ id: 'p1', title: 'property for rent in Mutungo', status: 'approved', approved_at: '2026-10-23' }] };
-    if (/COUNT\(DISTINCT e\.country_code\)/.test(sql)) return { rows: [{ views: 21, visitors: 15, country_count: 2 }] };
+    if (/AS country_count/.test(sql)) return { rows: [{ views: 21, visitors: 15, country_count: 2 }] };
     if (/GROUP BY 1\s+ORDER BY 2 DESC, 1/.test(sql)) return { rows: [{ code: 'UG', visitors: 12 }, { code: 'GB', visitors: 3 }] };
     if (/GROUP BY 1/.test(sql)) return { rows: [{ id: 'p1', views: 21, visitors: 15 }] };
     if (/FROM leads l/.test(sql)) return { rows: [{ enquiries: 1, whatsapp_clicks: 0 }] };
