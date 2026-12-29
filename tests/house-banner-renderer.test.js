@@ -9,8 +9,9 @@ const source = fs.readFileSync(path.join(__dirname, '../assets/makaug-app.js'), 
 const renderer = source.slice(source.indexOf('const HOUSE_AD_SAMPLES = {'), source.indexOf('function ensureRevenuePlacements()'));
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
-function loadRenderer(search = '?noskin=1') {
-  const context = { translateListingLabel: (text) => text, adminEscape: escape, adminAttr: escape, URLSearchParams, window: { location: { search, pathname: '/' } } };
+function loadRenderer(search = '?noskin=1', phone = false) {
+  const matchMedia = (query) => ({ matches: phone && query.includes('max-width: 640px') });
+  const context = { translateListingLabel: (text) => text, adminEscape: escape, adminAttr: escape, URLSearchParams, window: { location: { search, pathname: '/' }, matchMedia } };
   vm.runInNewContext(`${renderer}\nthis.render = buildRevenuePlacementMarkup; this.placements = liveRevenuePlacements;`, context);
   return context;
 }
@@ -21,9 +22,13 @@ test('all house placements render the supplied copy and dedicated mobile source'
     const markup = render(placement.key, placement.label);
     assert.ok(markup.includes(escape(placement.headline)), placement.key);
     assert.ok(markup.includes(escape(placement.subline)), placement.key);
-    assert.ok(markup.includes(placement.preview_image_url.replace('.webp', '-mobile.webp')), placement.key);
-    assert.ok(markup.includes(`${placement.preview_image_url}?v=xmas-20261214`), placement.key);
-    assert.ok(markup.includes(`${placement.preview_image_url.replace('.webp', '-mobile.webp')}?v=xmas-20261214`), placement.key);
+    // New Year 2027: the desktop MP4 and its poster on wide screens, the mobile MP4 on phones.
+    const base = placement.preview_image_url.replace('.webp', '');
+    assert.ok(markup.includes(`<source src="${base}.mp4?v=ny2027-1" type="video/mp4">`), placement.key);
+    assert.ok(markup.includes(`poster="${base}-poster.png?v=ny2027-1"`), placement.key);
+    const phoneMarkup = loadRenderer('?noskin=1', true).render(placement.key, placement.label);
+    assert.ok(phoneMarkup.includes(`<source src="${base}-mobile.mp4?v=ny2027-1" type="video/mp4">`), placement.key);
+    assert.ok(phoneMarkup.includes(`poster="${base}-mobile-poster.png?v=ny2027-1"`), placement.key);
     assert.ok(markup.includes(`data-copy-side="${placement.copy_side}"`), placement.key);
     assert.ok(markup.includes(`object-position:${placement.background_position}`), placement.key);
     assert.ok(markup.includes('Sponsored — Advertise here'), placement.key);
