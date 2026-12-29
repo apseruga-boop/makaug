@@ -12,7 +12,7 @@
   const SESSION_KEY = "makaug_shuffle_session_v1";
   const MODE_KEY = "makaug_shuffle_view_mode_v1";
   const SEEN_VIEWS_KEY = "makaug_shuffle_seen_views_v1";
-  const PROPERTY_CATEGORIES = new Set(["sale", "rent", "students", "commercial", "land"]);
+  const PROPERTY_CATEGORIES = new Set(["sale", "rent", "students", "commercial", "land", "ai-search", "discover", "saved", "featured", "short-term", "off-plan"]);
 
   const SHUFFLE_I18N = {
     en: {
@@ -54,7 +54,18 @@
       viewAsList: "View as list",
       undo: "Previous",
       openDetails: "View full details",
-      hireAgent: "View profile & book"
+      hireAgent: "View profile & book",
+      playVideo: "Play video",
+      fullscreen: "Full screen",
+      closeFullscreen: "Close",
+      photoOf: "{current} / {total}",
+      makaugHelp: "MakaUG Help",
+      whatsappListing: "WhatsApp listing",
+      swipeLeftShort: "Skip",
+      swipeRightShort: "Details",
+      backChip: "Shuffle {current}/{total}",
+      needMakaugHelp: "Need MakaUG help? Chat on WhatsApp",
+      videoBadge: "Video"
     },
     lg: {
       shuffle: "Shuffle",
@@ -95,7 +106,18 @@
       viewAsList: "Laba ng'olukalala",
       undo: "Ekyayise",
       openDetails: "Laba ebisingawo byonna",
-      hireAgent: "Laba ebimukwatako & bookinga"
+      hireAgent: "Laba ebimukwatako & bookinga",
+      playVideo: "Laba vidiyo",
+      fullscreen: "Sikulini yonna",
+      closeFullscreen: "Ggalawo",
+      photoOf: "{current} / {total}",
+      makaugHelp: "Obuyambi bwa MakaUG",
+      whatsappListing: "WhatsApp ennyumba eno",
+      swipeLeftShort: "Buuka",
+      swipeRightShort: "Ebisingawo",
+      backChip: "Shuffle {current}/{total}",
+      needMakaugHelp: "Weetaaga obuyambi bwa MakaUG? Kuba WhatsApp",
+      videoBadge: "Vidiyo"
     },
     sw: {
       shuffle: "Shuffle",
@@ -136,7 +158,18 @@
       viewAsList: "Tazama kama orodha",
       undo: "Iliyopita",
       openDetails: "Tazama maelezo kamili",
-      hireAgent: "Tazama wasifu na uweke miadi"
+      hireAgent: "Tazama wasifu na uweke miadi",
+      playVideo: "Cheza video",
+      fullscreen: "Skrini nzima",
+      closeFullscreen: "Funga",
+      photoOf: "{current} / {total}",
+      makaugHelp: "Msaada wa MakaUG",
+      whatsappListing: "WhatsApp tangazo hili",
+      swipeLeftShort: "Ruka",
+      swipeRightShort: "Maelezo",
+      backChip: "Shuffle {current}/{total}",
+      needMakaugHelp: "Unahitaji msaada wa MakaUG? Tuma WhatsApp",
+      videoBadge: "Video"
     },
     ac: {
       shuffle: "Shuffle",
@@ -177,7 +210,18 @@
       viewAsList: "Nen calo nying",
       undo: "Mukwongo",
       openDetails: "Nen lok matut ducu",
-      hireAgent: "Nen lok ikome ki buk"
+      hireAgent: "Nen lok ikome ki buk",
+      playVideo: "Nen vidio",
+      fullscreen: "Skrin ducu",
+      closeFullscreen: "Lor",
+      photoOf: "{current} / {total}",
+      makaugHelp: "Kony pa MakaUG",
+      whatsappListing: "WhatsApp ot man",
+      swipeLeftShort: "Kal",
+      swipeRightShort: "Lok mapol",
+      backChip: "Shuffle {current}/{total}",
+      needMakaugHelp: "Imito kony pa MakaUG? Coo WhatsApp",
+      videoBadge: "Vidio"
     },
     ny: {
       shuffle: "Shuffle",
@@ -218,7 +262,18 @@
       viewAsList: "Reeba nk'orukarara",
       undo: "Ekyahweire",
       openDetails: "Reeba ebirikukiraho byona",
-      hireAgent: "Reeba ebirikumukwataho & bookinga"
+      hireAgent: "Reeba ebirikumukwataho & bookinga",
+      playVideo: "Reeba vidiyo",
+      fullscreen: "Esikiriini yoona",
+      closeFullscreen: "Kinga",
+      photoOf: "{current} / {total}",
+      makaugHelp: "Obuyambi bwa MakaUG",
+      whatsappListing: "WhatsApp enju egi",
+      swipeLeftShort: "Rabaaho",
+      swipeRightShort: "Ebikwatiraine",
+      backChip: "Shuffle {current}/{total}",
+      needMakaugHelp: "Noyenda obuyambi bwa MakaUG? Handiika WhatsApp",
+      videoBadge: "Vidiyo"
     },
     rn: {
       shuffle: "Shuffle",
@@ -259,7 +314,18 @@
       viewAsList: "Reba nk'urutonde",
       undo: "Ibanziriza",
       openDetails: "Reba ibisobanuro byose",
-      hireAgent: "Reba umwirondoro & ufate gahunda"
+      hireAgent: "Reba umwirondoro & ufate gahunda",
+      playVideo: "Reba videwo",
+      fullscreen: "Ekrani yose",
+      closeFullscreen: "Funga",
+      photoOf: "{current} / {total}",
+      makaugHelp: "Ubufasha bwa MakaUG",
+      whatsappListing: "WhatsApp iyi nzu",
+      swipeLeftShort: "Simbuka",
+      swipeRightShort: "Ibisobanuro",
+      backChip: "Shuffle {current}/{total}",
+      needMakaugHelp: "Ukeneye ubufasha bwa MakaUG? Andika kuri WhatsApp",
+      videoBadge: "Videwo"
     },
     sm: {
       shuffle: "Shuffle",
@@ -300,7 +366,18 @@
       viewAsList: "U arag liis ahaan",
       undo: "Kii hore",
       openDetails: "Arag faahfaahinta buuxda",
-      hireAgent: "Arag xogta & ballanso"
+      hireAgent: "Arag xogta & ballanso",
+      playVideo: "Daawo muuqaal",
+      fullscreen: "Shaashad buuxda",
+      closeFullscreen: "Xir",
+      photoOf: "{current} / {total}",
+      makaugHelp: "Caawimaadda MakaUG",
+      whatsappListing: "WhatsApp gurigan",
+      swipeLeftShort: "Ka bood",
+      swipeRightShort: "Faahfaahin",
+      backChip: "Shuffle {current}/{total}",
+      needMakaugHelp: "Ma u baahan tahay caawimaadda MakaUG? WhatsApp",
+      videoBadge: "Muuqaal"
     },
     am: {
       shuffle: "Shuffle",
@@ -341,7 +418,18 @@
       viewAsList: "እንደ ዝርዝር ይመልከቱ",
       undo: "ቀዳሚ",
       openDetails: "ሙሉ ዝርዝር ይመልከቱ",
-      hireAgent: "መገለጫ ይመልከቱ እና ቀጠሮ ይያዙ"
+      hireAgent: "መገለጫ ይመልከቱ እና ቀጠሮ ይያዙ",
+      playVideo: "ቪዲዮ አጫውት",
+      fullscreen: "ሙሉ ማያ",
+      closeFullscreen: "ዝጋ",
+      photoOf: "{current} / {total}",
+      makaugHelp: "የMakaUG እርዳታ",
+      whatsappListing: "ይህን ንብረት በWhatsApp ያግኙ",
+      swipeLeftShort: "ዝለል",
+      swipeRightShort: "ዝርዝር",
+      backChip: "Shuffle {current}/{total}",
+      needMakaugHelp: "የMakaUG እርዳታ ይፈልጋሉ? በWhatsApp ይጻፉ",
+      videoBadge: "ቪዲዮ"
     },
     ar: {
       shuffle: "تصفّح سريع",
@@ -382,7 +470,18 @@
       viewAsList: "عرض كقائمة",
       undo: "السابق",
       openDetails: "عرض كل التفاصيل",
-      hireAgent: "عرض الملف والحجز"
+      hireAgent: "عرض الملف والحجز",
+      playVideo: "تشغيل الفيديو",
+      fullscreen: "ملء الشاشة",
+      closeFullscreen: "إغلاق",
+      photoOf: "{current} / {total}",
+      makaugHelp: "مساعدة MakaUG",
+      whatsappListing: "واتساب هذا العقار",
+      swipeLeftShort: "تخطي",
+      swipeRightShort: "التفاصيل",
+      backChip: "Shuffle {current}/{total}",
+      needMakaugHelp: "تحتاج مساعدة MakaUG؟ راسلنا على واتساب",
+      videoBadge: "فيديو"
     }
   };
 
@@ -952,6 +1051,282 @@
     return String(raw);
   }
 
+
+  const NUDGE_SEEN_KEY = "makaug_shuffle_nudged_v2";
+  const detailMediaCache = new Map();
+
+  function getShuffleVariant() {
+    if (typeof window !== "undefined") {
+      if (window.__MAKAUG_SHUFFLE_VARIANT && ["a", "b", "c"].includes(String(window.__MAKAUG_SHUFFLE_VARIANT).toLowerCase())) {
+        return String(window.__MAKAUG_SHUFFLE_VARIANT).toLowerCase();
+      }
+      try {
+        const sp = new URLSearchParams(window.location.search || "");
+        const q = String(sp.get("shuffle_ui") || "").toLowerCase();
+        if (["a", "b", "c"].includes(q)) return q;
+      } catch (_) {}
+    }
+    return "a";
+  }
+
+  function syncBodyVariantAndHelpLabel() {
+    if (typeof document === "undefined") return;
+    const variant = getShuffleVariant();
+    document.body.setAttribute("data-shuffle-variant", variant);
+    const wa = document.getElementById("floating-whatsapp-link");
+    if (wa) {
+      wa.setAttribute("data-makaug-help-label", t("makaugHelp"));
+      wa.setAttribute("title", t("makaugHelp"));
+    }
+  }
+
+  function extractYouTubeId(url) {
+    const s = String(url || "").trim();
+    if (!s) return "";
+    const m = s.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+    return m ? m[1] : "";
+  }
+
+  function extractTikTokId(url) {
+    const s = String(url || "").trim();
+    const m = s.match(/tiktok\.com\/[^\s?#]*\/video\/(\d+)/i);
+    return m ? m[1] : "";
+  }
+
+  function extractXPostId(url) {
+    const s = String(url || "").trim();
+    const m = s.match(/(?:x\.com|twitter\.com)\/[^\s?#]+\/status\/(\d+)/i);
+    return m ? m[1] : "";
+  }
+
+  function isDirectVideoUrl(url) {
+    const s = String(url || "").trim();
+    if (!/^https?:\/\//i.test(s) && !s.startsWith("/")) return false;
+    return /\.(mp4|webm|mov|m4v)(\?|$)/i.test(s) || (/\/video\//i.test(s) && /media\.makaug\.com/i.test(s));
+  }
+
+  function extractPropertyVideo(p) {
+    if (!p || typeof p !== "object") return null;
+    const ef = p.extra_fields && typeof p.extra_fields === "object" ? p.extra_fields : {};
+    const candidates = []
+      .concat(p.video_url || [])
+      .concat(p.youtube_url || [])
+      .concat(ef.video_url || [])
+      .concat(Array.isArray(ef.video_urls) ? ef.video_urls : [])
+      .concat(Array.isArray(ef.video_tours) ? ef.video_tours : [])
+      .concat(Array.isArray(p.videos) ? p.videos : [])
+      .concat(p.source_url || [])
+      .concat(ef.source_url || [])
+      .map((item) => (typeof item === "string" ? item : (item && (item.url || item.video_url || item.src)) || ""))
+      .map((s) => String(s || "").trim())
+      .filter(Boolean);
+
+    const poster = propertyPhotoSrc(p);
+    for (const url of candidates) {
+      if (isDirectVideoUrl(url)) return { kind: "direct", url, poster };
+    }
+    for (const url of candidates) {
+      const yt = extractYouTubeId(url);
+      if (yt) return { kind: "youtube", url, id: yt, poster: poster || ("https://i.ytimg.com/vi/" + encodeURIComponent(yt) + "/hqdefault.jpg") };
+      const tt = extractTikTokId(url);
+      if (tt) return { kind: "tiktok", url, id: tt, poster };
+      const xid = extractXPostId(url);
+      if (xid) return { kind: "x", url, id: xid, poster };
+    }
+    return null;
+  }
+
+  function normalizePhotoUrl(raw) {
+    const s = String(raw || "").trim();
+    if (!s || s.startsWith("data:image/svg")) return "";
+    if (typeof window !== "undefined" && typeof window.isStockOrPlaceholderPhoto === "function" && window.isStockOrPlaceholderPhoto(s)) {
+      return "";
+    }
+    if (typeof window !== "undefined" && typeof window.publicImageSrc === "function") {
+      return window.publicImageSrc(s);
+    }
+    return s;
+  }
+
+  function extractPropertyPhotos(p) {
+    if (!p || typeof p !== "object") return [];
+    const ef = p.extra_fields && typeof p.extra_fields === "object" ? p.extra_fields : {};
+    const out = [];
+    const seen = new Set();
+    const push = (raw) => {
+      const val = typeof raw === "string" ? raw : (raw && (raw.url || raw.image_url || raw.src)) || "";
+      const norm = normalizePhotoUrl(val);
+      if (!norm || seen.has(norm)) return;
+      seen.add(norm);
+      out.push(norm);
+    };
+    const primary = propertyPhotoSrc(p);
+    if (primary) push(primary);
+    [p.images, p.photos, p.gallery, ef.images, ef.photos, ef.gallery].forEach((arr) => {
+      if (Array.isArray(arr)) arr.forEach(push);
+    });
+    return out;
+  }
+
+  function buildVideoPlayerMarkup(video) {
+    if (!video) return "";
+    if (video.kind === "direct") {
+      return '<video controls playsinline autoplay preload="auto" src="' + escapeHtml(video.url) + '"' + (video.poster ? ' poster="' + escapeHtml(video.poster) + '"' : "") + '></video>';
+    }
+    if (video.kind === "youtube") {
+      const src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(video.id) + "?autoplay=1&rel=0&playsinline=1&modestbranding=1";
+      return '<iframe src="' + escapeHtml(src) + '" title="Property video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+    }
+    if (video.kind === "tiktok") {
+      const src = "https://www.tiktok.com/player/v1/" + encodeURIComponent(video.id) + "?autoplay=1&rel=0&description=0&music_info=0";
+      return '<iframe src="' + escapeHtml(src) + '" title="TikTok property video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+    }
+    if (video.kind === "x") {
+      return '<div class="social-video-player relative w-full h-full bg-black" data-social-video="x" data-video-src="' + escapeHtml(video.url) + '" data-video-cover="' + escapeHtml(video.poster || "") + '">' +
+        '<button type="button" data-shuffle-x-autoboot="1" class="absolute inset-0 grid place-items-center text-white text-xs font-bold">Loading video…</button>' +
+      "</div>";
+    }
+    return "";
+  }
+
+  function mountVideoIntoContainer(stageEl, video) {
+    if (!stageEl || !video) return;
+    stageEl.innerHTML = buildVideoPlayerMarkup(video);
+    if (video.kind === "direct") {
+      const v = stageEl.querySelector("video");
+      if (v) {
+        const pr = v.play && v.play();
+        if (pr && typeof pr.catch === "function") pr.catch(() => {});
+      }
+    } else if (video.kind === "x") {
+      const btn = stageEl.querySelector("[data-shuffle-x-autoboot]");
+      if (btn && typeof window !== "undefined" && typeof window.playSocialVideo === "function") {
+        window.playSocialVideo(btn);
+      } else if (stageEl) {
+        const embed = "https://platform.twitter.com/embed/Tweet.html?id=" + encodeURIComponent(video.id) + "&dnt=true&hide_thread=true";
+        stageEl.innerHTML = '<iframe src="' + escapeHtml(embed) + '" title="X property video" allowfullscreen></iframe>';
+      }
+    }
+  }
+
+  function closeFullscreenMedia() {
+    if (typeof document === "undefined") return;
+    const modal = document.getElementById("mk-shuffle-fullscreen-modal");
+    if (modal) modal.remove();
+  }
+
+  function openFullscreenMedia(property, state, mode, startIndex) {
+    if (typeof document === "undefined" || !property) return;
+    closeFullscreenMedia();
+    const video = extractPropertyVideo(property);
+    const photos = extractPropertyPhotos(property);
+    const isVideo = mode === "video" && !!video;
+    let photoIdx = Math.max(0, Math.min(Number(startIndex || 0), Math.max(0, photos.length - 1)));
+    const title = propertyTitleFormatted(property);
+    const dir = isRtlLang() ? "rtl" : "ltr";
+
+    recordShufflePropertyEngagement(property, isVideo ? "card_video_fullscreen" : "card_photo_fullscreen", {
+      mode: isVideo ? "video" : "photo"
+    });
+
+    const modal = document.createElement("div");
+    modal.id = "mk-shuffle-fullscreen-modal";
+    modal.className = "mk-shuffle-fs-modal";
+    modal.setAttribute("dir", dir);
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.innerHTML =
+      '<div class="mk-shuffle-fs-header">' +
+        '<div class="min-w-0 flex-1"><div class="text-sm font-extrabold truncate">' + escapeHtml(title) + "</div>" +
+        (!isVideo && photos.length > 1 ? '<div class="text-[11px] text-slate-300" data-fs-counter>' + escapeHtml(t("photoOf", { current: photoIdx + 1, total: photos.length })) + "</div>" : "") +
+        "</div>" +
+        '<button type="button" class="w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center text-base font-black" data-fs-close aria-label="' + escapeHtml(t("closeFullscreen")) + '">✕</button>' +
+      "</div>" +
+      '<div class="mk-shuffle-fs-stage" data-fs-stage></div>' +
+      '<div class="mk-shuffle-fs-footer">' +
+        (!isVideo && photos.length > 1
+          ? '<div class="flex items-center gap-2">' +
+              '<button type="button" class="px-3 py-1.5 rounded-full bg-white/15 text-white text-xs font-extrabold" data-fs-prev><i class="fas fa-chevron-left"></i></button>' +
+              '<button type="button" class="px-3 py-1.5 rounded-full bg-white/15 text-white text-xs font-extrabold" data-fs-next><i class="fas fa-chevron-right"></i></button>' +
+            "</div>"
+          : "<span></span>") +
+        '<button type="button" class="px-4 py-2 rounded-full bg-green-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5" data-fs-details>' +
+          '<span>' + escapeHtml(t("openDetails")) + '</span><i class="fas ' + (isRtlLang() ? "fa-arrow-left" : "fa-arrow-right") + '"></i>' +
+        "</button>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+    const stage = modal.querySelector("[data-fs-stage]");
+    const counter = modal.querySelector("[data-fs-counter]");
+
+    const renderFsPhoto = () => {
+      if (!stage || !photos.length) return;
+      stage.innerHTML = '<img src="' + escapeHtml(photos[photoIdx]) + '" alt="' + escapeHtml(title) + '">';
+      if (counter) counter.textContent = t("photoOf", { current: photoIdx + 1, total: photos.length });
+    };
+
+    if (isVideo) {
+      mountVideoIntoContainer(stage, video);
+    } else {
+      renderFsPhoto();
+      const prevBtn = modal.querySelector("[data-fs-prev]");
+      const nextBtn = modal.querySelector("[data-fs-next]");
+      if (prevBtn) prevBtn.addEventListener("click", () => { photoIdx = (photoIdx - 1 + photos.length) % photos.length; renderFsPhoto(); });
+      if (nextBtn) nextBtn.addEventListener("click", () => { photoIdx = (photoIdx + 1) % photos.length; renderFsPhoto(); });
+    }
+
+    modal.querySelector("[data-fs-close]")?.addEventListener("click", closeFullscreenMedia);
+    modal.querySelector("[data-fs-details]")?.addEventListener("click", () => {
+      closeFullscreenMedia();
+      openPropertyFromShuffle(property, state, "fullscreen_details");
+    });
+  }
+
+  function hydratePropertyGallery(p, cardEl, onPhotosUpdated) {
+    if (!p || !p.id || typeof fetch !== "function" || p._shuffleNoDetailFetch) return;
+    const id = String(p.backend_id || p.id);
+    if (detailMediaCache.has(id)) {
+      const cached = detailMediaCache.get(id);
+      if (cached && cached.length > 1) {
+        p.images = cached;
+        if (typeof onPhotosUpdated === "function") onPhotosUpdated(cached);
+      }
+      return;
+    }
+    const existing = extractPropertyPhotos(p);
+    if (existing.length > 1) {
+      detailMediaCache.set(id, existing);
+      return;
+    }
+    detailMediaCache.set(id, existing);
+    fetch("/api/properties/" + encodeURIComponent(id), { headers: { Accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload) => {
+        const d = payload && (payload.data || payload);
+        if (!d) return;
+        const merged = extractPropertyPhotos({ ...p, images: d.images, photos: d.photos, extra_fields: d.extra_fields || p.extra_fields });
+        if (merged.length > 1) {
+          detailMediaCache.set(id, merged);
+          p.images = merged;
+          if (cardEl && cardEl.isConnected && typeof onPhotosUpdated === "function") {
+            onPhotosUpdated(merged);
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
+  function shouldNudgeFirstUse() {
+    try {
+      if (typeof sessionStorage === "undefined") return false;
+      if (sessionStorage.getItem(NUDGE_SEEN_KEY) === "1") return false;
+      sessionStorage.setItem(NUDGE_SEEN_KEY, "1");
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function propertyPriceFormatted(p, category) {
     if (typeof window !== "undefined" && typeof window.listingPriceHtml === "function") {
       return window.listingPriceHtml(p, category === "students" ? (p.period || "sem") : p.period);
@@ -1030,8 +1405,11 @@
 
   function buildPropertyCardHtml(p, state) {
     const dir = isRtlLang() ? "rtl" : "ltr";
+    const variant = getShuffleVariant();
     const broker = resolvePropertyBroker(p);
-    const photo = propertyPhotoSrc(p);
+    const photos = extractPropertyPhotos(p);
+    const photo = photos[0] || "";
+    const video = extractPropertyVideo(p);
     const title = propertyTitleFormatted(p);
     const location = propertyLocationFormatted(p);
     const priceHtml = propertyPriceFormatted(p, state.scope);
@@ -1042,20 +1420,21 @@
     const currentNum = Math.min(state.index + 1, total);
     const pct = total > 0 ? Math.round((currentNum / total) * 100) : 100;
     const hasNext = state.index + 1 < total;
+    const nudgeClass = state.index === 0 && shouldNudgeFirstUse() ? " is-nudge" : "";
 
     const specs = [];
-    if (p.beds) specs.push('<span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700"><i class="fas fa-bed text-green-700"></i> ' + escapeHtml(p.beds) + "</span>");
-    if (p.baths) specs.push('<span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700"><i class="fas fa-bath text-green-700"></i> ' + escapeHtml(p.baths) + "</span>");
-    if (p.size) specs.push('<span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700"><i class="fas fa-vector-square text-green-700"></i> ' + escapeHtml(p.size) + "</span>");
-    if (p.subtype) specs.push('<span class="inline-flex items-center gap-1 rounded-full bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-800">' + escapeHtml(p.subtype) + "</span>");
+    if (p.beds || p.bedrooms) specs.push('<span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700"><i class="fas fa-bed text-green-700"></i> ' + escapeHtml(p.beds || p.bedrooms) + "</span>");
+    if (p.baths || p.bathrooms) specs.push('<span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700"><i class="fas fa-bath text-green-700"></i> ' + escapeHtml(p.baths || p.bathrooms) + "</span>");
+    if (p.size) specs.push('<span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700"><i class="fas fa-vector-square text-green-700"></i> ' + escapeHtml(p.size) + "</span>");
+    if (p.subtype || p.property_type) specs.push('<span class="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-[11px] font-semibold text-green-800">' + escapeHtml(p.subtype || p.property_type) + "</span>");
 
     let agentStripHtml = "";
     if (broker && !isPropertyFoundOnline(p)) {
       const avatar = broker.photo || broker.profile_photo_url || ("https://ui-avatars.com/api/?name=" + encodeURIComponent(broker.name || "Agent") + "&background=dcfce7&color=166534&size=120");
       agentStripHtml =
         '<div class="mk-shuffle-agent-strip" data-shuffle-agent-open="' + escapeHtml(broker.id || "") + '" role="button" tabindex="0">' +
-          '<div class="flex items-center gap-2.5 min-w-0">' +
-            '<img src="' + escapeHtml(avatar) + '" alt="' + escapeHtml(broker.name || "Agent") + '" class="w-9 h-9 rounded-full object-cover border border-green-200 shrink-0">' +
+          '<div class="flex items-center gap-2 min-w-0">' +
+            '<img src="' + escapeHtml(avatar) + '" alt="' + escapeHtml(broker.name || "Agent") + '" class="w-8 h-8 rounded-full object-cover border border-green-200 shrink-0">' +
             '<div class="min-w-0">' +
               '<div class="text-xs font-extrabold text-green-950 truncate">' + escapeHtml(broker.name || "MakaUG Agent") + (broker.verified_by_makaug ? ' <i class="fas fa-circle-check text-green-600"></i>' : "") + "</div>" +
               (broker.company && String(broker.company).trim().toLowerCase() !== String(broker.name || "").trim().toLowerCase() ? '<div class="text-[11px] text-green-800 truncate">' + escapeHtml(broker.company) + "</div>" : "") +
@@ -1065,62 +1444,90 @@
         "</div>";
     }
 
+    const galleryDotsHtml = photos.length > 1
+      ? '<div class="mk-shuffle-gallery-dots" data-shuffle-gallery-dots>' +
+          photos.slice(0, 8).map((_, idx) => '<span class="mk-shuffle-gallery-dot' + (idx === 0 ? " is-active" : "") + '" data-gallery-dot="' + idx + '"></span>').join("") +
+        "</div>" +
+        '<button type="button" class="mk-shuffle-gallery-zone mk-shuffle-gallery-zone-prev" data-shuffle-photo-prev aria-label="Previous photo"><span class="mk-shuffle-gallery-arrow"><i class="fas fa-chevron-left"></i></span></button>' +
+        '<button type="button" class="mk-shuffle-gallery-zone mk-shuffle-gallery-zone-next" data-shuffle-photo-next aria-label="Next photo"><span class="mk-shuffle-gallery-arrow"><i class="fas fa-chevron-right"></i></span></button>' +
+        '<span class="mk-shuffle-photo-counter" data-shuffle-photo-counter>' + escapeHtml(t("photoOf", { current: 1, total: photos.length })) + "</span>"
+      : '<div data-shuffle-gallery-slot></div>';
+
+    const videoOverlayHtml = video
+      ? '<button type="button" class="mk-shuffle-video-play-btn" data-shuffle-video-play="1" aria-label="' + escapeHtml(t("playVideo")) + '"><i class="fas fa-play" aria-hidden="true"></i><span>' + escapeHtml(t("playVideo")) + "</span></button>"
+      : "";
+
+    const expandBtnHtml = (video || photo)
+      ? '<button type="button" class="mk-shuffle-media-expand-btn" data-shuffle-media-expand="1" aria-label="' + escapeHtml(t("fullscreen")) + '" title="' + escapeHtml(t("fullscreen")) + '"><i class="fas fa-expand" aria-hidden="true"></i></button>'
+      : "";
+
     return (
-      '<div dir="' + dir + '" data-shuffle-active-deck="' + escapeHtml(state.scope) + '">' +
+      '<div dir="' + dir + '" data-shuffle-active-deck="' + escapeHtml(state.scope) + '" data-shuffle-variant="' + escapeHtml(variant) + '">' +
         '<div class="mk-shuffle-topbar">' +
           '<span class="mk-shuffle-progress-pill" data-shuffle-progress>' +
             '<i class="fas fa-layer-group" aria-hidden="true"></i> ' +
             escapeHtml(t("cardOf", { current: currentNum, total })) +
           "</span>" +
-          '<span class="mk-shuffle-hint-text">' + escapeHtml(t("swipeHint")) + "</span>" +
+          '<span class="mk-shuffle-hint-text">' +
+            '<span class="mk-shuffle-hint-left">← ' + escapeHtml(t("swipeLeftShort")) + "</span>" +
+            '<span aria-hidden="true">·</span>' +
+            '<span class="mk-shuffle-hint-right">' + escapeHtml(t("swipeRightShort")) + " →</span>" +
+          "</span>" +
         "</div>" +
         '<div class="mk-shuffle-progress-bar"><div class="mk-shuffle-progress-fill" style="width:' + pct + '%"></div></div>' +
         '<div class="mk-shuffle-stack">' +
+          '<span class="mk-shuffle-edge-cue mk-shuffle-edge-cue-left" aria-hidden="true"><i class="fas fa-chevron-left"></i></span>' +
+          '<span class="mk-shuffle-edge-cue mk-shuffle-edge-cue-right" aria-hidden="true"><i class="fas fa-chevron-right"></i></span>' +
           (hasNext ? '<div class="mk-shuffle-peek-card" aria-hidden="true"></div>' : "") +
-          '<article class="mk-shuffle-card" data-shuffle-card="property" data-property-id="' + escapeHtml(p.id) + '">' +
-            '<div class="mk-shuffle-media" data-shuffle-open-trigger="1">' +
+          '<article class="mk-shuffle-card' + nudgeClass + '" data-shuffle-card="property" data-property-id="' + escapeHtml(p.id) + '" data-has-video="' + (video ? "1" : "0") + '">' +
+            '<div class="mk-shuffle-media" data-shuffle-media="1">' +
               (photo
-                ? '<img src="' + escapeHtml(photo) + '" alt="' + escapeHtml(title) + '" decoding="async">'
-                : '<div class="w-full h-full flex items-center justify-center bg-green-950 text-green-100 text-sm font-bold">MakaUG</div>') +
+                ? '<img src="' + escapeHtml(photo) + '" alt="' + escapeHtml(title) + '" decoding="async" data-shuffle-main-img="1">'
+                : '<div class="w-full h-full flex items-center justify-center bg-slate-900 text-green-100 text-sm font-bold" data-shuffle-main-img="1">MakaUG</div>') +
               '<div class="mk-shuffle-media-scrim"></div>' +
+              galleryDotsHtml +
+              videoOverlayHtml +
+              expandBtnHtml +
               '<div class="mk-shuffle-stamp mk-shuffle-stamp-skip" data-stamp-skip>' + escapeHtml(t("stampSkip")) + "</div>" +
               '<div class="mk-shuffle-stamp mk-shuffle-stamp-details" data-stamp-details>' + escapeHtml(t("stampDetails")) + "</div>" +
-              '<div class="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 z-[4]">' +
-                '<div class="flex flex-col gap-1.5">' + propertyOriginStickerHtml(p, broker) + "</div>" +
-                '<div class="flex items-center gap-1.5">' +
-                  '<span class="mk-shuffle-views-pill"><i class="fas fa-eye" aria-hidden="true"></i> <span data-property-views-count="' + escapeHtml(p.id) + '">' + escapeHtml(formatViewsLabel(views)) + "</span></span>" +
-                  '<button type="button" data-shuffle-save="' + escapeHtml(p.id) + '" aria-pressed="' + (saved ? "true" : "false") + '" class="w-8 h-8 rounded-full bg-white/90 text-gray-800 flex items-center justify-center shadow" title="Save">' +
+              '<div class="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 z-[4]" style="top:' + (photos.length > 1 ? "16px" : "10px") + '">' +
+                '<div class="flex items-center gap-1.5 flex-wrap">' +
+                  propertyOriginStickerHtml(p, broker) +
+                  (video ? '<span class="mk-shuffle-video-badge"><i class="fas fa-video" aria-hidden="true"></i> ' + escapeHtml(t("videoBadge")) + "</span>" : "") +
+                "</div>" +
+                '<div class="flex items-center gap-1.5 shrink-0">' +
+                  '<span class="mk-shuffle-views-pill"><i class="fas fa-eye" aria-hidden="true"></i> <span data-prop-views-count="' + escapeHtml(p.id) + '">' + escapeHtml(formatViewsLabel(views)) + "</span></span>" +
+                  '<button type="button" class="w-8 h-8 rounded-full bg-white/90 text-gray-800 flex items-center justify-center shadow text-xs" data-shuffle-save="' + escapeHtml(p.id) + '" aria-pressed="' + (saved ? "true" : "false") + '" aria-label="Save property">' +
                     '<i class="' + (saved ? "fas fa-heart text-red-500" : "far fa-heart") + '"></i>' +
                   "</button>" +
                 "</div>" +
               "</div>" +
-              '<div class="absolute bottom-3 left-3 right-3 flex items-end justify-between gap-2 z-[4]">' +
-                '<div class="mk-shuffle-price-pill">' + priceHtml + "</div>" +
-              "</div>" +
+              '<div class="absolute bottom-3 left-3 z-[4]"><span class="mk-shuffle-price-pill">' + priceHtml + "</span></div>" +
             "</div>" +
-            '<div class="mk-shuffle-body">' +
-              '<h3 class="text-base font-black text-gray-900 leading-snug line-clamp-2 cursor-pointer" data-shuffle-open-trigger="1">' + escapeHtml(title) + "</h3>" +
-              '<p class="text-xs font-semibold text-gray-600 mt-1 flex items-center gap-1.5"><i class="fas fa-map-marker-alt text-green-700" aria-hidden="true"></i> <span>' + escapeHtml(location) + "</span></p>" +
-              (specs.length ? '<div class="mt-2.5 flex flex-wrap gap-1.5">' + specs.join("") + "</div>" : "") +
-              '<div class="mt-2.5 flex items-center gap-3 text-[11px] font-semibold text-gray-500">' +
-                '<span class="inline-flex items-center gap-1"><i class="fas fa-eye text-green-700" aria-hidden="true"></i> <span data-property-views-count="' + escapeHtml(p.id) + '">' + escapeHtml(formatViewsLabel(views)) + "</span></span>" +
-                '<span class="inline-flex items-center gap-1"><i class="fas fa-bolt text-amber-600" aria-hidden="true"></i> <span data-property-engagements-count="' + escapeHtml(p.id) + '">' + escapeHtml(formatEngagementsLabel(engagements)) + "</span></span>" +
+            '<div class="mk-shuffle-body" data-shuffle-open-trigger="1">' +
+              '<h3 class="text-[15px] font-black text-gray-900 leading-snug line-clamp-2">' + escapeHtml(title) + "</h3>" +
+              '<p class="text-xs text-gray-600 mt-0.5 flex items-center gap-1.5 truncate"><i class="fas fa-location-dot text-green-700 shrink-0" aria-hidden="true"></i><span class="truncate">' + escapeHtml(location) + "</span></p>" +
+              (specs.length ? '<div class="flex flex-wrap items-center gap-1 mt-1.5">' + specs.join("") + "</div>" : "") +
+              '<div class="mt-1.5 flex items-center justify-between text-[11px] font-semibold text-gray-500">' +
+                '<span class="inline-flex items-center gap-3">' +
+                  '<span><i class="fas fa-eye text-green-700 mr-1" aria-hidden="true"></i><span data-prop-views-count="' + escapeHtml(p.id) + '">' + escapeHtml(formatViewsLabel(views)) + "</span></span>" +
+                  '<span><i class="fas fa-bolt text-amber-500 mr-1" aria-hidden="true"></i><span data-prop-eng-count="' + escapeHtml(p.id) + '">' + escapeHtml(formatEngagementsLabel(engagements)) + "</span></span>" +
+                "</span>" +
               "</div>" +
               agentStripHtml +
+              '<div class="mk-shuffle-corner-cues">' +
+                '<span class="mk-shuffle-hint-left">← ' + escapeHtml(t("swipeLeftShort")) + "</span>" +
+                '<span class="mk-shuffle-hint-right">' + escapeHtml(t("swipeRightShort")) + " →</span>" +
+              "</div>" +
             "</div>" +
           "</article>" +
         "</div>" +
         '<div class="mk-shuffle-actions">' +
-          '<button type="button" class="mk-shuffle-btn mk-shuffle-btn-undo" data-shuffle-action="undo" ' + (state.index <= 0 ? "disabled" : "") + ' title="' + escapeHtml(t("undo")) + '" aria-label="' + escapeHtml(t("undo")) + '">' +
-            '<i class="fas fa-rotate-left" aria-hidden="true"></i>' +
-          "</button>" +
-          '<button type="button" class="mk-shuffle-btn mk-shuffle-btn-skip" data-shuffle-action="skip">' +
-            '<i class="fas fa-xmark" aria-hidden="true"></i> <span>' + escapeHtml(t("skip")) + "</span>" +
-          "</button>" +
-          '<button type="button" class="mk-shuffle-btn mk-shuffle-btn-details" data-shuffle-action="details">' +
-            '<span>' + escapeHtml(t("details")) + '</span> <i class="fas fa-arrow-right" aria-hidden="true"></i>' +
-          "</button>" +
+          '<button type="button" class="mk-shuffle-btn mk-shuffle-btn-undo" data-shuffle-action="undo" ' + (state.index === 0 ? "disabled" : "") + ' aria-label="' + escapeHtml(t("undo")) + '" title="' + escapeHtml(t("undo")) + '"><i class="fas fa-rotate-left"></i></button>' +
+          '<button type="button" class="mk-shuffle-btn mk-shuffle-btn-skip" data-shuffle-action="skip"><i class="fas fa-xmark" aria-hidden="true"></i><span class="mk-shuffle-btn-label">' + escapeHtml(t("skip")) + "</span></button>" +
+          '<button type="button" class="mk-shuffle-btn mk-shuffle-btn-details" data-shuffle-action="details"><span class="mk-shuffle-btn-label">' + escapeHtml(t("details")) + '</span><i class="fas ' + (isRtlLang() ? "fa-arrow-left" : "fa-arrow-right") + '" aria-hidden="true"></i></button>' +
         "</div>" +
+        '<div class="mk-shuffle-help-micro"><a href="https://wa.me/256780863394" target="_blank" rel="noopener noreferrer" class="underline font-semibold text-green-800">' + escapeHtml(t("needMakaugHelp")) + "</a></div>" +
       "</div>"
     );
   }
@@ -1155,7 +1562,7 @@
     const engagements = getAgentEngagementTotal(agent);
 
     return (
-      '<div dir="' + dir + '" data-shuffle-active-deck="brokers">' +
+      '<div dir="' + dir + '" data-shuffle-active-deck="brokers" data-shuffle-variant="' + escapeHtml(getShuffleVariant()) + '">' +
         '<div class="mk-shuffle-topbar">' +
           '<span class="mk-shuffle-progress-pill" data-shuffle-progress>' +
             '<i class="fas fa-user-tie" aria-hidden="true"></i> ' +
@@ -1303,6 +1710,7 @@
   }
 
   function propertyDetailHref(property) {
+    if (property && property._shuffleHref) return String(property._shuffleHref);
     if (typeof window !== "undefined" && typeof window.getPropertyDetailPath === "function") {
       return window.getPropertyDetailPath(property);
     }
@@ -1458,9 +1866,13 @@
       }, 190);
     }
 
+    let startedOnMultiPhotoMedia = false;
+
     function onStart(clientX, clientY, target) {
       if (animating) return;
-      if (target && target.closest && target.closest("button, a, [data-shuffle-agent-open]")) return;
+      if (target && target.closest && target.closest("button, a, video, iframe, .mk-shuffle-video-stage, [data-shuffle-agent-open]")) return;
+      if (videoPlaying && target && target.closest && target.closest("[data-shuffle-media]")) return;
+      startedOnMultiPhotoMedia = Boolean(galleryPhotos.length > 1 && target && target.closest && target.closest("[data-shuffle-media]"));
       startX = clientX;
       startY = clientY;
       curX = 0;
@@ -1497,6 +1909,15 @@
       dragging = false;
       card.classList.remove("is-dragging");
       if (!lockedHorizontal) return;
+      if (startedOnMultiPhotoMedia && Math.abs(curX) >= 36) {
+        const stepped = curX < 0 ? stepPhoto(1) : stepPhoto(-1);
+        if (stepped) {
+          card.style.transform = "";
+          if (stampSkip) stampSkip.style.opacity = "0";
+          if (stampDetails) stampDetails.style.opacity = "0";
+          return;
+        }
+      }
       const outcome = computeSwipeOutcome(curX, curY, SWIPE_THRESHOLD_PX);
       if (outcome === "left") {
         triggerLeft();
@@ -1541,6 +1962,113 @@
         }
       });
     });
+
+    // In-card video playback, fullscreen expand & photo gallery (non-clashing with card swipe)
+    const mediaEl = card.querySelector("[data-shuffle-media]");
+    let galleryPhotos = state.kind === "property" ? extractPropertyPhotos(currentItem) : [];
+    let photoIndex = 0;
+    let videoPlaying = false;
+
+    function updateCardPhotoDisplay() {
+      if (!mediaEl || !galleryPhotos.length) return;
+      const img = mediaEl.querySelector("[data-shuffle-main-img]");
+      if (img && img.tagName === "IMG") {
+        img.src = galleryPhotos[photoIndex];
+      }
+      mediaEl.querySelectorAll("[data-gallery-dot]").forEach((dot, idx) => {
+        dot.classList.toggle("is-active", idx === Math.min(photoIndex, 7));
+      });
+      const counter = mediaEl.querySelector("[data-shuffle-photo-counter]");
+      if (counter) counter.textContent = t("photoOf", { current: photoIndex + 1, total: galleryPhotos.length });
+    }
+
+    function stepPhoto(delta) {
+      if (galleryPhotos.length <= 1) return false;
+      const next = photoIndex + delta;
+      if (next < 0 || next >= galleryPhotos.length) return false;
+      photoIndex = next;
+      updateCardPhotoDisplay();
+      recordShufflePropertyEngagement(currentItem, "card_photo_browse", { photo_index: photoIndex, total_photos: galleryPhotos.length });
+      return true;
+    }
+
+    function wireGalleryControls() {
+      if (!mediaEl) return;
+      const prevBtn = mediaEl.querySelector("[data-shuffle-photo-prev]");
+      const nextBtn = mediaEl.querySelector("[data-shuffle-photo-next]");
+      if (prevBtn && !prevBtn.dataset.bound) {
+        prevBtn.dataset.bound = "1";
+        prevBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (!stepPhoto(-1) && galleryPhotos.length > 1) {
+            photoIndex = galleryPhotos.length - 1;
+            updateCardPhotoDisplay();
+            recordShufflePropertyEngagement(currentItem, "card_photo_browse", { photo_index: photoIndex, total_photos: galleryPhotos.length });
+          }
+        });
+      }
+      if (nextBtn && !nextBtn.dataset.bound) {
+        nextBtn.dataset.bound = "1";
+        nextBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (!stepPhoto(1) && galleryPhotos.length > 1) {
+            photoIndex = 0;
+            updateCardPhotoDisplay();
+            recordShufflePropertyEngagement(currentItem, "card_photo_browse", { photo_index: photoIndex, total_photos: galleryPhotos.length });
+          }
+        });
+      }
+    }
+    wireGalleryControls();
+
+    if (state.kind === "property") {
+      hydratePropertyGallery(currentItem, card, (freshPhotos) => {
+        galleryPhotos = freshPhotos;
+        photoIndex = 0;
+        if (!mediaEl || videoPlaying) return;
+        const slot = mediaEl.querySelector("[data-shuffle-gallery-slot]");
+        if (slot && freshPhotos.length > 1) {
+          slot.outerHTML =
+            '<div class="mk-shuffle-gallery-dots" data-shuffle-gallery-dots>' +
+              freshPhotos.slice(0, 8).map((_, idx) => '<span class="mk-shuffle-gallery-dot' + (idx === 0 ? " is-active" : "") + '" data-gallery-dot="' + idx + '"></span>').join("") +
+            "</div>" +
+            '<button type="button" class="mk-shuffle-gallery-zone mk-shuffle-gallery-zone-prev" data-shuffle-photo-prev aria-label="Previous photo"><span class="mk-shuffle-gallery-arrow"><i class="fas fa-chevron-left"></i></span></button>' +
+            '<button type="button" class="mk-shuffle-gallery-zone mk-shuffle-gallery-zone-next" data-shuffle-photo-next aria-label="Next photo"><span class="mk-shuffle-gallery-arrow"><i class="fas fa-chevron-right"></i></span></button>' +
+            '<span class="mk-shuffle-photo-counter" data-shuffle-photo-counter>' + escapeHtml(t("photoOf", { current: 1, total: freshPhotos.length })) + "</span>";
+          wireGalleryControls();
+        }
+      });
+    }
+
+    const playBtn = card.querySelector("[data-shuffle-video-play]");
+    if (playBtn && mediaEl && state.kind === "property") {
+      playBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const video = extractPropertyVideo(currentItem);
+        if (!video) return;
+        videoPlaying = true;
+        mediaEl.classList.add("is-video-playing");
+        playBtn.remove();
+        let stage = mediaEl.querySelector(".mk-shuffle-video-stage");
+        if (!stage) {
+          stage = document.createElement("div");
+          stage.className = "mk-shuffle-video-stage";
+          mediaEl.appendChild(stage);
+        }
+        mountVideoIntoContainer(stage, video);
+        recordShufflePropertyEngagement(currentItem, "card_video_play", { video_kind: video.kind });
+      });
+    }
+
+    const expandBtn = card.querySelector("[data-shuffle-media-expand]");
+    if (expandBtn && state.kind === "property") {
+      expandBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const video = extractPropertyVideo(currentItem);
+        openFullscreenMedia(currentItem, state, video ? "video" : "photo", photoIndex);
+      });
+    }
+
     card.querySelectorAll("[data-shuffle-open-trigger]").forEach((el) => {
       el.addEventListener("click", () => {
         if (lockedHorizontal) return;
@@ -1658,8 +2186,10 @@
   }
 
   function renderPropertyShuffleOrList(category, list, options = {}) {
-    if (!PROPERTY_CATEGORIES.has(category) || typeof document === "undefined") return false;
-    const grid = document.getElementById(gridIdForCategory(category));
+    if (typeof document === "undefined") return false;
+    if (!PROPERTY_CATEGORIES.has(category) && !(options && options.gridEl)) return false;
+    syncBodyVariantAndHelpLabel();
+    const grid = (options && options.gridEl) || document.getElementById(gridIdForCategory(category));
     if (!grid) return false;
 
     const state = getDeckState(category);
@@ -1710,6 +2240,7 @@
 
   function renderAgentShuffleOrList(list) {
     if (typeof document === "undefined") return false;
+    syncBodyVariantAndHelpLabel();
     const grid = document.getElementById("brokers-grid");
     if (!grid) return false;
 
@@ -1834,58 +2365,54 @@
   function mountBackToShuffleControls() {
     if (typeof document === "undefined") return;
     removeBackToShuffleControls();
-    const session = loadShuffleSession();
-    if (!session || !isMobileViewport()) return;
+    syncBodyVariantAndHelpLabel();
 
     const detailActive = document.getElementById("page-detail")?.classList.contains("active");
     const profileActive = document.getElementById("page-broker-profile")?.classList.contains("active");
-    if (!detailActive && !profileActive) return;
+    if (detailActive || profileActive) {
+      document.body.classList.add("mk-detail-active");
+    } else {
+      document.body.classList.remove("mk-detail-active");
+      return;
+    }
 
+    const session = loadShuffleSession();
+    if (!session || !isMobileViewport()) return;
+
+    const variant = getShuffleVariant();
     const currentNum = Math.min(Number(session.index || 0) + 1, Math.max(1, Number(session.total || 1)));
     const total = Math.max(1, Number(session.total || 1));
-    const label = t("backToShuffleProgress", { current: currentNum, total });
+    const chipLabel = t("backChip", { current: currentNum, total });
     const arrowIcon = isRtlLang() ? "fa-arrow-right" : "fa-arrow-left";
 
-    // 1. Update top back button on property detail
+    // Compact top back link
     const topBackBtn = document.getElementById("detail-back-results-btn");
     if (detailActive && topBackBtn) {
-      topBackBtn.innerHTML = '<i class="fas ' + arrowIcon + ' mr-1" aria-hidden="true"></i> ' + escapeHtml(label);
+      topBackBtn.innerHTML = '<i class="fas ' + arrowIcon + ' mr-1" aria-hidden="true"></i> ' + escapeHtml(chipLabel);
       topBackBtn.setAttribute("data-back-to-shuffle-top", "1");
     }
 
-    // 2. Floating sticky pill accessible at any scroll depth
+    // Single compact Back to Shuffle tab (Option A: left-edge tab, B: top-left pill, C: vertical icon tab)
     const floatBtn = document.createElement("button");
     floatBtn.type = "button";
-    floatBtn.className = "mk-back-to-shuffle-float mk-shuffle-mobile-only";
+    floatBtn.className = "mk-back-to-shuffle-float mk-shuffle-mobile-only" + (variant === "b" ? " is-variant-b" : (variant === "c" ? " is-variant-c" : ""));
     floatBtn.setAttribute("data-back-to-shuffle-float", "1");
     floatBtn.setAttribute("dir", isRtlLang() ? "rtl" : "ltr");
-    floatBtn.innerHTML = '<i class="fas ' + arrowIcon + '" aria-hidden="true"></i><span>' + escapeHtml(label) + "</span>";
+    floatBtn.setAttribute("aria-label", t("backToShuffleProgress", { current: currentNum, total }));
+    if (variant === "c") {
+      floatBtn.innerHTML = '<i class="fas fa-layer-group text-xs" aria-hidden="true"></i><span>' + currentNum + "/" + total + "</span>";
+    } else {
+      floatBtn.innerHTML = '<i class="fas ' + arrowIcon + '" aria-hidden="true"></i><i class="fas fa-layer-group" aria-hidden="true"></i><span>' + currentNum + "/" + total + "</span>";
+    }
     floatBtn.addEventListener("click", () => returnBackToShuffle());
     document.body.appendChild(floatBtn);
-
-    // 3. Bottom-of-page Back to Shuffle card
-    const host = detailActive
-      ? document.getElementById("detail-content")
-      : document.getElementById("broker-profile-content");
-    if (host) {
-      const bottomBox = document.createElement("div");
-      bottomBox.className = "mk-back-to-shuffle-bottom mk-shuffle-mobile-only";
-      bottomBox.setAttribute("data-back-to-shuffle-bottom", "1");
-      bottomBox.setAttribute("dir", isRtlLang() ? "rtl" : "ltr");
-      bottomBox.innerHTML =
-        '<p class="text-xs font-semibold text-green-900">' + escapeHtml(profileActive ? t("backToShuffleAgentPrompt") : t("backToShufflePrompt")) + "</p>" +
-        '<button type="button" class="inline-flex items-center justify-center gap-2 rounded-full bg-green-700 text-white px-5 py-2.5 text-sm font-extrabold shadow" data-back-to-shuffle-bottom-btn="1">' +
-          '<i class="fas ' + arrowIcon + '" aria-hidden="true"></i><span>' + escapeHtml(label) + "</span>" +
-        "</button>";
-      bottomBox.querySelector("[data-back-to-shuffle-bottom-btn]").addEventListener("click", () => returnBackToShuffle());
-      host.appendChild(bottomBox);
-    }
   }
 
   function handlePageChange(page) {
     if (page === "detail" || page === "broker-profile") {
       setTimeout(() => mountBackToShuffleControls(), 80);
     } else {
+      if (typeof document !== "undefined") document.body.classList.remove("mk-detail-active");
       removeBackToShuffleControls();
     }
   }
@@ -1936,6 +2463,9 @@
     t,
     isRtlLang,
     isMobileViewport,
+    getShuffleVariant,
+    extractPropertyVideo,
+    extractPropertyPhotos,
     getViewMode,
     setViewMode,
     loadShuffleSession,

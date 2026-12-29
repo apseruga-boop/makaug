@@ -534,6 +534,26 @@
     }
     grid.innerHTML = state.projects.map(projectCard).join('');
     if (summary) summary.textContent = offPlanText('projectsFound', { count: state.projects.length });
+    if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === 'function' && state.projects.length) {
+      const opItems = state.projects.map((proj) => {
+        const pp = primaryProjectPrice(proj);
+        return {
+          id: proj.id || proj.slug,
+          title: proj.name || 'Off-Plan Project',
+          area: proj.area || '',
+          district: proj.district || '',
+          price: Number(pp?.amount || 0),
+          price_currency: pp?.currency || 'UGX',
+          subtype: 'Off Plan',
+          img: imageUrl(proj),
+          images: Array.isArray(proj.images) ? proj.images : [],
+          video_url: proj.video_url || proj.walkthrough_video_url || '',
+          _shuffleHref: projectPublicPath(proj),
+          _shuffleNoDetailFetch: true
+        };
+      });
+      window.MakaugMobileShuffle.renderPropertyShuffleOrList('off-plan', opItems, { gridEl: grid });
+    }
     renderOffPlanMap();
   }
 

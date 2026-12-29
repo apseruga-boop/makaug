@@ -8970,6 +8970,18 @@ function renderDiscoverResults() {
       ])
     });
   }).join("");
+  if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === "function" && discoverCache.rows.length) {
+    const discoverItems = discoverCache.rows.map((row) => {
+      if (chip.kind === "broker") {
+        return { id: row.id, title: row.full_name || row.company_name || "MakaUG Agent", area: Array.isArray(row.districts_covered) ? row.districts_covered.filter(Boolean).slice(0, 2).join(", ") : "", district: "", price: 0, img: row.profile_photo_url || "", subtype: aiTr("approvedBroker"), listing_origin: "agent", _shuffleHref: getBrokerProfilePath(row), _shuffleNoDetailFetch: true };
+      }
+      if (chip.kind === "short-term") {
+        return { ...row, id: row.id, price: Number(row.price_per_night) || 0, period: "night", img: row.primary_image_url || row.cover_image || row.image || "", _shuffleHref: row.url || ("/short-term?q=" + encodeURIComponent(chip.params?.q || "Entebbe")), _shuffleNoDetailFetch: true };
+      }
+      return row;
+    });
+    window.MakaugMobileShuffle.renderPropertyShuffleOrList("discover", discoverItems, { gridEl: host });
+  }
 }
 
 function paintDiscoverChips() {
@@ -52330,10 +52342,30 @@ function renderAiAssistantResponse(responseBox, data = {}, context = {}) {
       ${needsInputHtml}
       ${aiAssistantFilterChipsHtml(chips)}
       ${relaxedHtml}
-      ${cardHtml || zeroHtml}
+      ${cardHtml ? `<div data-ai-shuffle-grid="1">${cardHtml}</div>` : zeroHtml}
       ${seeAllHtml ? `<div>${seeAllHtml}</div>` : ""}
       ${captureHtml}
     </div>`;
+  if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === "function") {
+    const aiGridEl = responseBox.querySelector("[data-ai-shuffle-grid]");
+    const aiShuffleItems = listings.length
+      ? listings.map((row) => ({ ...row, id: row.id || row.backend_id || row.listingId }))
+      : offPlanProjects.map((proj) => ({
+          id: proj.id || proj.slug,
+          title: proj.name || proj.title || "Off-Plan Project",
+          area: proj.area || "",
+          district: proj.district || "",
+          price: proj.min_price || proj.starting_price || 0,
+          img: proj.primary_image_url || proj.cover_image || (Array.isArray(proj.images) && proj.images[0] ? (proj.images[0].url || proj.images[0]) : ""),
+          images: proj.images || [],
+          subtype: "Off Plan",
+          _shuffleHref: proj.slug ? "/off-plan/" + encodeURIComponent(proj.slug) : "/off-plan",
+          _shuffleNoDetailFetch: true
+        }));
+    if (aiGridEl && aiShuffleItems.length) {
+      window.MakaugMobileShuffle.renderPropertyShuffleOrList("ai-search", aiShuffleItems, { gridEl: aiGridEl });
+    }
+  }
   trackEvent("ai_assistant_results_rendered", {
     source_page: currentPage,
     source: context.source || "ai_assistant",
@@ -59211,6 +59243,9 @@ function renderGrid(id, list, options = {}) {
   }
   syncFeaturedSectionVisibility(id, list);
   setHtmlIfChanged(el, publicCategoryCardsHtml(list, options, (p, index) => propCard(p, { ...(options.cardOptions || options), imageLoading: index === 0 ? "eager" : "lazy" })));
+  if (id === "featured-grid" && window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === "function") {
+    window.MakaugMobileShuffle.renderPropertyShuffleOrList("featured", list, { gridEl: el });
+  }
 }
 
 function studentTypeKey(p) {
@@ -59753,7 +59788,27 @@ function renderSaved() {
     : "";
   el.innerHTML = `${deviceNote}
     <p class="text-sm font-semibold text-gray-600 mb-4"><strong>${ids.length}</strong> saved ${ids.length === 1 ? "property" : "properties"}</p>
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">${cards.join("")}</div>${unavailable}`;
+    <div id="saved-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">${cards.join("")}</div>${unavailable}`;
+  if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === "function") {
+    const savedGridEl = document.getElementById("saved-grid");
+    const savedShuffleItems = ids.map((id) => {
+      const prop = findPropertyForUi(id);
+      if (prop) return prop;
+      const item = itemsById.get(String(id));
+      if (!item) return null;
+      return {
+        id: item.property_id,
+        title: item.title || "Saved property",
+        area: item.area || "",
+        district: item.district || "",
+        price: Number(item.price || 0),
+        img: item.primary_image_url || item.image || ""
+      };
+    }).filter(Boolean);
+    if (savedGridEl && savedShuffleItems.length) {
+      window.MakaugMobileShuffle.renderPropertyShuffleOrList("saved", savedShuffleItems, { gridEl: savedGridEl });
+    }
+  }
   hydrateMissingSavedListings(ids);
   renderSavedSearchesPanel();
 }
@@ -72728,7 +72783,10 @@ function detailMobileContactBarHtml({
   }
   if (normalizedWhatsappPhone) {
     const whatsappClass = sourceHref ? theme.secondary : theme.primary;
-    actions.push(`<a href="${adminAttr(buildWhatsAppUrl(normalizedWhatsappPhone, contactMessage))}" target="_blank" rel="noopener noreferrer" data-contact-surface="sticky_bar" onclick="recordListingWhatsappClick(${detailIdArg}, ${messageArg}, ${whatsappPhoneArg}, 'listing_detail_mobile_sticky_whatsapp')" class="${common} ${whatsappClass}" aria-label="${adminAttr(translatePropertyUi("WhatsApp"))}"><i class="fab fa-whatsapp shrink-0"></i>${mobileLabelWithNumber(translatePropertyUi("WhatsApp"), normalizedWhatsappPhone)}</a>`);
+    const waTag = (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.t === "function")
+      ? window.MakaugMobileShuffle.t("whatsappListing")
+      : "WhatsApp listing";
+    actions.push(`<a href="${adminAttr(buildWhatsAppUrl(normalizedWhatsappPhone, contactMessage))}" target="_blank" rel="noopener noreferrer" data-contact-surface="sticky_bar" data-listing-whatsapp-cta="1" onclick="recordListingWhatsappClick(${detailIdArg}, ${messageArg}, ${whatsappPhoneArg}, 'listing_detail_mobile_sticky_whatsapp')" class="${common} ${whatsappClass}" aria-label="${adminAttr(waTag)}"><i class="fab fa-whatsapp shrink-0 text-base"></i><span class="mk-listing-wa-stack"><span class="mk-listing-wa-tag">${adminEscape(waTag)}</span>${mobileLabelWithNumber(translatePropertyUi("WhatsApp"), normalizedWhatsappPhone)}</span></a>`);
   }
   if (sourceHref) {
     // Next to Call/WhatsApp the social button is icon-only so the phone numbers get the room.

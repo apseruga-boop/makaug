@@ -1,9 +1,9 @@
-/* Mobile Shuffle swipe experience for makaug.com (<= 768px) */
+/* Mobile Shuffle v2 swipe experience for makaug.com (<= 768px) */
 .mk-shuffle-toggle-wrap {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   border-radius: 9999px;
   background: #ecfdf5;
   border: 1px solid #bbf7d0;
@@ -18,8 +18,8 @@
 .mk-shuffle-toggle-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 5px;
+  padding: 5px 11px;
   border-radius: 9999px;
   font-size: 12px;
   font-weight: 800;
@@ -34,7 +34,7 @@
 .mk-shuffle-toggle-btn.is-active {
   background: #15803d;
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(21, 128, 61, 0.28);
+  box-shadow: 0 2px 6px rgba(21, 128, 61, 0.25);
 }
 
 .mk-shuffle-toggle-wrap, [id^="mk-shuffle-toggle-host-"] {
@@ -46,7 +46,7 @@
   position: relative;
   width: 100%;
   max-width: 440px;
-  margin: 0 auto 1.25rem;
+  margin: 0 auto 1rem;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -56,35 +56,46 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 
 .mk-shuffle-progress-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 5px;
+  font-size: 11px;
   font-weight: 800;
   color: #14532d;
   background: #dcfce7;
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: 9999px;
 }
 
 .mk-shuffle-hint-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 11px;
-  font-weight: 600;
-  color: #4b5563;
+  font-weight: 700;
+  color: #374151;
   text-align: end;
+}
+
+.mk-shuffle-hint-left {
+  color: #be123c;
+}
+
+.mk-shuffle-hint-right {
+  color: #15803d;
 }
 
 .mk-shuffle-progress-bar {
   width: 100%;
-  height: 4px;
+  height: 3px;
   border-radius: 9999px;
   background: #e5e7eb;
   overflow: hidden;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .mk-shuffle-progress-fill {
@@ -96,18 +107,53 @@
 
 .mk-shuffle-stack {
   position: relative;
-  min-height: 485px;
+  min-height: 0;
   touch-action: pan-y;
+}
+
+/* Subtle left/right swipe edge cues (Option A default) */
+.mk-shuffle-edge-cue {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  width: 22px;
+  height: 44px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 900;
+  pointer-events: none;
+  opacity: 0.78;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.mk-shuffle-edge-cue-left {
+  left: -4px;
+  background: rgba(255, 241, 242, 0.92);
+  color: #be123c;
+  border: 1px solid #fecdd3;
+  box-shadow: 0 2px 8px rgba(190, 18, 60, 0.12);
+}
+
+.mk-shuffle-edge-cue-right {
+  right: -4px;
+  background: rgba(240, 253, 244, 0.94);
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+  box-shadow: 0 2px 8px rgba(21, 128, 61, 0.14);
 }
 
 .mk-shuffle-peek-card {
   position: absolute;
-  inset: 12px 10px 0 10px;
-  border-radius: 24px;
+  inset: 10px 8px 0 8px;
+  border-radius: 22px;
   background: #f0fdf4;
   border: 1px solid #bbf7d0;
-  transform: scale(0.95) translateY(8px);
-  opacity: 0.7;
+  transform: scale(0.96) translateY(6px);
+  opacity: 0.72;
   pointer-events: none;
   z-index: 1;
 }
@@ -116,13 +162,26 @@
   position: relative;
   z-index: 2;
   background: #ffffff;
-  border-radius: 24px;
+  border-radius: 22px;
   border: 1px solid #e5e7eb;
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.11);
   overflow: hidden;
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
   will-change: transform;
   cursor: grab;
+}
+
+/* First-use gentle swipe hint nudge */
+@keyframes mkShuffleNudge {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  25% { transform: translate3d(-11px, 0, 0) rotate(-1.2deg); }
+  55% { transform: translate3d(11px, 0, 0) rotate(1.2deg); }
+  80% { transform: translate3d(-3px, 0, 0) rotate(-0.3deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+
+.mk-shuffle-card.is-nudge {
+  animation: mkShuffleNudge 0.9s ease-in-out 0.35s 1;
 }
 
 .mk-shuffle-card.is-dragging {
@@ -143,9 +202,13 @@
 .mk-shuffle-media {
   position: relative;
   width: 100%;
-  height: 292px;
+  height: min(296px, 37dvh);
   background: #0f172a;
   overflow: hidden;
+}
+
+.mk-shuffle-media.is-video-playing {
+  background: #000000;
 }
 
 .mk-shuffle-media img {
@@ -157,7 +220,7 @@
 }
 
 .mk-shuffle-media-agent {
-  height: 268px;
+  height: min(264px, 34dvh);
   background: linear-gradient(135deg, #064e3b, #14532d);
 }
 
@@ -170,22 +233,225 @@
 .mk-shuffle-media-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.42) 0%, rgba(15, 23, 42, 0) 36%, rgba(15, 23, 42, 0.08) 65%, rgba(15, 23, 42, 0.72) 100%);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.44) 0%, rgba(15, 23, 42, 0) 34%, rgba(15, 23, 42, 0.06) 64%, rgba(15, 23, 42, 0.72) 100%);
   pointer-events: none;
+  z-index: 2;
+}
+
+.mk-shuffle-media.is-video-playing .mk-shuffle-media-scrim {
+  display: none;
+}
+
+/* In-card video play overlay & fullscreen button */
+.mk-shuffle-video-play-btn {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #ffffff;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.mk-shuffle-video-play-btn:active {
+  transform: translate(-50%, -50%) scale(0.95);
+}
+
+.mk-shuffle-media-expand-btn {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  z-index: 7;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.76);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+
+[dir="rtl"] .mk-shuffle-media-expand-btn {
+  right: auto;
+  left: 10px;
+}
+
+.mk-shuffle-video-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: #000000;
+}
+
+.mk-shuffle-video-stage video,
+.mk-shuffle-video-stage iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: contain;
+  background: #000000;
+}
+
+/* In-card photo gallery controls (no clash with card swipe) */
+.mk-shuffle-gallery-zone {
+  position: absolute;
+  top: 44px;
+  bottom: 44px;
+  width: 28%;
+  z-index: 5;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.mk-shuffle-gallery-zone-prev {
+  left: 0;
+  justify-content: flex-start;
+}
+
+.mk-shuffle-gallery-zone-next {
+  right: 0;
+  justify-content: flex-end;
+}
+
+.mk-shuffle-gallery-arrow {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.56);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  backdrop-filter: blur(4px);
+}
+
+.mk-shuffle-gallery-dots {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  right: 12px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.mk-shuffle-gallery-dot {
+  flex: 1;
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.38);
+  transition: background-color 0.16s ease;
+}
+
+.mk-shuffle-gallery-dot.is-active {
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.mk-shuffle-photo-counter {
+  position: absolute;
+  bottom: 12px;
+  right: 50px;
+  z-index: 6;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  pointer-events: none;
+}
+
+[dir="rtl"] .mk-shuffle-photo-counter {
+  right: auto;
+  left: 50px;
+}
+
+/* Fullscreen modal for in-card video or photo gallery */
+.mk-shuffle-fs-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  background: rgba(2, 6, 23, 0.96);
+  display: flex;
+  flex-direction: column;
+  color: #ffffff;
+}
+
+.mk-shuffle-fs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+  background: rgba(15, 23, 42, 0.85);
+}
+
+.mk-shuffle-fs-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.mk-shuffle-fs-stage img,
+.mk-shuffle-fs-stage video,
+.mk-shuffle-fs-stage iframe {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border: 0;
+}
+
+.mk-shuffle-fs-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: rgba(15, 23, 42, 0.88);
 }
 
 .mk-shuffle-stamp {
   position: absolute;
-  top: 56px;
-  z-index: 6;
-  padding: 6px 14px;
-  border-radius: 12px;
-  font-size: 16px;
+  top: 52px;
+  z-index: 8;
+  padding: 5px 13px;
+  border-radius: 10px;
+  font-size: 15px;
   font-weight: 900;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   border: 3px solid currentColor;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.94);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.1s linear;
@@ -219,7 +485,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
+  padding: 4px 9px;
   border-radius: 9999px;
   font-size: 11px;
   font-weight: 800;
@@ -242,11 +508,23 @@
   color: #ffffff;
 }
 
+.mk-shuffle-video-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(220, 38, 38, 0.9);
+  color: #ffffff;
+}
+
 .mk-shuffle-views-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
+  gap: 4px;
+  padding: 4px 8px;
   border-radius: 9999px;
   font-size: 11px;
   font-weight: 700;
@@ -258,9 +536,9 @@
 .mk-shuffle-price-pill {
   display: inline-flex;
   align-items: center;
-  padding: 6px 12px;
-  border-radius: 12px;
-  font-size: 15px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  font-size: 14px;
   font-weight: 900;
   background: #15803d;
   color: #ffffff;
@@ -268,39 +546,40 @@
 }
 
 .mk-shuffle-body {
-  padding: 14px 16px 16px;
+  padding: 11px 14px 12px;
 }
 
 .mk-shuffle-agent-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-top: 12px;
-  padding: 9px 11px;
-  border-radius: 14px;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 7px 10px;
+  border-radius: 12px;
   background: #f0fdf4;
   border: 1px solid #bbf7d0;
   cursor: pointer;
 }
 
+/* ===== Compact Action Controls (Option A default) ===== */
 .mk-shuffle-actions {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 9px;
 }
 
 .mk-shuffle-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   border: none;
   border-radius: 9999px;
   font-weight: 800;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
   transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
@@ -311,26 +590,26 @@
 
 .mk-shuffle-btn-skip {
   flex: 1;
-  max-width: 148px;
-  height: 48px;
+  max-width: 132px;
+  height: 38px;
   background: #fff1f2;
   color: #be123c;
   border: 1.5px solid #fecdd3;
-  box-shadow: 0 4px 12px rgba(190, 18, 60, 0.1);
+  box-shadow: 0 2px 8px rgba(190, 18, 60, 0.08);
 }
 
 .mk-shuffle-btn-details {
   flex: 1.25;
-  max-width: 185px;
-  height: 48px;
+  max-width: 168px;
+  height: 38px;
   background: #15803d;
   color: #ffffff;
-  box-shadow: 0 6px 16px rgba(21, 128, 61, 0.28);
+  box-shadow: 0 4px 12px rgba(21, 128, 61, 0.24);
 }
 
 .mk-shuffle-btn-undo {
-  width: 42px;
-  height: 42px;
+  width: 36px;
+  height: 36px;
   background: #f3f4f6;
   color: #374151;
   border: 1px solid #d1d5db;
@@ -342,12 +621,121 @@
   cursor: not-allowed;
 }
 
+/* ===== Option B: Ultra-Minimal Icon-First Controls & Corner Cues ===== */
+[data-shuffle-variant="b"] .mk-shuffle-edge-cue {
+  display: none;
+}
+
+.mk-shuffle-corner-cues {
+  display: none;
+}
+
+[data-shuffle-variant="b"] .mk-shuffle-corner-cues {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed #e5e7eb;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+[data-shuffle-variant="b"] .mk-shuffle-actions {
+  gap: 10px;
+  margin-top: 7px;
+}
+
+[data-shuffle-variant="b"] .mk-shuffle-btn-undo {
+  width: 34px;
+  height: 34px;
+}
+
+[data-shuffle-variant="b"] .mk-shuffle-btn-skip {
+  flex: 0 0 40px;
+  width: 40px;
+  max-width: 40px;
+  height: 40px;
+  padding: 0;
+}
+
+[data-shuffle-variant="b"] .mk-shuffle-btn-skip .mk-shuffle-btn-label {
+  display: none;
+}
+
+[data-shuffle-variant="b"] .mk-shuffle-btn-details {
+  flex: 0 1 auto;
+  padding: 0 18px;
+  height: 36px;
+  font-size: 12.5px;
+}
+
+/* ===== Option C: Attached Bottom Micro-Dock & Edge Glow Rails ===== */
+[data-shuffle-variant="c"] .mk-shuffle-edge-cue {
+  display: none;
+}
+
+[data-shuffle-variant="c"] .mk-shuffle-card {
+  border-left: 3px solid #fecdd3;
+  border-right: 3px solid #86efac;
+}
+
+[data-shuffle-variant="c"] .mk-shuffle-actions {
+  gap: 0;
+  margin-top: 8px;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+}
+
+[data-shuffle-variant="c"] .mk-shuffle-btn {
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  height: 36px;
+}
+
+[data-shuffle-variant="c"] .mk-shuffle-btn-undo {
+  width: 44px;
+  background: #f9fafb;
+  border-right: 1px solid #e5e7eb;
+}
+
+[data-shuffle-variant="c"] .mk-shuffle-btn-skip {
+  flex: 1;
+  max-width: none;
+  background: #fff1f2;
+  color: #be123c;
+  border-right: 1px solid #e5e7eb;
+}
+
+[data-shuffle-variant="c"] .mk-shuffle-btn-details {
+  flex: 1.3;
+  max-width: none;
+  background: #15803d;
+  color: #ffffff;
+}
+
+.mk-shuffle-help-micro {
+  display: none;
+}
+
+[data-shuffle-variant="c"] .mk-shuffle-help-micro {
+  display: block;
+  text-align: center;
+  margin-top: 7px;
+  font-size: 11px;
+  color: #6b7280;
+}
+
 .mk-shuffle-end-card {
   background: #ffffff;
-  border-radius: 24px;
+  border-radius: 22px;
   border: 1px solid #bbf7d0;
   box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
-  padding: 24px 18px;
+  padding: 22px 16px;
   text-align: center;
 }
 
@@ -355,9 +743,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 13px;
+  padding: 7px 12px;
   border-radius: 9999px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   background: #f0fdf4;
   color: #166534;
@@ -365,72 +753,124 @@
   cursor: pointer;
 }
 
-.mk-shuffle-area-chip:active {
-  background: #dcfce7;
-}
-
+/* ===== Compact Back to Shuffle Controls ===== */
+/* Option A (default): compact left-edge docked tab */
 .mk-back-to-shuffle-float {
   position: fixed;
-  bottom: 74px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  bottom: 84px;
   z-index: 9999;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 11px 20px;
-  border-radius: 9999px;
-  background: #14532d;
+  gap: 5px;
+  padding: 7px 11px 7px 9px;
+  border-radius: 0 9999px 9999px 0;
+  background: rgba(20, 83, 45, 0.94);
   color: #ffffff;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 800;
-  border: 2px solid #86efac;
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.34);
+  border: 1.5px solid #86efac;
+  border-left: none;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.26);
   cursor: pointer;
   white-space: nowrap;
+  backdrop-filter: blur(6px);
 }
 
 .mk-back-to-shuffle-float:active {
-  transform: translateX(-50%) scale(0.97);
+  transform: scale(0.96);
 }
 
-.mk-back-to-shuffle-bottom {
-  margin-top: 24px;
-  margin-bottom: 56px;
-  padding: 16px;
-  border-radius: 18px;
-  background: #f0fdf4;
-  border: 1px solid #bbf7d0;
-  display: flex;
+[dir="rtl"] .mk-back-to-shuffle-float {
+  left: auto;
+  right: 0;
+  border-radius: 9999px 0 0 9999px;
+  border-left: 1.5px solid #86efac;
+  border-right: none;
+}
+
+/* Option B: compact top-left sticky chip under header */
+.mk-back-to-shuffle-float.is-variant-b {
+  top: 72px;
+  bottom: auto;
+  left: 10px;
+  border-radius: 9999px;
+  border: 1.5px solid #86efac;
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+/* Option C: minimal icon-only vertical left-edge tab */
+.mk-back-to-shuffle-float.is-variant-c {
   flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  text-align: center;
+  gap: 2px;
+  padding: 8px 7px;
+  font-size: 10px;
+  line-height: 1.05;
+  bottom: 120px;
 }
 
-/* Keep the floating Map button from covering the Shuffle card and actions. */
+/* Keep the floating Map button hidden while Shuffle is active */
 body.mk-shuffle-active .mk-map-toggle {
   display: none !important;
 }
 
+/* ===== Floating MakaUG WhatsApp Clarity ===== */
+/* Option A & C (default): hide MakaUG's floating WhatsApp circle while Shuffle or a property page is open so it never overlaps Shuffle or gets confused with the listing's own WhatsApp button */
+body.mk-shuffle-active #floating-whatsapp-link,
+body.mk-detail-active #floating-whatsapp-link {
+  display: none !important;
+}
+
+/* Option B: compact labelled "MakaUG Help" mini-pill on Shuffle (never overlaps card); still hidden on property detail */
+body.mk-shuffle-active[data-shuffle-variant="b"] #floating-whatsapp-link {
+  display: inline-flex !important;
+  bottom: auto !important;
+  top: 72px !important;
+  right: 10px !important;
+  width: auto !important;
+  height: 30px !important;
+  padding: 0 10px !important;
+  gap: 5px;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 4px 12px rgba(21, 128, 61, 0.25) !important;
+}
+
+body.mk-shuffle-active[data-shuffle-variant="b"] #floating-whatsapp-link::after {
+  content: attr(data-makaug-help-label);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* Clear micro-label on the listing's own sticky bottom WhatsApp button */
+.mk-listing-wa-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  line-height: 1.1;
+}
+
+.mk-listing-wa-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  opacity: 0.88;
+  white-space: nowrap;
+}
+
 @media (max-width: 768px) {
-  .mk-shuffle-stack {
-    min-height: 0;
-  }
-  .mk-shuffle-media {
-    height: min(292px, 36dvh);
-  }
-  .mk-shuffle-media-agent {
-    height: min(268px, 34dvh);
-  }
   .mk-shuffle-shell {
-    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   }
 }
 
-/* Keep the floating WhatsApp button off the Shuffle Details button. */
-body.mk-shuffle-active #floating-whatsapp-link {
-  bottom: auto !important;
-  top: 132px;
+.mk-shuffle-media.is-video-playing .mk-shuffle-media-expand-btn {
+  top: 10px;
+  bottom: auto;
   right: 10px;
 }
