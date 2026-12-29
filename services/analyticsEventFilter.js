@@ -21,10 +21,19 @@ const SERVER_TIMEZONES = [
   'UTC', 'Etc/UTC', 'Etc/UCT', 'UCT', 'GMT', 'Etc/GMT', 'Etc/GMT0', 'Etc/GMT+0', 'Etc/GMT-0', 'GMT0',
   'Etc/Universal', 'Universal', 'Etc/Zulu', 'Zulu', 'Etc/Greenwich', 'Greenwich'
 ];
-const SERVER_TIMEZONE_SET = new Set(SERVER_TIMEZONES);
+// And a China clock (29 Dec 2026). Once views were counted where each
+// visitor's clock says, China led every agent's figures: 1,293 of Francis
+// Isabirye's 1,844 visitors, 565 of Kimuli Brian's 839, 114 of Katamba
+// Bonny's 182, each looking at one listing and leaving. Before, they had been
+// spread over China, Singapore, the US and Malaysia by their addresses: real
+// browsers on servers whose clocks are set to Shanghai. Somebody in China
+// looking for property in Uganda is counted again by removing these.
+const CRAWLER_TIMEZONES = ['Asia/Shanghai', 'Asia/Chongqing', 'Asia/Chungking', 'Asia/Harbin', 'Asia/Urumqi', 'Asia/Kashgar', 'PRC'];
+const ROBOT_TIMEZONES = [...SERVER_TIMEZONES, ...CRAWLER_TIMEZONES];
+const ROBOT_TIMEZONE_SET = new Set(ROBOT_TIMEZONES);
 
 function isServerTimezone(timezone) {
-  return SERVER_TIMEZONE_SET.has(String(timezone || '').trim());
+  return ROBOT_TIMEZONE_SET.has(String(timezone || '').trim());
 }
 
 function viewerKind(value) {
@@ -83,7 +92,7 @@ function isCountableListingView(payload = {}) {
 // time zone each one carries is checked as well.
 function countableListingViewSql(alias = 'e') {
   const p = `${alias}.payload`;
-  const zones = SERVER_TIMEZONES.map((zone) => `'${zone}'`).join(', ');
+  const zones = ROBOT_TIMEZONES.map((zone) => `'${zone}'`).join(', ');
   return `COALESCE(${p}->>'viewer_kind', 'public') = 'public'
     AND COALESCE(${p}->>'is_bot', 'false') NOT IN ('true', '1', 'yes')
     AND COALESCE(${p}->>'visitor_timezone', '') NOT IN (${zones})`;
@@ -92,6 +101,8 @@ function countableListingViewSql(alias = 'e') {
 module.exports = {
   BOT_UA_RE,
   SERVER_TIMEZONES,
+  CRAWLER_TIMEZONES,
+  ROBOT_TIMEZONES,
   isServerTimezone,
   OWNER_PREVIEW_VIEWER,
   PUBLIC_VIEWER,

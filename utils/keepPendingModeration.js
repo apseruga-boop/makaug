@@ -29,7 +29,7 @@ function keepPendingModerationFields(current = {}, { reason = null, notes = null
 // live or rejected listing back to pending (71A073 and 73968B, 30 Nov 2026).
 const KEEP_PENDING_BLOCKED_STATUSES = ['approved', 'live', 'published', 'sold', 'rejected'];
 
-function keepPendingBlockedReason(status = '') {
+function keepPendingBlockedReason(status = '', { typedReason = '' } = {}) {
   const current = String(status || '').trim().toLowerCase();
   if (['approved', 'live', 'published', 'sold'].includes(current)) {
     return {
@@ -39,12 +39,18 @@ function keepPendingBlockedReason(status = '') {
       error: 'This listing is already live. Use Unpublish, and type a reason, to take it off the site.'
     };
   }
+  // 29 Dec 2026: a listing we turned down could not come back at all. Keep
+  // pending refused it and pointed at "Return to review", which refused it
+  // too, and King has no such button. With what has changed typed in the
+  // reason box it goes back to review: deliberate, not a stray click.
   if (current === 'rejected') {
+    const said = clean(typedReason);
+    if (said && !GENERIC_PENDING_REASONS.test(said)) return { blocked: false, returnedAfterTurnDown: true };
     return {
       blocked: true,
       httpStatus: 409,
       code: 'rejected_not_kept_pending',
-      error: 'This listing is rejected. Use Return to review if it should be looked at again.'
+      error: 'This listing was turned down. To send it back to review, type what has changed in the reason box (the lister sees it, e.g. "Your new photos are on it now"), then press Keep pending again.'
     };
   }
   return { blocked: false };
