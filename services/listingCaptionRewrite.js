@@ -237,12 +237,47 @@ function draftKeepsFacts(draft = '', source = '') {
   return numbersIn(draft).every((n) => allowed.has(n));
 }
 
+// "Commercial building for sale in ntinda making 150m selling $5m" (29 Dec
+// 2026) went live as "measuring 150 square meters". "150m" after making,
+// earning or collecting is 150 million shillings the building earns, and a
+// bare "m" on a figure is millions in an advert unless the agent wrote square
+// metres. A size the draft states must be a size the agent wrote: the same
+// figure, followed by a unit of area or length.
+const DRAFT_METRIC_SIZE = /(\d+(?:\.\d+)?)\s*(?:square\s+met(?:er|re)s?|sq\.?\s*m(?:et(?:er|re)s?)?\b|sqm\b|m²|m2\b|met(?:er|re)s?\b)/gi;
+
+function draftKeepsSizes(draft = '', source = '') {
+  const text = String(source || '').replace(/(\d),(?=\d{3}\b)/g, '$1');
+  DRAFT_METRIC_SIZE.lastIndex = 0;
+  let found;
+  while ((found = DRAFT_METRIC_SIZE.exec(String(draft || '').replace(/(\d),(?=\d{3}\b)/g, '$1'))) !== null) {
+    const figure = found[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const written = new RegExp(`(?<![\\d.])${figure}\\s*(?:square|sq\\.?\\s*m|sqm|m²|m2\\b|met(?:er|re)s?\\b|mtrs?\\b|m\\s+(?:away\\s+)?(?:off|from|frm|to)\\b)`, 'i');
+    if (!written.test(text)) return false;
+  }
+  return true;
+}
+
+// "The price is negotiable." (29 Dec 2026) was written onto 36 acres whose
+// agent said only "at 750 per acre". Whether a price can move is the agent's
+// to say: a draft that says so when the text does not loses that sentence,
+// and a draft that works it into another sentence is not used.
+const ONLY_NEGOTIABLE = /^(?:(?:the\s+)?(?:asking\s+)?price\s+is\s+)?(?:slightly\s+|a\s+little\s+)?negotiable$/i;
+
+function dropInventedNegotiable(draft = '', source = '') {
+  const said = fixTypos(String(source || ''));
+  if (/\bnegotiab|\bneg\b/i.test(said)) return String(draft || '');
+  const kept = splitSentences(String(draft || '')).filter((sentence) => !ONLY_NEGOTIABLE.test(sentence.replace(/[.!?]+$/, '').trim()));
+  const out = kept.join(' ');
+  return /\bnegotiab/i.test(out) ? '' : out;
+}
+
 const CONTACT_DETAIL = /(?:\+?\d[\d\s-]{8,}\d|@[a-z0-9-]+\.|https?:\/\/|www\.)/i;
 
 const SYSTEM_PROMPT = [
   'You tidy up the description an agent or owner wrote for a property listing on makaug, a Ugandan property site.',
   'Rewrite the text so it reads professionally: correct grammar, spelling, punctuation and capitalisation. Capitalise place names (for example Namulanda, Entebbe Road, Kira) and write "mailo" for mailo land.',
   'Keep every fact exactly as given: rooms, sizes, tenure, features, location and any price history. Never add a fact, feature, distance, amenity or number that the text does not give.',
+  'Money is never a size. In these adverts "m" straight after a figure means million shillings ("150m" is UGX 150 million) and "k" means thousand. A figure after making, earning, collecting, income, revenue or rent is what the property earns: write "making 150m" as "It makes UGX 150M" (keep "a month" or "a year" only if the text says so). Write square metres only where the text itself says sqm, square metres or m².',
   'Do not state the asking price: the listing already shows it in its first line. Keep "negotiable" if the text says so.',
   'Remove pushy or desperate filler such as "Money urgently needed!", "Hurry!", "Call now", and remove emoji, hashtags, stars and bullet points.',
   'Do not add a phone number, email, link, name or contact instruction.',
@@ -269,6 +304,8 @@ function finishAiDraft(raw = '', caption = '', _facts = {}) {
   if (!draft) return '';
   if (CONTACT_DETAIL.test(draft) && !CONTACT_DETAIL.test(caption)) return '';
   if (!draftKeepsFacts(draft, caption)) return '';
+  // An income read as a size ("making 150m" → "measuring 150 square meters").
+  if (!draftKeepsSizes(draft, caption)) return '';
   if (draft.length > Math.max(400, clean(caption).length * 2 + 200)) return '';
   // The model's own restated price or pushy line goes the same way as ours.
   draft = splitSentences(draft).filter((s) => {
@@ -279,6 +316,8 @@ function finishAiDraft(raw = '', caption = '', _facts = {}) {
     return Boolean(bare);
   }).join(' ');
   draft = dropInventedTenure(draft, caption);
+  draft = dropInventedNegotiable(draft, caption);
+  if (!draft) return '';
   // "I deal for" is "ideal for".
   draft = fixTypos(draft);
   draft = dropInlineAskingPrice(draft);
@@ -333,11 +372,13 @@ module.exports = {
   fixParsingTypos,
   finishAiDraft,
   draftKeepsFacts,
+  draftKeepsSizes,
   buildMessages,
   PUSHY_SENTENCE,
   PRICE_ONLY_SENTENCE,
   PRICE_RESTATED_SENTENCE,
   dropInventedTenure,
+  dropInventedNegotiable,
   dropInlineAskingPrice,
   PUSHY_PREFIX,
   SYSTEM_PROMPT

@@ -155,9 +155,11 @@ test('an agent who says who they are names a stand-in page, and can put it right
     // The same name again changes nothing.
     assert.strictEqual(await route.agentSelfIntroductionReply({ phone: '256700000650', data, cleanBody: 'I am Mukasa Joseph' }), '');
 
-    // A page with a real name is not renamed by a stray "I am …".
+    // A page with a real name is not renamed by a stray "I am …". Since 29 Dec
+    // 2026 they are thanked by that name, so it is never kept as a description.
     const named = { whatsapp_agent_self_intake: true, agent: { id: 'agent-651', full_name: 'Test Home' } };
-    assert.strictEqual(await route.agentSelfIntroductionReply({ phone: '256700000651', data: named, cleanBody: 'I am Okello Peter' }), '');
+    assert.match(await route.agentSelfIntroductionReply({ phone: '256700000651', data: named, cleanBody: 'I am Okello Peter' }), /^👍 Thank you, Okello/);
+    assert.strictEqual(named.agent.full_name, 'Test Home');
     // Staff in Agent 007 are not renaming anyone.
     const staff = { whatsapp_agent_self_intake: false, agent: { id: 'agent-652', full_name: 'musa' } };
     assert.strictEqual(await route.agentSelfIntroductionReply({ phone: '256700000652', data: staff, cleanBody: 'I am Okello Peter' }), '');

@@ -88,7 +88,10 @@ test('a photo long after an old burst starts a new one instead of being taken qu
       runtime: { mediaType: 'image/jpeg', mediaCount: 1 },
       currentStep: 'main_menu'
     });
-    assert.strictEqual(result, null, 'the ordinary reply, once, as for the first photo of a burst');
+    // Answered once, as the first photo of a burst is. Since 29 Dec 2026 that
+    // answer asks whether it is a property to list, not the menu.
+    assert.strictEqual(result.handled, true);
+    assert.match(result.message, /^📸 Thank you for the photos! Is this a property you would like to list on makaug\?/);
     const patched = JSON.parse(calls.find((c) => /UPDATE whatsapp_sessions/.test(c.sql)).params[0]);
     assert.strictEqual(patched.forwarded_adverts.media, 1);
     assert.ok(Date.now() - Date.parse(patched.forwarded_adverts.since) < 5 * 60 * 1000, 'a fresh burst');

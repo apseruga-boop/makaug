@@ -10784,6 +10784,57 @@ router.post('/whatsapp/conversations/:phone/settle-waiting-adverts', async (req,
 });
 
 /**
+ * Photos or videos from somebody's WhatsApp chat, put on one of their listings
+ * (29 Dec 2026). Body: property_id, message_ids (the ids of the chat's photo
+ * or video messages), mute (take the sound off the listing's videos after),
+ * any_agent (the listing is another number's: a colleague forwarded them),
+ * dry_run (default true: says what would be added). Nothing is sent to anyone.
+ */
+router.post('/whatsapp/conversations/:phone/add-media-to-listing', async (req, res, next) => {
+  try {
+    const whatsapp = require('./whatsapp');
+    const phone = String(req.params.phone || '').replace(/\D/g, '');
+    const propertyId = cleanText(req.body?.property_id);
+    const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids.map((id) => cleanText(id)).filter(Boolean) : [];
+    const dryRun = parseBooleanLike(req.body?.dry_run, true);
+    const mute = parseBooleanLike(req.body?.mute, false);
+    const result = await whatsapp.addChatMediaToListing({
+      phone,
+      propertyId,
+      messageIds,
+      anyAgent: parseBooleanLike(req.body?.any_agent, false),
+      dryRun
+    });
+    if (!result.ok) return res.status(result.status || 400).json({ ok: false, error: result.error, ...(result.data ? { data: result.data } : {}) });
+    const data = { ...result.data };
+    if (!dryRun) {
+      if (mute && Number(data.added?.videos || 0) > 0) {
+        try {
+          const muted = await require('../services/listingVideoMuteService').muteListingVideos(propertyId, { actorId: adminActorId(req) });
+          data.muted = { muted: muted.muted, already_silent: muted.already_silent, failed: Array.isArray(muted.failed) ? muted.failed.length : 0, remaining: muted.remaining || 0 };
+        } catch (error) {
+          data.muted = { error: String(error?.message || error).slice(0, 160) };
+        }
+      }
+      if (Number(data.added?.total || 0) > 0) {
+        try { require('./properties').clearPublicPropertiesCache('admin_chat_media_added'); } catch (_) { /* best effort */ }
+      }
+      await writeAudit('admin_chat_media_added_to_listing', {
+        phone_suffix: phone.slice(-3),
+        property_id: propertyId,
+        asked: messageIds.length,
+        added: data.added || null,
+        muted: data.muted || null
+      }, adminActorId(req)).catch(() => null);
+    }
+    return res.json({ ok: true, data });
+  } catch (error) {
+    if (error?.message) error.message = String(error.message).replace(/\d{9,}/g, '…');
+    return next(error);
+  }
+});
+
+/**
  * Import the adverts a broker forwarded into a WhatsApp chat as listings for
  * staff review, under an approved agent. dry_run returns the groups so the
  * pairing of captions and photos can be checked first; `groups` lets staff
