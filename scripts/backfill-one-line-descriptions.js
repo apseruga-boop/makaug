@@ -56,6 +56,8 @@ function stripContacts(text = '') {
     .replace(/\bwww\.\S+/gi, ' ')
     .replace(/(?:\+?\d[\d\s-]{7,}\d)/g, ' ')
     .replace(/@[A-Za-z0-9_.]+/g, ' ')
+    .replace(/#[\p{L}\p{N}_]+/gu, ' ')
+    .replace(/\bcontact\b[^.]{0,40}:/gi, ' ')
     .replace(/[ \t]+/g, ' ')
     .trim();
 }
