@@ -490,5 +490,34 @@ test('mobile-shuffle: app startup and Discover use the saved Shuffle return cont
   assert.match(app, /window\.MakaugMobileShuffle\.restoreAiSearchAfterStartup\(\)/);
   assert.match(app, /shuffleApi\.takeDiscoverRestore\(/);
   const shortTerm = fs.readFileSync(path.join(__dirname, '..', 'assets', 'short-term.js'), 'utf8');
-  assert.match(shortTerm, /if \(paintDesignResults\(\)\) \{\s*if \(window\.MakaugMobileShuffle[^\n]+isMobileViewport\(\)\)/);
+  assert.match(shortTerm, /if \(paintDesignResults\(\)\) \{\s*renderMobileDesignShuffle\(\);/);
+  assert.match(shortTerm, /function renderMobileDesignShuffle\(\)[\s\S]*?isMobileViewport\(\)/);
+  assert.match(shortTerm, /window\.addEventListener\('makaug:mobile-shuffle-ready', renderPendingShortTermShuffle\)/);
+});
+
+test('mobile-shuffle: swipe animation expanding the mobile layout does not switch Shuffle to desktop', async () => {
+  const storage = new Map();
+  const env = shuffleReturnEnvironment(storage, '/short-term');
+  env.document.documentElement.clientWidth = 390;
+  const page = env.element('page-short-term');
+  const grid = env.element('grid');
+  page.appendChild(grid);
+  const items = [
+    { id: 'test-1', title: 'First test stay', _shuffleHref: '/short-term/test-stay-1', _shuffleNoDetailFetch: true },
+    { id: 'test-2', title: 'Second test stay', _shuffleHref: '/short-term/test-stay-2', _shuffleNoDetailFetch: true }
+  ];
+  env.api.renderPropertyShuffleOrList('short-term', items, { gridEl: grid });
+  const state = env.api.getDeckState('short-term');
+  state.index = 1;
+  env.window.innerWidth = 871;
+  assert.equal(env.api.isMobileViewport(), true);
+  env.api.openPropertyFromShuffle(items[1], state);
+  await Promise.resolve();
+  assert.equal(env.api.loadShuffleSession().customDetailPath, '/short-term/test-stay-2');
+  assert.equal(env.api.loadShuffleSession().index, 1);
+
+  const desktop = shuffleReturnEnvironment(new Map(), '/', 1366);
+  desktop.document.documentElement.clientWidth = 1366;
+  assert.equal(desktop.api.isMobileViewport(), false);
+  assert.equal(desktop.api.isMobileViewport(1024), false);
 });

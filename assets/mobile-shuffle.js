@@ -3,6 +3,9 @@
     module.exports = factory();
   } else {
     root.MakaugMobileShuffle = factory();
+    if (root.MakaugMobileShuffle.isMobileViewport() && typeof root.dispatchEvent === "function" && typeof root.Event === "function") {
+      root.dispatchEvent(new root.Event("makaug:mobile-shuffle-ready"));
+    }
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
@@ -522,7 +525,14 @@
   function isMobileViewport(widthOverride) {
     if (typeof widthOverride === "number") return widthOverride <= MOBILE_BREAKPOINT_PX;
     if (typeof window === "undefined") return false;
-    return Number(window.innerWidth || 0) <= MOBILE_BREAKPOINT_PX;
+    if (Number(window.innerWidth || 0) <= MOBILE_BREAKPOINT_PX) return true;
+    // A card flying off-screen can temporarily widen the mobile visual layout.
+    // The document's client width still reflects the phone's actual viewport.
+    if (typeof document !== "undefined" && document.body?.classList?.contains("mk-shuffle-active")) {
+      const clientWidth = Number(document.documentElement?.clientWidth || 0);
+      return clientWidth > 0 && clientWidth <= MOBILE_BREAKPOINT_PX;
+    }
+    return false;
   }
 
   function safeSessionStorage() {

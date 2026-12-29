@@ -2490,6 +2490,23 @@
     });
   }
 
+  var shortTermShufflePending = false;
+  function renderPendingShortTermShuffle() {
+    if (!shortTermShufflePending || !window.MakaugMobileShuffle) return;
+    shortTermShufflePending = false;
+    if (currentPath() === '/short-term' && window.MakaugMobileShuffle.isMobileViewport()) {
+      renderDesignShuffle(document.getElementById('st-results'));
+    }
+  }
+  document.addEventListener('DOMContentLoaded', renderPendingShortTermShuffle);
+  window.addEventListener('load', renderPendingShortTermShuffle);
+  window.addEventListener('makaug:mobile-shuffle-ready', renderPendingShortTermShuffle);
+
+  function renderMobileDesignShuffle() {
+    if (!window.MakaugMobileShuffle) { shortTermShufflePending = true; return; }
+    if (window.MakaugMobileShuffle.isMobileViewport()) renderDesignShuffle(document.getElementById('st-results'));
+  }
+
   function renderDesignShuffle(target) {
     if (target && window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === 'function') {
       var stGrid = target.querySelector('.st-grid, .st-opt-cards');
@@ -2540,7 +2557,7 @@
 
   function renderResults() {
     if (paintDesignResults()) {
-      if (window.MakaugMobileShuffle && window.MakaugMobileShuffle.isMobileViewport()) renderDesignShuffle(document.getElementById('st-results'));
+      renderMobileDesignShuffle();
       return;
     }
     var count = document.getElementById('st-count');
