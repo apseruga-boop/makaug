@@ -1,5 +1,8 @@
 const { recordContactEvent, eventFromRequest } = require('../services/contactEventService');
 const { toPrivateIdentityRef } = require('../services/agentIdentityStorageService');
+const { countableListingViewSql, isLikelyBotRequest } = require('../services/analyticsEventFilter');
+// Real views only: not our team's, not robots' (29 Dec 2026).
+const COUNTABLE_EVENT = countableListingViewSql('analytics_events');
 const express = require('express');
 const { cleanListingTitle, buildThirdPartyPublicTitle, isFoundOnlinePublicRow } = require('../services/publicListingCopy');
 const jwt = require('jsonwebtoken');
@@ -542,6 +545,7 @@ router.get('/me', async (req, res, next) => {
              COUNT(*) FILTER (
                WHERE event_name IN ('property_view', 'property_open')
                  AND ($1::text[] IS NOT NULL AND payload->>'property_id' = ANY($1::text[]))
+                 AND ${COUNTABLE_EVENT}
              )::int AS event_listing_views,
              COUNT(*) FILTER (
                WHERE event_name IN ('property_engagement', 'property_open')
@@ -550,6 +554,7 @@ router.get('/me', async (req, res, next) => {
              COUNT(*) FILTER (
                WHERE event_name IN ('broker_profile_view', 'broker_profile_open')
                  AND COALESCE(payload->>'agent_id', payload->>'broker_id') = $2::text
+                 AND ${COUNTABLE_EVENT}
              )::int AS event_profile_views,
              COUNT(*) FILTER (
                WHERE event_name IN ('broker_engagement', 'broker_profile_open')
@@ -1011,9 +1016,13 @@ router.post('/:id/view', async (req, res, next) => {
 
     let profileViewsCount = null;
     let engagementCount = null;
+    // A robot's look is recorded as one and not counted (29 Dec 2026).
+    const robot = isLikelyBotRequest(req, body);
     try {
       const updated = await db.query(
-        `UPDATE agents
+        robot
+          ? `SELECT id, profile_views_count, engagement_count FROM agents WHERE id = $1::uuid`
+          : `UPDATE agents
          SET profile_views_count = COALESCE(profile_views_count, 0) + 1
          WHERE id = $1::uuid
          RETURNING id, profile_views_count, engagement_count`,
@@ -1037,7 +1046,7 @@ router.post('/:id/view', async (req, res, next) => {
           sessionId || 'anonymous',
           pagePath,
           surface,
-          JSON.stringify({ agent_id: agentId, broker_id: agentId, source, surface, session_id: sessionId })
+          JSON.stringify({ agent_id: agentId, broker_id: agentId, source, surface, session_id: sessionId, ...(body.visitor_timezone ? { visitor_timezone: cleanText(body.visitor_timezone).slice(0, 64) } : {}), ...(robot ? { is_bot: true } : {}) })
         ]
       );
     } catch (error) {

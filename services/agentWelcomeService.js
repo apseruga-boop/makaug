@@ -7,7 +7,8 @@ const { agentGreetingName } = require('./agentNameService');
 // explains makaug without the agent needing to open the site.
 
 const db = require('../config/database');
-const { countryName } = require('./visitorCountryService');
+const { countryName, visitorCountrySql } = require('./visitorCountryService');
+const { countableListingViewSql } = require('./analyticsEventFilter');
 const { brokerReportUrl, ensureAgentNumber, siteUrl } = require('./agentWeeklyReportService');
 const { cardToken, cardVersion } = require('./agentReportCardService');
 
@@ -40,15 +41,18 @@ async function computePlatformStats({ force = false } = {}) {
     safe(db.query(`SELECT COUNT(*)::int AS total FROM properties WHERE status = 'approved'`), { rows: [] }),
     safe(db.query(`SELECT COUNT(*)::int AS total FROM agents WHERE status = 'approved'`), { rows: [] }),
     safe(db.query(
-      `SELECT COUNT(*)::int AS views, COUNT(DISTINCT client_id)::int AS visitors
-       FROM analytics_events
-       WHERE event_name = 'property_open' AND created_at >= NOW() - INTERVAL '30 days'`
+      `SELECT COUNT(*)::int AS views, COUNT(DISTINCT e.client_id)::int AS visitors
+       FROM analytics_events e
+       WHERE e.event_name = 'property_open' AND e.created_at >= NOW() - INTERVAL '30 days'
+         AND ${countableListingViewSql('e')}`
     ), { rows: [] }),
+    // Real visitors only, counted where their phone's clock says they are (29 Dec 2026).
     safe(db.query(
-      `SELECT country_code AS code, COUNT(DISTINCT client_id)::int AS visitors
-       FROM analytics_events
-       WHERE event_name = 'property_open' AND country_code IS NOT NULL
-         AND created_at >= NOW() - INTERVAL '30 days'
+      `SELECT ${visitorCountrySql('e')} AS code, COUNT(DISTINCT e.client_id)::int AS visitors
+       FROM analytics_events e
+       WHERE e.event_name = 'property_open' AND ${visitorCountrySql('e')} IS NOT NULL
+         AND e.created_at >= NOW() - INTERVAL '30 days'
+         AND ${countableListingViewSql('e')}
        GROUP BY 1 ORDER BY 2 DESC LIMIT 20`
     ), { rows: [] })
   ]);

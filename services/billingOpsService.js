@@ -14,6 +14,7 @@
  * Arthur confirms it.
  */
 
+const { countableListingViewSql } = require('./analyticsEventFilter');
 const logger = require('../config/logger');
 const { startStaggeredInterval } = require('../utils/schedulerStagger');
 const { observeJob } = require('../utils/memoryLog');
@@ -1051,8 +1052,8 @@ async function recordListingPayment(db, { propertyId, payment, actor }) {
 
 async function listingStats(db, propertyId) {
   const r = (await db.query(
-    `SELECT COUNT(*) FILTER (WHERE event_name = 'property_open')::int AS views,
-            COUNT(DISTINCT client_id) FILTER (WHERE event_name = 'property_open')::int AS visitors,
+    `SELECT COUNT(*) FILTER (WHERE event_name = 'property_open' AND ${countableListingViewSql('analytics_events')})::int AS views,
+            COUNT(DISTINCT client_id) FILTER (WHERE event_name = 'property_open' AND ${countableListingViewSql('analytics_events')})::int AS visitors,
             COUNT(*) FILTER (WHERE event_name ILIKE '%whatsapp%')::int AS whatsapp_clicks,
             COUNT(*) FILTER (WHERE event_name ILIKE '%share%')::int AS shares
        FROM analytics_events

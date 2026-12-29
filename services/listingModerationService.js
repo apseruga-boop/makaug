@@ -887,13 +887,80 @@ const KING_PRESET_REASONS = [
   [/\b(?:please\s+)?review\s+the\s+notes\.?/gi, 'reply here and a person will tell you what to change']
 ];
 
+/*
+ * The ready-made sentences that say nothing on their own (29 Dec 2026, 09:15
+ * in Kampala): an agent's two listings were turned down with "Why: something
+ * in it needs a closer look, and a person will tell you what if you reply
+ * here. - please provide more picture of the property". The moderator had
+ * written what was wrong; the sentence in front of it promised a person who
+ * never came. When the moderator wrote their own words, they are the reason.
+ */
+const KING_VAGUE_PRESETS = [
+  /\bother\s+moderation\s+issue\.?\s*(?:please\s+)?review\s+the\s+notes\.?/gi,
+  /\bother\s+moderation\s+issue\.?/gi,
+  /\b(?:please\s+)?review\s+the\s+notes\.?/gi
+];
+
+/** What the moderator wrote themselves, with King's ready-made sentences taken out. */
+function moderatorOwnWords(typed = '') {
+  let rest = String(typed || '');
+  for (const [re] of KING_PRESET_REASONS) { re.lastIndex = 0; rest = rest.replace(re, ' '); }
+  for (const re of KING_VAGUE_PRESETS) { re.lastIndex = 0; rest = rest.replace(re, ' '); }
+  rest = rest.replace(/\brejected\s*[-–—:]?\s*/gi, ' ').replace(/[\s\-–—:;,.]+/g, ' ').trim();
+  return rest.split(/\s+/).filter((word) => /[a-z]{2,}/i.test(word)).length >= 2 ? rest : '';
+}
+
 function plainKingReason(typed = '') {
   let plain = String(typed || '');
   if (!/^\s*rejected\b/i.test(plain) && !KING_PRESET_REASONS.some(([re]) => { re.lastIndex = 0; return re.test(plain); })) return plain.trim();
+  if (moderatorOwnWords(plain)) {
+    for (const re of KING_VAGUE_PRESETS) { re.lastIndex = 0; plain = plain.replace(re, ' '); }
+  }
   for (const [re, words] of KING_PRESET_REASONS) { re.lastIndex = 0; plain = plain.replace(re, `${words}. `); }
   plain = plain.replace(/\brejected\s*[-–—:]\s*/gi, ' ');
-  const sentences = [...new Set(plain.split(/\.\s+|\.$/).map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean))];
+  // King joins its sentences and the moderator's note with " - ".
+  const sentences = [...new Set(plain.split(/\.\s+|\.$|\s[-–—]\s/)
+    .map((part) => part.replace(/\s+/g, ' ').replace(/^[\s\-–—:;,.]+|[\s\-–—:;,]+$/g, '').trim())
+    .filter(Boolean))];
   return sentences.map((part, index) => (index ? part.charAt(0).toUpperCase() + part.slice(1) : part)).join('. ');
+}
+
+/*
+ * What gets a turned-down listing up again, by what was wrong (29 Dec 2026).
+ * Arthur: "I don't think any rejected properties are coming back." Of the 24
+ * listings we turned down for an agent between 25 Nov and 29 Dec, 17 were
+ * never sent again, and the 7 that were came back as new listings nobody
+ * linked to the old one. Every notice said "Fix that and send the property
+ * here again — I will put it up", whatever was wrong: an agent asked for
+ * better pictures sent new photos, and was asked what property they were.
+ */
+const ASKS_FOR_PICTURES = /\b(?:better|more|clear(?:er)?|new|other|real|actual|good|recent|enough)\s+(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|images?|videos?)\b[^.]{0,40}\b(?:not\s+clear|unclear|blurr?y|blurred|too\s+dark|dark|missing|needed|required|few|poor|low)\b|\b(?:no|without|missing|one)\s+(?:clear\s+)?(?:photos?|pictures?|pics?|images?)\b|\bunclear\b|\bblurr?y\b/i;
+const TURNED_DOWN_FOR_GOOD = /\b(?:duplicate|a copy of|already on makaug|spam|prohibited|does not look like a property|not a property|vehicles?|cars?|motor\s*bikes?|boda|only the (?:pine\s+)?trees|trees only|fraud|scam|sold)\b/i;
+const TURNED_DOWN_FOR_ITS_PLACE = /\b(?:area|location|place|district|village|town|where it is|map|pin)\b/i;
+
+function turnedDownForItsPictures(why = '') {
+  const said = String(why || '');
+  return ASKS_FOR_PICTURES.test(said) && !TURNED_DOWN_FOR_GOOD.test(said);
+}
+
+function turnedDownForGood(why = '') {
+  return TURNED_DOWN_FOR_GOOD.test(String(why || ''));
+}
+
+/** The last lines of "We couldn't put this one up yet", for an agent: what to send. */
+function turnedDownNextStep(why = '') {
+  const said = String(why || '');
+  const wrong = 'If you think we have got it wrong, reply here and a person will look at it.';
+  if (turnedDownForGood(said)) return wrong;
+  if (turnedDownForItsPictures(said)) {
+    return `📸 Send the new photos or a short video of it here, on their own, and I will add them to this property and send it back to our team for review. ${wrong}`;
+  }
+  // "a person will tell you what if you reply here": nothing more to add.
+  if (/\ba person will tell you\b/i.test(said)) return '';
+  if (TURNED_DOWN_FOR_ITS_PLACE.test(said) && !/\b(?:details|price)\b/i.test(said)) {
+    return `📍 Reply here with its area (the village or trading centre, and the district), and I will add it and send it back to our team for review. ${wrong}`;
+  }
+  return `Send it here again with that fixed, with its photos, and it goes back to our team for review. ${wrong}`;
 }
 
 function listerFacingRejectionReason(reason = '', listing = {}) {
@@ -1013,8 +1080,8 @@ function buildOwnerStatusMessage({ listing: asStored = {}, status, reason, liste
           `Ref ${reference}`,
           '',
           `Why: ${why}`,
-          '',
-          'Fix that and send the property here again — I will put it up. If you think we have got it wrong, reply here and a person will look at it.'
+          // Not "I will put it up": a fixed listing goes back to our team (29 Dec 2026).
+          ...(turnedDownNextStep(why) ? ['', turnedDownNextStep(why)] : [])
         ].filter((line) => line !== null).join('\n')
         : [
           `Hi ${listing?.lister_name || 'there'}, we couldn't approve your makaug listing yet.`,
@@ -1316,6 +1383,9 @@ module.exports = {
   buildOwnerSubmissionMessage,
   buildOwnerStatusMessage,
   listerFacingRejectionReason,
+  turnedDownForItsPictures,
+  turnedDownForGood,
+  turnedDownNextStep,
   approvalListerFee,
   privateListerFeeLines,
   buildAutomatedListingReview,

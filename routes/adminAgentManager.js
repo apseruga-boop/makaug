@@ -1,5 +1,6 @@
 'use strict';
 
+const { countableListingViewSql } = require('../services/analyticsEventFilter');
 const { registerAgentIdFileRoutes, listIdFiles } = require('./adminAgentIdFiles');
 const { registerPublicListerRoutes } = require('./adminPublicListers');
 const { registerPosterRosterRoutes } = require('./adminPosterRoster');
@@ -752,6 +753,7 @@ function registerAgentManagerRoutes(router, deps) {
           `SELECT payload->>'property_id' AS property_id, COUNT(*)::int AS views
              FROM analytics_events
             WHERE event_name IN ('property_open', 'property_view') AND payload->>'property_id' = ANY($1::text[])
+              AND ${countableListingViewSql('analytics_events')}
             GROUP BY 1`, [ids]).catch(() => ({ rows: [] })) : { rows: [] },
         ids.length ? db.query(
           `SELECT listing_id::text AS property_id, COUNT(*)::int AS leads

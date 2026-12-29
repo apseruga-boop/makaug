@@ -5822,7 +5822,8 @@ router.post('/properties/:id/return-to-review', async (req, res, next) => {
     }
     const row = existing.rows[0];
     const currentStatus = String(row.status || '').toLowerCase();
-    if (STAFF_REMOVED_STATUSES.includes(currentStatus)) {
+    // A listing we turned down comes back when it is fixed (29 Dec 2026).
+    if (STAFF_REMOVED_STATUSES.includes(currentStatus) && !['rejected', 'declined'].includes(currentStatus)) {
       return res.status(409).json({
         ok: false,
         error: `This listing is ${currentStatus} and cannot be returned to review.`

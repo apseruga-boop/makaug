@@ -24,6 +24,7 @@ const { handOffListingLead, loadListingContact } = require('../services/leadHand
 const { createLeadClickLimiter, createLeadFormLimiter, leadHoneypot } = require('../middleware/leadGuard');
 const leadFormLimiter = createLeadFormLimiter();
 const leadClickLimiter = createLeadClickLimiter();
+const { isLikelyBotRequest } = require('../services/analyticsEventFilter');
 const express = require('express');
 const jwt = require('jsonwebtoken');
 
@@ -5356,9 +5357,13 @@ router.post('/:id/view', async (req, res, next) => {
 
     let viewsCount = null;
     let engagementCount = null;
+    // A robot's look is recorded as one and not counted (29 Dec 2026).
+    const robot = isLikelyBotRequest(req, body);
     try {
       const updated = await db.query(
-        `UPDATE properties
+        robot
+          ? `SELECT id, views_count, engagement_count FROM properties WHERE id = $1::uuid`
+          : `UPDATE properties
          SET views_count = COALESCE(views_count, 0) + 1
          WHERE id = $1::uuid
          RETURNING id, views_count, engagement_count`,
@@ -5382,7 +5387,7 @@ router.post('/:id/view', async (req, res, next) => {
           sessionId || 'anonymous',
           pagePath,
           surface,
-          JSON.stringify({ property_id: propertyId, source, surface, session_id: sessionId })
+          JSON.stringify({ property_id: propertyId, source, surface, session_id: sessionId, ...(body.visitor_timezone ? { visitor_timezone: cleanText(body.visitor_timezone).slice(0, 64) } : {}), ...(robot ? { is_bot: true } : {}) })
         ]
       );
     } catch (error) {
@@ -5785,7 +5790,7 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
     // to replace them, or be dropped), and the hold reason already on the row
     // is kept when no new reason was typed, instead of "Staff moderation update".
     if (nextStatus === 'pending') {
-      const blocked = keepPendingBlockedReason(current.status);
+      const blocked = keepPendingBlockedReason(current.status, { typedReason: moderationReason });
       if (blocked.blocked) {
         return res.status(blocked.httpStatus).json({
           ok: false,
