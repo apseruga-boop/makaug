@@ -3271,6 +3271,22 @@ function scheduleStartupDataRepairs() {
     } catch (error) {
       logger.warn('Map-pin cleanup 2026-12-19 skipped:', error.message || String(error));
     }
+    // Restore full descriptions replaced by the one-line offer summary on the
+    // review form (29 Dec 2026). Only properties.description changes, and a row
+    // already restored no longer matches, so repeats do nothing.
+    try {
+      const { run } = require('./scripts/backfill-one-line-descriptions');
+      const restored = await run(db, { apply: true });
+      if (restored.updated || restored.candidates) {
+        logger.info('One-line description restore finished a pass', {
+          candidates: restored.candidates,
+          updated: restored.updated,
+          refs: restored.report.map((item) => item.ref)
+        });
+      }
+    } catch (error) {
+      logger.warn('One-line description restore skipped:', error.message || String(error));
+    }
   }, staggeredBootDelay('startup_data_repairs'));
   timer.unref?.();
 }

@@ -914,6 +914,19 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
     }
   }
 
+  // A review form opened before the description fix can still post the one-line
+  // offer summary the old editor showed. If the stored description is longer
+  // and is not pasted advert copy, keep it (29 Dec 2026).
+  if (Object.prototype.hasOwnProperty.call(patch, 'description')) {
+    const { isOneLineOfferSummary, staffWroteDescription } = require('../utils/pastedListingCopy');
+    const incoming = cleanText(patch.description);
+    const stored = String(existing.description || '').trim();
+    if (incoming && isOneLineOfferSummary(incoming) && stored.length > incoming.length + 40
+      && !/[\n*]/.test(stored) && !staffWroteDescription(existing)) {
+      patch.description = stored;
+    }
+  }
+
   const setParts = [];
   const values = [propertyId];
   const changed = [];

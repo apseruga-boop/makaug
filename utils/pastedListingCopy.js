@@ -7,6 +7,21 @@ const {
   isPlaceholderOrGenericTitle
 } = require('../services/publicListingCopy');
 
+// A finished public description is not pasted advert copy. The WhatsApp intake
+// writes "<type> in <area>, <district>, listed at <price>. <rewritten caption>
+// Watch the attached video tour ... Contact <lister> to confirm current
+// availability ...", and a long one that mentions acres, decimals or UGX was
+// caught by the length rule below. The review form then showed the one-line
+// offer summary instead ("1.2 acres for sale in Bukoto at UGX 1.3 million."),
+// and saving or approving the listing wrote that line over the full
+// description (29 Dec 2026).
+function isFinishedPublicDescription(value = '') {
+  const text = String(value || '');
+  if (/[\n*]/.test(text)) return false;
+  return /\blisted at (?:UGX|USD)\b/i.test(text)
+    && /\bto confirm current availability\b/i.test(text);
+}
+
 function looksLikePastedWhatsAppCopy(value = '') {
   const text = String(value || '');
   if (!text.trim()) return false;
@@ -52,8 +67,8 @@ function parseOfferBlocks(text = '') {
   const offers = [];
   const starBlocks = [...String(text).matchAll(/\*([^*]{5,160})\*/g)].map((match) => match[1].trim());
   const sources = starBlocks.length ? starBlocks : [text];
-  const offerRe = /(.+?)\s+(\d+(?:\.\d+)?)\s*(acres?|decimals?|plots?)\s+(?:at|@|for|[-—])\s*\$?\s*([\d.,]+)\s*(m|million|bn|billion|b)?\s*(ugx|usd|\$)?/i;
-  const compactRe = /(.+?)\s+(?:at|@)\s*\$?\s*([\d.,]+)\s*(m|million|bn|billion|b)?\s*(ugx|usd|\$)?/i;
+  const offerRe = /(.+?)\s+(\d+(?:\.\d+)?)\s*(acres?|decimals?|plots?)\s+(?:at|@|for|[-—])\s*(\$)?\s*([\d.,]+)\s*(m|million|bn|billion|b)?\s*(ugx|usd|\$)?/i;
+  const compactRe = /(.+?)\s+(?:at|@)\s*(\$)?\s*([\d.,]+)\s*(m|million|bn|billion|b)?\s*(ugx|usd|\$)?/i;
   for (const block of sources) {
     const cleaned = stripPastedMarkup(block);
     const sized = cleaned.match(offerRe);
@@ -63,7 +78,9 @@ function parseOfferBlocks(text = '') {
         place: cleanText(sized[1].replace(/^(?:hot deal|quick sale|only)\s*[-:]?\s*/i, '')),
         size: Number(sized[2]),
         unit: unitRaw.startsWith('acre') ? 'acres' : unitRaw,
-        price: formatAdvertAmount(sized[4], sized[5], sized[6])
+        // A $ in front of the figure means dollars. It used to be dropped, so
+        // a dollar advert was written as "UGX ..." (29 Dec 2026).
+        price: formatAdvertAmount(sized[5], sized[6], sized[7] || sized[4])
       });
       continue;
     }
@@ -73,7 +90,7 @@ function parseOfferBlocks(text = '') {
         place: cleanText(compact[1].replace(/^(?:hot deal|quick sale|only)\s*[-:]?\s*/i, '')),
         size: null,
         unit: '',
-        price: formatAdvertAmount(compact[2], compact[3], compact[4]),
+        price: formatAdvertAmount(compact[3], compact[4], compact[5] || compact[2]),
         detail: cleaned
       });
     }
@@ -308,8 +325,19 @@ function nextStaffDescriptionAfterCleanup(existing = {}, patch = {}, cleanedDesc
   return cleanedDescription || patch.description;
 }
 
+// The one-line summary the pasted-copy cleaner writes for a single sized offer,
+// e.g. "1.2 acres for sale in Bukoto at UGX 1.3 million." or
+// "12 decimals for sale in Najjera at UGX 830 million. The land is titled."
+function isOneLineOfferSummary(value = '') {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!text || text.length > 200) return false;
+  return /^(?:\d+(?:\.\d+)?\s+(?:acres?|decimals?|plots?)|a property) for (?:sale|rent|lease)\b(?:[^.!?]|\.(?=\d))*[.!](?:\s+(?:it is [^.]*titled[^.]*|the land is titled|it is squatter-free|it sits directly on the lake|it can be viewed from entebbe|it is suitable for real estate or recreation)\.)*$/i.test(text);
+}
+
 module.exports = {
   looksLikePastedWhatsAppCopy,
+  isFinishedPublicDescription,
+  isOneLineOfferSummary,
   stripPastedMarkup,
   parseOfferBlocks,
   cleanPastedListingCopy,
