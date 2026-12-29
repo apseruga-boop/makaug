@@ -874,3 +874,9 @@ body.mk-shuffle-active[data-shuffle-variant="b"] #floating-whatsapp-link::after 
   bottom: auto;
   right: 10px;
 }
+
+@media (max-width: 768px) {
+  #page-short-term #st-results .st-opt-cards.hidden {
+    display: none !important;
+  }
+}

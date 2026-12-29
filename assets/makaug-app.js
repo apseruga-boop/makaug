@@ -8790,6 +8790,7 @@ function discoverChipWhatsappSentence(chip) {
 
 /** A chip the visitor tapped: its results on the page, and its search on the WhatsApp button. */
 function pickDiscoverChip(id) {
+  if (typeof discoverRestoredForBack !== "undefined") discoverRestoredForBack = null;
   discoverChipPicked = DISCOVER_CHIPS.some((chip) => chip.id === id) ? id : "";
   const cta = document.getElementById("ai-cta-btn");
   if (cta && typeof syncPublicWhatsappLinks === "function") syncPublicWhatsappLinks(cta.parentElement || document);
@@ -8980,6 +8981,9 @@ function renderDiscoverResults() {
       }
       return row;
     });
+    if (typeof window.MakaugMobileShuffle.rememberDiscover === "function") {
+      window.MakaugMobileShuffle.rememberDiscover(chip.id, discoverCache);
+    }
     window.MakaugMobileShuffle.renderPropertyShuffleOrList("discover", discoverItems, { gridEl: host });
   }
 }
@@ -8999,14 +9003,30 @@ function paintDiscoverChips() {
   });
 }
 
+let discoverRestoredForBack = null;
 async function loadDiscoverChip(id) {
-  const chip = discoverChipById(id || discoverChipId);
+  let restoredDiscover = null;
+  const shuffleApi = window.MakaugMobileShuffle;
+  if (shuffleApi && typeof shuffleApi.takeDiscoverRestore === "function" && document.getElementById("discover-results") && document.getElementById("discover-results-note")) {
+    restoredDiscover = shuffleApi.takeDiscoverRestore("__initial__");
+    if (restoredDiscover) discoverRestoredForBack = restoredDiscover;
+    else if (discoverRestoredForBack && id === discoverRestoredForBack.chipId) restoredDiscover = discoverRestoredForBack;
+    else discoverRestoredForBack = null;
+  }
+  const chip = discoverChipById(restoredDiscover ? restoredDiscover.chipId : (id || discoverChipId));
   discoverChipId = chip.id;
   paintDiscoverChips();
   const host = document.getElementById("discover-results");
   const note = document.getElementById("discover-results-note");
   if (!host || !note) return;
   const token = ++discoverLoadToken;
+  if (restoredDiscover) {
+    discoverCache = restoredDiscover.cache;
+    renderDiscoverResults();
+    aiDemoUserBubble(chip);
+    aiDemoBotReply(chip, discoverCache.rows, discoverCache.noteKey);
+    return;
+  }
   host.innerHTML = "";
   note.textContent = aiTr("resultsLoading");
   aiDemoUserBubble(chip);
@@ -52363,9 +52383,13 @@ function renderAiAssistantResponse(responseBox, data = {}, context = {}) {
           _shuffleNoDetailFetch: true
         }));
     if (aiGridEl && aiShuffleItems.length) {
+      if (typeof window.MakaugMobileShuffle.rememberAiSearch === "function") {
+        window.MakaugMobileShuffle.rememberAiSearch(responseBox, data, context);
+      }
       window.MakaugMobileShuffle.renderPropertyShuffleOrList("ai-search", aiShuffleItems, { gridEl: aiGridEl });
     }
   }
+  if (!(context.restored && window.MakaugMobileShuffle && window.MakaugMobileShuffle.isMobileViewport())) {
   trackEvent("ai_assistant_results_rendered", {
     source_page: currentPage,
     source: context.source || "ai_assistant",
@@ -52373,6 +52397,7 @@ function renderAiAssistantResponse(responseBox, data = {}, context = {}) {
     total_matches: total,
     language: currentLang || "en"
   });
+  }
 }
 
 async function submitAiAssistantNeedCapture(event) {
@@ -52534,6 +52559,7 @@ function runHomeAskAiExample(index = 0) {
   return submitHomeAskAiPrompt({ preventDefault() {} });
 }
 
+window.renderAiAssistantResponse = renderAiAssistantResponse;
 window.submitAiChatbotPrompt = submitAiChatbotPrompt;
 window.submitHomeAskAiPrompt = submitHomeAskAiPrompt;
 window.submitAskAiSearchPrompt = submitAskAiSearchPrompt;
@@ -75970,6 +75996,9 @@ function initializeMakaugApp({ yieldBetweenStages = false } = {}) {
       wireSearchTypeahead();
       Promise.resolve(parseInitialDeepLink()).catch((error) => console.warn("Initial route setup failed", error)).finally(() => {
         if (finishInitialSsrCategoryGridSetup()) renderAll();
+        if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.restoreAiSearchAfterStartup === "function") {
+          window.MakaugMobileShuffle.restoreAiSearchAfterStartup();
+        }
       });
       window.setTimeout(() => syncActiveRouteSearchHandoff("startup_route_query_retry"), 250);
       syncAgentRegistrationForm();
