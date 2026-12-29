@@ -5934,6 +5934,30 @@ router.post('/properties/:id/videos', async (req, res, next) => {
 });
 
 /**
+ * A listing's videos without their sound (29 Dec 2026: an agent asked "Plz
+ * mute the sound in the videos"). Each file is copied without its sound track
+ * and put in place of the old one (services/listingVideoMuteService.js). One
+ * call does what fits in its time; `remaining` says to call again.
+ */
+router.post('/properties/:id/videos/mute', async (req, res, next) => {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(String(req.params.id || ''))) return res.status(400).json({ ok: false, error: 'Invalid listing id' });
+    if (!parseBooleanLike(req.body?.confirm, false)) {
+      return res.status(400).json({ ok: false, error: 'Confirm before taking the sound off this listing\'s videos.' });
+    }
+    const data = await require('../services/listingVideoMuteService').muteListingVideos(req.params.id, { actorId: adminActorId(req) });
+    if (data.muted || data.already_silent) {
+      try { require('./properties').clearPublicPropertiesCache('admin_listing_videos_muted'); } catch (_) { /* best effort */ }
+      await writeAudit('admin_listing_videos_muted', { property_id: req.params.id, muted: data.muted, failed: data.failed.length }, adminActorId(req)).catch(() => null);
+    }
+    return res.json({ ok: true, data });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ ok: false, error: error.message });
+    return next(error);
+  }
+});
+
+/**
  * Re-pull a listing's own video from the WhatsApp message it arrived in.
  *
  * 9 Oct 2026: two of Francis's listings (Mbalwa, Kira Shimoni) reached review

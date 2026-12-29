@@ -72,7 +72,9 @@ test('Keep pending cannot take a live or rejected listing back to pending', () =
   assert.equal(keepPendingBlockedReason('pending').blocked, false);
   assert.equal(keepPendingBlockedReason('rejected').blocked, true);
   assert.equal(keepPendingBlockedReason('rejected').code, 'rejected_not_kept_pending');
-  assert.match(properties, /keepPendingBlockedReason\(current\.status\)/);
+  // Since 29 Dec 2026 a turned-down listing goes back to review with what has
+  // changed typed in the reason box, and only then (listing-video-mute-1229).
+  assert.match(properties, /keepPendingBlockedReason\(current\.status, \{ typedReason: moderationReason \}\)/);
   assert.match(app, /staffListingIsLive\(preview\.status\) \? "" : `<button type="button" onclick="staffModerateListing\(\$\{propertyIdArg\(preview\.id\)\}, 'pending'\)/);
   assert.match(app, /keepPending && staffListingIsLive\(adminActiveReview\?\.status/);
 });
