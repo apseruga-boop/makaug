@@ -872,7 +872,22 @@ async function fetchAssistantSearchUrl(url, { timeoutMs = ASSISTANT_SEARCH_TIMEO
   }
 }
 
-async function fetchAssistantSearchResults(req, { parsed, searchType, language, timeoutMs = ASSISTANT_SEARCH_TIMEOUT_MS }) {
+async function fetchAssistantSearchResults(req, options) {
+  const result = await fetchAssistantSearchResultsOriginal(req, options);
+  if (req.body?.context?.shuffle_priority === true && result) {
+    const params = buildAssistantSearchParams(options.parsed, options.searchType, options.language);
+    params.set('include_summary', '0');
+    params.set('shuffle', '1');
+    return {
+      ...result,
+      shuffleSearchPath: '/api/properties/search?' + params.toString(),
+      shuffleHomesOnly: Boolean(options.parsed?.near?.homesOnly)
+    };
+  }
+  return result;
+}
+
+async function fetchAssistantSearchResultsOriginal(req, { parsed, searchType, language, timeoutMs = ASSISTANT_SEARCH_TIMEOUT_MS }) {
   const params = buildAssistantSearchParams(parsed, searchType, language);
   const origin = assistantSearchOriginFromRequest(req);
   const url = `${origin}/api/properties/search?${params.toString()}`;
@@ -1611,6 +1626,10 @@ router.post('/assistant-reply', async (req, res, next) => {
             result_count: result.listings.length,
             listings: result.listings,
             results: result.listings,
+            ...(result.shuffleSearchPath ? {
+              shuffle_search_path: result.shuffleSearchPath,
+              shuffle_homes_only: result.shuffleHomesOnly === true
+            } : {}),
             see_all_url: seeAllUrl,
             search_path: publicPath,
             zero_results: resultCount === 0,

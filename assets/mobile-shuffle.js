@@ -1787,7 +1787,10 @@
     if (!isMobileViewport() || !cache) return;
     discoverShuffleResponse = {
       chipId,
-      cache: { id: cache.id, rows: cache.rows || [], noteKey: cache.noteKey || "", noteHref: cache.noteHref || "" }
+      cache: {
+        id: cache.id, rows: cache.rows || [], noteKey: cache.noteKey || "", noteHref: cache.noteHref || "",
+        ...(Array.isArray(cache.shuffleRows) ? { shuffleRows: cache.shuffleRows } : {})
+      }
     };
   }
 
@@ -1898,6 +1901,8 @@
     window.renderAiAssistantResponse(box, saved.data || {}, { source: saved.source || "ai_assistant", restored: true });
     state.index = Math.min(Math.max(0, Number(session.index) || 0), Math.max(0, state.items.length - 1));
     const deck = document.getElementById("mk-shuffle-deck-ai-search");
+    if (state.priority && state.priority.status === "pending" && !state.priority.items) return true;
+    if (saved && session.propertyId) restorePriorityDeckIndex(state, session);
     if (deck && state.items.length) renderDeckBox(deck, state);
     return true;
   }
@@ -2358,6 +2363,24 @@
     return category + "-grid";
   }
 
+  function prioritizePropertyListings(list) {
+    const direct = [];
+    const foundOnline = [];
+    (Array.isArray(list) ? list : []).forEach((item) => {
+      if (item && isPropertyFoundOnline(item)) foundOnline.push(item);
+      else direct.push(item);
+    });
+    return direct.concat(foundOnline);
+  }
+
+  function restorePriorityDeckIndex(state, savedSession) {
+    if (!savedSession || savedSession.kind !== "property" || savedSession.scope !== state.scope) return false;
+    const matchingIndex = state.items.findIndex((item) => String(item?.id || "") === String(savedSession.propertyId || ""));
+    if (matchingIndex < 0) return false;
+    state.index = matchingIndex;
+    return true;
+  }
+
   function renderPropertyShuffleOrList(category, list, options = {}) {
     if (typeof document === "undefined") return false;
     if (!PROPERTY_CATEGORIES.has(category) && !(options && options.gridEl)) return false;
@@ -2366,17 +2389,67 @@
     if (!grid) return false;
 
     const state = getDeckState(category);
-    const nextIds = (Array.isArray(list) ? list : []).map((x) => String(x?.id || "")).join(",");
-    const prevIds = state.items.map((x) => String(x?.id || "")).join(",");
-    state.items = Array.isArray(list) ? list.slice() : [];
+    const internal = Array.isArray(list) && list === state.items && options === state.options && Array.isArray(state.sourceItems);
+    const sourceItems = internal ? state.sourceItems : (Array.isArray(list) ? list.slice() : []);
+    state.sourceItems = sourceItems;
     state.options = options || {};
+    const wantsShuffle = isMobileViewport() && getViewMode(category) === "shuffle" && sourceItems.length > 0;
+    let deckItems = sourceItems.slice();
+
+    if (wantsShuffle) {
+      deckItems = prioritizePropertyListings(sourceItems);
+      const opts = state.options;
+      if (typeof opts.shufflePriorityLocal === "function") {
+        state.priority = null;
+        deckItems = prioritizePropertyListings(opts.shufflePriorityLocal());
+      } else if (typeof opts.loadShufflePriority === "function" && opts.shufflePriorityKey) {
+        const key = opts.shufflePriorityKey;
+        let entry = state.priority;
+        const expired = entry && entry.key === key && entry.status !== "pending" && !internal
+          && Date.now() - entry.at > (entry.status === "error" ? 15000 : 60000);
+        if (!entry || entry.key !== key || expired) {
+          const previous = expired && entry.status === "done" ? entry.items : null;
+          entry = { key, status: "pending", items: previous, at: Date.now() };
+          state.priority = entry;
+          const pending = entry;
+          Promise.resolve()
+            .then(() => opts.loadShufflePriority())
+            .then((rows) => {
+              if (state.priority !== pending) return;
+              if (!Array.isArray(rows) || !rows.length) throw new Error("Empty prioritized Shuffle response");
+              pending.items = prioritizePropertyListings(rows);
+              pending.status = "done";
+              pending.at = Date.now();
+            })
+            .catch(() => {
+              if (state.priority !== pending) return;
+              pending.status = "error";
+              pending.at = Date.now();
+            })
+            .then(() => {
+              if (state.priority !== pending) return;
+              if (state.options?.shufflePriorityKey !== key) return;
+              if (!isMobileViewport() || getViewMode(category) !== "shuffle") return;
+              renderPropertyShuffleOrList(category, state.items, state.options);
+            });
+        }
+        if (entry.items) deckItems = prioritizePropertyListings(entry.items);
+      } else {
+        state.priority = null;
+      }
+    }
+
+    const priorityLoading = Boolean(wantsShuffle && state.priority && state.priority.status === "pending"
+      && !state.priority.items && state.options?.shufflePriorityKey === state.priority.key);
+    const nextIds = deckItems.map((x) => String(x?.id || "")).join(",");
+    const prevIds = state.items.map((x) => String(x?.id || "")).join(",");
+    state.items = deckItems;
     if (nextIds !== prevIds) {
       const savedSession = loadShuffleSession();
       if (savedSession && savedSession.kind === "property" && savedSession.scope === category && Number.isFinite(Number(savedSession.index))) {
         state.index = Math.min(Math.max(0, Number(savedSession.index)), Math.max(0, state.items.length - 1));
-        if (isMobileViewport() && ["ai-search", "discover", "saved", "featured", "short-term", "off-plan"].includes(category)) {
-          const matchingIndex = state.items.findIndex((item) => String(item?.id || "") === String(savedSession.propertyId || ""));
-          if (matchingIndex >= 0) state.index = matchingIndex;
+        if (isMobileViewport() && (wantsShuffle || ["ai-search", "discover", "saved", "featured", "short-term", "off-plan"].includes(category))) {
+          restorePriorityDeckIndex(state, savedSession);
         }
       } else {
         state.index = 0;
@@ -2391,6 +2464,11 @@
     if (useShuffle && box) {
       grid.classList.add("hidden");
       document.body.classList.add("mk-shuffle-active");
+      if (priorityLoading) {
+        box.classList.remove("hidden");
+        box.innerHTML = '<div class="mk-shuffle-priority-loading" role="status" aria-busy="true" style="min-height:320px;border-radius:20px;background:linear-gradient(180deg,#eef2f0,#f8faf9)"></div>';
+        return true;
+      }
       renderDeckBox(box, state);
       const restoreSession = loadShuffleSession();
       if (restoreSession && restoreSession.restoreScroll) {
@@ -2681,6 +2759,7 @@
     getShuffleVariant,
     extractPropertyVideo,
     extractPropertyPhotos,
+    prioritizePropertyListings,
     getViewMode,
     setViewMode,
     loadShuffleSession,

@@ -8903,6 +8903,54 @@ function discoverMetaHtml(parts) {
   }).join('<span aria-hidden="true"> · </span>');
 }
 
+async function loadDiscoverShufflePriority(chip) {
+  if (chip.kind === "short-term") {
+    let all = [];
+    let pages = 1;
+    for (let page = 1; page <= pages && page <= 5; page++) {
+      const params = new URLSearchParams({ q: chip.params.q || "Entebbe", limit: "48", page: String(page) });
+      const response = await apiRequest("/api/short-term/search?" + params.toString(), { skipAuth: true });
+      all = all.concat(Array.isArray(response?.listings) ? response.listings : []);
+      pages = Number(response?.pages) || 1;
+    }
+    const withPhoto = all.filter((row) => discoverPhotoUrl(row.primary_image_url || row.cover_image || row.image));
+    const found = (row) => isFoundOnlineListing(row);
+    const candidates = withPhoto.length ? withPhoto : all;
+    const ordered = candidates.filter((row) => !found(row)).concat(candidates.filter((row) => found(row))).slice(0, 4);
+    return ordered.map((row) => ({
+      ...row, id: row.id, price: Number(row.price_per_night) || 0, period: "night",
+      img: row.primary_image_url || row.cover_image || row.image || "",
+      _shuffleHref: row.url || ("/short-term?q=" + encodeURIComponent(chip.params?.q || "Entebbe")),
+      _shuffleNoDetailFetch: true
+    }));
+  }
+  const params = new URLSearchParams({
+    status: "approved", public_only: "1", limit: "24", card_fields: "1", include_summary: "0",
+    ...chip.params, shuffle: "1"
+  });
+  const response = await apiRequest("/api/properties?" + params.toString(), { skipAuth: true });
+  const allRows = Array.isArray(response?.data) ? response.data : [];
+  let withPhoto = window.MakaugMobileShuffle.prioritizePropertyListings(allRows.filter((row) => discoverRowPhoto(row)));
+  if (withPhoto.length < 4 && chip.params.area) {
+    try {
+      const wider = { ...chip.params };
+      delete wider.area;
+      const more = await apiRequest("/api/properties?" + new URLSearchParams({
+        status: "approved", public_only: "1", limit: "40", card_fields: "1", include_summary: "0", ...wider, shuffle: "1"
+      }).toString(), { skipAuth: true });
+      const seen = new Set(withPhoto.map((row) => String(row.id)));
+      (Array.isArray(more?.data) ? more.data : []).forEach((row) => {
+        if (!seen.has(String(row.id)) && discoverRowPhoto(row)) {
+          seen.add(String(row.id));
+          withPhoto.push(row);
+        }
+      });
+    } catch (_e) { /* keep area results */ }
+  }
+  const candidates = withPhoto.length ? withPhoto : allRows;
+  return window.MakaugMobileShuffle.prioritizePropertyListings(candidates).slice(0, 4);
+}
+
 function renderDiscoverResults() {
   const host = document.getElementById("discover-results");
   const note = document.getElementById("discover-results-note");
@@ -8984,7 +9032,32 @@ function renderDiscoverResults() {
     if (typeof window.MakaugMobileShuffle.rememberDiscover === "function") {
       window.MakaugMobileShuffle.rememberDiscover(chip.id, discoverCache);
     }
-    window.MakaugMobileShuffle.renderPropertyShuffleOrList("discover", discoverItems, { gridEl: host });
+    const discoverOptions = { gridEl: host };
+    if (chip.kind !== "broker") {
+      const needsPriority = discoverItems.length < 4 || discoverItems.some((item) =>
+        chip.kind === "short-term"
+          ? (item.agent_owned !== true && Boolean(item.source === "imported" || item.found_online || item.do_not_message))
+          : isFoundOnlineListing(item));
+      if (needsPriority) {
+        discoverOptions.shufflePriorityKey = "discover:" + chip.id + ":" + discoverItems.map((item) => String(item.id)).join(",");
+        const cacheForDeck = discoverCache;
+        if (Array.isArray(cacheForDeck.shuffleRows) && cacheForDeck.shuffleRows.length) {
+          discoverOptions.shufflePriorityLocal = () => cacheForDeck.shuffleRows;
+        } else {
+          discoverOptions.loadShufflePriority = async () => {
+            const rows = await loadDiscoverShufflePriority(chip);
+            if (rows.length) {
+              cacheForDeck.shuffleRows = rows;
+              if (discoverCache === cacheForDeck && window.MakaugMobileShuffle?.rememberDiscover) {
+                window.MakaugMobileShuffle.rememberDiscover(chip.id, cacheForDeck);
+              }
+            }
+            return rows;
+          };
+        }
+      }
+    }
+    window.MakaugMobileShuffle.renderPropertyShuffleOrList("discover", discoverItems, discoverOptions);
   }
 }
 
@@ -52386,7 +52459,25 @@ function renderAiAssistantResponse(responseBox, data = {}, context = {}) {
       if (typeof window.MakaugMobileShuffle.rememberAiSearch === "function") {
         window.MakaugMobileShuffle.rememberAiSearch(responseBox, data, context);
       }
-      window.MakaugMobileShuffle.renderPropertyShuffleOrList("ai-search", aiShuffleItems, { gridEl: aiGridEl });
+      const aiShuffleOptions = { gridEl: aiGridEl };
+      const aiPriorityPath = String(data?.shuffle_search_path || "");
+      const aiNeedsPriority = aiShuffleItems.some((item) => isFoundOnlineListing(item));
+      if (listings.length && aiNeedsPriority && /^[/]api[/]properties[/]search[?]/.test(aiPriorityPath)) {
+        aiShuffleOptions.shufflePriorityKey = aiPriorityPath;
+        aiShuffleOptions.loadShufflePriority = async () => {
+          const response = await apiRequest(aiPriorityPath, { skipAuth: true });
+          if (!response || !Array.isArray(response.data)) throw new Error("Shuffle listings unavailable");
+          let rows = response.data.filter((row) => row && !adminRecordLooksLikeTest(row));
+          if (data.shuffle_homes_only) {
+            rows = rows.filter((row) => !["land", "commercial"].includes(String(row.listing_type || "").toLowerCase())).slice(0, 8);
+          }
+          return rows.map((row) => {
+            const previous = aiShuffleItems.find((item) => String(item.id) === String(row.id || row.backend_id || row.listingId));
+            return previous || { ...row, id: row.id || row.backend_id || row.listingId };
+          });
+        };
+      }
+      window.MakaugMobileShuffle.renderPropertyShuffleOrList("ai-search", aiShuffleItems, aiShuffleOptions);
     }
   }
   if (!(context.restored && window.MakaugMobileShuffle && window.MakaugMobileShuffle.isMobileViewport())) {
@@ -52495,6 +52586,7 @@ async function requestAiAssistantResults({ message, intent, responseBox, button,
           route: window.location.pathname || "/",
           source,
           search_scope: normalizedScope,
+          ...(typeof window !== "undefined" && window.MakaugMobileShuffle?.isMobileViewport?.() ? { shuffle_priority: true } : {}),
           supported_intents: [
             "search_property", "search_rent", "search_sale", "search_student", "search_land", "search_commercial"
           ]
@@ -64347,9 +64439,58 @@ function renderPublicCategoryPage(category, list = [], options = {}) {
   updateCanonicalMobileFilterCount(key, total);
   renderPublicCategoryPagination(key, { total, page: state.page, loading: state.loading });
   if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === "function") {
-    window.MakaugMobileShuffle.renderPropertyShuffleOrList(key, pageRows, cardOptions);
+    const shuffleApi = window.MakaugMobileShuffle;
+    const shuffleOptions = typeof shuffleApi.prioritizePropertyListings === "function" && shuffleApi.isMobileViewport()
+      ? mobileShuffleCategoryOptions(key, state, list, pageRows, options, cardOptions)
+      : cardOptions;
+    shuffleApi.renderPropertyShuffleOrList(key, pageRows, shuffleOptions);
   }
   return pageRows;
+}
+
+function mobileShuffleCategoryOptions(key, state, list, pageRows, options = {}, cardOptions = {}) {
+  const result = { ...cardOptions };
+  if (!Array.isArray(pageRows) || !pageRows.length) return result;
+  const page = Math.max(1, Number(state.page) || 1);
+  const start = (page - 1) * PUBLIC_RESULTS_PAGE_SIZE;
+  const localOnly = state.mode === "local"
+    || (hasActivePublicCategoryFilter(key) && !publicCategoryHasRouteSearch(key));
+  if (localOnly) {
+    if (!Array.isArray(options.rowsOverride) && Array.isArray(list)) {
+      const full = list.slice();
+      result.shufflePriorityKey = "local:" + key + ":" + page + ":" + full.map((p) => String(p?.id || "")).join(",");
+      result.shufflePriorityLocal = () => window.MakaugMobileShuffle.prioritizePropertyListings(full).slice(start, start + PUBLIC_RESULTS_PAGE_SIZE);
+    }
+    return result;
+  }
+  // A full first page containing only direct listings is already prioritized.
+  if (page === 1 && pageRows.length >= PUBLIC_RESULTS_PAGE_SIZE && pageRows.every((p) => p && !isFoundOnlineListing(p))) return result;
+  if (page === 1 && Number(state.total) > 0 && Number(state.total) <= pageRows.length && !state.hasMore) return result;
+
+  const path = publicCategoryApiPathForPagination(key) || state.sourcePath || "";
+  if (!/^\/api\/properties(?:\/search)?\?/.test(path)) return result;
+  const url = new URL(path, "https://makaug.invalid");
+  ["limit", "page", "offset", "include_summary", "includeSummary", "summary"].forEach((name) => url.searchParams.delete(name));
+  url.searchParams.set("limit", String(PUBLIC_RESULTS_PAGE_SIZE));
+  url.searchParams.set("page", String(page));
+  url.searchParams.set("include_summary", "0");
+  url.searchParams.set("shuffle", "1");
+  const requestPath = url.pathname + "?" + url.searchParams.toString();
+  result.shufflePriorityKey = requestPath;
+  result.loadShufflePriority = async () => {
+    const response = await apiRequest(requestPath, { skipAuth: true });
+    if (!response || !Array.isArray(response.data)) throw new Error("Shuffle listings unavailable");
+    return response.data
+      .filter((row) => row && !adminRecordLooksLikeTest(row))
+      .map((row) => {
+        const found = findPropertyForUi(row.id || row.backend_id);
+        const same = found && propertyIdentityForUi(found) === String(row.backend_id || row.id || "");
+        const mapped = row.remote_source === "api" || row.backend_id || row.type ? row : mapRemotePropertyForUi(row);
+        if (same) return { ...found, ...mapped };
+        return upsertPropertyForUi(mapped) || mapped;
+      });
+  };
+  return result;
 }
 
 async function fetchPublicCategoryPage(category, page = 1, options = {}) {

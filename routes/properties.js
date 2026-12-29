@@ -9,7 +9,7 @@ const {
 const { moderationActorLabel, moderationNotesForApproval, moderationNotesForRejection } = require('../utils/moderationNotes');
 const { patchAsksForShortStay, movePropertyToShortStay } = require('../services/moderationMoveToShortStay');
 const { autoPinForApproval, correctedPinForNewListing } = require('../services/listingCoordinateRepairService');
-const { foundOnlinePropertySql } = require('../utils/foundOnlineSql');
+const { foundOnlinePropertySql, shufflePriorityRequested, shufflePriorityOrderSql } = require('../utils/foundOnlineSql');
 const {
   approvedSignedUpAgentListingSql,
   featuredAgentDailyOrderSql,
@@ -3513,7 +3513,7 @@ async function listPropertiesHandler(req, res, next) {
         ? Math.max(0, Number(total) - inAreaCount)
         : null
     } : {};
-    const orderBy = useInAreaFirst
+    const chosenOrderBy = useInAreaFirst
       ? publicInAreaFirstOrderSql({
         alias: 'p',
         values,
@@ -3525,6 +3525,8 @@ async function listPropertiesHandler(req, res, next) {
       : `${soldLastSql}, ${hasRadiusSearch
         ? `${distanceSql} ASC NULLS LAST, p.created_at DESC, p.id DESC`
         : (sortMap[sortBy] || sortMap.newest)}`;
+
+    const orderBy = shufflePriorityRequested(req.query) ? shufflePriorityOrderSql(chosenOrderBy, 'p') : chosenOrderBy;
 
     const publicExtraFieldsSql = `(COALESCE(p.extra_fields, '{}'::jsonb)
         - 'raw_source_post'
