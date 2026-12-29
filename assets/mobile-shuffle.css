@@ -880,3 +880,9 @@ body.mk-shuffle-active[data-shuffle-variant="b"] #floating-whatsapp-link::after 
     display: none !important;
   }
 }
+
+@media (max-width: 768px) {
+  .mk-shuffle-shell {
+    overflow-x: clip;
+  }
+}
