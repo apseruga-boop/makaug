@@ -3,7 +3,7 @@
 const { agentGreetingName } = require('./agentNameService');
 
 const db = require('../config/database');
-const { countryName } = require('./visitorCountryService');
+const { countryName, visitorCountrySql } = require('./visitorCountryService');
 const { generateMakaugAgentNumber } = require('./authFlowService');
 const { resolveAgentByNumber } = require('./agentPhoneService');
 const { countableListingViewSql } = require('./analyticsEventFilter');
@@ -377,10 +377,10 @@ async function computeTopListings(ids, startsAt, endsBefore, limit = 5) {
 async function computeTopCountries(ids, startsAt, endsBefore, limit = 6) {
   if (!ids.length) return [];
   const result = await db.query(
-    `SELECT e.country_code AS code, COUNT(DISTINCT e.client_id)::int AS visitors
+    `SELECT ${visitorCountrySql('e')} AS code, COUNT(DISTINCT e.client_id)::int AS visitors
      FROM analytics_events e
      WHERE ${propertyOpenMatchSql('e', 1, 2, 3)}
-       AND e.country_code IS NOT NULL
+       AND ${visitorCountrySql('e')} IS NOT NULL
      GROUP BY 1
      ORDER BY 2 DESC
      LIMIT $4`,
@@ -455,10 +455,10 @@ async function computeExtras(agentId, ids, startsAt, endsBefore, metrics = {}) {
       [ids, startsAt, endsBefore]
     ), { rows: [] }),
     safe(db.query(
-      `SELECT e.country_code AS code, COUNT(DISTINCT e.client_id)::int AS visitors
+      `SELECT ${visitorCountrySql('e')} AS code, COUNT(DISTINCT e.client_id)::int AS visitors
        FROM analytics_events e
        WHERE e.event_name = 'property_open' AND e.created_at >= date_trunc('week', NOW() AT TIME ZONE 'Africa/Kampala') AT TIME ZONE 'Africa/Kampala'
-         AND e.country_code IS NOT NULL
+         AND ${visitorCountrySql('e')} IS NOT NULL
          AND e.payload->>'property_id' = ANY($1::text[])
          AND ${countableListingViewSql('e')}
        GROUP BY 1 ORDER BY 2 DESC LIMIT 6`,

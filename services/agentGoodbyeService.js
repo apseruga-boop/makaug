@@ -24,7 +24,14 @@
 
 const db = require('../config/database');
 const { agentGreetingName } = require('./agentNameService');
-const { countryName } = require('./visitorCountryService');
+const { countryName, visitorCountrySql } = require('./visitorCountryService');
+const { countableListingViewSql } = require('./analyticsEventFilter');
+
+// Real views only, and where the visitor really was (29 Dec 2026): our own
+// team's looks, owners' previews and robots are left out, and a buyer on a VPN
+// is counted where their phone's clock says they are.
+const COUNTABLE_VIEW = countableListingViewSql('e');
+const VISITOR_COUNTRY = visitorCountrySql('e');
 
 const DETAIL_KEEP_DAYS_DEFAULT = 30;
 
@@ -158,18 +165,20 @@ async function lifetimeStats(agentId, { dbc = db } = {}) {
   const [totals, countries, perListing, asks] = await Promise.all([
     safe(dbc.query(
       `SELECT COUNT(*)::int AS views, COUNT(DISTINCT e.client_id)::int AS visitors,
-              COUNT(DISTINCT e.country_code) FILTER (WHERE e.country_code IS NOT NULL AND e.country_code NOT IN ('XX', 'T1'))::int AS country_count
+              COUNT(DISTINCT ${VISITOR_COUNTRY}) FILTER (WHERE ${VISITOR_COUNTRY} IS NOT NULL AND ${VISITOR_COUNTRY} NOT IN ('XX', 'T1'))::int AS country_count
          FROM analytics_events e
         WHERE e.event_name = 'property_open'
-          AND e.payload->>'property_id' = ANY($1::text[])`,
+          AND e.payload->>'property_id' = ANY($1::text[])
+          AND ${COUNTABLE_VIEW}`,
       [ids]
     ), { rows: [{}] }),
     safe(dbc.query(
-      `SELECT e.country_code AS code, COUNT(DISTINCT e.client_id)::int AS visitors
+      `SELECT ${VISITOR_COUNTRY} AS code, COUNT(DISTINCT e.client_id)::int AS visitors
          FROM analytics_events e
         WHERE e.event_name = 'property_open'
-          AND e.country_code IS NOT NULL
+          AND ${VISITOR_COUNTRY} IS NOT NULL
           AND e.payload->>'property_id' = ANY($1::text[])
+          AND ${COUNTABLE_VIEW}
         GROUP BY 1
         ORDER BY 2 DESC, 1
         LIMIT 12`,
@@ -180,6 +189,7 @@ async function lifetimeStats(agentId, { dbc = db } = {}) {
          FROM analytics_events e
         WHERE e.event_name = 'property_open'
           AND e.payload->>'property_id' = ANY($1::text[])
+          AND ${COUNTABLE_VIEW}
         GROUP BY 1`,
       [ids]
     ), { rows: [] }),

@@ -144,6 +144,10 @@ const DETAILED_LOCATIONS = [
   // has the Kitemu in Mityana; a bare "Kitemu" is the trading centre on the
   // Masaka road. No pin.
   { name: 'Kitemu', district: 'Wakiso', town: 'Nsangi', level: 'area', aliases: ['Kitemu', 'Kitemu Nsangi', 'Kitemu Masaka road', 'Kitemu Wakiso'] },
+  // Kabulengwa, Nansana (29 Dec 2026: "95M . 3Bedrooms . Kabulengwa." was
+  // asked for its area, and "For sale at Nansana kabulengwa" went live in
+  // Nansana, then in Najjera). No pin until one is checked.
+  { name: 'Kabulengwa', district: 'Wakiso', town: 'Nansana', level: 'area', aliases: ['Kabulengwa', 'Kabulengwa Nansana', 'Nansana Kabulengwa', 'Kabulengwa Wakiso'] },
   { name: 'Nabweru', district: 'Wakiso', lat: 0.378, lng: 32.525 },
   { name: 'Wamala', district: 'Wakiso', lat: 0.373, lng: 32.506 },
   { name: 'Gganda', district: 'Wakiso', town: 'Nansana', lat: 0.352, lng: 32.536 },

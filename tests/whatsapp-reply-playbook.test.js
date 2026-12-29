@@ -224,7 +224,8 @@ test('the runtime checks for an auto-reply before the film, and answers replies 
   assert.match(handler, /isStaffIntakeNumber\(\{ phone, session \}\) \|\| staffNameForNumber\(phone\)/);
   assert.match(handler, /'needs_human', 'escalated'/);
   // While posting, "Area is Mukono not nkaaseke" is a fix passed to the team, not "I did not save that".
-  const correction = source.slice(source.indexOf('async function applyAgentCorrection'), source.indexOf('async function applyAgentCorrection') + 5000);
+  // 6500: "Not Najjera, it's Nansana" is read before these since 29 Dec 2026.
+  const correction = source.slice(source.indexOf('async function applyAgentCorrection'), source.indexOf('async function applyAgentCorrection') + 6500);
   assert.match(correction, /\(\?:not\|instead of\|rather than\)/);
   assert.match(correction, /correction\|correct\|sorry\|actually\|wrong\|change\|price\|area\|location\|place\|district/);
   // "It's sold" keeps its own flow, which finds the listing and marks it sold.

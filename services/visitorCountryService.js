@@ -58,6 +58,23 @@ function resolveVisitorCountry(req, params = {}) {
   return countryFromTimezone(params.visitor_timezone || params.visitorTimezone);
 }
 
+/*
+ * Where a visitor is, for agents' figures (29 Dec 2026): the country of the
+ * time zone their own browser reports, when we know it, before the country
+ * of the address their connection comes from. Many buyers in Uganda browse
+ * through a VPN, whose address can be in Singapore or the US; their phone's
+ * clock still says Africa/Kampala. Only zone names made of letters, "/" and
+ * "_" are written into the SQL.
+ */
+function visitorCountrySql(alias = 'e') {
+  const zone = `${alias}.payload->>'visitor_timezone'`;
+  const cases = Object.entries(TIMEZONE_COUNTRY)
+    .filter(([name, code]) => /^[A-Za-z_/]+$/.test(name) && /^[A-Z]{2}$/.test(code))
+    .map(([name, code]) => `WHEN '${name}' THEN '${code}'`)
+    .join(' ');
+  return `COALESCE(CASE ${zone} ${cases} END, ${alias}.country_code)`;
+}
+
 function countryName(code) {
   const normalized = normalizeCountryCode(code);
   if (!normalized) return 'Unknown';
@@ -70,5 +87,6 @@ module.exports = {
   countryFromTimezone,
   countryName,
   normalizeCountryCode,
-  resolveVisitorCountry
+  resolveVisitorCountry,
+  visitorCountrySql
 };
