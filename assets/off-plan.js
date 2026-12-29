@@ -243,14 +243,26 @@
     return pack[key] || OFF_PLAN_EXPERIENCE_I18N.en[key] || key;
   }
 
-  function localizedProjectType(value) {
+  // The name of the kind of home, for the tag on a project. A project of
+  // apartments whose type is written out ("apartment development", "duplex
+  // penthouse") is apartments, never "House": Savanna Rise showed "House".
+  function projectTypeKey(value) {
     const key = clean(value).toLowerCase().replace(/[\s_-]+/g, '');
-    return offPlanDynamicText({ townhouse: 'townhouse', apartment: 'apartment', flat: 'apartment', house: 'house', mixed: 'mixed', mixeduse: 'mixed' }[key] || 'house');
+    const known = { townhouse: 'townhouse', apartment: 'apartment', flat: 'apartment', house: 'house', mixed: 'mixed', mixeduse: 'mixed' }[key];
+    if (known) return known;
+    if (/townhouse/.test(key)) return 'townhouse';
+    if (/mixed/.test(key)) return 'mixed';
+    if (/apartment|flat|penthouse|duplex|studio|condo/.test(key)) return 'apartment';
+    return 'house';
+  }
+
+  function localizedProjectType(value) {
+    return offPlanDynamicText(projectTypeKey(value));
   }
 
   function projectDisplayType(project = {}) {
     const unitTypes = Array.from(new Set((project.unit_types || []).map((unit) => clean(unit?.property_type)).filter(Boolean)));
-    if (unitTypes.length && unitTypes.every((type) => /apartment|flat|duplex|studio/i.test(type))) return 'apartment';
+    if (unitTypes.length && unitTypes.every((type) => /apartment|flat|duplex|studio|penthouse|condo/i.test(type))) return 'apartment';
     return unitTypes.length === 1 ? unitTypes[0] : (project.project_type || unitTypes[0] || 'house');
   }
 
@@ -1095,10 +1107,19 @@
     return `<section class="off-plan-panel"><h2 class="text-xl font-black text-gray-950">${escapeHtml(homesText('keyFacts'))}</h2><div class="mt-4">${factList}</div>${feeList}${chargeList}${investmentBlock}</section>`;
   }
 
+  // A film to watch or another page to open is not a PDF (29 Dec 2026: Savanna
+  // Rise's YouTube films were listed with the PDF sign).
+  function documentIcon(item) {
+    const kind = clean(item?.kind);
+    if (kind === 'video_link') return 'fas fa-circle-play';
+    if (kind === 'link') return 'fas fa-link';
+    return 'fas fa-file-pdf';
+  }
+
   function documentsMarkup(project) {
     const documents = Array.isArray(project.extra_fields?.documents) ? project.extra_fields.documents.filter((item) => clean(item?.url)) : [];
     if (!documents.length) return '';
-    return `<div class="off-plan-panel"><p class="text-xs font-black uppercase tracking-wide text-gray-500">${escapeHtml(homesText('documents'))}</p><div class="mt-3 space-y-2">${documents.map((item) => `<a class="off-plan-document" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-file-pdf" aria-hidden="true"></i><span>${escapeHtml(item.kind === 'developer_guide' ? homesText('developerGuide') : (localizedItemText(item, 'label') || homesText('openDocument')))}</span><i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>`).join('')}</div></div>`;
+    return `<div class="off-plan-panel"><p class="text-xs font-black uppercase tracking-wide text-gray-500">${escapeHtml(homesText('documents'))}</p><div class="mt-3 space-y-2">${documents.map((item) => `<a class="off-plan-document" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer"><i class="${documentIcon(item)}" aria-hidden="true"></i><span>${escapeHtml(item.kind === 'developer_guide' ? homesText('developerGuide') : (localizedItemText(item, 'label') || homesText('openDocument')))}</span><i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>`).join('')}</div></div>`;
   }
 
   function hydrateOffPlanExperience(project) {

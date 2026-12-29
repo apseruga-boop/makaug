@@ -9,7 +9,8 @@
  *   node scripts/off-plan-tour-film.js <slug> <home> <style> [clock]
  *   node scripts/off-plan-tour-film.js vanta-house 2bhk scandi 8.6
  *
- *   home    1bhk | 2bhk | 3bhk            style   modern | scandi | luxury
+ *   home    a home of that project's tour page (Vanta House: 1bhk | 2bhk | 3bhk;
+ *           Savanna Rise: 2bed | 3bedc | 3bedl)   style   modern | scandi | luxury
  *   clock   the hour the walk starts at (8.6 is 8:36 am). The day then runs
  *           on to evening while the camera circles above the home at the end.
  *
@@ -22,6 +23,8 @@
  *
  *   CHROME_PATH    Chrome, when it is not where Playwright looks for it
  *   FFMPEG         an ffmpeg to use instead of the one in node_modules
+ *   WIDTH, HEIGHT  the size of the film (1280 by 720); 1920 and 1080 for full HD
+ *   SCALE          how much bigger each frame is drawn before it is scaled down (2)
  *   CRF, MAXRATE   the size of the finished file (25 and 1100k)
  *   STILLS=stops   write sheets of stills (two per stop) to look at first,
  *                  instead of a film; STILLS=3,12.5,40 for chosen seconds
@@ -52,8 +55,10 @@ if (!fs.existsSync(TOUR_PAGE)) {
 }
 
 const FPS = 30;
-const WIDTH = 1280;
-const HEIGHT = 720;
+// 1280 by 720 unless asked for more: WIDTH=1920 HEIGHT=1080 gives a full HD
+// film (29 Dec 2026, Savanna Rise). Both must be even numbers for the encoder.
+const WIDTH = Math.max(320, Math.round(Number(process.env.WIDTH || 1280) / 2) * 2);
+const HEIGHT = Math.max(180, Math.round(Number(process.env.HEIGHT || 720) / 2) * 2);
 const SCALE = Number(process.env.SCALE || 2); // drawn at twice the size, then scaled down: clean edges on thin lines
 const ORBIT_SECONDS = 6.5; // the slow turn above the home after the camera has risen
 const CRF = process.env.CRF || '25';
