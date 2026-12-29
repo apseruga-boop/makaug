@@ -3827,7 +3827,7 @@ function staffEditorCopy(property = {}, extra = {}) {
     factualListingTitle,
     rewritePlaceholderDescription
   } = require('../services/publicListingCopy');
-  const { looksLikePastedWhatsAppCopy, cleanPastedListingCopy, staffWroteDescription } = require('../utils/pastedListingCopy');
+  const { looksLikePastedWhatsAppCopy, cleanPastedListingCopy, staffWroteDescription, isOneLineOfferSummary } = require('../utils/pastedListingCopy');
   // A description staff wrote is shown and saved as they wrote it (14 Dec 2026).
   const keepStaffDescription = staffWroteDescription({ extra_fields: extra && Object.keys(extra).length ? extra : property.extra_fields });
   const storedTitle = cleanText(property.title);
@@ -3841,6 +3841,15 @@ function staffEditorCopy(property = {}, extra = {}) {
     const cleaned = cleanPastedListingCopy(property);
     if (looksLikePastedWhatsAppCopy(title) || isPlaceholderOrGenericTitle(title)) title = cleaned.title;
     if (looksLikePastedWhatsAppCopy(description) && !keepStaffDescription) description = cleaned.description;
+    // Never swap a longer stored description for the one-line offer summary.
+    // Found-online descriptions carry the source post's own words ("... is a
+    // land listing around Kiwatule. The guide price ..."), and the summary
+    // dropped them when staff saved or approved (29 Dec 2026).
+    if (isOneLineOfferSummary(description)
+      && storedDescription.trim().length > description.trim().length + 40
+      && !/[\n*]/.test(storedDescription)) {
+      description = storedDescription;
+    }
   } else if (rowIsFoundOnlineReview(property)) {
     try {
       const review = copyReviewState(property, extra);
@@ -3885,12 +3894,24 @@ function staffEditorDescription(property = {}, extra = {}) {
 
 function applyStaffCopyCleanupToPatch(existing = {}, patch = {}) {
   const { isPlaceholderOrGenericTitle } = require('../services/publicListingCopy');
-  const { looksLikePastedWhatsAppCopy, nextStaffDescriptionAfterCleanup } = require('../utils/pastedListingCopy');
+  const { looksLikePastedWhatsAppCopy, nextStaffDescriptionAfterCleanup, isOneLineOfferSummary, staffWroteDescription } = require('../utils/pastedListingCopy');
   const merged = { ...existing, ...patch };
   if (Object.prototype.hasOwnProperty.call(patch, 'title')) merged.title = patch.title;
   if (Object.prototype.hasOwnProperty.call(patch, 'description')) merged.description = patch.description;
   const incomingTitle = Object.prototype.hasOwnProperty.call(patch, 'title') ? patch.title : existing.title;
   const incomingDesc = Object.prototype.hasOwnProperty.call(patch, 'description') ? patch.description : existing.description;
+  // The review form posts back what it showed. A form opened before the
+  // description fix shows the one-line offer summary, so a save would write
+  // that line over a longer stored description. Keep the stored one (29 Dec 2026).
+  const postedDescription = Object.prototype.hasOwnProperty.call(patch, 'description') ? String(patch.description || '').trim() : '';
+  const storedDescription = String(existing.description || '').trim();
+  if (postedDescription && isOneLineOfferSummary(postedDescription)
+    && storedDescription.length > postedDescription.length + 40
+    && !/[\n*]/.test(storedDescription)
+    && !staffWroteDescription(existing)) {
+    patch.description = existing.description;
+    merged.description = existing.description;
+  }
   const titleNeedsClean = isPlaceholderOrGenericTitle(incomingTitle) || looksLikePastedWhatsAppCopy(incomingTitle);
   const descNeedsClean = looksLikePastedWhatsAppCopy(incomingDesc)
     || (isPlaceholderOrGenericTitle(incomingTitle) && String(incomingDesc || '').includes(String(incomingTitle || '')));
