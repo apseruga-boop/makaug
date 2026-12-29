@@ -2490,8 +2490,59 @@
     });
   }
 
+  function renderDesignShuffle(target) {
+    if (target && window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === 'function') {
+      var stGrid = target.querySelector('.st-grid, .st-opt-cards');
+      var stItems = state.listings.map(function (row) {
+        return {
+          id: row.id,
+          title: row.title || row.name || 'Short Stay',
+          area: row.area || row.town || '',
+          district: row.district || '',
+          price: row.price_on_application ? 0 : Number(row.price_per_night || row.price || row.nightly_ugx || 0),
+          price_currency: row.currency || 'UGX',
+          price_original: !row.nightly_ugx && Number(row.nightly_usd) > 0 ? Number(row.nightly_usd) : null,
+          price_original_currency: !row.nightly_ugx && Number(row.nightly_usd) > 0 ? 'USD' : '',
+          price_on_application: row.price_on_application === true || !(Number(row.price_per_night || row.price || row.nightly_ugx || row.nightly_usd || 0) > 0),
+          period: 'night',
+          beds: row.bedrooms || row.beds || '',
+          baths: row.bathrooms || row.baths || '',
+          subtype: row.property_type || 'Short stay',
+          img: row.primary_image_url || row.cover_image || row.primary_image || (Array.isArray(row.photos) && row.photos[0] ? (row.photos[0].url || row.photos[0]) : ''),
+          photos: Array.isArray(row.photos) ? row.photos : [],
+          images: Array.isArray(row.images) ? row.images : [],
+          video_url: row.video_url || '',
+          _shuffleHref: (function () {
+            var href = row.url && String(row.url).indexOf('/short-term/') === 0
+              ? String(row.url)
+              : (row.slug ? '/short-term/' + encodeURIComponent(row.slug) : ('/short-term/' + encodeURIComponent(row.id)));
+            var query = qs() || {};
+            var params = new URLSearchParams();
+            ['check_in', 'check_out', 'guests'].forEach(function (key) {
+              if (query[key]) params.set(key, query[key]);
+            });
+            var suffix = params.toString();
+            return href + (suffix && href.indexOf('?') === -1 ? '?' + suffix : '');
+          })(),
+          _shuffleShortStayOrigin: row.agent_owned !== true && (row.source === 'imported' || row.found_online || row.do_not_message) ? 'found_online' : 'listed',
+          listing_origin: row.agent_owned === true || (row.host_type === 'agent' && row.verified)
+            ? 'agent'
+            : ((row.source === 'imported' || row.found_online || row.do_not_message) ? 'found_online' : ''),
+          third_party_discovery_result: row.agent_owned !== true && !!(row.source === 'imported' || row.found_online || row.do_not_message),
+          _shuffleNoDetailFetch: true
+        };
+      });
+      if (stGrid && stItems.length) {
+        window.MakaugMobileShuffle.renderPropertyShuffleOrList('short-term', stItems, { gridEl: stGrid });
+      }
+    }
+  }
+
   function renderResults() {
-    if (paintDesignResults()) return;
+    if (paintDesignResults()) {
+      if (window.MakaugMobileShuffle && window.MakaugMobileShuffle.isMobileViewport()) renderDesignShuffle(document.getElementById('st-results'));
+      return;
+    }
     var count = document.getElementById('st-count');
     var target = document.getElementById('st-results');
     var partners = partnerBlockHtml();

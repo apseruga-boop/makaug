@@ -824,6 +824,21 @@
     return "";
   }
 
+  function customShuffleMetricPath(href, id, action) {
+    const value = String(href || "");
+    const agent = value.match(/^\/agents?\/([^/?#]+)/);
+    if (agent) return "/api/agents/" + encodeURIComponent(id) + "/" + action;
+    return null;
+  }
+
+  function postCardMetric(property, action, payload) {
+    if (property && property._shuffleHref && isMobileViewport()) {
+      const custom = customShuffleMetricPath(property._shuffleHref, property.id, action);
+      return custom ? postMetric(custom, payload) : Promise.resolve(null);
+    }
+    return postMetric("/api/properties/" + encodeURIComponent(property.id) + "/" + action, payload);
+  }
+
   function postMetric(path, payload) {
     if (typeof fetch !== "function") return Promise.resolve(null);
     return fetch(apiBaseUrl() + path, {
@@ -844,7 +859,7 @@
 
     const nextLocal = getPropertyViewsTotal(property) + 1;
     property.views_count = nextLocal;
-    if (typeof window !== "undefined" && typeof window.recordUserPropertyView === "function") {
+    if (typeof window !== "undefined" && typeof window.recordUserPropertyView === "function" && !(property._shuffleHref && isMobileViewport())) {
       try { window.recordUserPropertyView(property.id, source); } catch (_) {}
     }
     syncPropertyMetricDom(property.id, nextLocal, property.engagement_count);
@@ -859,7 +874,7 @@
       } catch (_) {}
     }
 
-    postMetric("/api/properties/" + encodeURIComponent(property.id) + "/view", {
+    postCardMetric(property, "view", {
       source,
       surface: "mobile_shuffle",
       session_id: getShuffleSessionId(),
@@ -894,7 +909,7 @@
       } catch (_) {}
     }
 
-    postMetric("/api/properties/" + encodeURIComponent(property.id) + "/engagement", {
+    postCardMetric(property, "engagement", {
       action,
       direction: extra.direction || "",
       source: extra.source || "mobile_shuffle",
@@ -994,6 +1009,7 @@
   }
 
   function isPropertyFoundOnline(p) {
+    if (p && p._shuffleShortStayOrigin) return p._shuffleShortStayOrigin === "found_online";
     if (typeof window !== "undefined" && typeof window.isFoundOnlineListing === "function") {
       return window.isFoundOnlineListing(p);
     }
@@ -1747,13 +1763,157 @@
     window.location.assign(href);
   }
 
+  // AI and Discover results exist only in memory, so keep the results the
+  // visitor opened a listing from across the full-page detail navigation.
+  let aiShuffleResponse = null;
+  let discoverShuffleResponse = null;
+
+  function rememberAiSearch(responseBox, data, context = {}) {
+    if (!isMobileViewport() || !responseBox) return;
+    aiShuffleResponse = { responseBox, data, source: context.source || "ai_assistant" };
+  }
+
+  function rememberDiscover(chipId, cache) {
+    if (!isMobileViewport() || !cache) return;
+    discoverShuffleResponse = {
+      chipId,
+      cache: { id: cache.id, rows: cache.rows || [], noteKey: cache.noteKey || "", noteHref: cache.noteHref || "" }
+    };
+  }
+
+  function aiResponsePage(scopeState) {
+    const grid = scopeState?.options?.gridEl;
+    const page = grid?.closest?.('[id^="page-"]');
+    if (page && /^page-/.test(page.id)) return page.id.slice(5);
+    return document.querySelector(".page.active")?.id?.slice(5) || "";
+  }
+
+  function captureReturnContext(session, state, property) {
+    if (typeof document === "undefined" || !isMobileViewport()) return session;
+    if (property && property._shuffleHref) {
+      try {
+        const href = new URL(String(property._shuffleHref), window.location.origin);
+        if (href.origin === window.location.origin) session.customDetailPath = href.pathname;
+      } catch (_) {}
+    }
+    if (state.scope === "ai-search" && aiShuffleResponse) {
+      const box = aiShuffleResponse.responseBox;
+      const page = box.closest('[id^="page-"]');
+      const boxes = Array.from((page || document).querySelectorAll("[data-ai-response]"));
+      const shell = box.closest("[data-ai-search-shell]") || box.parentElement;
+      const input = shell?.querySelector("[data-ai-message]");
+      const intent = shell?.querySelector("[data-ai-intent]");
+      session.returnPage = page ? page.id.slice(5) : aiResponsePage(state);
+      session.aiSearch = {
+        responseId: box.id || "",
+        responseIndex: boxes.indexOf(box),
+        query: input ? String(input.value || "") : "",
+        intent: intent ? String(intent.value || "") : "",
+        data: aiShuffleResponse.data,
+        source: aiShuffleResponse.source
+      };
+    } else if (state.scope === "discover" && discoverShuffleResponse) {
+      session.returnPage = "ai-chatbot";
+      session.discover = discoverShuffleResponse;
+    }
+    return session;
+  }
+
+  function saveReturnContextSession(session) {
+    const storage = safeSessionStorage();
+    if (!storage) return;
+    try {
+      storage.setItem(SESSION_KEY, JSON.stringify(session));
+    } catch (_) {
+      // Preserve the navigation session even if the browser storage is full.
+      const fallback = { ...session };
+      delete fallback.aiSearch;
+      delete fallback.discover;
+      saveShuffleSession(fallback);
+    }
+  }
+
+  function sameReturnPage(session) {
+    if (!session || typeof window === "undefined") return false;
+    const norm = (value) => String(value || "/").split("?")[0].split("#")[0].replace(/\/+$/, "") || "/";
+    return norm(window.location.pathname) === norm(session.returnUrl);
+  }
+
+  function isCustomShuffleDetail(session) {
+    if (!session || !session.customDetailPath || typeof window === "undefined" || !isMobileViewport()) return false;
+    const norm = (value) => String(value || "/").replace(/\/+$/, "") || "/";
+    const current = norm(window.location.pathname);
+    if (current !== norm(session.customDetailPath)) return false;
+    if (current === norm(String(session.returnUrl || "").split("?")[0])) return false;
+    return /^\/(?:short-term\/|off-plan\/|agents?\/)/.test(current);
+  }
+
+  function restoreAiSearchAfterStartup(attempt = 0) {
+    if (typeof document === "undefined" || typeof window === "undefined" || !isMobileViewport()) return false;
+    const session = loadShuffleSession();
+    if (!session || session.scope !== "ai-search" || !session.restoreAiSearch || !session.aiSearch || !sameReturnPage(session)) return false;
+    const saved = session.aiSearch;
+    const page = document.getElementById("page-" + (session.returnPage || "home"));
+    const boxes = page ? Array.from(page.querySelectorAll("[data-ai-response]")) : [];
+    const box = (saved.responseId && boxes.find((el) => el.id === saved.responseId))
+      || (saved.responseIndex >= 0 ? boxes[saved.responseIndex] : null)
+      || boxes[0];
+    if (!box || typeof window.renderAiAssistantResponse !== "function") {
+      if (attempt < 20) setTimeout(() => restoreAiSearchAfterStartup(attempt + 1), 250);
+      return false;
+    }
+    if (page && !page.classList.contains("active") && typeof window.showPage === "function") {
+      try {
+        const before = window.location.pathname + window.location.search;
+        window.showPage(session.returnPage || "home", { history: false, scroll: false });
+        if (before !== window.location.pathname + window.location.search) window.history.replaceState(window.history.state, "", before);
+      } catch (_) {}
+    }
+    // Consume once so a later refresh or new search does not revive old results.
+    const next = loadShuffleSession() || session;
+    next.restoreAiSearch = false;
+    next.restoreScroll = true;
+    saveReturnContextSession(next);
+    const state = getDeckState("ai-search");
+    state.items = [];
+    const shell = box.closest("[data-ai-search-shell]") || box.parentElement;
+    const input = shell?.querySelector("[data-ai-message]");
+    const intent = shell?.querySelector("[data-ai-intent]");
+    if (input) {
+      input.value = saved.query || "";
+      try { input.dispatchEvent(new Event("input", { bubbles: true })); } catch (_) {}
+    }
+    if (intent && saved.intent) intent.value = saved.intent;
+    setViewMode("ai-search", "shuffle");
+    window.renderAiAssistantResponse(box, saved.data || {}, { source: saved.source || "ai_assistant", restored: true });
+    state.index = Math.min(Math.max(0, Number(session.index) || 0), Math.max(0, state.items.length - 1));
+    const deck = document.getElementById("mk-shuffle-deck-ai-search");
+    if (deck && state.items.length) renderDeckBox(deck, state);
+    return true;
+  }
+
+  function takeDiscoverRestore(requestedId) {
+    if (typeof window === "undefined" || !isMobileViewport()) return null;
+    const session = loadShuffleSession();
+    if (!session || session.scope !== "discover" || !session.restoreDiscover || !session.discover || !sameReturnPage(session)) return null;
+    if (requestedId && requestedId !== session.discover.chipId && requestedId !== "__initial__") {
+      return null;
+    }
+    session.restoreDiscover = false;
+    session.restoreScroll = true;
+    saveReturnContextSession(session);
+    const state = getDeckState("discover");
+    state.items = [];
+    return session.discover;
+  }
+
   function openPropertyFromShuffle(property, state, actionName = "swipe_right") {
     if (!property || !property.id) return;
     recordShufflePropertyEngagement(property, actionName, {
       direction: actionName === "swipe_right" ? "right" : "tap",
       source: "mobile_shuffle_" + state.scope
     });
-    saveShuffleSession({
+    const openingSession = {
       kind: "property",
       scope: state.scope,
       index: state.index,
@@ -1762,7 +1922,10 @@
       ids: state.items.map((x) => String(x.id)),
       returnUrl: currentReturnUrl(),
       savedAt: Date.now()
-    });
+    };
+    captureReturnContext(openingSession, state, property);
+    if (openingSession.aiSearch || openingSession.discover) saveReturnContextSession(openingSession);
+    else saveShuffleSession(openingSession);
     const href = propertyDetailHref(property);
     // Live category routes are fragments and do not include #page-detail.
     // openDetail() returns true without showing anything, which left the
@@ -2201,6 +2364,10 @@
       const savedSession = loadShuffleSession();
       if (savedSession && savedSession.kind === "property" && savedSession.scope === category && Number.isFinite(Number(savedSession.index))) {
         state.index = Math.min(Math.max(0, Number(savedSession.index)), Math.max(0, state.items.length - 1));
+        if (isMobileViewport() && ["ai-search", "discover", "saved", "featured", "short-term", "off-plan"].includes(category)) {
+          const matchingIndex = state.items.findIndex((item) => String(item?.id || "") === String(savedSession.propertyId || ""));
+          if (matchingIndex >= 0) state.index = matchingIndex;
+        }
       } else {
         state.index = 0;
       }
@@ -2305,7 +2472,7 @@
     }
 
     if (session.kind === "property" && session.propertyId) {
-      postMetric("/api/properties/" + encodeURIComponent(session.propertyId) + "/engagement", {
+      postCardMetric({ id: session.propertyId, _shuffleHref: session.customDetailPath }, "engagement", {
         action: "back_to_shuffle",
         source: "detail_back_to_shuffle",
         surface: "mobile_shuffle",
@@ -2338,6 +2505,18 @@
       featured: "/featured"
     };
     const returnHref = session.returnUrl || scopeRoutes[targetScope] || "";
+    if (isMobileViewport() && returnHref && (
+      (targetScope === "ai-search" && session.aiSearch) ||
+      (targetScope === "discover" && session.discover) ||
+      isCustomShuffleDetail(session)
+    )) {
+      session.restoreScroll = true;
+      if (session.aiSearch) session.restoreAiSearch = true;
+      if (session.discover) session.restoreDiscover = true;
+      saveReturnContextSession(session);
+      window.location.assign(returnHref);
+      return true;
+    }
     if (!scopePage && returnHref) {
       session.restoreScroll = true;
       saveShuffleSession(session);
@@ -2369,7 +2548,8 @@
 
     const detailActive = document.getElementById("page-detail")?.classList.contains("active");
     const profileActive = document.getElementById("page-broker-profile")?.classList.contains("active");
-    if (detailActive || profileActive) {
+    const customDetailActive = isCustomShuffleDetail(loadShuffleSession());
+    if (detailActive || profileActive || customDetailActive) {
       document.body.classList.add("mk-detail-active");
     } else {
       document.body.classList.remove("mk-detail-active");
@@ -2414,6 +2594,11 @@
     } else {
       if (typeof document !== "undefined") document.body.classList.remove("mk-detail-active");
       removeBackToShuffleControls();
+      if (page === "short-term" || page === "off-plan") {
+        setTimeout(() => {
+          if (isCustomShuffleDetail(loadShuffleSession())) mountBackToShuffleControls();
+        }, 80);
+      }
     }
   }
 
@@ -2441,6 +2626,26 @@
         mountBackToShuffleControls();
       }
     };
+    const bootCustomBackToShuffle = () => {
+      if (typeof document !== "undefined" && document.body && isCustomShuffleDetail(loadShuffleSession())) mountBackToShuffleControls();
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootCustomBackToShuffle);
+    else bootCustomBackToShuffle();
+    window.addEventListener("pageshow", (event) => {
+      bootCustomBackToShuffle();
+      if (event && event.persisted) restoreAiSearchAfterStartup();
+    });
+    window.addEventListener("popstate", () => {
+      const session = loadShuffleSession();
+      if (!session || !session.customDetailPath || !isMobileViewport()) return;
+      setTimeout(() => {
+        if (isCustomShuffleDetail(loadShuffleSession())) mountBackToShuffleControls();
+        else if (!document.getElementById("page-detail")?.classList.contains("active") && !document.getElementById("page-broker-profile")?.classList.contains("active")) {
+          removeBackToShuffleControls();
+          document.body.classList.remove("mk-detail-active");
+        }
+      }, 100);
+    });
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootBackToShuffle);
     else bootBackToShuffle();
     window.addEventListener("pageshow", bootBackToShuffle);
@@ -2482,6 +2687,10 @@
     mountBackToShuffleControls,
     removeBackToShuffleControls,
     returnBackToShuffle,
+    rememberAiSearch,
+    rememberDiscover,
+    restoreAiSearchAfterStartup,
+    takeDiscoverRestore,
     handlePageChange,
     recordShufflePropertyView,
     recordShufflePropertyEngagement,

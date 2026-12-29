@@ -298,3 +298,197 @@ test('mobile-shuffle v2: defaults to Option A and wires Shuffle across all mobil
   assert.match(cssSrc, /\[data-shuffle-variant="b"\]/);
   assert.match(cssSrc, /\[data-shuffle-variant="c"\]/);
 });
+
+function shuffleReturnEnvironment(storageMap, url, width = 390) {
+  const vm = require('node:vm');
+  const makeClasses = () => {
+    const set = new Set();
+    return {
+      add: (...xs) => xs.forEach(x => set.add(x)),
+      remove: (...xs) => xs.forEach(x => set.delete(x)),
+      contains: x => set.has(x),
+      toggle: (x, on) => { if (on === undefined) on = !set.has(x); if (on) set.add(x); else set.delete(x); return on; }
+    };
+  };
+  const elements = new Map();
+  const events = {};
+  const element = (id = '') => {
+    const attrs = {};
+    const el = {
+      id, children: [], parentElement: null, innerHTML: '', textContent: '', value: '',
+      style: {}, dataset: {}, classList: makeClasses(),
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k] ?? null; },
+      addEventListener() {}, remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(x => x !== this); }, scrollIntoView() {},
+      appendChild(child) { child.parentElement = this; this.children.push(child); if (child.id) elements.set(child.id, child); return child; },
+      insertBefore(child) { return this.appendChild(child); },
+      querySelector() { return null; }, querySelectorAll() { return []; },
+      closest() { return null; }, dispatchEvent() {}
+    };
+    if (id) elements.set(id, el);
+    return el;
+  };
+  const body = element();
+  const document = {
+    body, documentElement: { getAttribute: () => 'en', lang: 'en' }, readyState: 'complete',
+    getElementById: id => elements.get(id) || null,
+    createElement: () => element(),
+    querySelector: () => null,
+    querySelectorAll: selector => selector.includes('data-back-to-shuffle')
+      ? body.children.filter(e => e.getAttribute('data-back-to-shuffle-float')) : [],
+    addEventListener() {}
+  };
+  const parsed = new URL(url, 'https://example.test');
+  const location = {
+    origin: parsed.origin, pathname: parsed.pathname, search: parsed.search, href: parsed.href,
+    assigned: [],
+    assign(href) { this.assigned.push(href); }
+  };
+  const sessionStorage = {
+    getItem: k => storageMap.has(k) ? storageMap.get(k) : null,
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: k => storageMap.delete(k)
+  };
+  const timers = [];
+  const window = {
+    innerWidth: width, location, sessionStorage, document,
+    history: { state: null, replaceState() {} },
+    addEventListener(name, fn) { (events[name] ||= []).push(fn); },
+    openDetail: async () => false,
+    matchMedia: () => ({ matches: false, addEventListener() {} })
+  };
+  const context = vm.createContext({
+    window, document, sessionStorage, location, localStorage: sessionStorage,
+    console, URL, URLSearchParams, Event, Date, Math, JSON, Set, Map, Promise,
+    setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {},
+    setInterval: () => 0, clearInterval() {},
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    module: { exports: {} }
+  });
+  const source = fs.readFileSync(path.join(__dirname, '..', 'assets', 'mobile-shuffle.js'), 'utf8');
+  const exposed = source.replace('    mountBackToShuffleControls,\n    removeBackToShuffleControls,',
+    '    openPropertyFromShuffle,\n    mountBackToShuffleControls,\n    removeBackToShuffleControls,');
+  vm.runInContext(exposed, context);
+  return { api: context.module.exports, window, document, element, timers };
+}
+
+test('mobile-shuffle: Back restores AI search results, query and card after a full page navigation', async () => {
+  const storage = new Map();
+  const listings = [
+    { id: 'test-1', title: 'First test house', area: 'Kololo', price: 1000 },
+    { id: 'test-2', title: 'Second test house', area: 'Kololo', price: 2000 },
+    { id: 'test-3', title: 'Third test house', area: 'Kololo', price: 3000 }
+  ];
+  const setup = (env, pageName) => {
+    const page = env.element('page-' + pageName);
+    page.classList.add('active');
+    const shell = env.element();
+    const response = env.element(pageName + '-ai-response');
+    const input = env.element();
+    const intent = env.element();
+    intent.value = 'search_property';
+    shell.appendChild(input);
+    shell.appendChild(response);
+    response.parentElement = shell;
+    response.closest = sel => sel === '[data-ai-search-shell]' ? shell : (sel === '[id^="page-"]' ? page : null);
+    shell.querySelector = sel => sel === '[data-ai-message]' ? input : (sel === '[data-ai-intent]' ? intent : null);
+    page.querySelectorAll = sel => sel === '[data-ai-response]' ? [response] : [];
+    const render = (box, data) => {
+      const grid = env.document.createElement('div');
+      grid.id = 'ai-grid';
+      box.appendChild(grid);
+      grid.closest = sel => sel === '[id^="page-"]' ? page : null;
+      env.api.rememberAiSearch(box, data, { source: 'test' });
+      env.api.renderPropertyShuffleOrList('ai-search', data.listings, { gridEl: grid });
+    };
+    env.window.renderAiAssistantResponse = render;
+    return { page, response, input, render };
+  };
+
+  for (const [url, pageName] of [['/', 'home'], ['/for-sale?area=Kololo', 'sale'], ['/discover-ai-chatbot', 'ai-chatbot']]) {
+    storage.clear();
+    const first = shuffleReturnEnvironment(storage, url);
+    const a = setup(first, pageName);
+    a.input.value = 'Looking for a house in kololo';
+    a.render(a.response, { text: 'Test results', listings });
+    const deck = first.api.getDeckState('ai-search');
+    deck.index = 1;
+    first.api.openPropertyFromShuffle(listings[1], deck);
+    await Promise.resolve();
+    const saved = first.api.loadShuffleSession();
+    assert.equal(saved.returnUrl, url);
+    assert.equal(saved.aiSearch.query, 'Looking for a house in kololo');
+
+    const detail = shuffleReturnEnvironment(storage, '/property/test-2');
+    const detailPage = detail.element('page-detail');
+    detailPage.classList.add('active');
+    assert.equal(detail.api.returnBackToShuffle(), true);
+    assert.deepEqual(Array.from(detail.window.location.assigned), [url]);
+
+    const returned = shuffleReturnEnvironment(storage, url);
+    const b = setup(returned, pageName);
+    assert.equal(returned.api.restoreAiSearchAfterStartup(), true);
+    assert.equal(b.input.value, 'Looking for a house in kololo');
+    assert.deepEqual(Array.from(returned.api.getDeckState('ai-search').items, x => x.id), listings.map(x => x.id));
+    assert.equal(returned.api.getDeckState('ai-search').index, 1);
+    assert.match(returned.document.getElementById('mk-shuffle-deck-ai-search').innerHTML, /Second test house/);
+    assert.equal(returned.api.restoreAiSearchAfterStartup(), false, 'restoration is consumed once');
+  }
+});
+
+test('mobile-shuffle: Discover selection and short-stay or off-plan details return to the same Shuffle card', async () => {
+  for (const [scope, url, href] of [
+    ['discover', '/discover-ai-chatbot', '/short-term/test-stay'],
+    ['short-term', '/short-term?q=Entebbe', '/short-term/test-stay'],
+    ['off-plan', '/off-plan?country=UG', '/off-plan/test-project']
+  ]) {
+    const storage = new Map();
+    const first = shuffleReturnEnvironment(storage, url);
+    const page = first.element('page-' + (scope === 'discover' ? 'ai-chatbot' : scope));
+    const grid = first.element('grid');
+    page.appendChild(grid);
+    const items = [
+      { id: 'test-1', title: 'First test item', _shuffleHref: href, _shuffleNoDetailFetch: true },
+      { id: 'test-2', title: 'Second test item', _shuffleHref: href, _shuffleNoDetailFetch: true }
+    ];
+    first.api.renderPropertyShuffleOrList(scope, items, { gridEl: grid });
+    if (scope === 'discover') first.api.rememberDiscover('short-stay', { id: 'short-stay', rows: items });
+    const deck = first.api.getDeckState(scope);
+    deck.index = 1;
+    first.api.openPropertyFromShuffle(items[1], deck);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const detail = shuffleReturnEnvironment(storage, href);
+    detail.api.mountBackToShuffleControls();
+    assert.equal(detail.document.body.children.filter(e => e.getAttribute('data-back-to-shuffle-float')).length, 1);
+    detail.api.returnBackToShuffle();
+    assert.deepEqual(Array.from(detail.window.location.assigned), [url]);
+
+    const desktop = shuffleReturnEnvironment(storage, href, 1280);
+    desktop.api.mountBackToShuffleControls();
+    assert.equal(desktop.document.body.children.filter(e => e.getAttribute('data-back-to-shuffle-float')).length, 0);
+
+    const returned = shuffleReturnEnvironment(storage, url);
+    if (scope === 'discover') {
+      const discovered = returned.api.takeDiscoverRestore('__initial__');
+      assert.equal(discovered.chipId, 'short-stay');
+      assert.equal(returned.api.takeDiscoverRestore('__initial__'), null);
+    }
+    const returnPage = returned.element('page-' + scope);
+    const returnGrid = returned.element('grid');
+    returnPage.appendChild(returnGrid);
+    returned.api.renderPropertyShuffleOrList(scope, [items[1], items[0]], { gridEl: returnGrid });
+    const restored = returned.api.getDeckState(scope);
+    assert.equal(restored.items[restored.index].id, 'test-2');
+  }
+});
+
+test('mobile-shuffle: app startup and Discover use the saved Shuffle return context', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'assets', 'makaug-app.js'), 'utf8');
+  assert.match(app, /window\.MakaugMobileShuffle\.rememberAiSearch\(responseBox, data, context\)/);
+  assert.match(app, /window\.MakaugMobileShuffle\.restoreAiSearchAfterStartup\(\)/);
+  assert.match(app, /shuffleApi\.takeDiscoverRestore\(/);
+  const shortTerm = fs.readFileSync(path.join(__dirname, '..', 'assets', 'short-term.js'), 'utf8');
+  assert.match(shortTerm, /if \(paintDesignResults\(\)\) \{\s*if \(window\.MakaugMobileShuffle[^\n]+isMobileViewport\(\)\)/);
+});
