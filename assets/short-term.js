@@ -2526,6 +2526,30 @@
       return;
     }
     target.innerHTML = '<div class="st-grid">' + state.listings.map(cardHtml).join('') + '</div>' + bookingBlockHtml();
+    if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === 'function') {
+      var stGrid = target.querySelector('.st-grid');
+      var stItems = state.listings.map(function (row) {
+        return {
+          id: row.id,
+          title: row.title || row.name || 'Short Stay',
+          area: row.area || row.town || '',
+          district: row.district || '',
+          price: Number(row.price_per_night || row.price || 0),
+          period: 'night',
+          beds: row.bedrooms || row.beds || '',
+          baths: row.bathrooms || row.baths || '',
+          subtype: row.property_type || 'Short stay',
+          img: row.primary_image_url || row.cover_image || (Array.isArray(row.photos) && row.photos[0] ? (row.photos[0].url || row.photos[0]) : ''),
+          photos: Array.isArray(row.photos) ? row.photos : [],
+          video_url: row.video_url || '',
+          _shuffleHref: row.slug ? '/short-term/' + encodeURIComponent(row.slug) : ('/short-term/' + encodeURIComponent(row.id)),
+          _shuffleNoDetailFetch: true
+        };
+      });
+      if (stGrid && stItems.length) {
+        window.MakaugMobileShuffle.renderPropertyShuffleOrList('short-term', stItems, { gridEl: stGrid });
+      }
+    }
   }
 
   function countdownUnitsHtml(diff) {

@@ -238,3 +238,63 @@ test('mobile-shuffle: live category fragments navigate to the property page when
   const css = fs.readFileSync(path.join(__dirname, '..', 'assets', 'mobile-shuffle.css'), 'utf8');
   assert.match(css, /body\.mk-shuffle-active \.mk-map-toggle/);
 });
+
+test('mobile-shuffle v2: extracts direct MP4, YouTube, TikTok, and X videos cleanly', () => {
+  const direct = shuffle.extractPropertyVideo({ video_url: 'https://media.makaug.com/whatsapp-employee-intake/video/sample-1.mp4' });
+  assert.equal(direct.kind, 'direct');
+  assert.match(direct.url, /sample-1\.mp4$/);
+
+  const yt = shuffle.extractPropertyVideo({ youtube_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
+  assert.equal(yt.kind, 'youtube');
+  assert.equal(yt.id, 'dQw4w9WgXcQ');
+
+  const tt = shuffle.extractPropertyVideo({ extra_fields: { source_url: 'https://www.tiktok.com/@demo/video/7721824089626840372' } });
+  assert.equal(tt.kind, 'tiktok');
+  assert.equal(tt.id, '7721824089626840372');
+
+  const x = shuffle.extractPropertyVideo({ extra_fields: { source_url: 'https://x.com/demo/status/2073018685996884274' } });
+  assert.equal(x.kind, 'x');
+  assert.equal(x.id, '2073018685996884274');
+
+  assert.equal(shuffle.extractPropertyVideo({ title: 'No video listing' }), null);
+});
+
+test('mobile-shuffle v2: extracts deduplicated real photos and skips SVG data placeholders', () => {
+  const photos = shuffle.extractPropertyPhotos({
+    primary_image_url: 'https://media.makaug.com/photos/1.jpg',
+    images: [
+      'https://media.makaug.com/photos/1.jpg',
+      { url: 'https://media.makaug.com/photos/2.jpg' },
+      'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='
+    ],
+    extra_fields: {
+      gallery: ['https://media.makaug.com/photos/3.jpg']
+    }
+  });
+  assert.deepEqual(photos, [
+    'https://media.makaug.com/photos/1.jpg',
+    'https://media.makaug.com/photos/2.jpg',
+    'https://media.makaug.com/photos/3.jpg'
+  ]);
+});
+
+test('mobile-shuffle v2: defaults to Option A and wires Shuffle across all mobile lists + WhatsApp clarity', () => {
+  assert.equal(shuffle.getShuffleVariant(), 'a');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'assets', 'makaug-app.js'), 'utf8');
+  assert.match(appSrc, /renderPropertyShuffleOrList\("ai-search"/);
+  assert.match(appSrc, /renderPropertyShuffleOrList\("discover"/);
+  assert.match(appSrc, /renderPropertyShuffleOrList\("saved"/);
+  assert.match(appSrc, /renderPropertyShuffleOrList\("featured"/);
+  assert.match(appSrc, /data-listing-whatsapp-cta="1"/);
+
+  const stSrc = fs.readFileSync(path.join(__dirname, '..', 'assets', 'short-term.js'), 'utf8');
+  assert.match(stSrc, /renderPropertyShuffleOrList\('short-term'/);
+
+  const opSrc = fs.readFileSync(path.join(__dirname, '..', 'assets', 'off-plan.js'), 'utf8');
+  assert.match(opSrc, /renderPropertyShuffleOrList\('off-plan'/);
+
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'assets', 'mobile-shuffle.css'), 'utf8');
+  assert.match(cssSrc, /body\.mk-detail-active #floating-whatsapp-link/);
+  assert.match(cssSrc, /\[data-shuffle-variant="b"\]/);
+  assert.match(cssSrc, /\[data-shuffle-variant="c"\]/);
+});
