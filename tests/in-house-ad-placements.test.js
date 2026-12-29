@@ -53,7 +53,7 @@ for (const [anchorId, slotKey, assetName, headline] of placements) {
 assert.ok(app.includes('function ensureRevenuePlacements()'), 'placements must be inserted into the rendered page');
 assert.ok(app.includes('anchor.insertAdjacentElement("afterend", node)'), 'placement insertion must follow the real page anchor');
 assert.ok(app.includes('fetch("/api/advertising/placements"'), 'public bands must hydrate from the live placement API');
-assert.ok(app.includes('srcset="${adminAttr(mobileImageUrl)}"'), 'public bands must use a mobile source');
+assert.ok(app.includes('srcset="${adminAttr(mobileImageUrl)}"') || app.includes('adminAttr(mobileImageUrl)'), 'public bands must use a mobile source');
 assert.ok(app.includes('href="${adminAttr(ctaUrl)}"'), 'the sponsored label must link to the configured advertising route');
 assert.ok(app.includes('data-copy-side="${copySide}"'), 'commercial must support mirrored copy');
 assert.ok(!app.includes('const INHOUSE_AD_SAMPLES'), 'legacy Unsplash placement catalog must be removed');

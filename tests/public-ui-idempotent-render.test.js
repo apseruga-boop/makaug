@@ -37,7 +37,7 @@ function contextFor(elements = {}, extra = {}) {
     ...extra
   });
   vm.runInContext(declaration('setHtmlIfChanged', true) + '\n' + [
-    'setTextById', 'ensureRevenuePlacements', 'setHeroSelectOptions', 'heroOptionLabel', 'setHeroLocationFilter'
+    'setTextById', 'startNewYearHouseBannerVideos', 'ensureRevenuePlacements', 'setHeroSelectOptions', 'heroOptionLabel', 'setHeroLocationFilter'
   ].map((name) => declaration(name)).join('\n'), context);
   return context;
 }

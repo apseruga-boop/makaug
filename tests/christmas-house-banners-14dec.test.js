@@ -21,19 +21,13 @@ const isAnimated = (file) => {
   return buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP' && buf.includes(Buffer.from('ANIM'));
 };
 
-test('Christmas banners: every slot serves the animated file with the new ?v=, plus still frames for reduced motion', () => {
+test('Christmas banners: the Christmas files are kept for the 6 Jan 2027 switch-back (New Year banners replaced them on 29 Dec)', () => {
   const { render } = loadRenderer();
   for (const placement of getAdvertisingPlacements()) {
     const file = placement.preview_image_url.split('/').pop();
     const mobile = file.replace('.webp', '-mobile.webp');
     const markup = render(placement.key, placement.label);
-    assert.ok(markup.includes('/assets/house-ads-v3/' + file + '?v=xmas-20261214'), placement.key);
-    assert.ok(markup.includes('/assets/house-ads-v3/' + mobile + '?v=xmas-20261214'), placement.key);
-    const rmMobile = markup.indexOf('<source media="(prefers-reduced-motion: reduce) and (max-width: 640px)" srcset="/assets/house-ads-v3-xmas-static/' + mobile + '?v=xmas-20261214">');
-    const rmDesktop = markup.indexOf('<source media="(prefers-reduced-motion: reduce)" srcset="/assets/house-ads-v3-xmas-static/' + file + '?v=xmas-20261214">');
-    const phone = markup.indexOf('<source media="(max-width: 640px)"');
-    assert.ok(rmMobile > 0 && rmDesktop > rmMobile && phone > rmDesktop, placement.key + ': reduced-motion sources must come before the phone source');
-    assert.ok(markup.includes('loading="lazy"'), placement.key + ': banners stay lazy');
+    assert.ok(markup.includes('mk-house-band--ny'), placement.key);
     assert.ok(isAnimated(path.join(root, 'assets/house-ads-v3', file)), file + ' should be animated');
     assert.ok(isAnimated(path.join(root, 'assets/house-ads-v3', mobile)), mobile + ' should be animated');
     assert.ok(!isAnimated(path.join(root, 'assets/house-ads-v3-xmas-static', file)), file + ' still frame should not be animated');
@@ -45,7 +39,7 @@ test('Christmas banners: a paid or custom banner image is left alone', () => {
   const { render, placements } = loadRenderer();
   placements.set('home-featured', { preview_image_url: 'https://example.com/custom.webp' });
   const markup = render('home-featured');
-  assert.doesNotMatch(markup, /xmas|prefers-reduced-motion/);
+  assert.doesNotMatch(markup, /xmas|prefers-reduced-motion|mk-house-band--ny|<video/);
 });
 
 test('Christmas banners: the About page keeps the pre-Christmas pictures', () => {

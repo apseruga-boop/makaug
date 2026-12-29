@@ -3240,6 +3240,36 @@
       right: auto;
       left: 14px;
     }
+    /* New Year 2027: dark-green scrim replacing the white one (all variants).
+       Runs until the end of Wed 6 Jan 2027; remove with the mk-house-band--ny class. */
+    .mk-house-band--ny .mk-house-band__scrim,
+    .mk-house-band--ny.mk-house-band--strong .mk-house-band__scrim,
+    .mk-house-band--ny.mk-house-band--students .mk-house-band__scrim {
+      background: linear-gradient(to left, rgba(7,34,22,.88), rgba(7,34,22,0) 46%);
+    }
+    .mk-house-band--ny[data-copy-side="left"] .mk-house-band__scrim {
+      background: linear-gradient(to right, rgba(7,34,22,.88), rgba(7,34,22,0) 46%);
+    }
+    .mk-house-band--ny .mk-house-band__headline { color: #f7f4eb; text-shadow: 0 1px 10px rgba(0,0,0,.35); }
+    .mk-house-band--ny .mk-house-band__subline { color: #d6e4da; }
+    .mk-house-band--ny .mk-house-band__pill { background: #f59e0b; color: #0a2618; }
+    .mk-house-band--ny .mk-house-band__pill:hover { background: #fbbf24; }
+    .mk-house-band--ny .mk-house-band__tag {
+      background: rgba(7,34,22,.88);
+      border-color: rgba(247,244,235,.22);
+      color: #f7f4eb;
+    }
+    .mk-house-band--ny { background: #072216; border-color: rgba(247,244,235,.18); }
+    @media (max-width: 639px) {
+      .mk-house-band--ny .mk-house-band__scrim,
+      .mk-house-band--ny.mk-house-band--strong .mk-house-band__scrim,
+      .mk-house-band--ny.mk-house-band--students .mk-house-band__scrim {
+        background: linear-gradient(to left, rgba(7,34,22,.94), rgba(7,34,22,0) 64%);
+      }
+      .mk-house-band--ny[data-copy-side="left"] .mk-house-band__scrim {
+        background: linear-gradient(to right, rgba(7,34,22,.94), rgba(7,34,22,0) 64%);
+      }
+    }
     /* Vibe Week house banners: dark neon copy panel over the synthwave art.
        Builds on the #838 campaign styles; used for every public house-ad band. */
     .mk-house-band--vibe-week {
@@ -10709,6 +10739,11 @@
         </div>
         <div id="footer-copyright" class="text-xs text-green-400 mt-3">
           © 2026 makaug.com. All rights reserved.
+        </div>
+        <!-- New Year 2027 banner photo credit (CC BY-SA 4.0 requires it). Kept in its
+             original English form in every site language; remove after 6 Jan 2027. -->
+        <div id="footer-ny-photo-credit" class="text-xs text-green-400 mt-1" lang="en" dir="ltr" translate="no">
+          Photo: Abdushariff Muhumuza, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer license" class="underline hover:text-white">CC BY-SA 4.0</a>, via <a href="https://commons.wikimedia.org/" target="_blank" rel="noopener noreferrer" class="underline hover:text-white">Wikimedia Commons</a>
         </div>
       </div>
     </div>

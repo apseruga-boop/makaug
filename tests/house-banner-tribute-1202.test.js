@@ -127,7 +127,7 @@ test('from 17:00 on Wednesday the usual banners are back, exactly as they were',
   for (const placement of getAdvertisingPlacements()) {
     const markup = back.render(placement.key, placement.label);
     assert.equal(markup, usual.render(placement.key, placement.label), placement.key);
-    assert.ok(markup.includes(`${placement.preview_image_url}?v=xmas-20261214`), placement.key);
+    assert.ok(markup.includes('/assets/house-ads-v3/' + placement.preview_image_url.split('/').pop().replace('.webp', '.mp4') + '?v=ny2027-1'), placement.key);
     assert.ok(markup.includes('Sponsored — Advertise here'), placement.key);
     assert.doesNotMatch(markup, /tribute/i, placement.key);
   }
@@ -150,9 +150,20 @@ test('from 17:00 on Wednesday the usual banners are back, exactly as they were',
       .split('?v=xmas-20261214').join('?v=house-banners-20261023');
     // Main has had the Christmas banners since #1040, so they come out of both sides too:
     // otherwise this compared main's Christmas banner with this file's banner without one.
-    assert.equal(withoutXmas(withoutTribute(fn)), withoutXmas(withoutTribute(was)));
+    // New Year 2027 banners changed the usual banner on purpose (video + poster,
+    // ny2027-1). Put the Christmas form back before the comparison above.
+    const withoutNewYearBanner = (text) => text
+      .replace(/\n  \/\/ New Year 2027 house banners[\s\S]*?\n  const xmasStillSources = "";/, '')
+      .replace('  const nyClass = nyBanner ? " mk-house-band--ny" : "";\n', '')
+      .replace('${scrimClass}${nyClass}', '${scrimClass}')
+      .replace(/\${nyBanner\n[\s\S]*?<\/picture>'}/, '<picture>${xmasStillSources}\n          <source media="(max-width: 640px)" srcset="${adminAttr(mobileImageUrl)}">\n          <img class="mk-house-band__image" src="${adminAttr(imageUrl)}" alt="" style="object-position:${adminAttr(backgroundPosition)}" loading="lazy" decoding="async">\n        </picture>')
+      .split('?v=ny2027-1').join('?v=xmas-20261214')
+      .replace(/\n\/\/ New Year 2027 banners: iOS[\s\S]*$/, '\n');
+    assert.equal(withoutXmas(withoutTribute(withoutNewYearBanner(fn))), withoutXmas(withoutTribute(withoutNewYearBanner(was))));
     const ensure = (text) => text.slice(text.indexOf('function ensureRevenuePlacements()'), text.indexOf('async function hydrateRevenuePlacementCatalog()'));
-    assert.equal(ensure(source), ensure(main.stdout), 'placements are put on the page as before');
+    // New Year 2027 banners start their muted video after each placement is drawn.
+    const withoutNewYear = (text) => text.replace('    startNewYearHouseBannerVideos(node);\n', '');
+    assert.equal(withoutNewYear(ensure(source)), withoutNewYear(ensure(main.stdout)), 'placements are put on the page as before');
   }
 });
 

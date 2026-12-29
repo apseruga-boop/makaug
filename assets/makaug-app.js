@@ -53617,21 +53617,28 @@ function buildRevenuePlacementMarkup(slotKey, context) {
   const mobileImage = usingBundledImage ? fallback.mobileImage : image;
   const imageUrl = campaign
     ? `${houseAdCampaignImage(campaign, image)}?v=${campaign.version}`
-    : (usingBundledImage ? `${image}?v=xmas-20261214` : image);
+    : (usingBundledImage ? `${image}?v=ny2027-1` : image);
   const mobileImageUrl = campaign
     ? `${houseAdCampaignImage(campaign, mobileImage)}?v=${campaign.version}`
-    : (usingBundledImage ? `${mobileImage}?v=xmas-20261214` : mobileImage);
-  // Christmas 2026 house banners (approved by the owner 14 Dec 2026). The
-  // animated files sit at the usual /assets/house-ads-v3/ names; visitors who
-  // ask for reduced motion get the still festive frame from
-  // /assets/house-ads-v3-xmas-static/ instead. The pre-Christmas originals are
-  // kept in /assets/house-ads-v3-original/ for the January switch-back.
-  // Only the bundled art gets the still frames; a campaign or a custom image keeps its own.
-  const xmasStillSources = (!campaign && usingBundledImage)
-    ? `
-          <source media="(prefers-reduced-motion: reduce) and (max-width: 640px)" srcset="${adminAttr(`/assets/house-ads-v3-xmas-static/${String(mobileImage).split("/").pop()}?v=xmas-20261214`)}">
-          <source media="(prefers-reduced-motion: reduce)" srcset="${adminAttr(`/assets/house-ads-v3-xmas-static/${String(image).split("/").pop()}?v=xmas-20261214`)}">`
-    : "";
+    : (usingBundledImage ? `${mobileImage}?v=ny2027-1` : mobileImage);
+  // New Year 2027 house banners (approved by the owner 29 Dec 2026), running
+  // until the end of Wed 6 Jan 2027. The bundled Christmas art is replaced by
+  // MP4 loops in /assets/house-ads-v3/ under the same base names, with a
+  // poster PNG used as the video poster and as the still for visitors who ask
+  // for reduced motion. <video> does not honour <source media> everywhere, so
+  // the phone or desktop file is picked here. The Christmas files stay in
+  // /assets/house-ads-v3/*.webp and /assets/house-ads-v3-xmas-static/ so the
+  // January switch-back only needs the markup restored.
+  const nyBanner = !campaign && usingBundledImage;
+  const nyMedia = (query) => {
+    try { return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches; } catch (_) { return false; }
+  };
+  const nyPhone = nyBanner && nyMedia("(max-width: 640px)");
+  const nyReducedMotion = nyBanner && nyMedia("(prefers-reduced-motion: reduce)");
+  const nyBase = String(nyPhone ? mobileImage : image).split("/").pop().replace(/\.webp$/i, "");
+  const nyPosterUrl = "/assets/house-ads-v3/" + nyBase + "-poster.png?v=ny2027-1";
+  const nyVideoUrl = "/assets/house-ads-v3/" + nyBase + ".mp4?v=ny2027-1";
+  const xmasStillSources = "";
   const headlineKey = String((campaignCopy?.headline) || configured?.headline || fallback.headline).trim();
   const headline = translateListingLabel(headlineKey);
   const sublineValue = campaignCopy
@@ -53644,6 +53651,7 @@ function buildRevenuePlacementMarkup(slotKey, context) {
   const ctaUrl = safeHouseAdUrl(configured?.cta_url, "/advertise");
   const copySide = String(configured?.copy_side || fallback.copySide || "right").toLowerCase() === "left" ? "left" : "right";
   const backgroundPosition = String(configured?.background_position || fallback.backgroundPosition || "left center").trim();
+  const nyClass = nyBanner ? " mk-house-band--ny" : "";
   const scrimClass = campaign
     ? ` mk-house-band--${campaign.key}`
     : (fallback.studentsScrim
@@ -53652,11 +53660,12 @@ function buildRevenuePlacementMarkup(slotKey, context) {
   const sponsorLabel = `${translateListingLabel("Sponsored")} — ${ctaLabel}`;
   return `
     <div class="mk-house-band-wrap max-w-7xl mx-auto">
-      <section class="mk-house-band${scrimClass}" data-copy-side="${copySide}" data-house-placement="${adminAttr(slotKey)}" aria-label="${adminAttr(`${context || "makaug.com"} sponsored placement`)}">
-        <picture>${xmasStillSources}
-          <source media="(max-width: 640px)" srcset="${adminAttr(mobileImageUrl)}">
-          <img class="mk-house-band__image" src="${adminAttr(imageUrl)}" alt="" style="object-position:${adminAttr(backgroundPosition)}" loading="lazy" decoding="async">
-        </picture>
+      <section class="mk-house-band${scrimClass}${nyClass}" data-copy-side="${copySide}" data-house-placement="${adminAttr(slotKey)}" aria-label="${adminAttr(`${context || "makaug.com"} sponsored placement`)}">
+        ${nyBanner
+          ? (nyReducedMotion
+            ? '<img class="mk-house-band__image" src="' + adminAttr(nyPosterUrl) + '" alt="" style="object-position:' + adminAttr(backgroundPosition) + '" decoding="async">'
+            : '<video class="mk-house-band__image mk-house-band__video" autoplay muted loop playsinline disablepictureinpicture preload="metadata" poster="' + adminAttr(nyPosterUrl) + '" aria-hidden="true" style="object-position:' + adminAttr(backgroundPosition) + '"><source src="' + adminAttr(nyVideoUrl) + '" type="video/mp4"></video>')
+          : '<picture>' + xmasStillSources + '\n          <source media="(max-width: 640px)" srcset="' + adminAttr(mobileImageUrl) + '">\n          <img class="mk-house-band__image" src="' + adminAttr(imageUrl) + '" alt="" style="object-position:' + adminAttr(backgroundPosition) + '" loading="lazy" decoding="async">\n        </picture>'}
         <div class="mk-house-band__scrim" aria-hidden="true"></div>
         <div class="mk-house-band__copy">
           <h2 class="mk-house-band__headline">${adminEscape(headline)}</h2>
@@ -53666,6 +53675,20 @@ function buildRevenuePlacementMarkup(slotKey, context) {
         <a class="mk-house-band__tag" href="${adminAttr(ctaUrl)}">${adminEscape(sponsorLabel)}</a>
       </section>
     </div>`;
+}
+
+// New Year 2027 banners: iOS/Safari only autoplays a video that is muted as a
+// property, so set it and ask the video to play (a blocked play leaves the poster).
+function startNewYearHouseBannerVideos(root) {
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  root.querySelectorAll("video.mk-house-band__video").forEach((video) => {
+    try {
+      video.muted = true;
+      video.defaultMuted = true;
+      const playing = video.play();
+      if (playing && typeof playing.catch === "function") playing.catch(() => {});
+    } catch (_) {}
+  });
 }
 
 function ensureRevenuePlacements() {
@@ -53682,6 +53705,7 @@ function ensureRevenuePlacements() {
     }
     setHtmlIfChanged(node, buildRevenuePlacementMarkup(placement.slotKey, placement.context));
     node.hidden = !node.innerHTML.trim();
+    startNewYearHouseBannerVideos(node);
   });
 }
 
