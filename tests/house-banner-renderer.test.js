@@ -27,8 +27,8 @@ test('all house placements render the supplied copy and dedicated mobile source'
     assert.ok(markup.includes(`<source src="${base}.mp4?v=ny2027-1" type="video/mp4">`), placement.key);
     assert.ok(markup.includes(`poster="${base}-poster.png?v=ny2027-1"`), placement.key);
     const phoneMarkup = loadRenderer('?noskin=1', true).render(placement.key, placement.label);
-    assert.ok(phoneMarkup.includes(`<source src="${base}-mobile.mp4?v=ny2027-1" type="video/mp4">`), placement.key);
-    assert.ok(phoneMarkup.includes(`poster="${base}-mobile-poster.png?v=ny2027-1"`), placement.key);
+    assert.ok(phoneMarkup.includes(`<source src="${base}-mobile.mp4?v=${base.endsWith('/mortgage') ? 'ny2027-mortgage-2' : 'ny2027-1'}" type="video/mp4">`), placement.key);
+    assert.ok(phoneMarkup.includes(`poster="${base}-mobile-poster.png?v=${base.endsWith('/mortgage') ? 'ny2027-mortgage-2' : 'ny2027-1'}"`), placement.key);
     assert.ok(markup.includes(`data-copy-side="${placement.copy_side}"`), placement.key);
     assert.ok(markup.includes(`object-position:${placement.background_position}`), placement.key);
     assert.ok(markup.includes('Sponsored — Advertise here'), placement.key);

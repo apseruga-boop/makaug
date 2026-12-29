@@ -31,9 +31,10 @@ test('New Year banners: every slot plays its MP4 with a poster, phone file on ph
     for (const placement of getAdvertisingPlacements()) {
       const base = placement.preview_image_url.replace('.webp', '') + (phone ? '-mobile' : '');
       const markup = render(placement.key, placement.label);
+      const version = base.endsWith('/mortgage-mobile') ? 'ny2027-mortgage-2' : 'ny2027-1';
       assert.match(markup, /<video class="mk-house-band__image mk-house-band__video" autoplay muted loop playsinline/, placement.key);
-      assert.ok(markup.includes('poster="' + base + '-poster.png?v=ny2027-1"'), placement.key);
-      assert.ok(markup.includes('<source src="' + base + '.mp4?v=ny2027-1" type="video/mp4">'), placement.key);
+      assert.ok(markup.includes('poster="' + base + '-poster.png?v=' + version + '"'), placement.key);
+      assert.ok(markup.includes('<source src="' + base + '.mp4?v=' + version + '" type="video/mp4">'), placement.key);
       assert.ok(markup.includes('mk-house-band--ny'), placement.key);
       assert.doesNotMatch(markup, /<picture>|\.webp\?v=|xmas/, placement.key);
       for (const suffix of ['.mp4', '-poster.png']) {
@@ -50,6 +51,20 @@ test('New Year banners: reduced motion gets the poster still instead of the vide
     assert.doesNotMatch(markup, /<video/);
     assert.ok(markup.includes('<img class="mk-house-band__image" src="/assets/house-ads-v3/sale' + (phone ? '-mobile' : '') + '-poster.png?v=ny2027-1"'));
   }
+});
+
+test('New Year banners: only the mortgage mobile fix uses its own version, including reduced motion', () => {
+  for (const placement of getAdvertisingPlacements()) {
+    for (const phone of [false, true]) {
+      const { render } = loadRenderer({ phone, reduced: true });
+      const markup = render(placement.key, placement.label);
+      const base = placement.preview_image_url.replace('.webp', '') + (phone ? '-mobile' : '');
+      const version = base.endsWith('/mortgage-mobile') ? 'ny2027-mortgage-2' : 'ny2027-1';
+      assert.doesNotMatch(markup, /<video/);
+      assert.ok(markup.includes('src="' + base + '-poster.png?v=' + version + '"'), placement.key);
+    }
+  }
+  assert.match(html, /Must be removed when the banners revert on 6 Jan 2027\. \*\/\s*@media \(min-width: 390px\) and \(max-width: 480px\) \{\s*\.mk-house-band--ny\[data-house-placement="mortgage-results"\] \.mk-house-band__image \{\s*object-fit: cover;\s*object-position: left top !important;/);
 });
 
 test('New Year banners: a paid or custom banner image stays an image without the New Year frame', () => {
