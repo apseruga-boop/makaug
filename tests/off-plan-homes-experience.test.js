@@ -101,9 +101,13 @@ test('the project page shows every video, upright when portrait, with its poster
   const detail = page.slice(page.indexOf('function detailMarkup(project)'), page.indexOf('const nearbyGroupDefinitions'));
   assert.match(detail, /const projectVideos = \[/);
   assert.match(detail, /walkthrough_output_video_url\) \? \[\{ url: project\.walkthrough_output_video_url, kind: 'walkthrough' \}\] : \[\]/, 'an approved render still comes first');
-  assert.match(detail, /projectVideos\.map\(\(video\) => `<figure class="off-plan-video-card\$\{clean\(video\.orientation\) === 'portrait' \? ' is-portrait' : ''\}">/);
-  assert.match(detail, /poster="\$\{escapeHtml\(video\.poster_url\)\}"/);
-  assert.match(detail, /localizedItemText\(video, 'caption'\)/);
+  // Each video is drawn by projectVideoMarkup since 29 Dec 2026 (a YouTube film
+  // plays in YouTube's player on the page); one of our own files is as before.
+  assert.match(detail, /\$\{projectVideos\.map\(projectVideoMarkup\)\.join\(''\)\}/);
+  const one = page.slice(page.indexOf('function projectVideoMarkup(video)'), page.indexOf('function documentsMarkup(project)'));
+  assert.match(one, /<figure class="off-plan-video-card\$\{clean\(video\.orientation\) === 'portrait' \? ' is-portrait' : ''\}">/);
+  assert.match(one, /poster="\$\{escapeHtml\(video\.poster_url\)\}"/);
+  assert.match(one, /localizedItemText\(video, 'caption'\)/);
   assert.doesNotMatch(detail, /project\.videos\?\.\[0\]\?\.url/, 'no longer only the first video');
   assert.ok(css.includes('.off-plan-video-card.is-portrait video { aspect-ratio: 9 / 16;'));
 });

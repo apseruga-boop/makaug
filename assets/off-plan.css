@@ -296,6 +296,9 @@
 .off-plan-walk-video{overflow:hidden;border-radius:14px;background:#0b1410;aspect-ratio:16/9}
 .off-plan-walk-video video,.off-plan-walk-video img{display:block;width:100%;height:100%;object-fit:cover}
 .off-plan-walk-actions{display:flex;flex-wrap:wrap;gap:8px}
+/* A film on the whole screen is shown whole, never cropped to fit a tall phone. */
+.off-plan-walk-video video:fullscreen{object-fit:contain;background:#000}
+.off-plan-walk-video video:-webkit-full-screen{object-fit:contain;background:#000}
 .off-plan-walk-button{display:inline-flex;align-items:center;gap:7px;border:1px solid #bfd9c8;border-radius:10px;background:#fff;padding:9px 12px;font-size:.78rem;font-weight:900;color:#14532d;text-decoration:none;cursor:pointer}
 .off-plan-walk-button.is-primary{background:#15803d;border-color:#15803d;color:#fff}
 .off-plan-walk-button:hover{filter:brightness(.97)}
@@ -357,3 +360,7 @@
 .off-plan-video-card video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #0b1220; border-radius: 16px; object-fit: contain; }
 .off-plan-video-card.is-portrait video { aspect-ratio: 9 / 16; max-height: 560px; }
 .off-plan-video-card figcaption { margin-top: 8px; font-size: 13px; line-height: 1.45; color: #4b5563; }
+/* A film on YouTube plays in YouTube's own player, in a box on the page. */
+.off-plan-youtube { position: relative; aspect-ratio: 16 / 9; background: #0b1220; border-radius: 16px; overflow: hidden; }
+.off-plan-youtube iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.off-plan-youtube-mark { color: #ff0000; margin-right: 6px; }

@@ -37,6 +37,24 @@ part of their plan. This is how a request moves, and what the team does.
 ## Making the walkthrough
 
 Vanta House (`assets/off-plan/vanta-house/`) is the model to copy.
+Savanna Rise (`assets/off-plan/savanna-rise/`, 29 Dec 2026) is the second: its
+tour page was made from the Vanta House page, with the homes typed in metres
+from the developer's dimensioned plans (`R()`, `V()` and `A()` at the top of the
+page turn metres into the page's grid). Its films are full HD:
+`WIDTH=1920 HEIGHT=1080 SCALE=1.5 CRF=23 MAXRATE=2200k node scripts/off-plan-tour-film.js savanna-rise 2bed modern 16.4`.
+Its duplex penthouse is two homes on the page, `penthouse` (the lower floor,
+whose data names `next: 'penthouseup'`) and `penthouseup`: the guided walk
+carries on up the stairs, and filming `penthouse` gives one film of both floors.
+Outside its windows is a small 3D neighbourhood (`makeTown` on the page), with
+the skyline turned to lie as it does from Bugolobi; a home can say how high it
+stands with `height` (metres above the ground, 30 unless given).
+`tests/savanna-rise-1229.test.js` checks a new page the same way: doors in
+walls, every room reached, a walk clear of walls and furniture.
+
+Pictures a developer sends on WhatsApp reach the desk as links to our media
+relay. The images and floor-plans routes copy them onto our storage; for a
+project that already holds relay links, `POST /api/admin/off-plan/developments/:id/media/rehost`
+moves them.
 
 1. Read each floor plan into a concept layout in metres:
    `assets/off-plan/<slug>/walkthrough-layouts.json`, one unit per home type

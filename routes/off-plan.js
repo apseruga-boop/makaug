@@ -31,7 +31,7 @@ const {
 const { brochureBuffer } = require('../services/offPlanBrochureService');
 const { normalizeBrochureLanguage } = require('../services/offPlanBrochureI18n');
 const { notifyOffPlanEnquiry, notifyOffPlanPublished } = require('../services/offPlanNotificationService');
-const { prepareMediaUrlForStorage, storeBuffer } = require('../services/cloudMediaStorageService');
+const { prepareMediaUrlForStorage, storeBuffer, storeRemoteImageUrl } = require('../services/cloudMediaStorageService');
 const { brochureFingerprint, extractBrochureDraft, MAX_BROCHURE_BYTES } = require('../services/offPlanBrochureIntakeService');
 const { readMortgageProviders } = require('./mortgage');
 
@@ -73,6 +73,65 @@ function publicCountryCode(value) {
   return /^[A-Z]{2}$/.test(code) ? code : 'UG';
 }
 
+/**
+ * A picture the developer sent on WhatsApp reaches the off-plan desk as a link
+ * to our own WhatsApp media bridge. The bridge is a relay that drops its files,
+ * so the link is copied onto makaug's storage, as a listing's photos are
+ * (routes/admin.js, ADMIN_IMAGE_REHOST_HOSTS). 29 Dec 2026: Savanna Rise went
+ * live with seven pictures that all pointed at the relay.
+ *
+ * A short allow-list and not "any https URL": this makes the server fetch what
+ * it is given, so it may only be pointed at our own bridge.
+ */
+const OFF_PLAN_MEDIA_REHOST_HOSTS = String(process.env.ADMIN_IMAGE_REHOST_HOSTS || 'makaug-waha-bridge.onrender.com')
+  .split(',').map((host) => host.trim().toLowerCase()).filter(Boolean);
+
+function onMediaRelay(url) {
+  try {
+    const host = new URL(String(url || '')).hostname.toLowerCase();
+    return OFF_PLAN_MEDIA_REHOST_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+  } catch (_) {
+    return false;
+  }
+}
+
+/** The relay link copied onto our storage; null when it could not be. */
+async function copyFromMediaRelay(url, options, { store = storeRemoteImageUrl } = {}) {
+  if (!onMediaRelay(url)) return null;
+  return store(url, { ...options, allowedHosts: OFF_PLAN_MEDIA_REHOST_HOSTS }).catch((error) => {
+    console.warn('[off-plan] a picture on the WhatsApp relay could not be copied:', error.message);
+    return null;
+  });
+}
+
+/**
+ * Every picture and floor plan of a project that still points at the relay,
+ * copied onto our storage. Returns the changed lists and how many moved; a
+ * picture that cannot be copied keeps its link and is counted as left.
+ */
+async function rehostDevelopmentMedia(development, { store = storeRemoteImageUrl } = {}) {
+  const result = { moved: 0, left: 0 };
+  const walk = async (list, folder, allowedMimeTypes, label) => {
+    const out = [];
+    for (const [index, item] of (Array.isArray(list) ? list : []).entries()) {
+      if (!item || !onMediaRelay(item.url)) { out.push(item); continue; }
+      const copied = await copyFromMediaRelay(item.url, {
+        keyPrefix: `off-plan/${development.id}/${folder}`,
+        filename: cleanText(item.filename || item.caption || `${folder}-${index + 1}`, 180),
+        isPrivate: false,
+        allowedMimeTypes,
+        maxBytes: 15 * 1024 * 1024,
+        label
+      }, { store });
+      if (copied) { result.moved += 1; out.push({ ...item, url: copied }); } else { result.left += 1; out.push(item); }
+    }
+    return out;
+  };
+  const images = await walk(development.images, 'images', ['image/jpeg', 'image/png', 'image/webp'], 'Off-plan project image');
+  const floorPlans = await walk(development.floor_plans, 'floor-plans', ['image/jpeg', 'image/png', 'image/webp'], 'Off-plan floor plan');
+  return { ...result, images, floor_plans: floorPlans };
+}
+
 async function storeManagedMedia(items, { developmentId, folder, allowedMimeTypes, label }) {
   const source = Array.isArray(items) ? items : [];
   const stored = [];
@@ -82,14 +141,17 @@ async function storeManagedMedia(items, { developmentId, folder, allowedMimeType
     // own decoded 15 MB limit.
     const url = String(item?.url == null ? '' : item.url).trim().slice(0, 22_000_000);
     if (!url) continue;
-    const storedUrl = url.startsWith('/assets/') ? url : await prepareMediaUrlForStorage(url, {
+    const storageOptions = {
       keyPrefix: `off-plan/${developmentId}/${folder}`,
       filename: cleanText(item?.filename || item?.caption || `${folder}-${index + 1}`, 180),
       isPrivate: false,
       allowedMimeTypes,
       maxBytes: 15 * 1024 * 1024,
       label
-    });
+    };
+    const storedUrl = url.startsWith('/assets/')
+      ? url
+      : (await copyFromMediaRelay(url, storageOptions)) || await prepareMediaUrlForStorage(url, storageOptions);
     stored.push({
       url: storedUrl,
       caption: cleanText(item?.caption || item?.filename || label, 300),
@@ -353,6 +415,17 @@ function mountManagementRoutes(router, authMiddleware, { allowPermanentDelete = 
     return res.status(201).json({ ok: true, development: updated, images });
   }));
 
+  // Pictures already on the project that still point at the WhatsApp relay,
+  // copied onto our storage. Sends nobody anything.
+  router.post('/developments/:id/media/rehost', asyncRoute(async (req, res) => {
+    const development = await getManagedDevelopment(db, req.params.id);
+    if (!development) return res.status(404).json({ ok: false, error: 'Off-plan project not found' });
+    const moved = await rehostDevelopmentMedia(development);
+    if (!moved.moved) return res.json({ ok: true, moved: 0, left: moved.left, development });
+    const updated = await writeDevelopment(db, { images: moved.images, floor_plans: moved.floor_plans }, { id: req.params.id, ...actor(req) });
+    return res.json({ ok: true, moved: moved.moved, left: moved.left, development: updated });
+  }));
+
   router.post('/developments/:id/floor-plans', asyncRoute(async (req, res) => {
     if (!booleanValue(req.body?.confirm_rights)) return res.status(400).json({ ok: false, error: 'Floor-plan rights confirmation is required' });
     const development = await getManagedDevelopment(db, req.params.id);
@@ -461,5 +534,9 @@ module.exports = {
   adminRouter,
   publicRouter,
   staffRouter,
-  whatsappEnquiryUrl
+  whatsappEnquiryUrl,
+  // for tests
+  copyFromMediaRelay,
+  onMediaRelay,
+  rehostDevelopmentMedia
 };
