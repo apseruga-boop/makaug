@@ -521,3 +521,225 @@ test('mobile-shuffle: swipe animation expanding the mobile layout does not switc
   assert.equal(desktop.api.isMobileViewport(), false);
   assert.equal(desktop.api.isMobileViewport(1024), false);
 });
+
+function priorityTestEnvironment(width = 390, storage = new Map()) {
+  const env = shuffleReturnEnvironment(storage, '/to-rent', width);
+  const vm = require('node:vm');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'assets', 'makaug-app.js'), 'utf8');
+  const extract = (name) => {
+    const start = app.indexOf('\nfunction ' + name + '(');
+    assert.ok(start >= 0, name);
+    const end = app.indexOf('\n}\n', start);
+    return app.slice(start, end + 3);
+  };
+  const stickerContext = vm.createContext({});
+  vm.runInContext(extract('extraFieldsForListing') + extract('isFoundOnlineListing'), stickerContext);
+  env.window.isFoundOnlineListing = stickerContext.isFoundOnlineListing;
+  const create = env.element;
+  env.element = (id) => {
+    const el = create(id);
+    if (!el.parentElement) create().appendChild(el);
+    return el;
+  };
+  return env;
+}
+
+const priorityFlush = () => new Promise(resolve => setImmediate(resolve));
+const priorityIds = state => Array.from(state.items, item => item.id);
+const priorityItems = () => [
+  { id: 'online-1', title: 'Online one', third_party_discovery_result: true, agent_id: 'test-agent' },
+  { id: 'agent-1', title: 'Agent one', listing_origin: 'agent' },
+  { id: 'online-2', title: 'Online two', extra_fields: { found_online: true } },
+  { id: 'owner-1', title: 'Owner one', listing_origin: 'private' },
+  { id: 'staff-1', title: 'Staff one', listing_origin: 'private' },
+  { id: 'agent-2', title: 'Agent two', agent_id: 'test-agent-2' }
+];
+
+test('mobile-shuffle: every property deck puts direct listings first and preserves order within each group', () => {
+  for (const scope of ['sale', 'rent', 'students', 'commercial', 'land', 'ai-search', 'discover', 'saved', 'featured', 'short-term', 'off-plan']) {
+    const env = priorityTestEnvironment();
+    const grid = env.element(scope === 'students' ? 'student-grid' : scope + '-grid');
+    const items = priorityItems();
+    const original = items.map(x => x.id);
+    assert.equal(env.api.renderPropertyShuffleOrList(scope, items, { gridEl: grid }), true);
+    const state = env.api.getDeckState(scope);
+    assert.deepEqual(priorityIds(state), ['agent-1', 'owner-1', 'staff-1', 'agent-2', 'online-1', 'online-2'], scope);
+    assert.deepEqual(items.map(x => x.id), original, 'the List view input is not mutated');
+    assert.match(env.document.getElementById('mk-shuffle-deck-' + scope).innerHTML, /1 of 6/);
+
+  }
+  const stays = [
+    { id: 's1', _shuffleShortStayOrigin: 'found_online' },
+    { id: 's2', _shuffleShortStayOrigin: 'listed', third_party_discovery_result: true },
+    { id: 's3', extra_fields: { found_online: true } }
+  ];
+  assert.deepEqual(Array.from(shuffle.prioritizePropertyListings(stays), x => x.id), ['s2', 's1', 's3']);
+});
+
+test('mobile-shuffle: List view and desktop keep the original order', () => {
+  const items = priorityItems();
+  const ids = items.map(x => x.id);
+  for (const mode of ['list', 'desktop']) {
+    const env = priorityTestEnvironment(mode === 'desktop' ? 1366 : 390);
+    const grid = env.element('sale-grid');
+    let loads = 0;
+    if (mode === 'list') env.api.setViewMode('sale', 'list');
+    const shown = env.api.renderPropertyShuffleOrList('sale', items, {
+      shufflePriorityKey: 'sale-newest',
+      loadShufflePriority: async () => { loads++; return items; }
+    });
+    assert.equal(shown, false);
+    assert.equal(loads, 0);
+    assert.deepEqual(priorityIds(env.api.getDeckState('sale')), ids);
+  }
+});
+
+test('mobile-shuffle: loads prioritized listings from beyond the first page, restores Back and shows the end', async () => {
+  const storage = new Map();
+  const env = priorityTestEnvironment(390, storage);
+  const page = env.element('page-rent');
+  const grid = env.element('rent-grid');
+  page.appendChild(grid);
+  const firstPage = [
+    { id: 'online-1', title: 'Online one', found_online: true },
+    { id: 'agent-1', title: 'Agent one', listing_origin: 'agent' }
+  ];
+  const whole = [
+    { id: 'agent-1', title: 'Agent one', listing_origin: 'agent' },
+    { id: 'agent-later', title: 'Agent on a later page', listing_origin: 'agent' },
+    { id: 'online-1', title: 'Online one', found_online: true }
+  ];
+  let loads = 0;
+  let release;
+  const options = {
+    shufflePriorityKey: '/api/properties?category=rent&sort=price_asc&shuffle=1',
+    loadShufflePriority: () => { loads++; return new Promise(resolve => { release = () => resolve(whole); }); }
+  };
+  env.api.renderPropertyShuffleOrList('rent', firstPage, options);
+  env.api.renderPropertyShuffleOrList('rent', firstPage, options);
+  const box = env.document.getElementById('mk-shuffle-deck-rent');
+  assert.match(box.innerHTML, /aria-busy="true"/);
+  await priorityFlush();
+  release();
+  await priorityFlush();
+  const state = env.api.getDeckState('rent');
+  assert.equal(loads, 1);
+  assert.deepEqual(priorityIds(state), ['agent-1', 'agent-later', 'online-1']);
+  assert.match(box.innerHTML, /1 of 3/);
+
+  env.api.setViewMode('rent', 'list');
+  env.api.renderPropertyShuffleOrList('rent', state.items, state.options);
+  assert.deepEqual(priorityIds(state), ['online-1', 'agent-1']);
+  assert.equal(grid.classList.contains('hidden'), false);
+  env.api.setViewMode('rent', 'shuffle');
+  env.api.renderPropertyShuffleOrList('rent', state.items, state.options);
+  assert.deepEqual(priorityIds(state), ['agent-1', 'agent-later', 'online-1']);
+  assert.equal(loads, 1);
+
+  state.index = 1;
+  env.api.openPropertyFromShuffle(state.items[1], state);
+  assert.equal(env.api.loadShuffleSession().total, 3);
+
+  const returned = priorityTestEnvironment(390, storage);
+  const rpage = returned.element('page-rent');
+  const rgrid = returned.element('rent-grid');
+  rpage.appendChild(rgrid);
+  returned.api.renderPropertyShuffleOrList('rent', firstPage, {
+    shufflePriorityKey: options.shufflePriorityKey,
+    loadShufflePriority: async () => whole
+  });
+  await priorityFlush();
+  const restored = returned.api.getDeckState('rent');
+  assert.equal(restored.items[restored.index].id, 'agent-later');
+  assert.match(returned.document.getElementById('mk-shuffle-deck-rent').innerHTML, /2 of 3/);
+});
+
+test('mobile-shuffle: ignores a stale prioritized response and falls back safely when loading fails', async () => {
+  const env = priorityTestEnvironment();
+  env.element('sale-grid');
+  const items = priorityItems();
+  let releaseOld;
+  env.api.renderPropertyShuffleOrList('sale', items, {
+    shufflePriorityKey: 'old',
+    loadShufflePriority: () => new Promise(resolve => { releaseOld = resolve; })
+  });
+  await priorityFlush();
+  env.api.renderPropertyShuffleOrList('sale', items, {
+    shufflePriorityKey: 'new',
+    loadShufflePriority: async () => [{ id: 'new-agent', title: 'New agent', listing_origin: 'agent' }]
+  });
+  await priorityFlush();
+  releaseOld([{ id: 'old-agent', title: 'Old agent' }]);
+  await priorityFlush();
+  assert.deepEqual(priorityIds(env.api.getDeckState('sale')), ['new-agent']);
+
+  env.api.renderPropertyShuffleOrList('sale', items, {
+    shufflePriorityKey: 'failure',
+    loadShufflePriority: async () => { throw new Error('network failure'); }
+  });
+  await priorityFlush();
+  assert.deepEqual(priorityIds(env.api.getDeckState('sale')), ['agent-1', 'owner-1', 'staff-1', 'agent-2', 'online-1', 'online-2']);
+  assert.match(env.document.getElementById('mk-shuffle-deck-sale').innerHTML, /1 of 6/);
+
+  env.api.renderPropertyShuffleOrList('sale', items, {
+    shufflePriorityKey: 'local',
+    shufflePriorityLocal: () => items
+  });
+  const state = env.api.getDeckState('sale');
+  assert.deepEqual(priorityIds(state), ['agent-1', 'owner-1', 'staff-1', 'agent-2', 'online-1', 'online-2']);
+});
+
+test('mobile-shuffle: server orders by Found Online before preserving the chosen sort and paginating', async () => {
+  const vm = require('node:vm');
+  const { shufflePriorityRequested, shufflePriorityOrderSql } = require('../utils/foundOnlineSql');
+  const route = fs.readFileSync(path.join(__dirname, '..', 'routes', 'properties.js'), 'utf8');
+  assert.equal(shufflePriorityRequested({}), false);
+  assert.equal(shufflePriorityRequested({ shuffle: '0' }), false);
+  assert.equal(shufflePriorityRequested({ shuffle: '1' }), true);
+  assert.equal(shufflePriorityOrderSql('p.created_at DESC, p.id DESC'),
+    '(CASE WHEN p.is_found_online THEN 1 ELSE 0 END) ASC, p.created_at DESC, p.id DESC');
+  assert.doesNotMatch(shufflePriorityOrderSql('p.id'), /extra_fields/);
+  assert.match(route, /const orderBy = shufflePriorityRequested\(req\.query\) \? shufflePriorityOrderSql\(chosenOrderBy, 'p'\) : chosenOrderBy;/);
+
+  const app = fs.readFileSync(path.join(__dirname, '..', 'assets', 'makaug-app.js'), 'utf8');
+  const start = app.indexOf('\nfunction mobileShuffleCategoryOptions(');
+  const end = app.indexOf('\nasync function fetchPublicCategoryPage(', start);
+  const requests = [];
+  const context = vm.createContext({
+    URL, PUBLIC_RESULTS_PAGE_SIZE: 24,
+    window: { MakaugMobileShuffle: shuffle },
+    hasActivePublicCategoryFilter: () => false,
+    publicCategoryHasRouteSearch: () => false,
+    publicCategoryApiPathForPagination: () => '/api/properties?status=approved&public_only=1&category=rent&sort=price_asc',
+    isFoundOnlineListing: p => p.found_online === true,
+    adminRecordLooksLikeTest: () => false,
+    findPropertyForUi: () => null,
+    propertyIdentityForUi: p => String(p.backend_id || p.id || ''),
+    mapRemotePropertyForUi: row => ({ ...row }),
+    upsertPropertyForUi: row => row,
+    apiRequest: async request => {
+      requests.push(request);
+      return { data: [{ id: 'agent-later' }] };
+    }
+  });
+  vm.runInContext(app.slice(start, end), context);
+  const pageRows = [{ id: 'online-1', found_online: true }];
+  const state = { page: 1, mode: 'api', total: 100, hasMore: true };
+  const opts = context.mobileShuffleCategoryOptions('rent', state, pageRows, pageRows, {}, { categoryPage: 'rent' });
+  const rows = await opts.loadShufflePriority();
+  assert.equal(rows[0].id, 'agent-later');
+  const url = new URL(requests[0], 'https://example.test');
+  assert.equal(url.searchParams.get('shuffle'), '1');
+  assert.equal(url.searchParams.get('sort'), 'price_asc');
+  assert.equal(url.searchParams.get('limit'), '24');
+  assert.equal(url.searchParams.get('page'), '1');
+
+  const local = priorityItems();
+  const localOpts = context.mobileShuffleCategoryOptions('rent', { page: 1, mode: 'local' }, local, local, {}, {});
+  assert.deepEqual(Array.from(localOpts.shufflePriorityLocal(), x => x.id), ['agent-1', 'owner-1', 'staff-1', 'agent-2', 'online-1', 'online-2']);
+
+  const ai = fs.readFileSync(path.join(__dirname, '..', 'routes', 'ai.js'), 'utf8');
+  assert.match(ai, /req\.body\?\.context\?\.shuffle_priority === true/);
+  assert.match(ai, /params\.set\('shuffle', '1'\)/);
+  assert.match(app, /async function loadDiscoverShufflePriority/);
+});

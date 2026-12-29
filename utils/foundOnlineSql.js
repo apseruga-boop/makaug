@@ -105,7 +105,20 @@ function isStaleFoundOnlineListing(row = {}, now = new Date()) {
   return ageAt < cutoff;
 }
 
+// Mobile Shuffle puts every non-Found-Online listing first across the whole
+// result set. Use the stored public flag to avoid re-reading large extra_fields.
+function shufflePriorityRequested(query = {}) {
+  return String(query.shuffle ?? '') === '1';
+}
+
+function shufflePriorityOrderSql(orderBy, alias = 'p') {
+  const a = alias ? alias + '.' : '';
+  return '(CASE WHEN ' + a + 'is_found_online THEN 1 ELSE 0 END) ASC, ' + orderBy;
+}
+
 module.exports = {
+  shufflePriorityRequested,
+  shufflePriorityOrderSql,
   FOUND_ONLINE_SOURCE_DATE_KEYS,
   STALE_LISTING_MAX_AGE_DAYS,
   foundOnlinePropertySql,
