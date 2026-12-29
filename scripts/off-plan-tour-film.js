@@ -10,9 +10,13 @@
  *   node scripts/off-plan-tour-film.js vanta-house 2bhk scandi 8.6
  *
  *   home    a home of that project's tour page (Vanta House: 1bhk | 2bhk | 3bhk;
- *           Savanna Rise: 2bed | 3bedc | 3bedl)   style   modern | scandi | luxury
+ *           Savanna Rise: 2bed | 3bedc | 3bedl | penthouse)   style   modern | scandi | luxury
  *   clock   the hour the walk starts at (8.6 is 8:36 am). The day then runs
  *           on to evening while the camera circles above the home at the end.
+ *
+ * A home on two floors (its data names the floor above as `next`, as the Savanna
+ * Rise penthouse does) comes out as one film: the walk of the lower floor, a short
+ * dip to black at the stairs, then the upper floor in full, under one piece of music.
  *
  * The page is opened with ?capture=1, which hides the buttons, and every frame
  * is asked for by its time (window.__vantaTour.film), so the film comes out the
@@ -69,6 +73,7 @@ const master = path.join(WORK, `master-${home}.mp4`);
 const music = path.join(WORK, `music-${home}.wav`);
 const film = path.join(PROJECT_DIR, `tour-${home}.mp4`);
 const posterFile = path.join(PROJECT_DIR, `tour-${home}-poster.jpg`);
+const cutFile = path.join(WORK, `cut-${home}.txt`); // where a two-floor film changes floor, in seconds
 
 function ffmpegPath() {
   if (process.env.FFMPEG) return process.env.FFMPEG;
@@ -83,7 +88,12 @@ const FFMPEG = ffmpegPath();
  * temporary name first: a stopped run can leave a short file that still plays. */
 function encode() {
   const tmp = path.join(WORK, `final-${home}.mp4`);
-  execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', master, '-i', music, '-map', '0:v', '-map', '1:a',
+  // A film of two floors dips to black as it changes floor.
+  const cut = fs.existsSync(cutFile) ? Number(fs.readFileSync(cutFile, 'utf8')) : 0;
+  const dip = cut > 0.5
+    ? ['-vf', `fade=t=out:st=${(cut - 0.4).toFixed(3)}:d=0.4:enable='between(t,${(cut - 0.4).toFixed(3)},${cut.toFixed(3)})',fade=t=in:st=${cut.toFixed(3)}:d=0.45:enable='between(t,${cut.toFixed(3)},${(cut + 0.45).toFixed(3)})'`]
+    : [];
+  execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', master, '-i', music, '-map', '0:v', '-map', '1:a', ...dip,
     '-c:v', 'libx264', '-preset', 'slower', '-crf', CRF, '-maxrate', MAXRATE, '-bufsize', `${parseInt(MAXRATE, 10) * 2}k`,
     '-profile:v', 'high', '-level', '4.0', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-g', '90',
     '-c:a', 'aac', '-b:a', '96k', '-ac', '2', '-shortest', '-movflags', '+faststart', tmp], { stdio: 'inherit' });
@@ -141,12 +151,28 @@ async function main() {
     await page.evaluate(([h, s, t]) => window.__vantaTour.set({ home: h, style: s, time: t }), [home, style, from]);
     const info = await page.evaluate(() => window.__vantaTour.info());
     if (info.home !== home || info.style !== style) throw new Error(`the page shows ${info.home} in ${info.style}, not ${home} in ${style}`);
-    const total = info.total + info.rise + ORBIT_SECONDS;
-    const options = { dusk: info.rise * 0.5 + ORBIT_SECONDS - 1.2, from, to: 0.93 };
-    console.log(`${home}, ${style}: ${total.toFixed(1)} s, ${info.tris} triangles`);
+    // A home on two floors: the lower floor's walk, then the floor above in full.
+    const show = (which) => page.evaluate(([h, s, t]) => window.__vantaTour.set({ home: h, style: s, time: t }), [which, style, from]);
+    let upper = null;
+    if (info.next) {
+      await show(info.next);
+      upper = await page.evaluate(() => window.__vantaTour.info());
+      if (upper.home !== info.next) throw new Error(`the page shows ${upper.home}, not the floor above (${info.next})`);
+      await show(home);
+    }
+    const first = upper ? info.total : info.total + info.rise + ORBIT_SECONDS; // how long the first (or only) floor is on screen
+    const total = upper ? first + upper.total + upper.rise + ORBIT_SECONDS : first;
+    const last = upper || info;
+    const options = { dusk: last.rise * 0.5 + ORBIT_SECONDS - 1.2, from, to: 0.93 };
+    if (upper) fs.writeFileSync(cutFile, first.toFixed(3)); else if (fs.existsSync(cutFile)) fs.unlinkSync(cutFile);
+    console.log(`${home}${upper ? ` and ${upper.home}` : ''}, ${style}: ${total.toFixed(1)} s, ${info.tris}${upper ? ` and ${upper.tris}` : ''} triangles`);
     console.log('stops: ' + info.stopTimes.map((stop) => `${stop[2] || 'end'} ${stop[0].toFixed(1)}-${stop[1].toFixed(1)}`).join(', '));
+    if (upper) console.log(`then ${upper.home} from ${first.toFixed(1)} s: ` + upper.stopTimes.map((stop) => `${stop[2] || 'end'} ${(first + stop[0]).toFixed(1)}-${(first + stop[1]).toFixed(1)}`).join(', '));
+    let showing = home;
     const frame = async (time) => {
-      await page.evaluate(([t, o]) => window.__vantaTour.film(t, o), [time, options]);
+      const want = upper && time >= first ? upper.home : home;
+      if (want !== showing) { await show(want); showing = want; }
+      await page.evaluate(([t, o]) => window.__vantaTour.film(t, o), [want === home ? time : time - first, want === home && upper ? { from } : options]);
       return page.screenshot({ type: 'jpeg', quality: 93 });
     };
 
@@ -155,7 +181,8 @@ async function main() {
       if (process.env.STILLS === 'stops') {
         times = [];
         info.stopTimes.forEach((stop) => { times.push(stop[0] + 0.6, stop[1] - 0.5); });
-        times.push(info.total + info.rise + 1, total - 0.5);
+        if (upper) upper.stopTimes.forEach((stop) => { times.push(first + stop[0] + 0.6, first + stop[1] - 0.5); });
+        times.push(total - ORBIT_SECONDS + 1, total - 0.5);
       }
       for (let index = 0; index < times.length; index += 1) fs.writeFileSync(path.join(WORK, `still-${home}-${String(index + 1).padStart(2, '0')}.jpg`), await frame(times[index]));
       for (let sheet = 0; sheet * 9 < times.length; sheet += 1) {

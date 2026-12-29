@@ -974,19 +974,19 @@
   // ---------------------------------------------------------------------------
   const OFF_PLAN_HOMES_I18N = {
     en: {
-      walkHomes: 'Walk through the homes', walkHomesBody: 'A concept walkthrough built from the developer\'s floor plan for each home type. Finishes, furniture and exact dimensions follow the signed agreement, not this model.', walkAround: 'Walk around it yourself', tour360: 'Developer\'s 360° tour', watchWalkthrough: 'Play walkthrough', floorPlan: 'Floor plan', autoTour: 'Auto tour', resetView: 'Start again', closeViewer: 'Close', walkHint: 'Drag to look around. Walk with the arrows, W A S D, or the buttons below.', loadingViewer: 'Building the home…', viewerUnavailable: 'The 3D viewer needs a browser with WebGL. Play the walkthrough video instead.',
+      walkHomes: 'Walk through the homes', walkHomesBody: 'A concept walkthrough built from the developer\'s floor plan for each home type. Finishes, furniture and exact dimensions follow the signed agreement, not this model.', walkAround: 'Walk around it yourself', tour360: 'Developer\'s 360° tour', watchWalkthrough: 'Play walkthrough', floorPlan: 'Floor plan', fullScreen: 'Full screen', autoTour: 'Auto tour', resetView: 'Start again', closeViewer: 'Close', walkHint: 'Drag to look around. Walk with the arrows, W A S D, or the buttons below.', loadingViewer: 'Building the home…', viewerUnavailable: 'The 3D viewer needs a browser with WebGL. Play the walkthrough video instead.',
       constructionDiary: 'Construction diary', diaryBody: 'Progress as reported by the developer, with site photos. Dates and stages are the developer\'s own.', floorsDone: 'Floors built', toppingOut: 'Structural topping-out', handover: 'Handover', timeline: 'Timeline', progressBasis: 'How the percentage is estimated',
       priceByFloor: 'Price by floor', priceByFloorBody: 'Prices quoted are for floor {base}. Each floor above adds {step}% — pick a floor to see the guide price for every home type.', floor: 'Floor', floorN: 'Floor {n}',
       keyFacts: 'Key facts', buyingCosts: 'Buying costs and charges', managementFees: 'Service charge (tentative)', perMonth: 'per month', investmentNote: 'Investment note', documents: 'Documents', developerGuide: 'Developer\'s purchase guide (PDF)', makaugBrochure: 'makaug brochure (PDF)', openDocument: 'Open', amenities: 'Amenities and facilities', amenitiesBody: 'As listed by the developer. The final specification is in the sale agreement.'
     },
     lg: {
-      walkHomes: 'Tambula mu maka', walkHomesBody: 'Ekifaananyi eky\'okutambuliramu ekikoleddwa okuva ku pulaani y\'omuzimbi ku buli kika ky\'enju. Ebikozesebwa, ebintu n\'obunene obutuufu bigoberera endagaano etereddwako omukono, si kino.', walkAround: 'Tambulamu wekka', tour360: 'Olugendo lwa 360° olw\'omuzimbi', watchWalkthrough: 'Laba vidiyo', floorPlan: 'Pulaani y\'enju', autoTour: 'Olugendo olw\'ensibo', resetView: 'Ddamu okutandika', closeViewer: 'Ggalawo', walkHint: 'Sika okulaba. Tambula n\'obusaale, W A S D, oba ebipya wansi.', loadingViewer: 'Tuzimba enju…', viewerUnavailable: 'Ekyuma kya 3D kyetaaga browser eriko WebGL. Laba vidiyo mu kifo kyakyo.',
+      walkHomes: 'Tambula mu maka', walkHomesBody: 'Ekifaananyi eky\'okutambuliramu ekikoleddwa okuva ku pulaani y\'omuzimbi ku buli kika ky\'enju. Ebikozesebwa, ebintu n\'obunene obutuufu bigoberera endagaano etereddwako omukono, si kino.', walkAround: 'Tambulamu wekka', tour360: 'Olugendo lwa 360° olw\'omuzimbi', watchWalkthrough: 'Laba vidiyo', floorPlan: 'Pulaani y\'enju', fullScreen: 'Sikuliini yonna', autoTour: 'Olugendo olw\'ensibo', resetView: 'Ddamu okutandika', closeViewer: 'Ggalawo', walkHint: 'Sika okulaba. Tambula n\'obusaale, W A S D, oba ebipya wansi.', loadingViewer: 'Tuzimba enju…', viewerUnavailable: 'Ekyuma kya 3D kyetaaga browser eriko WebGL. Laba vidiyo mu kifo kyakyo.',
       constructionDiary: 'Ebifa ku kuzimba', diaryBody: 'Enkulaakulana nga bw\'ategeezeddwa omuzimbi, n\'ebifaananyi by\'oku kifo. Ennaku n\'emitendera bya muzimbi.', floorsDone: 'Emyaliiro egizimbiddwa', toppingOut: 'Okumaliriza ensengeka', handover: 'Okuwaayo', timeline: 'Entegeka y\'ebiseera', progressBasis: 'Ebitundu ku kikumi bibalibwa bitya',
       priceByFloor: 'Omuwendo okusinziira ku mwaliiro', priceByFloorBody: 'Emiwendo egyogeddwako gya mwaliiro {base}. Buli mwaliiro waggulu gwongerako {step}% — londa omwaliiro olabe omuwendo gwa buli kika ky\'enju.', floor: 'Omwaliiro', floorN: 'Omwaliiro {n}',
       keyFacts: 'Ebikulu', buyingCosts: 'Ensasula n\'emisolo', managementFees: 'Ssente z\'obuweereza (teziinakakasibwa)', perMonth: 'buli mwezi', investmentNote: 'Eky\'okusiga ensimbi', documents: 'Ebiwandiiko', developerGuide: 'Ekiwandiiko ky\'omuzimbi ku kugula (PDF)', makaugBrochure: 'Akatabo ka makaug (PDF)', openDocument: 'Ggulawo', amenities: 'Ebyobuweereza n\'ebikozesebwa', amenitiesBody: 'Nga bwe biwandiikiddwa omuzimbi. Ebituufu biri mu ndagaano y\'okutunda.'
     },
     sw: {
-      walkHomes: 'Tembea ndani ya nyumba', walkHomesBody: 'Mwonekano wa dhana uliojengwa kutoka kwenye mchoro wa msanidi kwa kila aina ya nyumba. Umaliziaji, samani na vipimo halisi vinafuata mkataba uliosainiwa, si mfano huu.', walkAround: 'Tembea mwenyewe', tour360: 'Ziara ya 360° ya msanidi', watchWalkthrough: 'Cheza video', floorPlan: 'Mchoro wa sakafu', autoTour: 'Ziara ya moja kwa moja', resetView: 'Anza upya', closeViewer: 'Funga', walkHint: 'Buruta kuangalia. Tembea kwa mishale, W A S D, au vitufe vilivyo chini.', loadingViewer: 'Inajenga nyumba…', viewerUnavailable: 'Kionyeshi cha 3D kinahitaji kivinjari chenye WebGL. Cheza video badala yake.',
+      walkHomes: 'Tembea ndani ya nyumba', walkHomesBody: 'Mwonekano wa dhana uliojengwa kutoka kwenye mchoro wa msanidi kwa kila aina ya nyumba. Umaliziaji, samani na vipimo halisi vinafuata mkataba uliosainiwa, si mfano huu.', walkAround: 'Tembea mwenyewe', tour360: 'Ziara ya 360° ya msanidi', watchWalkthrough: 'Cheza video', floorPlan: 'Mchoro wa sakafu', fullScreen: 'Skrini nzima', autoTour: 'Ziara ya moja kwa moja', resetView: 'Anza upya', closeViewer: 'Funga', walkHint: 'Buruta kuangalia. Tembea kwa mishale, W A S D, au vitufe vilivyo chini.', loadingViewer: 'Inajenga nyumba…', viewerUnavailable: 'Kionyeshi cha 3D kinahitaji kivinjari chenye WebGL. Cheza video badala yake.',
       constructionDiary: 'Taarifa za ujenzi', diaryBody: 'Maendeleo kama yalivyoripotiwa na msanidi, pamoja na picha za eneo. Tarehe na hatua ni za msanidi mwenyewe.', floorsDone: 'Sakafu zilizojengwa', toppingOut: 'Kukamilisha muundo', handover: 'Makabidhiano', timeline: 'Ratiba', progressBasis: 'Asilimia inakadiriwaje',
       priceByFloor: 'Bei kwa sakafu', priceByFloorBody: 'Bei zilizotajwa ni za sakafu ya {base}. Kila sakafu ya juu huongeza {step}% — chagua sakafu uone bei elekezi ya kila aina ya nyumba.', floor: 'Sakafu', floorN: 'Sakafu ya {n}',
       keyFacts: 'Mambo muhimu', buyingCosts: 'Gharama za ununuzi na ada', managementFees: 'Ada ya huduma (ya awali)', perMonth: 'kwa mwezi', investmentNote: 'Kumbuka kuhusu uwekezaji', documents: 'Nyaraka', developerGuide: 'Mwongozo wa ununuzi wa msanidi (PDF)', makaugBrochure: 'Brosha ya makaug (PDF)', openDocument: 'Fungua', amenities: 'Huduma na vifaa', amenitiesBody: 'Kama zilivyoorodheshwa na msanidi. Vipimo vya mwisho viko kwenye mkataba wa mauzo.'
@@ -1042,6 +1042,8 @@
         tourHref
           ? `<a class="off-plan-walk-button is-primary" href="${escapeHtml(tourHref)}" data-no-spa="true" data-off-plan-tour="${escapeHtml(item.unit_key)}" onclick="noteOffPlanTourVisit('${escapeHtml(project.slug)}')"><i class="fas fa-person-walking"></i>${escapeHtml(homesText('walkAround'))}</a>`
           : (clean(item.layout_url) ? `<button type="button" class="off-plan-walk-button is-primary" onclick="openOffPlanWalkaround('${escapeHtml(item.unit_key)}')"><i class="fas fa-person-walking"></i>${escapeHtml(homesText('walkAround'))}</button>` : ''),
+        // The film on the whole screen, on a computer or a phone (29 Dec 2026).
+        clean(item.video_url) ? `<button type="button" class="off-plan-walk-button" onclick="offPlanVideoFullscreen(this)"><i class="fas fa-expand"></i>${escapeHtml(homesText('fullScreen'))}</button>` : '',
         tour ? `<a class="off-plan-walk-button" href="${escapeHtml(tour.url)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-vr-cardboard"></i>${escapeHtml(homesText('tour360'))}</a>` : '',
         plan ? `<a class="off-plan-walk-button" href="${escapeHtml(plan.url)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-ruler-combined"></i>${escapeHtml(homesText('floorPlan'))}</a>` : ''
       ].filter(Boolean).join('');
@@ -1050,6 +1052,29 @@
     const extraTours = tours.filter((entry) => /^https:\/\//i.test(clean(entry.url)) && !walkthroughs.some((item) => clean(item.unit_key) === clean(entry.unit_key)));
     const tourLinks = extraTours.length ? `<div class="off-plan-walk-actions mt-4">${extraTours.map((entry) => `<a class="off-plan-walk-button" href="${escapeHtml(entry.url)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-vr-cardboard"></i>${escapeHtml(clean(entry.label) || homesText('tour360'))}</a>`).join('')}</div>` : '';
     return `<section class="off-plan-panel" id="off-plan-walk-section"><p class="text-xs font-black uppercase tracking-wide text-green-700">${escapeHtml(offPlanText('chooseHome'))}</p><h2 class="mt-1 text-xl font-black text-gray-950">${escapeHtml(homesText('walkHomes'))}</h2><p class="mt-2 text-sm leading-6 text-gray-600">${escapeHtml(homesText('walkHomesBody'))}</p><div class="off-plan-walk-grid mt-5">${cards}</div>${tourLinks}</section>`;
+  }
+
+  // A walkthrough film on the whole screen. A computer and an Android phone
+  // give the screen to the video; an iPhone has its own player for that, which
+  // opens when a film without "play in the page" starts. The film plays as it opens.
+  function offPlanVideoFullscreen(button) {
+    const video = button?.closest('.off-plan-walk-card, .off-plan-video-card')?.querySelector('video');
+    if (!video) return;
+    const ask = video.requestFullscreen || video.webkitRequestFullscreen;
+    try {
+      if (ask) {
+        const done = ask.call(video);
+        if (done?.catch) done.catch(() => {});
+      } else if (video.webkitEnterFullscreen) {
+        if (video.readyState >= 1) video.webkitEnterFullscreen();
+        else {
+          video.playsInline = false; video.removeAttribute('playsinline');
+          video.addEventListener('webkitendfullscreen', () => { video.playsInline = true; video.setAttribute('playsinline', ''); }, { once: true });
+        }
+      }
+    } catch (error) { /* the browser said no: the film still plays where it is */ }
+    const playing = video.play?.();
+    if (playing?.catch) playing.catch(() => {});
   }
 
   function constructionDiaryMarkup(project) {
@@ -1111,9 +1136,37 @@
   // Rise's YouTube films were listed with the PDF sign).
   function documentIcon(item) {
     const kind = clean(item?.kind);
+    // A link to the project's own page on a social site wears that site's mark.
+    const host = (clean(item?.url).match(/^https?:\/\/(?:www\.|m\.)?([^/?#]+)/i) || [])[1] || '';
+    if (/(^|\.)instagram\.com$/i.test(host)) return 'fab fa-instagram';
+    if (/(^|\.)facebook\.com$/i.test(host)) return 'fab fa-facebook-f';
+    if (/(^|\.)tiktok\.com$/i.test(host)) return 'fab fa-tiktok';
+    if (/(^|\.)(youtube\.com|youtu\.be)$/i.test(host)) return 'fab fa-youtube';
+    if (/(^|\.)(x\.com|twitter\.com)$/i.test(host)) return 'fab fa-x-twitter';
     if (kind === 'video_link') return 'fas fa-circle-play';
     if (kind === 'link') return 'fas fa-link';
     return 'fas fa-file-pdf';
+  }
+
+  // The film's id, from any of the YouTube addresses people paste.
+  function youTubeId(url) {
+    const text = clean(url);
+    const match = text.match(/^https?:\/\/(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|live\/)([A-Za-z0-9_-]{11})(?:[?&#/].*)?$/i)
+      || text.match(/^https?:\/\/youtu\.be\/([A-Za-z0-9_-]{11})(?:[?&#/].*)?$/i)
+      || text.match(/^https?:\/\/(?:www\.)?youtube-nocookie\.com\/embed\/([A-Za-z0-9_-]{11})(?:[?&#/].*)?$/i);
+    return match ? match[1] : '';
+  }
+
+  // One of a project's films. Our own file plays in a video box. A film on
+  // YouTube plays in YouTube's own player, here on the page: nobody is sent
+  // away to watch it (Savanna Rise, 29 Dec 2026).
+  function projectVideoMarkup(video) {
+    const caption = localizedItemText(video, 'caption');
+    const id = youTubeId(video?.url);
+    if (id) {
+      return `<figure class="off-plan-video-card is-youtube"><div class="off-plan-youtube"><iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0&amp;playsinline=1" title="${escapeHtml(caption || 'YouTube')}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div><figcaption><i class="fab fa-youtube off-plan-youtube-mark" aria-hidden="true"></i>${escapeHtml(caption || 'YouTube')}</figcaption></figure>`;
+    }
+    return `<figure class="off-plan-video-card${clean(video.orientation) === 'portrait' ? ' is-portrait' : ''}"><video controls preload="metadata" playsinline ${clean(video.poster_url) ? `poster="${escapeHtml(video.poster_url)}"` : ''} src="${escapeHtml(video.url)}"></video>${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}</figure>`;
   }
 
   function documentsMarkup(project) {
@@ -1265,7 +1318,7 @@
           <section class="off-plan-panel"><h2 class="text-xl font-black text-gray-950">${escapeHtml(offPlanText('paymentPlan'))}</h2><div class="mt-4">${paymentPlanMarkup(project)}</div>${firstPrice && project.payment_plan_months ? calculatorMarkup(project, firstPrice) : ''}</section>
           ${keyFactsMarkup(project)}
           <section class="off-plan-panel"><h2 class="text-xl font-black text-gray-950">${escapeHtml(offPlanText('locationArea'))}</h2><p class="mt-2 text-sm text-gray-600">${escapeHtml(projectLocation(project))}. ${escapeHtml(project.extra_fields?.map_precision === 'area_centroid' ? offPlanText('widerArea') : offPlanText('confirmTravel'))}</p><p class="mt-3 text-sm leading-6 text-gray-700">${escapeHtml(areaOverview)}</p><div class="mt-4">${mapMarkup(project)}</div><div class="mt-6"><h3 class="font-black text-gray-950">${escapeHtml(offPlanExperienceText('familyServices'))}</h3><p class="mt-1 text-xs text-gray-500">${escapeHtml(offPlanText('nearbyLive'))}</p><div id="off-plan-nearby-places" class="mt-4 space-y-5"></div></div></section>
-          ${projectVideos.length ? `<section class="off-plan-panel"><h2 class="text-xl font-black text-gray-950">${escapeHtml(offPlanText('projectVideo'))}</h2><div class="off-plan-video-grid mt-4">${projectVideos.map((video) => `<figure class="off-plan-video-card${clean(video.orientation) === 'portrait' ? ' is-portrait' : ''}"><video controls preload="metadata" playsinline ${clean(video.poster_url) ? `poster="${escapeHtml(video.poster_url)}"` : ''} src="${escapeHtml(video.url)}"></video>${localizedItemText(video, 'caption') ? `<figcaption>${escapeHtml(localizedItemText(video, 'caption'))}</figcaption>` : ''}</figure>`).join('')}</div></section>` : ''}
+          ${projectVideos.length ? `<section class="off-plan-panel"><h2 class="text-xl font-black text-gray-950">${escapeHtml(offPlanText('projectVideo'))}</h2><div class="off-plan-video-grid mt-4">${projectVideos.map(projectVideoMarkup).join('')}</div></section>` : ''}
           <section class="off-plan-risk-warning"><strong><i class="fas fa-triangle-exclamation mr-1"></i>${escapeHtml(offPlanText('disclaimerTitle'))}</strong><p class="mt-2">${escapeHtml(offPlanText('disclaimerBody'))}</p></section>
         </main>
         <aside class="off-plan-sticky-enquiry space-y-4"><div class="off-plan-panel shadow-[0_20px_60px_rgba(18,75,39,.12)]"><span class="text-xs text-gray-500">${escapeHtml(offPlanText('pricesFrom'))}</span><strong class="block text-2xl text-gray-950 mt-1">${escapeHtml(formatMoney(primaryPrice.amount, primaryPrice.currency))}</strong>${overseas && firstPrice ? `<span class="block mt-1 text-xs text-gray-500">${escapeHtml(formatUgx(firstPrice))} · ${escapeHtml(overseasProjectText(project, 'indicativeFx'))}</span>` : ''}<p class="text-xs text-gray-500 mt-2">${escapeHtml(offPlanText('confirmPrice'))}</p><button type="button" onclick="openOffPlanContactModal('${escapeHtml(project.id)}','project_interest')" class="mt-5 w-full rounded-xl bg-green-700 hover:bg-green-600 text-white px-4 py-3 font-black"><i class="fab fa-whatsapp mr-2"></i>${escapeHtml(overseas ? overseasProjectText(project, 'contactMakaug') : offPlanText('enquireThis', { name: sourceName }))}</button><a href="/api/off-plan/${encodeURIComponent(project.slug)}/brochure.pdf?lang=${encodeURIComponent(offPlanLanguage())}${overseas ? `&country=${encodeURIComponent(project.country_code)}` : ''}" class="mt-2 flex items-center justify-center gap-2 w-full rounded-xl border border-green-200 text-green-800 px-4 py-3 font-black" download><i class="fas fa-file-pdf"></i>${escapeHtml(offPlanText('downloadBrochure'))}</a></div><div class="off-plan-panel"><p class="text-xs font-black uppercase tracking-wide text-gray-500">${escapeHtml(offPlanText('shareProject'))}</p><div class="off-plan-share-row mt-3"><button onclick="shareOffPlan('native')" class="off-plan-share-button" aria-label="${escapeHtml(offPlanText('shareProject'))}"><i class="fas fa-share-nodes"></i><span>${escapeHtml(offPlanDynamicText('share'))}</span></button><button onclick="shareOffPlan('whatsapp')" class="off-plan-share-button is-whatsapp" aria-label="WhatsApp"><i class="fab fa-whatsapp"></i><span>WhatsApp</span></button><button onclick="shareOffPlan('x')" class="off-plan-share-button is-x" aria-label="Share on X"><span aria-hidden="true">𝕏</span></button></div></div>${documentsMarkup(project)}</aside>
@@ -1976,7 +2029,7 @@
     else returnToOffPlanList({ history: false });
   }
 
-  Object.assign(window, { applyOffPlanLanguageUI, closeOffPlanWalkaround, offPlanWalkaroundReset, offPlanWalkaroundTour, openOffPlanWalkaround, renderOffPlanFloorPrices, markOffPlanProjectUpdate, noteOffPlanTourVisit, calculateOffPlanPayments, changeOffPlanCalculatorCurrency, clearOffPlanFilters, closeOffPlanContactModal, closeOffPlanCreateModal, closeOffPlanGallery, createOffPlanWalkthroughBrief, deleteOffPlanProject, downloadOffPlanBrochure, handleOffPlanListingAiPrompt, initializeOffPlanPage, loadOffPlanManagement, manageOffPlanWalkthrough, openOffPlanContactModal, openOffPlanCreateModal, openOffPlanCustomPaymentBuilder, openOffPlanDetail, openOffPlanFromHero, openOffPlanGallery, recalculateOffPlanMortgages, returnToOffPlanList, saveOffPlanProgress, searchOffPlan, selectOffPlanContactChannel, selectOffPlanUnit, setOffPlanProjectStatus, shareOffPlan, submitOffPlanContact, submitOffPlanProject, toggleOffPlanAi, toggleOffPlanFilters, toggleOffPlanMap, toggleOffPlanMortgage, uploadOffPlanMedia });
+  Object.assign(window, { applyOffPlanLanguageUI, closeOffPlanWalkaround, offPlanVideoFullscreen, offPlanWalkaroundReset, offPlanWalkaroundTour, openOffPlanWalkaround, renderOffPlanFloorPrices, markOffPlanProjectUpdate, noteOffPlanTourVisit, calculateOffPlanPayments, changeOffPlanCalculatorCurrency, clearOffPlanFilters, closeOffPlanContactModal, closeOffPlanCreateModal, closeOffPlanGallery, createOffPlanWalkthroughBrief, deleteOffPlanProject, downloadOffPlanBrochure, handleOffPlanListingAiPrompt, initializeOffPlanPage, loadOffPlanManagement, manageOffPlanWalkthrough, openOffPlanContactModal, openOffPlanCreateModal, openOffPlanCustomPaymentBuilder, openOffPlanDetail, openOffPlanFromHero, openOffPlanGallery, recalculateOffPlanMortgages, returnToOffPlanList, saveOffPlanProgress, searchOffPlan, selectOffPlanContactChannel, selectOffPlanUnit, setOffPlanProjectStatus, shareOffPlan, submitOffPlanContact, submitOffPlanProject, toggleOffPlanAi, toggleOffPlanFilters, toggleOffPlanMap, toggleOffPlanMortgage, uploadOffPlanMedia });
   if (/^\/off-plan(?:\/|$)/i.test(location.pathname)) initializeOffPlanPage();
   if (document.getElementById('page-staff-dashboard')?.classList.contains('active')) loadOffPlanManagement('staff');
   if (document.getElementById('page-admin-dashboard')?.classList.contains('active')) loadOffPlanManagement('admin');
