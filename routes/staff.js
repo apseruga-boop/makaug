@@ -5263,6 +5263,30 @@ router.post('/properties/bulk-reject', async (req, res, next) => {
   }
 });
 
+// Quarantined / held-back listing evidence. Staff only (router.use above
+// requires a signed-in staff, admin or super admin login). Never cached.
+router.get('/private-evidence/:id', async (req, res, next) => {
+  try {
+    res.set({
+      'Cache-Control': 'private, no-store, max-age=0',
+      'CDN-Cache-Control': 'no-store',
+      'Cloudflare-CDN-Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    const file = await require('../services/privateEvidenceService').loadPrivateEvidence(db, req.params.id);
+    if (!file) return res.status(404).json({ ok: false, error: 'Evidence file not found' });
+    const bytes = Buffer.from(file.content);
+    res.set('Content-Type', file.mime_type || 'application/octet-stream');
+    res.set('Content-Length', String(bytes.length));
+    res.set('Content-Disposition', 'inline');
+    if (req.method === 'HEAD') return res.status(200).end();
+    return res.status(200).end(bytes);
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.get('/properties/:id/preview', async (req, res, next) => {
   try {
     const preview = await loadStaffPropertyPreview(req.params.id);
