@@ -889,6 +889,28 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     ],
     lat: 1.0500, lng: 32.7167,
     source: 'makaug_verified_location_override'
+  },
+
+  // Adverts commonly say "Buvuma Island". Reuse the existing county location
+  // and offer it under the default Buvuma town as well as its previous town.
+  {
+    name: 'Buvuma Islands', district: 'Buvuma', town: 'Buvuma', subcounty: 'Buvuma Islands', level: 'county',
+    aliases: [
+      'Buvuma Islands', 'BUVUMA ISLANDS COUNTY', 'Buvuma Island',
+      'Buvuma Island Buvuma', 'Buvuma Islands Buvuma'
+    ],
+    source: 'makaug_verified_location_override'
+  },
+
+  // OpenStreetMap node 639120175: Konge is a suburb in Makindye, Kampala.
+  {
+    name: 'Konge', district: 'Kampala', town: 'Makindye', level: 'area',
+    aliases: [
+      'Konge', 'Konge Hill', 'Upper Konge', 'Upper Konge (Konge Hill)',
+      'Lower Konge', 'Konge Kampala', 'Konge Makindye'
+    ],
+    lat: 0.2682646, lng: 32.6058578,
+    source: 'openstreetmap_verified_override'
   }
 ];
 
