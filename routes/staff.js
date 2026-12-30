@@ -2934,6 +2934,7 @@ function normalizeStaffListingPatch(existing = {}, patch = {}) {
   // original (that is how UGX figures got multiplied by 3,800 again).
   const currencyGivenNow = sourceCurrencyInput != null;
   const originalGivenNow = Object.prototype.hasOwnProperty.call(normalized, 'price_original');
+  const patchSourceUsd = normalized.price_original;
   let effectiveCurrency = normalized.price_original_currency || existing.price_original_currency || 'UGX';
   if (effectiveCurrency === 'USD' && !(currencyGivenNow && originalGivenNow)) {
     if (Object.prototype.hasOwnProperty.call(normalized, 'price')) {
@@ -2990,6 +2991,15 @@ function normalizeStaffListingPatch(existing = {}, patch = {}) {
   const priceChoice = resolveStaffPriceChoice(normalized, existing);
   Object.assign(normalized, priceChoice.patch);
   normalized.__priceChoice = priceChoice.mode;
+  // Keep the USD source amount when Preview & edit saves POA, as approval does.
+  if (priceChoice.mode === 'poa' && String(effectiveCurrency).toUpperCase() === 'USD') {
+    const supplied = toNullableFloat(patchSourceUsd);
+    const retained = originalGivenNow
+      ? supplied
+      : (String(existing.price_original_currency || '').toUpperCase() === 'USD' ? toNullableFloat(existing.price_original) : null);
+    normalized.price_original_currency = 'USD';
+    normalized.price_original = retained > 0 ? retained : null;
+  }
   // Thousand separators ("1,000,000,000") are a real amount. The UGX original
   // has to follow the resolved number, not parseFloat of the commas.
   if (effectiveCurrency === 'UGX' && priceChoice.mode === 'amount') {
@@ -6735,4 +6745,4 @@ router._dashboardLane = { staffQuery, staffDashboardDbLane, STAFF_DASHBOARD_DB_C
 module.exports = router;
 // King → Agents → Manage → Edit reuses the staff live-edit save (routes/adminAgentManager.js).
 module.exports.updateStaffEditableListing = updateStaffEditableListing;
-module.exports._test = { staffPreviewDisplayLocation, staffBulkDuplicateMatch, buildApprovedDuplicateIndex, staffPossibleDuplicateOf, normalizeStaffListingPatch, staffEditorCopy, applyStaffCopyCleanupToPatch, applyStaffBulkRealPhotoGate, toIsoTimestampOrNull, isMissingPin, updateStaffEditableListing, persistStaffReviewSafeFields, loadStaffPropertyPreview, liveEditSnapshot, staffLocationWarnings, staffLocationSoftWarnings, staffWeakEvidenceDistricts, staffFastSourceSummary, stripRoadNamePhrases };
+module.exports._test = { staffPreviewDisplayLocation, approveStaffBulkFoundOnlineListing, staffBulkDuplicateMatch, buildApprovedDuplicateIndex, staffPossibleDuplicateOf, normalizeStaffListingPatch, staffEditorCopy, applyStaffCopyCleanupToPatch, applyStaffBulkRealPhotoGate, toIsoTimestampOrNull, isMissingPin, updateStaffEditableListing, persistStaffReviewSafeFields, loadStaffPropertyPreview, liveEditSnapshot, staffLocationWarnings, staffLocationSoftWarnings, staffWeakEvidenceDistricts, staffFastSourceSummary, stripRoadNamePhrases };
