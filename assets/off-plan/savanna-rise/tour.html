@@ -4257,6 +4257,8 @@ var hz = document.createElement('canvas'); hz.width = 512; hz.height = 512; var 
       if (event.origin !== location.origin || !event.data || typeof event.data !== 'object') return;
       var msg = event.data;
       if (msg.type === 'makaug-tour-goto-room') {
+        // The page can ask before the 3D home has finished loading: wait for it.
+        if (!cur) { var again = msg; setTimeout(function () { window.dispatchEvent(new MessageEvent('message', { data: again, origin: location.origin })); }, 120); return; }
         var home = D.homes[msg.home] ? msg.home : state.home;
         if (home !== state.home) setHome(home);
         state.started = true; document.body.classList.remove('is-welcome');
