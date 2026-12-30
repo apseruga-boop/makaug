@@ -290,7 +290,7 @@ test('a film or a page among the documents is not shown as a PDF', () => {
   assert.equal(documentIcon({ kind: 'developer_guide' }), 'fas fa-file-pdf');
   assert.equal(documentIcon({}), 'fas fa-file-pdf');
   assert.match(client, /<i class="\$\{documentIcon\(item\)\}" aria-hidden="true"><\/i>/);
-  assert.match(read('index.html'), /off-plan\.js\?v=20261229-off-plan-v22/, 'visitors get the new script');
+  assert.match(read('index.html'), /off-plan\.js\?v=20261230-off-plan-v23/, 'visitors get the new script');
 });
 
 test('the film script can make a full HD film of a Savanna Rise home', () => {
@@ -367,5 +367,5 @@ test('a YouTube film plays in a box on the project page; social links wear their
   const css = read('assets/off-plan.css');
   assert.match(css, /\.off-plan-youtube \{[^}]*aspect-ratio: 16 \/ 9/);
   assert.match(css, /\.off-plan-youtube iframe \{[^}]*width: 100%/);
-  assert.match(read('index.html'), /off-plan\.css\?v=20261229-off-plan-v7/);
+  assert.match(read('index.html'), /off-plan\.css\?v=20261230-off-plan-v8/);
 });

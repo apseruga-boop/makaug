@@ -417,26 +417,14 @@ body.off-plan-uv-open{overflow:hidden}
 .off-plan-uv-walk{flex:1;min-width:0;position:relative;background:#0f1f16}
 .off-plan-uv-walk iframe{display:block;width:100%;height:100%;border:0}
 .off-plan-uv-here{position:absolute;inset-inline-start:12px;bottom:12px;background:rgba(180,83,9,.92);color:#fff;font-size:.76rem;font-weight:900;border-radius:999px;padding:6px 12px;pointer-events:none}
-.off-plan-uv-back{position:absolute;inset-inline-start:12px;top:112px;display:inline-flex;align-items:center;gap:7px;border:0;border-radius:999px;background:#fff;color:#14532d;font-size:.78rem;font-weight:900;padding:8px 13px;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
 .off-plan-uv-foot{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #e3ece6;background:#fff}
 .off-plan-uv-foot-here{font-size:.8rem;font-weight:800;color:#92400e;margin-inline-end:auto}
 .off-plan-uv-full{display:inline-flex;align-items:center;gap:7px;border:1px solid #bfd9c8;border-radius:10px;padding:9px 13px;font-size:.8rem;font-weight:900;color:#14532d;text-decoration:none}
 .off-plan-uv-enquire{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:10px;background:#15803d;color:#fff;padding:10px 16px;font-size:.86rem;font-weight:900;cursor:pointer}
-/* Option A: tabs, one view at a time */
-.off-plan-uv-panel[data-option="a"][data-tab="plan"] .off-plan-uv-walk{display:none}
-.off-plan-uv-panel[data-option="a"][data-tab="walk"] .off-plan-uv-plan-slot{display:none}
-/* Option B: the plan with pins first; a room opens the walk-around over it, with "You are here" on a small plan */
-.off-plan-uv-panel[data-option="b"] .off-plan-uv-walk{display:none}
-.off-plan-uv-panel[data-option="b"][data-tab="walk"] .off-plan-uv-walk{display:block;position:absolute;inset:0;z-index:3}
-.off-plan-uv-panel[data-option="b"][data-tab="walk"] .off-plan-uv-plan-slot{display:block;position:absolute;inset-inline-end:12px;bottom:12px;width:min(300px,42%);z-index:4;border-radius:12px;overflow:hidden;border:2px solid #fff;box-shadow:0 8px 24px rgba(0,0,0,.35)}
-.off-plan-uv-panel[data-option="b"][data-tab="walk"] .off-plan-uv-plan{padding:4px}
-.off-plan-uv-panel[data-option="b"][data-tab="walk"] .off-plan-uv-tip,.off-plan-uv-panel[data-option="b"][data-tab="walk"] .off-plan-uv-chips,.off-plan-uv-panel[data-option="b"][data-tab="walk"] .off-plan-uv-concept{display:none}
-/* Option C: split view, plan beside the walk-around; the plan marks the room being walked */
-.off-plan-uv-panel[data-option="c"] .off-plan-uv-plan-slot{flex:0 0 46%;border-inline-end:1px solid #e3ece6}
-.off-plan-uv-panel[data-option="c"] .off-plan-uv-pin-label{opacity:0}
-.off-plan-uv-panel[data-option="c"] .off-plan-uv-pin.is-here .off-plan-uv-pin-label,.off-plan-uv-panel[data-option="c"] .off-plan-uv-pin:hover .off-plan-uv-pin-label{opacity:1}
+/* Tabs: one view at a time, the floor plan or the walk-around */
+.off-plan-uv-panel[data-tab="plan"] .off-plan-uv-walk{display:none}
+.off-plan-uv-panel[data-tab="walk"] .off-plan-uv-plan-slot{display:none}
 @media (max-width:820px){
-.off-plan-uv-back{top:auto;bottom:64px}
 .off-plan-uv{padding:0}
 .off-plan-uv-panel{width:100%;height:100%;border-radius:0}
 .off-plan-uv-head{flex-wrap:wrap;padding:10px 12px;gap:8px}
@@ -450,9 +438,5 @@ body.off-plan-uv-open{overflow:hidden}
 .off-plan-uv-foot-here{display:none}
 .off-plan-uv-full{font-size:.74rem;padding:8px 10px}
 .off-plan-uv-enquire{flex:1;justify-content:center;font-size:.82rem;padding:10px 12px}
-.off-plan-uv-panel[data-option="c"] .off-plan-uv-body{flex-direction:column}
-.off-plan-uv-panel[data-option="c"] .off-plan-uv-plan-slot{flex:0 0 48%;border-inline-end:0;border-bottom:1px solid #e3ece6}
-.off-plan-uv-panel[data-option="c"] .off-plan-uv-chips{display:none}
-.off-plan-uv-panel[data-option="b"][data-tab="walk"] .off-plan-uv-plan-slot{width:min(220px,52%)}
 }
 body.off-plan-uv-open .off-plan-modal{z-index:1300}

@@ -2,8 +2,8 @@
   'use strict';
 
   /* Savanna Rise Apartments (30 Dec 2026): pictures on the amenity tiles, and one
-   * viewer per home where the floor plan and the walk-around are joined.
-   * The viewer has three layouts for review: ?viewer=a (default), b or c. */
+   * viewer per home where the floor plan and the walk-around are joined: one
+   * view at a time, with "Floor plan" and "Walk around" tabs. */
 
   var SLUG = 'savanna-rise';
   var IMG = '/assets/off-plan/savanna-rise/amenities/';
@@ -92,12 +92,6 @@
       ] }
     ] }
   };
-
-  function viewerOption() {
-    var v = '';
-    try { v = String(new URLSearchParams(location.search).get('viewer') || '').toLowerCase(); } catch (e) { v = ''; }
-    return v === 'b' || v === 'c' ? v : 'a';
-  }
 
   /* ── amenity pictures ──────────────────────────────────────────────────── */
   function enhanceAmenities(project) {
@@ -195,7 +189,6 @@
       else if (action === 'tab') setTab(el.getAttribute('data-tab'));
       else if (action === 'floor') setFloor(Number(el.getAttribute('data-floor')));
       else if (action === 'room') goToRoom(el.getAttribute('data-home'), el.getAttribute('data-room'));
-      else if (action === 'walk-here') setTab('walk');
       else if (action === 'enquire') enquire();
     });
     document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && viewer && !viewer.hidden) closeViewer(); });
@@ -212,8 +205,7 @@
   function openViewer(unitKey, tab) {
     buildViewer();
     var unit = UNITS[unitKey];
-    vs = { unitKey: unitKey, unit: unit, option: viewerOption(), tab: tab === 'walk' ? 'walk' : 'plan', floor: 0, room: null, roomHome: null, tourReady: false, pending: null, walkOpen: tab === 'walk', label: unitLabel(unitKey) };
-    viewer.dataset.option = vs.option;
+    vs = { unitKey: unitKey, unit: unit, tab: tab === 'walk' ? 'walk' : 'plan', floor: 0, room: null, roomHome: null, tourReady: false, pending: null, label: unitLabel(unitKey) };
     viewer.innerHTML = viewerMarkup();
     viewer.hidden = false;
     document.body.classList.add('off-plan-uv-open');
@@ -236,7 +228,7 @@
   function loadTour(home) {
     var frame = tourFrame();
     if (!frame) return;
-    frame.src = TOUR + '?home=' + encodeURIComponent(home) + '&embed=1&mode=walk&lang=' + encodeURIComponent(lang());
+    frame.src = TOUR + '?home=' + encodeURIComponent(home) + '&embed=1&embedded=1&mode=walk&lang=' + encodeURIComponent(lang());
   }
 
   function onTourMessage(event) {
@@ -249,7 +241,7 @@
       if (msg.room && (msg.room !== vs.room || msg.home !== vs.roomHome)) {
         vs.room = msg.room; vs.roomHome = msg.home;
         var floorIndex = vs.unit.plans.findIndex(function (p) { return p.home === msg.home; });
-        if (floorIndex >= 0 && (vs.option !== 'a' || vs.tab === 'walk')) vs.floor = floorIndex;
+        if (floorIndex >= 0 && vs.tab === 'walk') vs.floor = floorIndex;
         updateViewer();
       }
     } else if (msg.type === 'makaug-tour-close') {
@@ -269,12 +261,11 @@
     var floorIndex = vs.unit.plans.findIndex(function (p) { return p.home === home; });
     if (floorIndex >= 0) vs.floor = floorIndex;
     if (vs.tourReady) sendGoto(home, room); else vs.pending = { home: home, room: room };
-    if (vs.option === 'a') vs.tab = 'walk';
-    if (vs.option === 'b') vs.walkOpen = true;
+    vs.tab = 'walk';
     updateViewer();
   }
 
-  function setTab(tab) { if (!vs) return; vs.tab = tab === 'walk' ? 'walk' : 'plan'; vs.walkOpen = vs.tab === 'walk'; updateViewer(); }
+  function setTab(tab) { if (!vs) return; vs.tab = tab === 'walk' ? 'walk' : 'plan'; updateViewer(); }
   function setFloor(index) { if (!vs) return; vs.floor = index; updateViewer(); }
 
   function planMarkup() {
@@ -302,14 +293,13 @@
   }
 
   function viewerMarkup() {
-    var o = vs.option;
-    var tabs = o === 'a' ? '<div class="off-plan-uv-tabs" role="tablist"><button type="button" role="tab" data-uv="tab" data-tab="plan"><i class="fas fa-ruler-combined" aria-hidden="true"></i>' + esc(t('floorPlan')) + '</button><button type="button" role="tab" data-uv="tab" data-tab="walk"><i class="fas fa-person-walking" aria-hidden="true"></i>' + esc(t('walk')) + '</button></div>' : '';
-    return '<div class="off-plan-uv-panel" data-option="' + o + '">' +
+    var tabs = '<div class="off-plan-uv-tabs" role="tablist"><button type="button" role="tab" data-uv="tab" data-tab="plan"><i class="fas fa-ruler-combined" aria-hidden="true"></i>' + esc(t('floorPlan')) + '</button><button type="button" role="tab" data-uv="tab" data-tab="walk"><i class="fas fa-person-walking" aria-hidden="true"></i>' + esc(t('walk')) + '</button></div>';
+    return '<div class="off-plan-uv-panel">' +
       '<header class="off-plan-uv-head"><div><p class="off-plan-uv-kicker">Savanna Rise Apartments</p><h2>' + esc(vs.label) + '</h2></div>' + tabs +
       '<button type="button" class="off-plan-uv-close" data-uv="close" aria-label="' + esc(t('close')) + '"><i class="fas fa-xmark" aria-hidden="true"></i></button></header>' +
       '<div class="off-plan-uv-body"><div class="off-plan-uv-plan-slot"></div>' +
       '<div class="off-plan-uv-walk"><iframe title="' + esc(t('walk')) + '" allow="fullscreen; xr-spatial-tracking" allowfullscreen></iframe><span class="off-plan-uv-here" hidden></span>' +
-      (o === 'b' ? '<button type="button" class="off-plan-uv-back" data-uv="tab" data-tab="plan"><i class="fas fa-ruler-combined" aria-hidden="true"></i>' + esc(t('backToPlan')) + '</button>' : '') + '</div></div>' +
+      '</div></div>' +
       '<footer class="off-plan-uv-foot"><span class="off-plan-uv-foot-here"></span><a class="off-plan-uv-full" href="' + TOUR + '?home=' + encodeURIComponent(vs.unitKey) + '&lang=' + encodeURIComponent(lang()) + '&back=1" data-no-spa="true"><i class="fas fa-expand" aria-hidden="true"></i>' + esc(t('walkIt')) + '</a>' +
       '<button type="button" class="off-plan-uv-enquire" data-uv="enquire"><i class="fab fa-whatsapp" aria-hidden="true"></i>' + esc(t('enquire')) + '</button></footer>' +
       '</div>';
@@ -320,7 +310,7 @@
     var slot = viewer.querySelector('.off-plan-uv-plan-slot');
     slot.innerHTML = planMarkup();
     var panel = viewer.querySelector('.off-plan-uv-panel');
-    var tab = vs.option === 'b' ? (vs.walkOpen ? 'walk' : 'plan') : vs.tab;
+    var tab = vs.tab;
     panel.dataset.tab = tab;
     viewer.querySelectorAll('.off-plan-uv-tabs button').forEach(function (b) {
       var on = b.getAttribute('data-tab') === tab;
@@ -358,5 +348,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
-  window.MakaugOffPlanUnitViewer = { open: openViewer, close: closeViewer, option: viewerOption };
+  window.MakaugOffPlanUnitViewer = { open: openViewer, close: closeViewer };
 }());
