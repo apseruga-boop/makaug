@@ -844,10 +844,8 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
   if (poaRequestedNow && requestedSourceCurrency === 'USD') {
     const suppliedUsd = toNullableFloat(patch.price_original);
     if (suppliedUsd != null && suppliedUsd > 0) retainedUsdOriginal = suppliedUsd;
-    else if (String(existing.price_original_currency || '').trim().toUpperCase() === 'USD'
-      && (toNullableFloat(existing.price_original) || 0) > 0
-      && !Object.prototype.hasOwnProperty.call(patch, 'price_original')) {
-      retainedUsdOriginal = toNullableFloat(existing.price_original);
+    else if (!Object.prototype.hasOwnProperty.call(patch, 'price_original')) {
+      retainedUsdOriginal = require('../utils/listingSourcePrice').retainedUsdSourceAmount(existing);
     }
   }
   if (sourceCurrencyInput != null) {
@@ -1114,6 +1112,7 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
   }
 
   if (!setParts.length) return { changed_fields: [], property: existing };
+  require('../utils/listingSourcePrice').appendStaffPriceExtraSync(setParts, changed, existing);
 
   const updated = await db.query(
     `UPDATE properties
@@ -6583,6 +6582,7 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
              END
              || jsonb_build_object('last_reviewed_by_actor', $6::text)
              || COALESCE($12::jsonb, '{}'::jsonb)
+             || CASE WHEN $2 = 'approved' THEN (${require('../utils/listingSourcePrice').APPROVED_PRICE_EXTRA_SYNC_SQL}) ELSE '{}'::jsonb END
          WHERE id = $1
          RETURNING id, title, listing_type, inquiry_reference, lister_name, lister_phone, lister_email, agent_id, source, listed_via, status,
                    price, price_period, area, district, created_at,
@@ -6634,6 +6634,7 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
                'review_warning_overrides', $7::jsonb
              )
              || COALESCE($8::jsonb, '{}'::jsonb)
+             || CASE WHEN $2 = 'approved' THEN (${require('../utils/listingSourcePrice').APPROVED_PRICE_EXTRA_SYNC_SQL}) ELSE '{}'::jsonb END
          WHERE id = $1
          RETURNING id, title, listing_type, inquiry_reference, lister_name, lister_phone, lister_email, agent_id, source, listed_via, status,
                    price, price_period, area, district, created_at, reviewed_at, extra_fields`,

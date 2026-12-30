@@ -16,6 +16,7 @@ const {
 } = require('./propertyTypeVocabulary');
 const { allowedPricePeriods, normalizePricePeriod } = require('../config/pricePeriods');
 const { staffConfirmedNumericPrice } = require('./staffPriceChoice');
+const { listingSourcePrice, isExplicitPoaWithoutPrice } = require('./listingSourcePrice');
 const { isApartmentBlockText, pricePeriodForUnitQuote } = require('./listingIntakeQuality');
 const { plotSaleBeatsStudentWords } = require('./listingCategorySignals');
 
@@ -375,10 +376,9 @@ function listingDataIntegrityReport(record = {}, options = {}) {
   const transactionType = normalizeCommercialTransactionType(record.transaction_type || record.transactionType);
   const commercialType = normalizeCommercialPropertyType(record.property_type || record.commercial_type);
   const storedCurrency = compact(record.price_currency || object(record.extra_fields).price_currency || CANONICAL_CURRENCY).toUpperCase();
+  const sourcePrice = listingSourcePrice(record);
   const originalCurrency = compact(
-    record.price_original_currency
-      || object(record.extra_fields).price_original_currency
-    || object(record.extra_fields).source_price_currency
+    sourcePrice.sourceCurrency
     || (storedCurrency === 'USD' ? 'USD' : CANONICAL_CURRENCY)
   ).toUpperCase();
   const issues = [];
@@ -429,9 +429,14 @@ function listingDataIntegrityReport(record = {}, options = {}) {
     add('canonical_price_currency_mismatch', `The stored canonical price is ${CANONICAL_CURRENCY}, so price_currency must match.`);
   }
   if (originalCurrency !== CANONICAL_CURRENCY) {
-    const original = Number(record.price_original ?? object(record.extra_fields).price_original);
-    const rate = Number(record.price_fx_rate_ugx ?? object(record.extra_fields).price_fx_rate_ugx);
-    if (!Number.isFinite(original) || original <= 0 || !Number.isFinite(rate) || rate <= 0) {
+    const original = Number(sourcePrice.original);
+    const rate = Number(sourcePrice.rate);
+    // Saving Price on application clears the FX rate because nothing is
+    // converted. A retained source amount (including a per-m² quote) is fine,
+    // and USD Price on application may also have no source amount.
+    if (isExplicitPoaWithoutPrice(record)) {
+      // No FX rate or converted price is required.
+    } else if (!Number.isFinite(original) || original <= 0 || !Number.isFinite(rate) || rate <= 0) {
       add('fx_source_provenance_incomplete', `${originalCurrency} source amount and FX rate are required.`);
     } else if (Number.isFinite(price) && price > 0) {
       const expected = Math.round(original * rate);

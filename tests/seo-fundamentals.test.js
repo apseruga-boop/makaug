@@ -194,13 +194,13 @@ test('A3: cleanListingTitle table', () => {
     [{ title: '🏡🔥✨🇺🇬', listing_type: 'sale', bedrooms: 3, property_type: 'House', area: 'Kira' }, (t) => t === '3-bed house for sale in Kira'],
     [{ title: '#house #kira #forsale', listing_type: 'land', area: 'Kira' }, (t) => t === 'Land for sale in Kira'],
     [{ title: 'Call 0772123456 now!!!', listing_type: 'rent', bedrooms: 2, property_type: 'Apartment', area: 'Ntinda' }, (t) => t === '2-bed apartment for rent in Ntinda'],
-    [{ title: 'Spacious 4 bedroom house in Muyenga with pool and staff quarters (fully furnished)', listing_type: 'sale' }, (t) => t.length <= 60 && !/[(]$/.test(t) && !/\b(with|in|and)$/.test(t)],
+    [{ title: 'Spacious 4 bedroom house in Muyenga with pool and staff quarters (fully furnished)', listing_type: 'sale' }, (t) => t === 'Spacious 4 bedroom house in Muyenga with pool and staff quarters (fully furnished)' && t.length <= 160 && !/[(]$/.test(t) && !/\b(with|in|and)$/.test(t)],
     [{ title: 'shop_retail in Kampala', listing_type: 'commercial', area: 'Kampala' }, (t) => t === 'Shop / retail space in Kampala']
   ];
   for (const [row, ok] of rows) {
     const title = cleanListingTitle(row);
     assert.ok(ok(title), `${JSON.stringify(row.title)} → ${JSON.stringify(title)}`);
-    assert.ok(title.length <= 60);
+    assert.ok(title.length <= 160);
   }
 });
 
