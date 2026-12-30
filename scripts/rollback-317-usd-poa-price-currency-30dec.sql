@@ -13,4 +13,6 @@ UPDATE properties
        )
    AND price_currency = 'USD'
    AND price_on_application = true;
+-- The relaxed currency rule stays: listings approved after this migration may
+-- store USD with Price on application, and restoring the UGX-only rule would fail.
 COMMIT;
