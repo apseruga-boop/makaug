@@ -829,7 +829,27 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
       description: patch.description || existing.description
     });
   }
+  // Same rule as Preview & edit: a POA tick with a blank canonical price, or
+  // the POA period, must not be turned back into a price by currency conversion.
+  // Rental periods have no POA option, so rentals use the checkbox.
+  const { positiveCanonicalPrice } = require('../utils/staffPriceChoice');
+  const requestedPeriod = String(patch.price_period || '').trim().toLowerCase();
+  const poaRequestedNow = (requestedPeriod !== '' && normalizePricePeriodForWrite(requestedPeriod) === 'poa')
+    || (Object.prototype.hasOwnProperty.call(patch, 'price_on_application')
+      && ['true', '1', 'yes', 'on'].includes(String(patch.price_on_application).trim().toLowerCase())
+      && positiveCanonicalPrice(patch.price) == null);
   const sourceCurrencyInput = patch.price_original_currency ?? patch.price_currency;
+  const requestedSourceCurrency = String(sourceCurrencyInput ?? existing.price_original_currency ?? '').trim().toUpperCase();
+  let retainedUsdOriginal = null;
+  if (poaRequestedNow && requestedSourceCurrency === 'USD') {
+    const suppliedUsd = toNullableFloat(patch.price_original);
+    if (suppliedUsd != null && suppliedUsd > 0) retainedUsdOriginal = suppliedUsd;
+    else if (String(existing.price_original_currency || '').trim().toUpperCase() === 'USD'
+      && (toNullableFloat(existing.price_original) || 0) > 0
+      && !Object.prototype.hasOwnProperty.call(patch, 'price_original')) {
+      retainedUsdOriginal = toNullableFloat(existing.price_original);
+    }
+  }
   if (sourceCurrencyInput != null) {
     const sourceCurrency = cleanText(sourceCurrencyInput).toUpperCase();
     if (!ACTIVE_PRICE_CURRENCIES.includes(sourceCurrency)) {
@@ -842,7 +862,11 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
     // USD into trillions (e.g. USh 3,230,000,000,000,000,000).
     const originalSuppliedNow = Object.prototype.hasOwnProperty.call(patch, 'price_original')
       && toNullableFloat(patch.price_original) > 0;
-    if (sourceCurrency !== CANONICAL_PROPERTY_CURRENCY && !originalSuppliedNow) {
+    if (poaRequestedNow && sourceCurrency === 'USD' && !originalSuppliedNow) {
+      // No USD amount was supplied; an empty canonical price must not switch
+      // this POA listing's source currency to shillings.
+      patch.price_original = retainedUsdOriginal;
+    } else if (sourceCurrency !== CANONICAL_PROPERTY_CURRENCY && !originalSuppliedNow) {
       if (Object.prototype.hasOwnProperty.call(patch, 'price')) {
         // A price on its own is a shilling figure: never store it as a USD original.
         patch.price_original_currency = CANONICAL_PROPERTY_CURRENCY;
@@ -872,7 +896,8 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
       if (!(originalAmount > 0) || !(fxRate > 0)) {
         throw validateError(`A positive original ${sourceCurrency} amount and ${CANONICAL_PROPERTY_CURRENCY} FX rate are required`);
       }
-      patch.price = Math.round(originalAmount * fxRate);
+      if (poaRequestedNow) patch.price = null;
+      else patch.price = Math.round(originalAmount * fxRate);
       patch.price_original = originalAmount;
       patch.price_fx_rate_ugx = fxRate;
       patch.price_fx_as_of = normalizeListingTimestampValue(
@@ -894,8 +919,18 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
     if (patch.price_period === 'poa') patch.price_on_application = true;
   }
   // A typed canonical amount wins over a POA checkbox left on from a null price.
+  if (poaRequestedNow) {
+    patch.price = null;
+    patch.price_on_application = true;
+  }
   const priceChoice = resolveStaffPriceChoice(patch);
   Object.assign(patch, priceChoice.patch);
+  if (poaRequestedNow && requestedSourceCurrency === 'USD') {
+    // Keep the source figure for staff while the public price stays POA.
+    patch.price_currency = CANONICAL_PROPERTY_CURRENCY;
+    patch.price_original_currency = 'USD';
+    patch.price_original = retainedUsdOriginal;
+  }
   if (priceChoice.mode === 'amount' && (patch.price_original_currency || CANONICAL_PROPERTY_CURRENCY) === CANONICAL_PROPERTY_CURRENCY) {
     patch.price_original = patch.price;
     patch.price_fx_rate_ugx = null;

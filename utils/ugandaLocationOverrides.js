@@ -877,6 +877,18 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     ],
     lat: 0.9554, lng: 32.6804,
     source: 'makaug_verified_location_override'
+  },
+
+  // 30 Dec 2026: Kabunyata is in Kamira, Luwero District. GeoNames 232939
+  // places the settlement at 1.05000, 32.71667.
+  {
+    name: 'Kabunyata', district: 'Luwero', town: 'Kamira', level: 'area',
+    aliases: [
+      'Kabunyata', 'Kabunyata Luwero', 'Luwero Kabunyata', 'Kabunyata Luweero',
+      'Luweero Kabunyata', 'Kabunyata Kamira', 'Kamira Kabunyata'
+    ],
+    lat: 1.0500, lng: 32.7167,
+    source: 'makaug_verified_location_override'
   }
 ];
 
