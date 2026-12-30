@@ -10429,6 +10429,8 @@ function propertyOriginalCurrencyGuide(p = {}) {
   const extra = p?.extra_fields && typeof p.extra_fields === "object" ? p.extra_fields : {};
   const currency = String(p?.price_original_currency || extra.price_original_currency || "UGX").trim().toUpperCase();
   if (currency !== "USD") return "";
+  // Price on application: no dollar figure and no converted shilling figure.
+  if (p?.price_on_application === true || extra.price_on_application === true) return "";
   const original = Number(p?.price_original ?? extra.price_original);
   if (!Number.isFinite(original) || original <= 0) return "";
   // Today's published rate, not the rate stored at import.
@@ -73298,7 +73300,10 @@ async function openDetail(id, options = {}) {
   const broker = resolvedDetailBroker(p) || brokerFromPropertyAgent(p);
   const similar = getSimilarProperties(p, 8);
   const normalizedType = normalizeType(p.type);
-  const showMortgageWidget = normalizedType === "sale" || normalizedType === "land" || isCommercialForSale(p);
+  const detailExtra = p?.extra_fields && typeof p.extra_fields === "object" ? p.extra_fields : {};
+  const detailPriceOnApplication = p?.price_on_application === true || detailExtra.price_on_application === true;
+  // A Price on application sale has no price to base a loan estimate on.
+  const showMortgageWidget = (normalizedType === "sale" || normalizedType === "land" || isCommercialForSale(p)) && !detailPriceOnApplication;
   const savedNearbyRaw = Array.isArray(p.nearby_places) ? p.nearby_places : [];
   const detailMapPoint = getListingMapPoint(p);
   const suggestedNearbyRaw = getNearbyAmenitySuggestions({ lat: detailMapPoint?.lat, lng: detailMapPoint?.lng, district: p.district, city: p.city, area: p.area });

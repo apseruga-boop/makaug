@@ -422,7 +422,10 @@ function listingDataIntegrityReport(record = {}, options = {}) {
     }
   }
 
-  if (storedCurrency !== CANONICAL_CURRENCY) {
+  // A Price on application listing with no stored price may record USD as its
+  // currency when the moderator picked USD (30 Dec 2026).
+  const usdPoaWithoutPrice = storedCurrency === 'USD' && poa && !numericPrice;
+  if (storedCurrency !== CANONICAL_CURRENCY && !usdPoaWithoutPrice) {
     add('canonical_price_currency_mismatch', `The stored canonical price is ${CANONICAL_CURRENCY}, so price_currency must match.`);
   }
   if (originalCurrency !== CANONICAL_CURRENCY) {

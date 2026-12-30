@@ -927,7 +927,9 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
   Object.assign(patch, priceChoice.patch);
   if (poaRequestedNow && requestedSourceCurrency === 'USD') {
     // Keep the source figure for staff while the public price stays POA.
-    patch.price_currency = CANONICAL_PROPERTY_CURRENCY;
+    // The moderator picked USD, so the stored currency is USD, also when no
+    // USD amount was given.
+    patch.price_currency = 'USD';
     patch.price_original_currency = 'USD';
     patch.price_original = retainedUsdOriginal;
   }
@@ -1028,6 +1030,11 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
     if (!Object.prototype.hasOwnProperty.call(patch, key)) return;
     const value = transform(patch[key]);
     if (['title', 'description', 'area', 'district', 'listing_type'].includes(key) && !value) return;
+    // A USD Price on application listing keeps USD as its stored currency.
+    if (key === 'price_currency' && cleanText(patch.price_currency).toUpperCase() === 'USD') {
+      add(key, 'USD');
+      return;
+    }
     add(key, value);
   });
 
