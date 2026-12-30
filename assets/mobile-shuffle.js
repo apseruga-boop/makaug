@@ -23,41 +23,29 @@
       list: "List",
       skip: "Skip",
       details: "Details",
-      viewProfile: "View Agent",
       swipeHint: "Swipe left to skip · right for details",
-      swipeHintAgent: "Swipe left to skip · right to hire",
       stampSkip: "SKIP",
       stampDetails: "DETAILS",
-      stampProfile: "PROFILE",
       cardOf: "{current} of {total}",
       foundOnline: "Found Online",
       registeredAgent: "MakaUG Registered Agent",
       directOwner: "Direct Owner",
-      verifiedAgent: "MakaUG Registered Agent",
       bookOrProfile: "Book / Profile",
       viewsOne: "1 view",
       viewsMany: "{n} views",
       engagementsOne: "1 interaction",
       engagementsMany: "{n} interactions",
-      activeListingsOne: "1 active property",
-      activeListingsMany: "{n} active properties",
-      sellsIn: "Sells in",
       backToShuffle: "Back to Shuffle",
       backToShuffleProgress: "Back to Shuffle ({current}/{total})",
       backToShufflePrompt: "Done checking this listing? Jump right back into your Shuffle deck.",
-      backToShuffleAgentPrompt: "Want to compare more agents? Return right where you left off.",
       endTitleProperties: "You've seen all {total} properties here",
       endSubtitleProperties: "Try a recommended area nearby, adjust your filters, or shuffle this list again.",
-      endTitleAgents: "You've seen all {total} agents here",
-      endSubtitleAgents: "Explore agents in another district, adjust filters, or shuffle again.",
       recommendedAreas: "Recommended areas to explore",
-      recommendedDistricts: "Explore agents by district",
       shuffleAgain: "Shuffle again",
       adjustFilters: "Adjust filters",
       viewAsList: "View as list",
       undo: "Previous",
       openDetails: "View full details",
-      hireAgent: "View profile & book",
       playVideo: "Play video",
       fullscreen: "Full screen",
       closeFullscreen: "Close",
@@ -75,41 +63,29 @@
       list: "Olukalala",
       skip: "Buuka",
       details: "Ebisingawo",
-      viewProfile: "Laba Agennti",
       swipeHint: "Sika ku kkono okubuuka · ku ddyo okulaba ebisingawo",
-      swipeHintAgent: "Sika ku kkono okubuuka · ku ddyo okulaba agennti",
       stampSkip: "BUUKA",
       stampDetails: "EBISINGAWO",
-      stampProfile: "AGENNT",
       cardOf: "{current} ku {total}",
       foundOnline: "Byazuulibwa ku Yintaneeti",
       registeredAgent: "Agennti Omuwandiise ku MakaUG",
       directOwner: "Nnannyini butereevu",
-      verifiedAgent: "Agennti Omuwandiise ku MakaUG",
       bookOrProfile: "Bookinga / Ebimukwatako",
       viewsOne: "okulabibwa 1",
       viewsMany: "okulabibwa {n}",
       engagementsOne: "enkolagana 1",
       engagementsMany: "enkolagana {n}",
-      activeListingsOne: "ekintu 1 ekiriwo",
-      activeListingsMany: "ebintu {n} ebiriwo",
-      sellsIn: "Atunda mu",
       backToShuffle: "Ddayo ku Shuffle",
       backToShuffleProgress: "Ddayo ku Shuffle ({current}/{total})",
       backToShufflePrompt: "Omaze okulaba ekintu kino? Ddayo butereevu ku Shuffle.",
-      backToShuffleAgentPrompt: "Oyagala okulaba baagennti abalala? Ddayo we wakomye.",
       endTitleProperties: "Omaze okulaba ebintu byonna {total} wano",
       endSubtitleProperties: "Gezaako ekitundu ekirala ekiriraanye, kyusa obusengejja, oba ddamu okushuffle.",
-      endTitleAgents: "Omaze okulaba baagennti bonna {total} wano",
-      endSubtitleAgents: "Noonya baagennti mu disitulikiti endala, kyusa obusengejja, oba ddamu okushuffle.",
       recommendedAreas: "Ebitundu ebirala ebirungi okunoonya",
-      recommendedDistricts: "Noonya baagennti okusinziira ku disitulikiti",
       shuffleAgain: "Ddamu okushuffle",
       adjustFilters: "Kyusa obusengejja",
       viewAsList: "Laba ng'olukalala",
       undo: "Ekyayise",
       openDetails: "Laba ebisingawo byonna",
-      hireAgent: "Laba ebimukwatako & bookinga",
       playVideo: "Laba vidiyo",
       fullscreen: "Sikulini yonna",
       closeFullscreen: "Ggalawo",
@@ -127,41 +103,29 @@
       list: "Orodha",
       skip: "Ruka",
       details: "Maelezo",
-      viewProfile: "Tazama Wakala",
       swipeHint: "Telezesha kushoto kuruka · kulia kwa maelezo",
-      swipeHintAgent: "Telezesha kushoto kuruka · kulia kuona wakala",
       stampSkip: "RUKA",
       stampDetails: "MAELEZO",
-      stampProfile: "WAKALA",
       cardOf: "{current} kati ya {total}",
       foundOnline: "Imepatikana Mtandaoni",
       registeredAgent: "Wakala Aliyesajiliwa MakaUG",
       directOwner: "Mmiliki Moja kwa Moja",
-      verifiedAgent: "Wakala Aliyesajiliwa MakaUG",
       bookOrProfile: "Weka Miadi / Wasifu",
       viewsOne: "mtazamo 1",
       viewsMany: "mitazamo {n}",
       engagementsOne: "mwingiliano 1",
       engagementsMany: "miingiliano {n}",
-      activeListingsOne: "mali 1 inayopatikana",
-      activeListingsMany: "mali {n} zinazopatikana",
-      sellsIn: "Anauza katika",
       backToShuffle: "Rudi kwenye Shuffle",
       backToShuffleProgress: "Rudi kwenye Shuffle ({current}/{total})",
       backToShufflePrompt: "Umemaliza kutazama mali hii? Rudi moja kwa moja kwenye Shuffle.",
-      backToShuffleAgentPrompt: "Unataka kuona mawakala zaidi? Rudi pale ulipoishia.",
       endTitleProperties: "Umetazama mali zote {total} hapa",
       endSubtitleProperties: "Jaribu eneo lingine la karibu, rekebisha vichujio, au anza Shuffle tena.",
-      endTitleAgents: "Umetazama mawakala wote {total} hapa",
-      endSubtitleAgents: "Tafuta mawakala katika wilaya nyingine, rekebisha vichujio, au anza Shuffle tena.",
       recommendedAreas: "Maeneo yanayopendekezwa",
-      recommendedDistricts: "Tafuta mawakala kwa wilaya",
       shuffleAgain: "Anza Shuffle tena",
       adjustFilters: "Rekebisha vichujio",
       viewAsList: "Tazama kama orodha",
       undo: "Iliyopita",
       openDetails: "Tazama maelezo kamili",
-      hireAgent: "Tazama wasifu na uweke miadi",
       playVideo: "Cheza video",
       fullscreen: "Skrini nzima",
       closeFullscreen: "Funga",
@@ -179,41 +143,29 @@
       list: "Nying",
       skip: "Kal",
       details: "Lok matut",
-      viewProfile: "Nen Agent",
       swipeHint: "Ywayi tung cam me kalo · tung lacuc me neno lok matut",
-      swipeHintAgent: "Ywayi tung cam me kalo · tung lacuc me neno agent",
       stampSkip: "KAL",
       stampDetails: "LOK MATUT",
-      stampProfile: "AGENT",
       cardOf: "{current} i kin {total}",
       foundOnline: "Kinongo i Intanet",
       registeredAgent: "Agent ma Ocone i MakaUG",
       directOwner: "Won jami atir",
-      verifiedAgent: "Agent ma Ocone i MakaUG",
       bookOrProfile: "Buk / Lok ikome",
       viewsOne: "neno 1",
       viewsMany: "neno {n}",
       engagementsOne: "tic 1",
       engagementsMany: "tic {n}",
-      activeListingsOne: "jami 1 ma tye",
-      activeListingsMany: "jami {n} ma tye",
-      sellsIn: "Cato i",
       backToShuffle: "Dok cen i Shuffle",
       backToShuffleProgress: "Dok cen i Shuffle ({current}/{total})",
       backToShufflePrompt: "Ityeko neno jami man? Dok cen i Shuffle ka ma iweko iye.",
-      backToShuffleAgentPrompt: "Imito neno lu-agent mukene? Dok cen ka ma iweko iye.",
       endTitleProperties: "Ineno jami ducu {total} kany",
       endSubtitleProperties: "Tem kabedo mukene ma cok, lok yero, onyo cak Shuffle odoco.",
-      endTitleAgents: "Ineno lu-agent ducu {total} kany",
-      endSubtitleAgents: "Yeny lu-agent i district mukene, lok yero, onyo cak Shuffle odoco.",
       recommendedAreas: "Kabedo mukene mabeco me yeny",
-      recommendedDistricts: "Yeny lu-agent ki district",
       shuffleAgain: "Shuffle odoco",
       adjustFilters: "Lok yero",
       viewAsList: "Nen calo nying",
       undo: "Mukwongo",
       openDetails: "Nen lok matut ducu",
-      hireAgent: "Nen lok ikome ki buk",
       playVideo: "Nen vidio",
       fullscreen: "Skrin ducu",
       closeFullscreen: "Lor",
@@ -231,41 +183,29 @@
       list: "Orukarara",
       skip: "Raba",
       details: "Ebirikukiraho",
-      viewProfile: "Reeba Agent",
       swipeHint: "Kurura bumosho okuraba · buryo okureeba ebirikukiraho",
-      swipeHintAgent: "Kurura bumosho okuraba · buryo okureeba agent",
       stampSkip: "RABA",
       stampDetails: "EBIRIKUKIRAHO",
-      stampProfile: "AGENT",
       cardOf: "{current} ahari {total}",
       foundOnline: "Byabonekirwe aha Intaneeti",
       registeredAgent: "Agent Owandiikire aha MakaUG",
       directOwner: "Mukama waabyo butereevu",
-      verifiedAgent: "Agent Owandiikire aha MakaUG",
       bookOrProfile: "Bookinga / Ebirikumukwataho",
       viewsOne: "okureebwa 1",
       viewsMany: "okureebwa {n}",
       engagementsOne: "enkoragana 1",
       engagementsMany: "enkoragana {n}",
-      activeListingsOne: "ekintu 1 ekiriho",
-      activeListingsMany: "ebintu {n} ebiriho",
-      sellsIn: "Atunda omuri",
       backToShuffle: "Garuka aha Shuffle",
       backToShuffleProgress: "Garuka aha Shuffle ({current}/{total})",
       backToShufflePrompt: "Oherize kureeba ekintu eki? Garuka aha Shuffle.",
-      backToShuffleAgentPrompt: "Nooyenda kureeba ba-agent abandi? Garuka ahu watsigire.",
       endTitleProperties: "Oreebire ebintu byona {total} aha",
       endSubtitleProperties: "Gezaho ekicweka ekindi ekiri haihi, hindura obushunguzo, rundi garuka oshuffle.",
-      endTitleAgents: "Oreebire ba-agent boona {total} aha",
-      endSubtitleAgents: "Sherura ba-agent omu disiturikiti endiijo, hindura obushunguzo, rundi garuka oshuffle.",
       recommendedAreas: "Ebicweka ebindi ebirungi okusherura",
-      recommendedDistricts: "Sherura ba-agent omu disiturikiti",
       shuffleAgain: "Garuka oshuffle",
       adjustFilters: "Hindura obushunguzo",
       viewAsList: "Reeba nk'orukarara",
       undo: "Ekyahweire",
       openDetails: "Reeba ebirikukiraho byona",
-      hireAgent: "Reeba ebirikumukwataho & bookinga",
       playVideo: "Reeba vidiyo",
       fullscreen: "Esikiriini yoona",
       closeFullscreen: "Kinga",
@@ -283,41 +223,29 @@
       list: "Urutonde",
       skip: "Simbuka",
       details: "Ibisobanuro",
-      viewProfile: "Reba Umuhuza",
       swipeHint: "Kurura ibumoso usimbuke · iburyo urebe ibisobanuro",
-      swipeHintAgent: "Kurura ibumoso usimbuke · iburyo urebe umuhuza",
       stampSkip: "SIMBUKA",
       stampDetails: "IBISOBANURO",
-      stampProfile: "UMUHUZA",
       cardOf: "{current} muri {total}",
       foundOnline: "Byabonetse kuri Interineti",
       registeredAgent: "Umuhuza Wanditse kuri MakaUG",
       directOwner: "Nyir'umutungo",
-      verifiedAgent: "Umuhuza Wanditse kuri MakaUG",
       bookOrProfile: "Gufata gahunda / Umwirondoro",
       viewsOne: "kurebwa 1",
       viewsMany: "kurebwa {n}",
       engagementsOne: "igikorwa 1",
       engagementsMany: "ibikorwa {n}",
-      activeListingsOne: "umutungo 1 uhari",
-      activeListingsMany: "imitungo {n} ihari",
-      sellsIn: "Agurisha muri",
       backToShuffle: "Subira kuri Shuffle",
       backToShuffleProgress: "Subira kuri Shuffle ({current}/{total})",
       backToShufflePrompt: "Urangije kureba uyu mutungo? Subira kuri Shuffle aho ugeze.",
-      backToShuffleAgentPrompt: "Ushaka kureba abandi bahuza? Subira aho wari ugeze.",
       endTitleProperties: "Warebye imitungo yose {total} hano",
       endSubtitleProperties: "Gerageza akandi gace kari hafi, hindura muyunguruzi, cyangwa usubire kuri Shuffle.",
-      endTitleAgents: "Warebye abahuza bose {total} hano",
-      endSubtitleAgents: "Shakisha abahuza mu kandi karere, hindura muyunguruzi, cyangwa usubire kuri Shuffle.",
       recommendedAreas: "Uduce twiza two gushakishamo",
-      recommendedDistricts: "Shakisha abahuza mu turere",
       shuffleAgain: "Ongera ukore Shuffle",
       adjustFilters: "Hindura muyunguruzi",
       viewAsList: "Reba nk'urutonde",
       undo: "Ibanziriza",
       openDetails: "Reba ibisobanuro byose",
-      hireAgent: "Reba umwirondoro & ufate gahunda",
       playVideo: "Reba videwo",
       fullscreen: "Ekrani yose",
       closeFullscreen: "Funga",
@@ -335,41 +263,29 @@
       list: "Liiska",
       skip: "Ka bood",
       details: "Faahfaahin",
-      viewProfile: "Eeg Wakiilka",
       swipeHint: "Bidix u jiid si aad uga booddo · midig si aad u aragto faahfaahin",
-      swipeHintAgent: "Bidix u jiid si aad uga booddo · midig si aad u aragto wakiilka",
       stampSkip: "KA BOOD",
       stampDetails: "FAAHFAAHIN",
-      stampProfile: "WAKIIL",
       cardOf: "{current} ka mid ah {total}",
       foundOnline: "Laga Helay Internetka",
       registeredAgent: "Wakiilka Diiwaangashan ee MakaUG",
       directOwner: "Milkiilaha Tooska ah",
-      verifiedAgent: "Wakiilka Diiwaangashan ee MakaUG",
       bookOrProfile: "Ballanso / Xogta",
       viewsOne: "1 aragti",
       viewsMany: "{n} aragti",
       engagementsOne: "1 falcelin",
       engagementsMany: "{n} falcelin",
-      activeListingsOne: "1 hanti firfircoon",
-      activeListingsMany: "{n} hanti firfircoon",
-      sellsIn: "Wuxuu ka iibiyaa",
       backToShuffle: "Ku noqo Shuffle",
       backToShuffleProgress: "Ku noqo Shuffle ({current}/{total})",
       backToShufflePrompt: "Ma dhammaysay eegista hantidan? Si toos ah ugu noqo Shuffle.",
-      backToShuffleAgentPrompt: "Ma rabtaa inaad aragto wakiillo kale? Ku noqo halkii aad maraysay.",
       endTitleProperties: "Waxaad aragtay dhammaan {total} hanti ee halkan",
       endSubtitleProperties: "Isku day aag kale oo dhow, beddel shaandhaynta, ama dib u bilow Shuffle.",
-      endTitleAgents: "Waxaad aragtay dhammaan {total} wakiil ee halkan",
-      endSubtitleAgents: "Ka raadi wakiillo degmo kale, beddel shaandhaynta, ama dib u bilow Shuffle.",
       recommendedAreas: "Aagagga lagu taliyay",
-      recommendedDistricts: "Ka raadi wakiillo degmo ahaan",
       shuffleAgain: "Dib u bilow Shuffle",
       adjustFilters: "Beddel shaandhaynta",
       viewAsList: "U arag liis ahaan",
       undo: "Kii hore",
       openDetails: "Arag faahfaahinta buuxda",
-      hireAgent: "Arag xogta & ballanso",
       playVideo: "Daawo muuqaal",
       fullscreen: "Shaashad buuxda",
       closeFullscreen: "Xir",
@@ -387,41 +303,29 @@
       list: "ዝርዝር",
       skip: "ዝለል",
       details: "ዝርዝር መረጃ",
-      viewProfile: "ወኪል ይመልከቱ",
       swipeHint: "ለመዝለል ወደ ግራ ያንሸራትቱ · ለዝርዝር ወደ ቀኝ",
-      swipeHintAgent: "ለመዝለል ወደ ግራ ያንሸራትቱ · ወኪል ለማየት ወደ ቀኝ",
       stampSkip: "ዝለል",
       stampDetails: "ዝርዝር",
-      stampProfile: "ወኪል",
       cardOf: "{current} ከ {total}",
       foundOnline: "በመስመር ላይ ተገኝቷል",
       registeredAgent: "የMakaUG የተመዘገበ ወኪል",
       directOwner: "ቀጥታ ባለቤት",
-      verifiedAgent: "የMakaUG የተመዘገበ ወኪል",
       bookOrProfile: "ቀጠሮ / መገለጫ",
       viewsOne: "1 እይታ",
       viewsMany: "{n} እይታዎች",
       engagementsOne: "1 መስተጋብር",
       engagementsMany: "{n} መስተጋብሮች",
-      activeListingsOne: "1 ንቁ ንብረት",
-      activeListingsMany: "{n} ንቁ ንብረቶች",
-      sellsIn: "የሚሸጥባቸው አካባቢዎች",
       backToShuffle: "ወደ Shuffle ተመለስ",
       backToShuffleProgress: "ወደ Shuffle ተመለስ ({current}/{total})",
       backToShufflePrompt: "ይህን ንብረት አይተው ጨርሰዋል? ወደ Shuffle ይመለሱ።",
-      backToShuffleAgentPrompt: "ተጨማሪ ወኪሎችን ማየት ይፈልጋሉ? ካቆሙበት ይቀጥሉ።",
       endTitleProperties: "እዚህ ያሉትን ሁሉንም {total} ንብረቶች አይተዋል",
       endSubtitleProperties: "በአቅራቢያ ያለ ሌላ አካባቢ ይሞክሩ፣ ማጣሪያዎችን ያስተካክሉ ወይም እንደገና Shuffle ያድርጉ።",
-      endTitleAgents: "እዚህ ያሉትን ሁሉንም {total} ወኪሎች አይተዋል",
-      endSubtitleAgents: "በሌላ ወረዳ ውስጥ ወኪሎችን ይፈልጉ፣ ማጣሪያዎችን ያስተካክሉ ወይም እንደገና Shuffle ያድርጉ።",
       recommendedAreas: "የሚመከሩ አካባቢዎች",
-      recommendedDistricts: "ወኪሎችን በወረዳ ይፈልጉ",
       shuffleAgain: "እንደገና Shuffle",
       adjustFilters: "ማጣሪያዎችን ያስተካክሉ",
       viewAsList: "እንደ ዝርዝር ይመልከቱ",
       undo: "ቀዳሚ",
       openDetails: "ሙሉ ዝርዝር ይመልከቱ",
-      hireAgent: "መገለጫ ይመልከቱ እና ቀጠሮ ይያዙ",
       playVideo: "ቪዲዮ አጫውት",
       fullscreen: "ሙሉ ማያ",
       closeFullscreen: "ዝጋ",
@@ -439,41 +343,29 @@
       list: "قائمة",
       skip: "تخطّي",
       details: "التفاصيل",
-      viewProfile: "عرض الوكيل",
       swipeHint: "اسحب يساراً للتخطّي · ويميناً للتفاصيل",
-      swipeHintAgent: "اسحب يساراً للتخطّي · ويميناً لعرض الوكيل",
       stampSkip: "تخطّي",
       stampDetails: "التفاصيل",
-      stampProfile: "الوكيل",
       cardOf: "{current} من {total}",
       foundOnline: "وُجد عبر الإنترنت",
       registeredAgent: "وكيل مسجّل في MakaUG",
       directOwner: "المالك مباشرة",
-      verifiedAgent: "وكيل مسجّل في MakaUG",
       bookOrProfile: "حجز / الملف",
       viewsOne: "مشاهدة واحدة",
       viewsMany: "{n} مشاهدة",
       engagementsOne: "تفاعل واحد",
       engagementsMany: "{n} تفاعل",
-      activeListingsOne: "عقار واحد نشط",
-      activeListingsMany: "{n} عقاراً نشطاً",
-      sellsIn: "يعمل في",
       backToShuffle: "العودة إلى التصفّح السريع",
       backToShuffleProgress: "العودة إلى التصفّح السريع ({current}/{total})",
       backToShufflePrompt: "انتهيت من معاينة هذا العقار؟ ارجع مباشرة إلى بطاقات التصفّح.",
-      backToShuffleAgentPrompt: "تريد مقارنة المزيد من الوكلاء؟ ارجع من حيث توقفت.",
       endTitleProperties: "شاهدت جميع العقارات ({total}) هنا",
       endSubtitleProperties: "جرّب منطقة مقترحة قريبة، أو عدّل الفلاتر، أو ابدأ التصفّح السريع مجدداً.",
-      endTitleAgents: "شاهدت جميع الوكلاء ({total}) هنا",
-      endSubtitleAgents: "استكشف وكلاء في منطقة أخرى، أو عدّل الفلاتر، أو ابدأ مجدداً.",
       recommendedAreas: "مناطق مقترحة للاستكشاف",
-      recommendedDistricts: "استكشف الوكلاء حسب المنطقة",
       shuffleAgain: "تصفّح مجدداً",
       adjustFilters: "تعديل الفلاتر",
       viewAsList: "عرض كقائمة",
       undo: "السابق",
       openDetails: "عرض كل التفاصيل",
-      hireAgent: "عرض الملف والحجز",
       playVideo: "تشغيل الفيديو",
       fullscreen: "ملء الشاشة",
       closeFullscreen: "إغلاق",
@@ -588,6 +480,15 @@
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return null;
+      // Discard sessions saved by the retired agent deck and Discover agent deck.
+      const legacyDiscoverAgent = parsed.scope === "discover" && (
+        (parsed.discover && parsed.discover.chipId === "broker") ||
+        /^\/agents?\//.test(String(parsed.customDetailPath || ""))
+      );
+      if (parsed.kind === "agent" || parsed.scope === "brokers" || legacyDiscoverAgent) {
+        storage.removeItem(SESSION_KEY);
+        return null;
+      }
       return parsed;
     } catch (_) {
       return null;
@@ -697,41 +598,6 @@
     return ranked;
   }
 
-  function computeRecommendedAgentDistricts(allAgents, { excludeDistrict, limit = 6 } = {}) {
-    const norm = (s) => String(s || "").trim().toLowerCase();
-    const ex = norm(excludeDistrict);
-    const counts = new Map();
-    const names = new Map();
-
-    (Array.isArray(allAgents) ? allAgents : []).forEach((agent) => {
-      if (!agent) return;
-      const list = []
-        .concat(Array.isArray(agent.service_districts) ? agent.service_districts : [])
-        .concat(Array.isArray(agent.districts_covered) ? agent.districts_covered : [])
-        .concat(Array.isArray(agent.listing_districts) ? agent.listing_districts : []);
-      const unique = new Set(list.map((d) => String(d || "").trim()).filter(Boolean));
-      unique.forEach((d) => {
-        const key = norm(d);
-        if (!key || (ex && key === ex)) return;
-        counts.set(key, (counts.get(key) || 0) + 1);
-        if (!names.has(key)) names.set(key, d);
-      });
-    });
-
-    const ranked = Array.from(counts.entries())
-      .map(([key, count]) => ({ name: names.get(key), count }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-      .slice(0, limit);
-
-    if (ranked.length >= 3) return ranked;
-    for (const d of ["Kampala", "Wakiso", "Entebbe", "Mukono", "Jinja", "Mbarara"]) {
-      if (ranked.length >= limit) break;
-      if (norm(d) === ex || ranked.some((r) => norm(r.name) === norm(d))) continue;
-      ranked.push({ name: d, count: 0 });
-    }
-    return ranked;
-  }
-
   // In-memory deck state per category/scope
   const decks = Object.create(null);
 
@@ -739,7 +605,7 @@
     if (!decks[scope]) {
       decks[scope] = {
         scope,
-        kind: scope === "brokers" ? "agent" : "property",
+        kind: "property",
         items: [],
         index: 0,
         options: {},
@@ -760,11 +626,6 @@
     return num === 1 ? t("engagementsOne") : t("engagementsMany", { n: num.toLocaleString() });
   }
 
-  function formatActiveListingsLabel(n) {
-    const num = Math.max(0, Number(n) || 0);
-    return num === 1 ? t("activeListingsOne") : t("activeListingsMany", { n: num.toLocaleString() });
-  }
-
   function getPropertyViewsTotal(property) {
     if (!property) return 0;
     const serverViews = Math.max(0, Number(property.views_count || 0) || 0);
@@ -777,20 +638,6 @@
   function getPropertyEngagementTotal(property) {
     if (!property) return 0;
     return Math.max(0, Number(property.engagement_count || 0) || 0);
-  }
-
-  function getAgentViewsTotal(agent) {
-    if (!agent) return 0;
-    const serverViews = Math.max(0, Number(agent.profile_views_count || 0) || 0);
-    const localViews = typeof window !== "undefined" && typeof window.getBrokerProfileViewCount === "function"
-      ? Math.max(0, Number(window.getBrokerProfileViewCount(agent.id) || 0) || 0)
-      : 0;
-    return Math.max(serverViews, localViews);
-  }
-
-  function getAgentEngagementTotal(agent) {
-    if (!agent) return 0;
-    return Math.max(0, Number(agent.engagement_count || 0) || 0);
   }
 
   function syncPropertyMetricDom(propertyId, viewsCount, engagementCount) {
@@ -806,24 +653,6 @@
     }
     if (Number.isFinite(Number(engagementCount))) {
       document.querySelectorAll('[data-property-engagements-count="' + pid + '"]').forEach((el) => {
-        el.textContent = formatEngagementsLabel(engagementCount);
-      });
-    }
-  }
-
-  function syncAgentMetricDom(agentId, viewsCount, engagementCount) {
-    if (typeof document === "undefined" || !agentId) return;
-    const aid = String(agentId);
-    if (Number.isFinite(Number(viewsCount))) {
-      document.querySelectorAll('[data-agent-views-count="' + aid + '"]').forEach((el) => {
-        el.textContent = formatViewsLabel(viewsCount);
-      });
-      document.querySelectorAll('[data-agent-views-num="' + aid + '"]').forEach((el) => {
-        el.textContent = Number(viewsCount).toLocaleString();
-      });
-    }
-    if (Number.isFinite(Number(engagementCount))) {
-      document.querySelectorAll('[data-agent-engagements-count="' + aid + '"]').forEach((el) => {
         el.textContent = formatEngagementsLabel(engagementCount);
       });
     }
@@ -936,85 +765,6 @@
         property.engagement_count = Math.max(Number(property.engagement_count || 0), Number(serverEng));
       }
       syncPropertyMetricDom(property.id, property.views_count, property.engagement_count);
-    });
-  }
-
-  function recordShuffleAgentView(agent, source = "mobile_shuffle_agent_card") {
-    if (!agent || !agent.id) return false;
-    const isNew = markCardSeen("agent", agent.id);
-    if (!isNew) return false;
-
-    const nextLocal = getAgentViewsTotal(agent) + 1;
-    agent.profile_views_count = nextLocal;
-    if (typeof window !== "undefined" && typeof window.recordBrokerProfileView === "function") {
-      try { window.recordBrokerProfileView(agent.id); } catch (_) {}
-    }
-    syncAgentMetricDom(agent.id, nextLocal, agent.engagement_count);
-
-    if (typeof window !== "undefined" && typeof window.trackEvent === "function") {
-      try {
-        window.trackEvent("broker_profile_view", {
-          agent_id: String(agent.id),
-          broker_id: String(agent.id),
-          source,
-          surface: "mobile_shuffle"
-        });
-      } catch (_) {}
-    }
-
-    postMetric("/api/agents/" + encodeURIComponent(agent.id) + "/view", {
-      source,
-      surface: "mobile_shuffle",
-      session_id: getShuffleSessionId(),
-      page_path: typeof window !== "undefined" ? window.location.pathname : "/brokers"
-    }).then((res) => {
-      const serverViews = res?.data?.profile_views_count;
-      const serverEng = res?.data?.engagement_count;
-      if (Number.isFinite(Number(serverViews))) {
-        agent.profile_views_count = Math.max(Number(agent.profile_views_count || 0), Number(serverViews));
-      }
-      if (Number.isFinite(Number(serverEng))) {
-        agent.engagement_count = Math.max(Number(agent.engagement_count || 0), Number(serverEng));
-      }
-      syncAgentMetricDom(agent.id, agent.profile_views_count, agent.engagement_count);
-    });
-    return true;
-  }
-
-  function recordShuffleAgentEngagement(agent, action, extra = {}) {
-    if (!agent || !agent.id) return;
-    agent.engagement_count = getAgentEngagementTotal(agent) + 1;
-    syncAgentMetricDom(agent.id, getAgentViewsTotal(agent), agent.engagement_count);
-
-    if (typeof window !== "undefined" && typeof window.trackEvent === "function") {
-      try {
-        window.trackEvent("broker_engagement", {
-          agent_id: String(agent.id),
-          broker_id: String(agent.id),
-          action,
-          surface: "mobile_shuffle",
-          ...extra
-        });
-      } catch (_) {}
-    }
-
-    postMetric("/api/agents/" + encodeURIComponent(agent.id) + "/engagement", {
-      action,
-      direction: extra.direction || "",
-      source: extra.source || "mobile_shuffle_agents",
-      surface: "mobile_shuffle",
-      session_id: getShuffleSessionId(),
-      page_path: typeof window !== "undefined" ? window.location.pathname : "/brokers"
-    }).then((res) => {
-      const serverViews = res?.data?.profile_views_count;
-      const serverEng = res?.data?.engagement_count;
-      if (Number.isFinite(Number(serverViews))) {
-        agent.profile_views_count = Math.max(Number(agent.profile_views_count || 0), Number(serverViews));
-      }
-      if (Number.isFinite(Number(serverEng))) {
-        agent.engagement_count = Math.max(Number(agent.engagement_count || 0), Number(serverEng));
-      }
-      syncAgentMetricDom(agent.id, agent.profile_views_count, agent.engagement_count);
     });
   }
 
@@ -1408,11 +1158,7 @@
         host.innerHTML = renderToggleHtml(scope);
         ensureToggleMounted(scope, anchorEl);
         const state = getDeckState(scope);
-        if (scope === "brokers") {
-          renderAgentShuffleOrList(state.items);
-        } else {
-          renderPropertyShuffleOrList(scope, state.items, state.options);
-        }
+        renderPropertyShuffleOrList(scope, state.items, state.options);
       });
     });
   }
@@ -1558,91 +1304,6 @@
     );
   }
 
-  function buildAgentCardHtml(agent, state) {
-    const dir = isRtlLang() ? "rtl" : "ltr";
-    const total = state.items.length;
-    const currentNum = Math.min(state.index + 1, total);
-    const pct = total > 0 ? Math.round((currentNum / total) * 100) : 100;
-    const hasNext = state.index + 1 < total;
-
-    const name = String(agent.name || agent.full_name || agent.display_name || "MakaUG Agent");
-    const rawCompany = String(agent.company || agent.company_name || "").trim();
-    const company = rawCompany.toLowerCase() === name.toLowerCase() ? "" : rawCompany;
-    const rawPhoto = agent.photo || agent.profile_photo_url || "";
-    const photo = rawPhoto && typeof window !== "undefined" && typeof window.publicImageSrc === "function"
-      ? window.publicImageSrc(rawPhoto)
-      : (rawPhoto || ("https://ui-avatars.com/api/?name=" + encodeURIComponent(name) + "&background=dcfce7&color=166534&size=400"));
-    const isLogo = agent.profile_photo_kind === "logo";
-    const areas = []
-      .concat(Array.isArray(agent.service_districts) ? agent.service_districts : [])
-      .concat(Array.isArray(agent.districts_covered) ? agent.districts_covered : [])
-      .concat(Array.isArray(agent.listing_districts) ? agent.listing_districts : [])
-      .map((a) => String(a || "").trim())
-      .filter(Boolean);
-    const uniqueAreas = Array.from(new Set(areas)).slice(0, 5);
-    const activeListings = Math.max(0, Number(agent.listings ?? agent.listings_count ?? 0) || 0);
-    const bio = typeof window !== "undefined" && typeof window.publicBrokerBio === "function"
-      ? window.publicBrokerBio(agent)
-      : String(agent.bio_display || agent.bio || "").trim();
-    const views = getAgentViewsTotal(agent);
-    const engagements = getAgentEngagementTotal(agent);
-
-    return (
-      '<div dir="' + dir + '" data-shuffle-active-deck="brokers" data-shuffle-variant="' + escapeHtml(getShuffleVariant()) + '">' +
-        '<div class="mk-shuffle-topbar">' +
-          '<span class="mk-shuffle-progress-pill" data-shuffle-progress>' +
-            '<i class="fas fa-user-tie" aria-hidden="true"></i> ' +
-            escapeHtml(t("cardOf", { current: currentNum, total })) +
-          "</span>" +
-          '<span class="mk-shuffle-hint-text">' + escapeHtml(t("swipeHintAgent")) + "</span>" +
-        "</div>" +
-        '<div class="mk-shuffle-progress-bar"><div class="mk-shuffle-progress-fill" style="width:' + pct + '%"></div></div>' +
-        '<div class="mk-shuffle-stack">' +
-          (hasNext ? '<div class="mk-shuffle-peek-card" aria-hidden="true"></div>' : "") +
-          '<article class="mk-shuffle-card" data-shuffle-card="agent" data-agent-id="' + escapeHtml(agent.id) + '">' +
-            '<div class="mk-shuffle-media mk-shuffle-media-agent" data-shuffle-open-trigger="1">' +
-              '<img src="' + escapeHtml(photo) + '" alt="' + escapeHtml(name) + '" class="' + (isLogo ? "is-logo" : "") + '" decoding="async">' +
-              '<div class="mk-shuffle-media-scrim"></div>' +
-              '<div class="mk-shuffle-stamp mk-shuffle-stamp-skip" data-stamp-skip>' + escapeHtml(t("stampSkip")) + "</div>" +
-              '<div class="mk-shuffle-stamp mk-shuffle-stamp-details" data-stamp-details>' + escapeHtml(t("stampProfile")) + "</div>" +
-              '<div class="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 z-[4]">' +
-                '<span class="mk-shuffle-origin-badge is-registered" data-shuffle-sticker="verified_agent"><i class="fas fa-shield-halved" aria-hidden="true"></i> ' + escapeHtml(t("verifiedAgent")) + "</span>" +
-                '<span class="mk-shuffle-views-pill"><i class="fas fa-eye" aria-hidden="true"></i> <span data-agent-views-count="' + escapeHtml(agent.id) + '">' + escapeHtml(formatViewsLabel(views)) + "</span></span>" +
-              "</div>" +
-              '<div class="absolute bottom-3 left-3 right-3 z-[4] text-white">' +
-                '<h3 class="text-xl font-black leading-tight drop-shadow">' + escapeHtml(name) + "</h3>" +
-                (company ? '<p class="text-xs font-semibold text-green-100 mt-0.5 truncate">' + escapeHtml(company) + "</p>" : "") +
-              "</div>" +
-            "</div>" +
-            '<div class="mk-shuffle-body">' +
-              '<div class="flex flex-wrap items-center gap-2">' +
-                '<span class="inline-flex items-center gap-1.5 rounded-full bg-green-50 border border-green-200 px-3 py-1 text-xs font-extrabold text-green-800"><i class="fas fa-house text-green-700"></i> ' + escapeHtml(formatActiveListingsLabel(activeListings)) + "</span>" +
-                '<span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-bold text-amber-800"><i class="fas fa-bolt text-amber-600"></i> <span data-agent-engagements-count="' + escapeHtml(agent.id) + '">' + escapeHtml(formatEngagementsLabel(engagements)) + "</span></span>" +
-              "</div>" +
-              (uniqueAreas.length
-                ? '<div class="mt-3"><div class="text-[11px] font-bold uppercase tracking-wide text-gray-500 mb-1.5">' + escapeHtml(t("sellsIn")) + '</div><div class="flex flex-wrap gap-1.5">' +
-                    uniqueAreas.map((a) => '<span class="rounded-full bg-gray-100 text-gray-800 px-2.5 py-1 text-xs font-semibold">' + escapeHtml(a) + "</span>").join("") +
-                  "</div></div>"
-                : "") +
-              (bio ? '<p class="mt-3 text-xs text-gray-600 leading-relaxed line-clamp-3">' + escapeHtml(bio) + "</p>" : "") +
-            "</div>" +
-          "</article>" +
-        "</div>" +
-        '<div class="mk-shuffle-actions">' +
-          '<button type="button" class="mk-shuffle-btn mk-shuffle-btn-undo" data-shuffle-action="undo" ' + (state.index <= 0 ? "disabled" : "") + ' title="' + escapeHtml(t("undo")) + '" aria-label="' + escapeHtml(t("undo")) + '">' +
-            '<i class="fas fa-rotate-left" aria-hidden="true"></i>' +
-          "</button>" +
-          '<button type="button" class="mk-shuffle-btn mk-shuffle-btn-skip" data-shuffle-action="skip">' +
-            '<i class="fas fa-xmark" aria-hidden="true"></i> <span>' + escapeHtml(t("skip")) + "</span>" +
-          "</button>" +
-          '<button type="button" class="mk-shuffle-btn mk-shuffle-btn-details" data-shuffle-action="details">' +
-            '<span>' + escapeHtml(t("viewProfile")) + '</span> <i class="fas fa-arrow-right" aria-hidden="true"></i>' +
-          "</button>" +
-        "</div>" +
-      "</div>"
-    );
-  }
-
   function currentAreaQueryForCategory(category) {
     if (typeof document === "undefined") return "";
     const locInput = document.getElementById(category + "-location-f");
@@ -1655,23 +1316,15 @@
   function buildEndOfDeckHtml(state) {
     const dir = isRtlLang() ? "rtl" : "ltr";
     const total = state.items.length;
-    const isAgent = state.kind === "agent";
-    const title = isAgent ? t("endTitleAgents", { total }) : t("endTitleProperties", { total });
-    const subtitle = isAgent ? t("endSubtitleAgents") : t("endSubtitleProperties");
+    const title = t("endTitleProperties", { total });
+    const subtitle = t("endSubtitleProperties");
 
-    let chips = [];
-    if (isAgent) {
-      const allAgents = typeof window !== "undefined" && typeof window.getBrokerDirectory === "function" ? window.getBrokerDirectory() : state.items;
-      const distSelect = typeof document !== "undefined" ? document.getElementById("broker-district-f") : null;
-      chips = computeRecommendedAgentDistricts(allAgents, { excludeDistrict: distSelect?.value || "", limit: 6 });
-    } else {
-      const allListings = typeof window !== "undefined" && typeof window.getPublicListings === "function" ? window.getPublicListings() : state.items;
-      chips = computeRecommendedAreas(allListings, {
-        category: state.scope,
-        excludeArea: currentAreaQueryForCategory(state.scope),
-        limit: 6
-      });
-    }
+    const allListings = typeof window !== "undefined" && typeof window.getPublicListings === "function" ? window.getPublicListings() : state.items;
+    const chips = computeRecommendedAreas(allListings, {
+      category: state.scope,
+      excludeArea: currentAreaQueryForCategory(state.scope),
+      limit: 6
+    });
 
     return (
       '<div class="mk-shuffle-end-card" dir="' + dir + '" data-shuffle-end-of-deck="' + escapeHtml(state.scope) + '">' +
@@ -1679,7 +1332,7 @@
         '<h3 class="text-lg font-black text-gray-900">' + escapeHtml(title) + "</h3>" +
         '<p class="text-sm text-gray-600 mt-1.5">' + escapeHtml(subtitle) + "</p>" +
         '<div class="mt-5 text-left">' +
-          '<div class="text-xs font-extrabold uppercase tracking-wide text-gray-500 mb-2 text-center">' + escapeHtml(isAgent ? t("recommendedDistricts") : t("recommendedAreas")) + "</div>" +
+          '<div class="text-xs font-extrabold uppercase tracking-wide text-gray-500 mb-2 text-center">' + escapeHtml(t("recommendedAreas")) + "</div>" +
           '<div class="flex flex-wrap justify-center gap-2">' +
             chips.map((c) => (
               '<button type="button" class="mk-shuffle-area-chip" data-shuffle-rec-area="' + escapeHtml(c.name) + '">' +
@@ -1709,22 +1362,6 @@
 
   function applyRecommendedArea(state, areaName) {
     if (!areaName || typeof document === "undefined") return;
-    if (state.kind === "agent") {
-      const distSelect = document.getElementById("broker-district-f");
-      const qInput = document.getElementById("broker-q-f");
-      if (distSelect) {
-        const opt = Array.from(distSelect.options || []).find((o) => String(o.value || "").toLowerCase() === areaName.toLowerCase());
-        if (opt) {
-          distSelect.value = opt.value;
-          if (typeof window.applyBrokerFilters === "function") window.applyBrokerFilters();
-        } else if (qInput) {
-          qInput.value = areaName;
-          if (typeof window.filterBrokers === "function") window.filterBrokers(areaName);
-        }
-      }
-      state.index = 0;
-      return;
-    }
     const locInput = document.getElementById(state.scope + "-location-f");
     const distSelect = document.getElementById(state.scope + "-district-f");
     if (locInput) locInput.value = areaName;
@@ -1858,7 +1495,7 @@
     const current = norm(window.location.pathname);
     if (current !== norm(session.customDetailPath)) return false;
     if (current === norm(String(session.returnUrl || "").split("?")[0])) return false;
-    return /^\/(?:short-term\/|off-plan\/|agents?\/)/.test(current);
+    return /^\/(?:short-term\/|off-plan\/)/.test(current);
   }
 
   function restoreAiSearchAfterStartup(attempt = 0) {
@@ -1964,42 +1601,6 @@
     goToHref(href);
   }
 
-  function openAgentFromShuffle(agent, state, actionName = "swipe_right") {
-    if (!agent || !agent.id) return;
-    recordShuffleAgentEngagement(agent, actionName, {
-      direction: actionName === "swipe_right" ? "right" : "tap",
-      source: "mobile_shuffle_brokers"
-    });
-    saveShuffleSession({
-      kind: "agent",
-      scope: "brokers",
-      index: state.index,
-      total: state.items.length,
-      agentId: String(agent.id),
-      ids: state.items.map((x) => String(x.id)),
-      returnUrl: currentReturnUrl(),
-      savedAt: Date.now()
-    });
-    const href = agentProfileHref(agent);
-    if (!canShowInlineAgentProfile()) {
-      goToHref(href);
-      return;
-    }
-    if (typeof window !== "undefined" && typeof window.openBrokerProfile === "function") {
-      Promise.resolve(window.openBrokerProfile(agent.id)).then(() => {
-        const profile = document.getElementById("page-broker-profile");
-        const opened = profile && profile.classList.contains("active");
-        if (!opened) {
-          goToHref(href);
-          return;
-        }
-        mountBackToShuffleControls();
-      }).catch(() => goToHref(href));
-      return;
-    }
-    goToHref(href);
-  }
-
   function wireSwipeGestures(box, state, currentItem) {
     const card = box.querySelector("[data-shuffle-card]");
     if (!card) return;
@@ -2019,11 +1620,7 @@
       animating = true;
       card.classList.remove("is-dragging");
       card.classList.add("is-fly-left");
-      if (state.kind === "agent") {
-        recordShuffleAgentEngagement(currentItem, "swipe_left", { direction: "left" });
-      } else {
-        recordShufflePropertyEngagement(currentItem, "swipe_left", { direction: "left" });
-      }
+      recordShufflePropertyEngagement(currentItem, "swipe_left", { direction: "left" });
       setTimeout(() => {
         state.index += 1;
         renderDeckBox(box, state);
@@ -2036,11 +1633,7 @@
       card.classList.remove("is-dragging");
       card.classList.add("is-fly-right");
       setTimeout(() => {
-        if (state.kind === "agent") {
-          openAgentFromShuffle(currentItem, state, actionName);
-        } else {
-          openPropertyFromShuffle(currentItem, state, actionName);
-        }
+        openPropertyFromShuffle(currentItem, state, actionName);
       }, 190);
     }
 
@@ -2322,7 +1915,7 @@
       });
       box.querySelectorAll('[data-shuffle-end-action="filters"]').forEach((btn) => {
         btn.addEventListener("click", () => {
-          const targetId = state.kind === "agent" ? "broker-q-f" : (state.scope + "-location-f");
+          const targetId = state.scope + "-location-f";
           const input = document.getElementById(targetId);
           if (input) {
             input.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -2333,27 +1926,17 @@
       box.querySelectorAll('[data-shuffle-end-action="list"]').forEach((btn) => {
         btn.addEventListener("click", () => {
           setViewMode(state.scope, "list");
-          if (state.kind === "agent") {
-            renderAgentShuffleOrList(state.items);
-          } else {
-            renderPropertyShuffleOrList(state.scope, state.items, state.options);
-          }
+          renderPropertyShuffleOrList(state.scope, state.items, state.options);
         });
       });
       return;
     }
 
     const currentItem = state.items[state.index];
-    box.innerHTML = state.kind === "agent"
-      ? buildAgentCardHtml(currentItem, state)
-      : buildPropertyCardHtml(currentItem, state);
+    box.innerHTML = buildPropertyCardHtml(currentItem, state);
 
     // Count this card coming into view as a real view!
-    if (state.kind === "agent") {
-      recordShuffleAgentView(currentItem, "mobile_shuffle_agent_card");
-    } else {
-      recordShufflePropertyView(currentItem, "mobile_shuffle_" + state.scope);
-    }
+    recordShufflePropertyView(currentItem, "mobile_shuffle_" + state.scope);
 
     wireSwipeGestures(box, state, currentItem);
   }
@@ -2386,7 +1969,7 @@
     if (!PROPERTY_CATEGORIES.has(category) && !(options && options.gridEl)) return false;
     syncBodyVariantAndHelpLabel();
     const grid = (options && options.gridEl) || document.getElementById(gridIdForCategory(category));
-    if (!grid) return false;
+    if (!grid || category === "brokers" || grid.id === "brokers-grid" || grid.id === "home-brokers") return false;
 
     const state = getDeckState(category);
     const internal = Array.isArray(list) && list === state.items && options === state.options && Array.isArray(state.sourceItems);
@@ -2493,55 +2076,19 @@
     return false;
   }
 
-  function renderAgentShuffleOrList(list) {
-    if (typeof document === "undefined") return false;
-    syncBodyVariantAndHelpLabel();
-    const grid = document.getElementById("brokers-grid");
-    if (!grid) return false;
-
-    const state = getDeckState("brokers");
-    const nextIds = (Array.isArray(list) ? list : []).map((x) => String(x?.id || "")).join(",");
-    const prevIds = state.items.map((x) => String(x?.id || "")).join(",");
-    state.items = Array.isArray(list) ? list.slice() : [];
-    if (nextIds !== prevIds) {
-      const savedSession = loadShuffleSession();
-      if (savedSession && savedSession.kind === "agent" && Number.isFinite(Number(savedSession.index))) {
-        state.index = Math.min(Math.max(0, Number(savedSession.index)), Math.max(0, state.items.length - 1));
-      } else {
-        state.index = 0;
-      }
-    }
-
-    ensureToggleMounted("brokers", grid);
-    const box = ensureShuffleContainer("brokers", grid);
-    const useShuffle = isMobileViewport() && getViewMode("brokers") === "shuffle" && state.items.length > 0;
-    state.active = useShuffle;
-
-    if (useShuffle && box) {
-      grid.classList.add("hidden");
-      document.body.classList.add("mk-shuffle-active");
-      renderDeckBox(box, state);
-      const restoreSession = loadShuffleSession();
-      if (restoreSession && restoreSession.restoreScroll) {
-        restoreSession.restoreScroll = false;
-        saveShuffleSession(restoreSession);
-        setTimeout(() => {
-          const host = document.getElementById("mk-shuffle-toggle-host-brokers") || box;
-          if (host) host.scrollIntoView({ behavior: "smooth", block: "start" });
-        }, 120);
-      }
-      return true;
-    }
-
-    grid.classList.remove("hidden");
+  // Switching Discover from properties to agents restores the plain agent list.
+  function clearDiscoverShuffle(gridEl) {
+    if (typeof document === "undefined") return;
+    if (decks.discover) decks.discover.priority = null;
+    delete decks.discover;
+    const host = document.getElementById("mk-shuffle-toggle-host-discover");
+    const box = document.getElementById("mk-shuffle-deck-discover");
+    if (host) host.remove();
+    if (box) box.remove();
+    if (gridEl) gridEl.classList.remove("hidden");
     if (!document.querySelector('[id^="mk-shuffle-deck-"]:not(.hidden)')) {
       document.body.classList.remove("mk-shuffle-active");
     }
-    if (box) {
-      box.innerHTML = "";
-      box.classList.add("hidden");
-    }
-    return false;
   }
 
   function removeBackToShuffleControls() {
@@ -2566,16 +2113,9 @@
         surface: "mobile_shuffle",
         session_id: getShuffleSessionId()
       });
-    } else if (session.kind === "agent" && session.agentId) {
-      postMetric("/api/agents/" + encodeURIComponent(session.agentId) + "/engagement", {
-        action: "back_to_shuffle",
-        source: "profile_back_to_shuffle",
-        surface: "mobile_shuffle",
-        session_id: getShuffleSessionId()
-      });
     }
 
-    const targetScope = session.scope || (session.kind === "agent" ? "brokers" : "sale");
+    const targetScope = session.scope || "sale";
     setViewMode(targetScope, "shuffle");
     const state = getDeckState(targetScope);
     state.index = Math.max(0, Number(session.index || 0));
@@ -2589,7 +2129,6 @@
       commercial: "/commercial",
       land: "/land",
       "off-plan": "/off-plan",
-      brokers: "/brokers",
       featured: "/featured"
     };
     const returnHref = session.returnUrl || scopeRoutes[targetScope] || "";
@@ -2617,11 +2156,7 @@
     }
 
     setTimeout(() => {
-      if (targetScope === "brokers") {
-        renderAgentShuffleOrList(state.items);
-      } else {
-        renderPropertyShuffleOrList(targetScope, state.items, state.options);
-      }
+      renderPropertyShuffleOrList(targetScope, state.items, state.options);
       const box = document.getElementById("mk-shuffle-deck-" + targetScope);
       if (box) box.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 60);
@@ -2646,6 +2181,8 @@
 
     const session = loadShuffleSession();
     if (!session || !isMobileViewport()) return;
+    const path = typeof window !== "undefined" && window.location ? String(window.location.pathname || "") : "";
+    if (profileActive || /^\/(?:agents?|brokers?)\/[^/]+/.test(path)) return;
 
     const variant = getShuffleVariant();
     const currentNum = Math.min(Number(session.index || 0) + 1, Math.max(1, Number(session.total || 1)));
@@ -2698,8 +2235,7 @@
         Object.keys(decks).forEach((scope) => {
           const state = decks[scope];
           if (!state || !state.items.length) return;
-          if (scope === "brokers") renderAgentShuffleOrList(state.items);
-          else renderPropertyShuffleOrList(scope, state.items, state.options);
+          renderPropertyShuffleOrList(scope, state.items, state.options);
         });
       }, 150);
     });
@@ -2742,8 +2278,7 @@
       Object.keys(decks).forEach((scope) => {
         const state = decks[scope];
         if (!state || !state.items.length) return;
-        if (scope === "brokers") renderAgentShuffleOrList(state.items);
-        else renderPropertyShuffleOrList(scope, state.items, state.options);
+        renderPropertyShuffleOrList(scope, state.items, state.options);
       });
       mountBackToShuffleControls();
     });
@@ -2769,10 +2304,9 @@
     resetSeenMemoryForTests,
     computeSwipeOutcome,
     computeRecommendedAreas,
-    computeRecommendedAgentDistricts,
     getDeckState,
     renderPropertyShuffleOrList,
-    renderAgentShuffleOrList,
+    clearDiscoverShuffle,
     mountBackToShuffleControls,
     removeBackToShuffleControls,
     returnBackToShuffle,
@@ -2783,8 +2317,6 @@
     handlePageChange,
     recordShufflePropertyView,
     recordShufflePropertyEngagement,
-    recordShuffleAgentView,
-    recordShuffleAgentEngagement,
     formatViewsLabel,
     formatEngagementsLabel
   };

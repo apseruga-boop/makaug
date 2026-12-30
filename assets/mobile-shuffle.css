@@ -219,17 +219,6 @@
   pointer-events: none;
 }
 
-.mk-shuffle-media-agent {
-  height: min(264px, 34dvh);
-  background: linear-gradient(135deg, #064e3b, #14532d);
-}
-
-.mk-shuffle-media-agent img.is-logo {
-  object-fit: contain;
-  padding: 20px;
-  background: #ffffff;
-}
-
 .mk-shuffle-media-scrim {
   position: absolute;
   inset: 0;
