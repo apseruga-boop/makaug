@@ -1521,6 +1521,7 @@
     try {
       const data = await request(`/api/off-plan/${encodeURIComponent(slug)}${publicApiSuffix()}`);
       state.activeProject = data.development;
+      window.__offPlanActiveProject = data.development;
       track('off_plan_project_view', { slug: state.activeProject.slug, project_id: state.activeProject.id });
       content.innerHTML = detailMarkup(state.activeProject);
       hydrateOffPlanDetail(state.activeProject);
@@ -2031,6 +2032,7 @@
 
   Object.assign(window, { applyOffPlanLanguageUI, closeOffPlanWalkaround, offPlanVideoFullscreen, offPlanWalkaroundReset, offPlanWalkaroundTour, openOffPlanWalkaround, renderOffPlanFloorPrices, markOffPlanProjectUpdate, noteOffPlanTourVisit, calculateOffPlanPayments, changeOffPlanCalculatorCurrency, clearOffPlanFilters, closeOffPlanContactModal, closeOffPlanCreateModal, closeOffPlanGallery, createOffPlanWalkthroughBrief, deleteOffPlanProject, downloadOffPlanBrochure, handleOffPlanListingAiPrompt, initializeOffPlanPage, loadOffPlanManagement, manageOffPlanWalkthrough, openOffPlanContactModal, openOffPlanCreateModal, openOffPlanCustomPaymentBuilder, openOffPlanDetail, openOffPlanFromHero, openOffPlanGallery, recalculateOffPlanMortgages, returnToOffPlanList, saveOffPlanProgress, searchOffPlan, selectOffPlanContactChannel, selectOffPlanUnit, setOffPlanProjectStatus, shareOffPlan, submitOffPlanContact, submitOffPlanProject, toggleOffPlanAi, toggleOffPlanFilters, toggleOffPlanMap, toggleOffPlanMortgage, uploadOffPlanMedia });
   if (/^\/off-plan(?:\/|$)/i.test(location.pathname)) initializeOffPlanPage();
+  if (/^\/off-plan\/savanna-rise\/?$/i.test(location.pathname) && !document.querySelector('script[data-off-plan-unit-viewer]')) { const viewerScript = document.createElement('script'); viewerScript.src = '/assets/off-plan-unit-viewer.js?v=1'; viewerScript.defer = true; viewerScript.dataset.offPlanUnitViewer = '1'; document.head.appendChild(viewerScript); }
   if (document.getElementById('page-staff-dashboard')?.classList.contains('active')) loadOffPlanManagement('staff');
   if (document.getElementById('page-admin-dashboard')?.classList.contains('active')) loadOffPlanManagement('admin');
 })();
