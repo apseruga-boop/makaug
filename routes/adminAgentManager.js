@@ -1213,7 +1213,7 @@ function registerAgentManagerRoutes(router, deps) {
       if (!UUID_RE.test(String(req.params.propertyId))) return badId(res, 'listing');
       const body = coerceBody(req.body) || {};
       const row = (await db.query(
-        `SELECT id, agent_id, status, listing_type, property_type, moderation_stage FROM properties WHERE id = $1`,
+        `SELECT id, agent_id, status, listing_type, property_type, moderation_stage, area FROM properties WHERE id = $1`,
         [req.params.propertyId]
       )).rows[0];
       if (!row) return res.status(404).json({ ok: false, error: 'Listing not found' });
@@ -1223,6 +1223,12 @@ function registerAgentManagerRoutes(router, deps) {
         if (Object.prototype.hasOwnProperty.call(body, key)) listingPatch[key] = body[key];
       });
       if (!Object.keys(listingPatch).length) return res.status(400).json({ ok: false, error: 'Nothing to change' });
+      // The neighbourhood kept from the review won over a new area typed here:
+      // the save said "area" had changed and the old place stayed (30 Dec
+      // 2026, "Buwanga" on land saved as Buvuma Islands). A new area is the place.
+      if (cleanText(listingPatch.area) && cleanText(listingPatch.area).toLowerCase() !== cleanText(row.area).toLowerCase()) {
+        listingPatch.neighborhood = listingPatch.area;
+      }
       if (Object.prototype.hasOwnProperty.call(listingPatch, 'title') && !cleanText(listingPatch.title)) {
         return res.status(400).json({ ok: false, error: 'The title cannot be empty' });
       }

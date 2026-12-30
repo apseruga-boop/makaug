@@ -11762,8 +11762,10 @@ async function createEmployeeReviewProperty({
   // record in this batch stays there rather than being copied onto a new one.
   const claimedElsewhere = await employeeMediaClaimedElsewhere({
     propertyId: '00000000-0000-0000-0000-000000000000',
-    storedMedia
+    storedMedia,
+    agentId: agent?.id || ''
   });
+  const otherAgentsListings = sharedMediaListings(claimedElsewhere, storedMedia);
   // An agent posting their own stock sent this photo WITH this caption, so it is
   // this property's photo even when the same picture (a company flyer, say) is
   // on another of their listings. Dropping it left Jonathan's Kiwenda estate
@@ -11771,7 +11773,7 @@ async function createEmployeeReviewProperty({
   // the moderator. Staff batches keep the old rule (a photo already on another
   // record stays there) but it is now reported instead of disappearing.
   const reusedMedia = (Array.isArray(storedMedia) ? storedMedia : [])
-    .filter((item) => item?.sha256 && claimedElsewhere.has(item.sha256));
+    .filter((item) => item?.sha256 && (claimedElsewhere.has(item.sha256) || claimedElsewhere.shared?.has(item.sha256)));
   sessionData.last_create_media_reused = reusedMedia.length;
   sessionData.last_create_media_dropped = 0;
   if (claimedElsewhere.size && sessionData.whatsapp_agent_self_intake !== true) {
@@ -11848,7 +11850,8 @@ async function createEmployeeReviewProperty({
       media_also_on_other_property: reusedMedia.map((item) => item.sha256),
       media_reuse_note: sessionData.whatsapp_agent_self_intake === true
         ? 'The agent sent a photo that is also on another listing (e.g. a shared flyer). Check it shows this property.'
-        : 'A photo sent for this property is already on another listing and was not attached.'
+        : 'A photo sent for this property is already on another listing and was not attached.',
+      ...sameMediaNote(otherAgentsListings)
     } : {}),
     whatsapp_employee_intake: true,
     whatsapp_employee_intake_marker: WHATSAPP_EMPLOYEE_AGENT_007_MARKER,
@@ -12208,7 +12211,15 @@ async function listingResubmissionOf(propertyId = '') {
 //
 // A media item sent by this agent in this batch belongs to whichever property
 // claimed it first. If another record already holds it, leave it there.
-async function employeeMediaClaimedElsewhere({ propertyId, storedMedia = [] } = {}) {
+//
+// That is about one agent's listings. 30 Dec 2026, 14:20 in Kampala: an agent
+// sent eleven and a half acres with a video and three photos. Another agent had
+// put up the same land that morning with the same files, so his went live
+// without his photos, he was told "1 video saved", and nobody was told that
+// two agents list one property. A file only another agent's listing has is not
+// held back: it goes on this one too, is returned in `shared`, and the team
+// and King are told (sameMediaNote, otherAgentsWithSameMedia).
+async function employeeMediaClaimedElsewhere({ propertyId, storedMedia = [], agentId = '' } = {}) {
   const hashes = [...new Set(
     (Array.isArray(storedMedia) ? storedMedia : [])
       .map((item) => normalizeInput(item?.sha256))
@@ -12216,7 +12227,8 @@ async function employeeMediaClaimedElsewhere({ propertyId, storedMedia = [] } = 
   )];
   if (!hashes.length) return new Set();
   const result = await db.query(
-    `SELECT id, title, inquiry_reference, jsonb_array_elements_text(extra_fields -> 'media_sha256') AS sha256
+    `SELECT id, title, inquiry_reference, jsonb_array_elements_text(extra_fields -> 'media_sha256') AS sha256,
+            status, agent_id::text AS agent_id, lister_name
        FROM properties
       WHERE source = 'whatsapp_employee_intake'
         AND id <> $1
@@ -12229,13 +12241,52 @@ async function employeeMediaClaimedElsewhere({ propertyId, storedMedia = [] } = 
   const claimed = new Set();
   // Which listing holds each one, so the team can be told where they are (8 Dec 2026).
   claimed.by = new Map();
-  for (const row of result.rows || []) {
-    const sha = normalizeInput(row.sha256);
-    if (!asked.has(sha)) continue;
-    claimed.add(sha);
-    if (row.id && !claimed.by.has(sha)) claimed.by.set(sha, { id: String(row.id), title: normalizeInput(row.title || ''), reference: normalizeInput(row.inquiry_reference || '') });
+  claimed.shared = new Map();
+  const rows = (result.rows || []).filter((row) => asked.has(normalizeInput(row.sha256)));
+  let own = normalizeInput(agentId || '');
+  if (!own && rows.some((row) => row.agent_id) && String(propertyId || '') !== '00000000-0000-0000-0000-000000000000') {
+    own = normalizeInput((await db.query('SELECT agent_id::text AS agent_id FROM properties WHERE id = $1', [propertyId]).catch(() => ({ rows: [] }))).rows?.[0]?.agent_id || '');
   }
+  for (const row of rows) {
+    const sha = normalizeInput(row.sha256);
+    const holder = row.id ? { id: String(row.id), title: normalizeInput(row.title || ''), reference: normalizeInput(row.inquiry_reference || '') } : null;
+    const agent = normalizeInput(row.agent_id || '');
+    if (own && agent && agent !== own) {
+      if (holder && !claimed.shared.has(sha)) claimed.shared.set(sha, { ...holder, status: normalizeInput(row.status || ''), agent_name: normalizeInput(row.lister_name || '') });
+      continue;
+    }
+    claimed.add(sha);
+    if (holder && !claimed.by.has(sha)) claimed.by.set(sha, holder);
+  }
+  for (const sha of claimed) claimed.shared.delete(sha);
   return claimed;
+}
+
+/** The listings of other agents that have any of these files, each once: [{ id, title, reference, status, agent_name }]. */
+function sharedMediaListings(claimed = null, media = []) {
+  if (!claimed?.shared?.size) return [];
+  const found = new Map();
+  for (const item of Array.isArray(media) ? media : []) {
+    const holder = item?.sha256 ? claimed.shared.get(normalizeInput(item.sha256)) : null;
+    if (holder && !found.has(holder.id)) found.set(holder.id, holder);
+  }
+  return [...found.values()];
+}
+
+/** "Land for sale in Kikandwa, by Testa (live): https://…/property/…" */
+function sameMediaListingLine(listing = {}) {
+  const live = ['approved', 'live', 'published'].includes(normalizeInput(listing.status || '').toLowerCase());
+  return `${listing.title || 'a listing'}${listing.agent_name ? `, by ${listing.agent_name}` : ''} (${live ? 'live' : 'in review'}): ${HOME_URL}/property/${listing.id}`;
+}
+
+/** What King keeps on a listing whose photos or video another agent's listing has too. */
+function sameMediaNote(listings = [], before = {}) {
+  if (!listings.length) return {};
+  const kept = Array.isArray(before.same_media_listing_ids) ? before.same_media_listing_ids : [];
+  return {
+    same_media_listing_ids: [...new Set([...kept, ...listings.map((item) => item.id)])].slice(0, 10),
+    media_reuse_note: `The same photos or video are on another agent's listing: ${sameMediaListingLine(listings[0])}. Check who holds the property before approving.`
+  };
 }
 
 /** { url: sha256 } for the files that have both. */
@@ -12595,6 +12646,7 @@ async function attachEmployeeReviewMedia({ propertyId, storedMedia, phone, inbou
         media_sha256: mergedHashes,
         // Each file's own fingerprint by its link: removing a photo in King frees it (8 Dec 2026).
         media_hash_by_url: { ...(property.extra_fields?.media_hash_by_url || {}), ...employeeMediaHashByUrl(uniqueMedia) },
+        ...sameMediaNote(sharedMediaListings(claimedElsewhere, uniqueMedia), property.extra_fields || {}),
         video_url: mergedVideos[0] || null,
         video_urls: mergedVideos,
         video_tours: mergedVideos.map((url, index) => ({
@@ -16797,6 +16849,47 @@ async function listingInquiryReference(propertyId = '') {
   return normalizeInput(row?.inquiry_reference || '');
 }
 
+/**
+ * Listings of other agents, live or in review in the last four months, with
+ * any of this one's photos or videos (30 Dec 2026: the same eleven and a half
+ * acres went live twice in a day, under two agents, and King's own check had
+ * found nothing). Kept on the listing for King's check on copies
+ * (duplicateEvidence). Looked up once a property, after it is saved.
+ */
+async function otherAgentsWithSameMedia(propertyId = '') {
+  if (!/^[0-9a-f-]{36}$/i.test(String(propertyId || ''))) return [];
+  try {
+    const rows = (await db.query(
+      `SELECT o.id::text AS id, o.title, o.inquiry_reference, o.status, o.lister_name
+         FROM properties p
+         JOIN properties o ON o.id <> p.id
+          AND o.source = 'whatsapp_employee_intake'
+          AND o.status IN ('pending', 'approved')
+          AND o.created_at > NOW() - INTERVAL '120 days'
+          AND o.agent_id IS NOT NULL
+          AND o.agent_id <> p.agent_id
+          AND o.extra_fields -> 'media_sha256' ?| ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(p.extra_fields -> 'media_sha256') = 'array' THEN p.extra_fields -> 'media_sha256' ELSE '[]'::jsonb END))
+        WHERE p.id = $1::uuid
+          AND p.agent_id IS NOT NULL
+        ORDER BY (o.status = 'approved') DESC, o.created_at
+        LIMIT 5`,
+      [propertyId]
+    )).rows || [];
+    const found = rows.filter((row) => row && row.id).map((row) => ({
+      id: String(row.id), title: normalizeInput(row.title || ''), reference: normalizeInput(row.inquiry_reference || ''), status: normalizeInput(row.status || ''), agent_name: normalizeInput(row.lister_name || '')
+    }));
+    if (!found.length) return [];
+    await db.query(
+      `UPDATE properties SET extra_fields = COALESCE(extra_fields, '{}'::jsonb) || $2::jsonb WHERE id = $1::uuid`,
+      [propertyId, JSON.stringify(sameMediaNote(found))]
+    );
+    return found;
+  } catch (error) {
+    logger.warn('Other agents\' listings with the same photos could not be looked up', { error: error.message || String(error) });
+    return [];
+  }
+}
+
 async function sendAgentPropertySubmittedAlert({ agent = {}, propertyId = '', facts = {}, caption = '' } = {}) {
   const desk = require('../services/leadDeskService');
   if (typeof desk.sendToTeam !== 'function') return { skipped: 'no_desk' };
@@ -16810,9 +16903,12 @@ async function sendAgentPropertySubmittedAlert({ agent = {}, propertyId = '', fa
   const reference = await listingInquiryReference(propertyId);
   // Sent again after we turned it down (linkResendToTurnedDown, 29 Dec 2026).
   const resent = await listingResubmissionOf(propertyId);
+  // The same photos or video on another agent's listing (30 Dec 2026).
+  const sameMedia = await otherAgentsWithSameMedia(propertyId);
   const body = [
     `🏠 *New property from ${agent.full_name || 'an agent'} — waiting for review*`,
     ...(resent ? [`🔁 Sent again after we turned down ${resent.reference ? `Ref ${resent.reference}` : 'an earlier copy'} for: ${resent.why || 'a reason in King'}. Please check that is fixed.`] : []),
+    ...(sameMedia.length ? [`⚠️ *Same photos or video as another agent's listing:* ${sameMediaListingLine(sameMedia[0])}\nPlease check who holds it before approving.`] : []),
     ...agentPropertyDetailLines(facts, caption),
     agentNumber ? `Agent: +${agentNumber}` : '',
     propertyId ? `Review: ${HOME_URL}/staff-dashboard/review/${propertyId}` : `Review: ${HOME_URL}/admin (Listings › pending)`,
@@ -27351,7 +27447,7 @@ async function addEmployeeMediaToLiveListing({ propertyId = '', storedMedia = []
     const sha = normalizeInput(item.sha256).toLowerCase();
     return /^[0-9a-f]{64}$/.test(sha) && !known.has(sha) && !removed.has(item.url) && !previousVideos.includes(item.url);
   });
-  const claimed = fresh.length ? await employeeMediaClaimedElsewhere({ propertyId, storedMedia: fresh }) : new Set();
+  const claimed = fresh.length ? await employeeMediaClaimedElsewhere({ propertyId, storedMedia: fresh, agentId: listing.agent_id || '' }) : new Set();
   const unique = [];
   const seen = new Set();
   for (const item of fresh) {
@@ -42226,6 +42322,10 @@ module.exports.__test = {
   noteEmployeeBatchFailure,
   noteMediaSentAfterWords,
   photosTheseWordsAreAbout,
+  sharedMediaListings,
+  sameMediaListingLine,
+  sameMediaNote,
+  otherAgentsWithSameMedia,
   photoInTheRunOfItsWords,
   photoSentWithVoiceNote,
   takeMediaSentAfterWords,
