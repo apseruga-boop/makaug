@@ -419,6 +419,9 @@ body.off-plan-uv-open{overflow:hidden}
 .off-plan-uv-here{position:absolute;inset-inline-start:12px;bottom:12px;background:rgba(180,83,9,.92);color:#fff;font-size:.76rem;font-weight:900;border-radius:999px;padding:6px 12px;pointer-events:none}
 .off-plan-uv-foot{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #e3ece6;background:#fff}
 .off-plan-uv-foot-here{font-size:.8rem;font-weight:800;color:#92400e;margin-inline-end:auto}
+/* While walking around, keep only the location label on the tour itself.
+   The footer keeps the location on the desktop floor plan. */
+.off-plan-uv-panel[data-tab="walk"] .off-plan-uv-foot-here{visibility:hidden}
 .off-plan-uv-full{display:inline-flex;align-items:center;gap:7px;border:1px solid #bfd9c8;border-radius:10px;padding:9px 13px;font-size:.8rem;font-weight:900;color:#14532d;text-decoration:none}
 .off-plan-uv-enquire{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:10px;background:#15803d;color:#fff;padding:10px 16px;font-size:.86rem;font-weight:900;cursor:pointer}
 /* Tabs: one view at a time, the floor plan or the walk-around */

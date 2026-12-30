@@ -115,7 +115,7 @@ test('brochure, payment, gallery, map, sharing, video and mortgage handoff are v
   assert.match(client, /closeOffPlanGallery/);
   assert.match(client, /value == null \|\| \(typeof value === 'string' && !value\.trim\(\)\)/);
   assert.match(html, /off-plan\.js\?v=20261230-off-plan-v23/);
-  assert.match(html, /off-plan\.css\?v=20261230-off-plan-v8/);
+  assert.match(html, /off-plan\.css\?v=20261230-off-plan-v9/);
   // C18: nearby places come from the project's stored list (no Google Places).
   assert.match(client, /renderStoredNearbyPlaces\(project\)/);
   assert.match(client, /Archive this private project\?/);
