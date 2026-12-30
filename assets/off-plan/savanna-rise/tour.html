@@ -4253,6 +4253,193 @@ var hz = document.createElement('canvas'); hz.width = 512; hz.height = 512; var 
       lastRoom = room; lastHome = state.home;
       try { window.parent.postMessage({ type: 'makaug-tour-room', home: state.home, room: room, mode: w.mode, px: w.px }, location.origin); } catch (err) { /* the page went away */ }
     }
+    // Choose a clear standing spot near one side of the room and look across it.
+    function arrivalView(id) {
+      var plan = cur.plan, room = plan.rooms[id], c = room.centre;
+      var portraitView = window.innerWidth < window.innerHeight;
+      var cacheKey = id + (portraitView ? ':portrait' : ':wide');
+      var cache = cur.arrivalViews || (cur.arrivalViews = {});
+      if (cache[cacheKey]) return cache[cacheKey];
+      var tall = [], features = [];
+      cur.home.items.forEach(function (item) {
+        PL.footprints(item).forEach(function (r) {
+          var fx = (r[0] + r[2]) / 2, fy = (r[1] + r[3]) / 2;
+          if (plan.roomAt(fx, fy) !== id) return;
+          if (['wardrobe','fridge','tall','shower','tv','stairs'].indexOf(item.t) >= 0) tall.push(r);
+          if (item.t === 'planter' && (item.h || 0) >= 1) tall.push(r);
+          if (item.t === 'plant' || item.t === 'arclamp') tall.push([r[0]-3,r[1]-3,r[2]+3,r[3]+3]);
+          if (['bed','sofa','dining','vanity','balconyset','counter','wc','tub'].indexOf(item.t) >= 0) {
+            var weight = (item.t === 'bed' || item.t === 'sofa' || item.t === 'vanity' || item.t === 'balconyset') ? 2 : 1;
+            features.push([fx, fy, weight]);
+          }
+        });
+      });
+      // Open doors stand out from the walls and can hide most of a room.
+      var doors = [];
+      plan.openings.forEach(function (op) {
+        if (op.k !== 'door' || op.arch || !op.band || !op.rooms || op.rooms.indexOf(id) < 0) return;
+        var side = op.swing < 0 ? -1 : 1;
+        var along = op.hinge === 'a' ? op.a : op.b;
+        var across = side < 0 ? op.band[0] : op.band[1];
+        var phi = op.shut ? 0 : (op.angle || 87) * Math.PI / 180;
+        var da = Math.cos(phi) * (op.hinge === 'a' ? 1 : -1), dc = Math.sin(phi) * side;
+        var hx = op.o === 'h' ? along : across, hy = op.o === 'h' ? across : along;
+        var len = op.b - op.a;
+        doors.push([hx, hy, hx + (op.o === 'h' ? da : dc) * len, hy + (op.o === 'h' ? dc : da) * len]);
+      });
+      var obstacles = new Uint8Array(plan.W * plan.H);
+      var block = function (x, y) {
+        var gx = Math.floor(x) - plan.ox, gy = Math.floor(y) - plan.oy;
+        if (gx >= 0 && gy >= 0 && gx < plan.W && gy < plan.H && plan.roomAt(x,y) === id) obstacles[gy * plan.W + gx] = 1;
+      };
+      tall.forEach(function (r) {
+        for (var y = Math.floor(r[1]); y < Math.ceil(r[3]); y += 1)
+          for (var x = Math.floor(r[0]); x < Math.ceil(r[2]); x += 1) block(x + 0.5, y + 0.5);
+      });
+      doors.forEach(function (d) {
+        var len = Math.hypot(d[2]-d[0], d[3]-d[1]);
+        for (var t = 0; t <= len; t += 1) {
+          var x = d[0] + (d[2]-d[0]) * t / (len || 1), y = d[1] + (d[3]-d[1]) * t / (len || 1);
+          for (var ox = -1; ox <= 1; ox += 1) for (var oy = -1; oy <= 1; oy += 1) block(x + ox, y + oy);
+        }
+      });
+      // Balconies also have solid side walls, although they are drawn outside the room.
+      if (room.kind === 'balcony') plan.faces.forEach(function (f) {
+        if (f.room !== id || !f.out) return;
+        var dir = f.o === 'h' ? (f.n > 0 ? 'n' : 's') : (f.n > 0 ? 'w' : 'e');
+        var edge = room.edges[dir] || 'rail';
+        if (edge !== 'wall' && edge !== 'screen') return;
+        for (var t = Math.floor(f.a); t < Math.ceil(f.b); t += 1) for (var depth = 0; depth < 5; depth += 1) {
+          var cross = f.n > 0 ? f.c - depth - 0.5 : f.c + depth + 0.5;
+          var gx = Math.floor((f.o === 'h' ? t + 0.5 : cross)) - plan.ox;
+          var gy = Math.floor((f.o === 'h' ? cross : t + 0.5)) - plan.oy;
+          if (gx >= 0 && gy >= 0 && gx < plan.W && gy < plan.H) obstacles[gy * plan.W + gx] = 1;
+        }
+      });
+      var doorDistance = function (x, y) {
+        var nearest = 99;
+        doors.forEach(function (d) {
+          var dx = d[2]-d[0], dy = d[3]-d[1], ll = dx*dx + dy*dy;
+          var t = ll ? Math.max(0, Math.min(1, ((x-d[0])*dx + (y-d[1])*dy) / ll)) : 0;
+          nearest = Math.min(nearest, Math.hypot(x-d[0]-t*dx, y-d[1]-t*dy));
+        });
+        return nearest;
+      };
+      var candidates = [];
+      var add = function (x, y) {
+        x = Math.floor(x) + 0.5; y = Math.floor(y) + 0.5;
+        if (plan.roomAt(x, y) !== id || !plan.canStand(x, y, BODY + 1) || doorDistance(x, y) < 5) return;
+        for (var i = 0; i < candidates.length; i += 1) if (Math.abs(candidates[i][0] - x) < 3 && Math.abs(candidates[i][1] - y) < 3) return;
+        candidates.push([x, y]);
+      };
+      add(c[0], c[1]);
+      room.rects.forEach(function (r) {
+        var nx = Math.max(2, Math.round((r[2] - r[0]) / PX / 0.75)), ny = Math.max(2, Math.round((r[3] - r[1]) / PX / 0.75));
+        nx = Math.min(nx, 10); ny = Math.min(ny, 10);
+        for (var i = 0; i <= nx; i += 1) for (var j = 0; j <= ny; j += 1) {
+          var insetX = Math.min(9, (r[2] - r[0]) / 3), insetY = Math.min(9, (r[3] - r[1]) / 3);
+          add(r[0] + insetX + (r[2] - r[0] - 2 * insetX) * i / nx,
+              r[1] + insetY + (r[3] - r[1] - 2 * insetY) * j / ny);
+        }
+      });
+      // Keep the search quick in large living rooms and on terraces: spread a
+      // limited number of standing spots over the whole room.
+      if (candidates.length > 60) {
+        var kept = [candidates[0]], stepSize = (candidates.length - 1) / 59;
+        for (var ci = 1; ci < 60; ci += 1) kept.push(candidates[Math.min(candidates.length - 1, 1 + Math.floor((ci - 1) * stepSize))]);
+        candidates = kept;
+      }
+      if (candidates.length < 3) {
+        for (var rr = 2; rr <= 80; rr += 2) for (var aa = 0; aa < 32; aa += 1)
+          add(c[0] + Math.cos(aa / 32 * 6.283) * rr, c[1] + Math.sin(aa / 32 * 6.283) * rr);
+      }
+      if (!candidates.length) {
+        for (var fr = 0; fr <= 80; fr += 2) for (var fa0 = 0; fa0 < 32; fa0 += 1) {
+          var qx0 = c[0] + Math.cos(fa0 / 32 * 6.283) * fr, qy0 = c[1] + Math.sin(fa0 / 32 * 6.283) * fr;
+          if (plan.roomAt(qx0, qy0) === id && plan.canStand(qx0, qy0, BODY + 1)) { candidates.push([qx0, qy0]); break; }
+        }
+      }
+      if (!candidates.length) return null;
+
+      var inTall = function (x, y) {
+        var gx = Math.floor(x) - plan.ox, gy = Math.floor(y) - plan.oy;
+        return gx >= 0 && gy >= 0 && gx < plan.W && gy < plan.H && obstacles[gy * plan.W + gx] === 1;
+      };
+      var ray = function (p, angle) {
+        var dx = Math.cos(angle), dy = Math.sin(angle), max = 9 * PX, d = 0;
+        for (d = 3; d <= max; d += 3) {
+          var x = p[0] + dx * d, y = p[1] + dy * d;
+          if (inTall(x, y)) return { d: d / PX, bonus: 0 };
+          if (plan.roomAt(x, y) !== id) {
+            var bonus = 0, next = plan.roomAt(x, y);
+            for (var k = 0; k < 9 && !bonus; k += 2) {
+              var fx = Math.floor(x + dx * k) - plan.ox, fy = Math.floor(y + dy * k) - plan.oy;
+              if (fx < 0 || fy < 0 || fx >= plan.W || fy >= plan.H) break;
+              var oi = plan.opening[fy * plan.W + fx];
+              if (oi >= 0) {
+                var kind = plan.openings[oi].k;
+                if (kind === 'win' || kind === 'slider') bonus = 0.55;
+                else bonus = -0.15;
+                break;
+              }
+            }
+            if (room.kind === 'balcony' && !next) {
+              var i2 = Math.floor(x + dx * 8) - plan.ox, j2 = Math.floor(y + dy * 8) - plan.oy;
+              if (i2 < 0 || j2 < 0 || i2 >= plan.W || j2 >= plan.H || plan.cell[j2 * plan.W + i2] === 0)
+                return { d: Math.max(d / PX, 2.6), bonus: 0.35, outside: true };
+            }
+            return { d: d / PX, bonus: bonus };
+          }
+        }
+        return { d: max / PX, bonus: 0 };
+      };
+      var half = portraitView ? 0.40 : 0.72;
+      var scale = Math.max(1.3, Math.min(5, Math.sqrt(room.m2)));
+      var best = null;
+      candidates.forEach(function (p) {
+        var centreAngle = Math.atan2(c[1] - p[1], c[0] - p[0]);
+        var centreDist = Math.hypot(c[0] - p[0], c[1] - p[1]) / PX;
+        var angles = [centreAngle];
+        for (var a = 0; a < 16; a += 1) angles.push(a * Math.PI / 8);
+        features.forEach(function (f) {
+          if (Math.hypot(f[0] - p[0], f[1] - p[1]) > PX * 0.8) angles.push(Math.atan2(f[1] - p[1], f[0] - p[0]));
+        });
+        angles.forEach(function (angle) {
+          var total = 0, minimum = 99, bonus = 0;
+          for (var n = -3; n <= 3; n += 1) {
+            var hit = ray(p, angle + half * n / 3);
+            var dist = Math.min(hit.d, scale * 1.65);
+            total += dist / 7;
+            minimum = Math.min(minimum, dist);
+            bonus += hit.bonus / 7;
+          }
+          var score = total / scale + 0.9 * Math.min(minimum, scale) / scale + bonus;
+          if (centreDist > 0.15) {
+            var diff = Math.cos(angle - centreAngle);
+            score += 0.35 * diff;
+          } else score -= 0.25;
+          var shown = 0, possible = 0;
+          features.forEach(function (f) {
+            possible += f[2];
+            var fd = Math.hypot(f[0] - p[0], f[1] - p[1]);
+            var fa = Math.atan2(f[1] - p[1], f[0] - p[0]);
+            var facing = Math.cos(fa - angle);
+            if (fd < PX * 0.45 || facing < Math.cos(half * 0.95)) return;
+            for (var z = 3; z < fd - 3; z += 3) {
+              var zx = p[0] + Math.cos(fa) * z, zy = p[1] + Math.sin(fa) * z;
+              if (plan.roomAt(zx, zy) !== id || inTall(zx, zy)) return;
+            }
+            shown += f[2] * (0.65 + 0.35 * Math.max(0, (facing - Math.cos(half)) / (1 - Math.cos(half))));
+          });
+          if (features.length) score += 0.85 * Math.min(1, shown / Math.min(3, possible));
+          score += 0.12 * Math.min(1, plan.clearAt(p[0], p[1]) / 12);
+          if (!best || score > best.score) best = { p: p, angle: angle, score: score };
+        });
+      });
+      best.yaw = G.yawTo(cur.X(best.p[0]), cur.Z(best.p[1]), cur.X(best.p[0] + Math.cos(best.angle)), cur.Z(best.p[1] + Math.sin(best.angle)));
+      cache[cacheKey] = best;
+      return best;
+    }
     window.addEventListener('message', function (event) {
       if (event.origin !== location.origin || !event.data || typeof event.data !== 'object') return;
       var msg = event.data;
@@ -4264,16 +4451,26 @@ var hz = document.createElement('canvas'); hz.width = 512; hz.height = 512; var 
         state.started = true; document.body.classList.remove('is-welcome');
         var room = cur.plan.rooms[msg.room];
         if (room && room.centre) {
-          // Stand inside the room that was tapped: its centre if a person fits there,
-          // otherwise the nearest spot in that same room (e.g. the stair landing).
-          var c = room.centre, spot = null;
-          if (cur.plan.roomAt(c[0], c[1]) === msg.room && cur.plan.canStand(c[0], c[1], BODY + 1)) spot = c;
-          for (var rr = 2; !spot && rr <= 80; rr += 2) for (var aa = 0; !spot && aa < 32; aa += 1) {
-            var qx = c[0] + Math.cos(aa / 32 * 6.283) * rr, qy = c[1] + Math.sin(aa / 32 * 6.283) * rr;
-            if (cur.plan.roomAt(qx, qy) === msg.room && cur.plan.canStand(qx, qy, BODY + 1)) spot = [qx, qy];
+          var view = arrivalView(msg.room);
+          if (view) {
+            enterAt(cur.X(view.p[0]), cur.Z(view.p[1]), view.yaw);
+            walk.pitch = -0.12;
+            // A room selected on the plan opens directly in that room. Flying
+            // between rooms passes through walls and furniture, and takes much
+            // longer on screens that render slowly.
+            fly = null; look.yaw = 0; look.pitch = 0;
+            marker.material.opacity = 0;
+            setPose(poseWalk(walk));
+            if (window.innerWidth > 0 && window.innerHeight > 0) {
+              resize();
+              for (var li = 0; li < 6; li += 1) sky.lamps(cur.fixtures, camera.position, false, 0.2);
+              sky.shadowDirty = true;
+              dirty = !!render(0.2);
+            }
+          } else if (cur.plan.roomAt(room.centre[0], room.centre[1]) === msg.room) {
+            enterAt(cur.X(room.centre[0]), cur.Z(room.centre[1]));
+            fly = null; setPose(poseWalk(walk));
           }
-          if (spot && spot !== c) enterAt(cur.X(spot[0]), cur.Z(spot[1]));
-          else enterAt(cur.X(c[0]), cur.Z(c[1]));
         }
         else if (state.mode !== 'walk') setMode('walk');
         setTimeout(function () { tell(true); }, 60);

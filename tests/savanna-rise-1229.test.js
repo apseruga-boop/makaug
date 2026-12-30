@@ -367,5 +367,5 @@ test('a YouTube film plays in a box on the project page; social links wear their
   const css = read('assets/off-plan.css');
   assert.match(css, /\.off-plan-youtube \{[^}]*aspect-ratio: 16 \/ 9/);
   assert.match(css, /\.off-plan-youtube iframe \{[^}]*width: 100%/);
-  assert.match(read('index.html'), /off-plan\.css\?v=20261230-off-plan-v8/);
+  assert.match(read('index.html'), /off-plan\.css\?v=20261230-off-plan-v9/);
 });
