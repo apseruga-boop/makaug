@@ -68,7 +68,7 @@ test('mobile-shuffle: deduplicates card views per session independently for prop
   assert.equal(shuffle.markCardSeen('agent', id1), false);
 });
 
-test('mobile-shuffle: end-of-deck recommended areas & agent districts exclude active filter and rank by count', () => {
+test('mobile-shuffle: end-of-deck recommended areas exclude active filter and rank by count', () => {
   const sampleListings = [
     { id: 'a', type: 'sale', area: 'Rubaga', district: 'Kampala' },
     { id: 'b', type: 'sale', area: 'Kololo', district: 'Kampala' },
@@ -88,19 +88,7 @@ test('mobile-shuffle: end-of-deck recommended areas & agent districts exclude ac
   assert.equal(recs[0].name, 'Kololo');
   assert.equal(recs[0].count, 2);
 
-  const sampleAgents = [
-    { id: 'ag1', service_districts: ['Kampala', 'Wakiso'] },
-    { id: 'ag2', service_districts: ['Wakiso', 'Entebbe'] },
-    { id: 'ag3', service_districts: ['Mukono'] }
-  ];
-  const agentRecs = shuffle.computeRecommendedAgentDistricts(sampleAgents, {
-    excludeDistrict: 'Kampala',
-    limit: 4
-  });
-  assert.equal(agentRecs.some((r) => r.name.toLowerCase() === 'kampala'), false);
-  assert.equal(agentRecs[0].name, 'Wakiso');
-  assert.equal(agentRecs[0].count, 2);
-});
+})
 
 test('publicListingPayload & publicAgentPayload expose views_count, profile_views_count and engagement_count', () => {
   const propOut = publicListingPayload({
@@ -742,4 +730,131 @@ test('mobile-shuffle: server orders by Found Online before preserving the chosen
   assert.match(ai, /req\.body\?\.context\?\.shuffle_priority === true/);
   assert.match(ai, /params\.set\('shuffle', '1'\)/);
   assert.match(app, /async function loadDiscoverShufflePriority/);
+});
+
+function extractAppFunction(name) {
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'assets', 'makaug-app.js'), 'utf8');
+  const start = appSrc.indexOf('\nfunction ' + name + '(');
+  assert.ok(start >= 0, name + ' exists');
+  const end = appSrc.indexOf('\n}\n', start);
+  return appSrc.slice(start + 1, end + 3);
+}
+
+test('mobile-shuffle: agent directory and Discover agents stay plain lists in every language', async () => {
+  const vm = require('node:vm');
+  for (const lang of REQUIRED_LANGS) {
+    const storage = new Map([['makaug_shuffle_view_mode_v1', JSON.stringify({ brokers: 'shuffle', discover: 'shuffle' })]]);
+    const env = shuffleReturnEnvironment(storage, '/brokers');
+    const parent = env.element('page-brokers');
+    const grid = env.element('brokers-grid');
+    parent.appendChild(grid);
+    grid.classList.add('hidden');
+    env.window.getActiveSiteLang = () => lang;
+    env.document.documentElement.lang = lang;
+    env.document.documentElement.getAttribute = () => lang;
+
+    const ctx = vm.createContext({
+      window: { MakaugMobileShuffle: env.api }, document: env.document,
+      brokerCardHtml: b => '<article class="broker-grid-card">' + b.id + '</article>',
+      setBrokerMapMarkers() {}
+    });
+    vm.runInContext(extractAppFunction('renderBrokers'), ctx);
+    ctx.renderBrokers('brokers-grid', [{ id: 'test-a' }, { id: 'test-b' }]);
+    assert.equal(grid.classList.contains('hidden'), false, lang);
+    assert.equal((grid.innerHTML.match(/broker-grid-card/g) || []).length, 2, lang);
+    assert.equal(env.document.getElementById('mk-shuffle-toggle-host-brokers'), null, lang);
+    assert.equal(env.document.getElementById('mk-shuffle-deck-brokers'), null, lang);
+    assert.equal(env.api.renderAgentShuffleOrList, undefined, lang);
+    assert.equal(env.api.renderPropertyShuffleOrList('brokers', [{ id: 'test-a' }], { gridEl: grid }), false, lang);
+
+    const discoverParent = env.element('page-ai-chatbot');
+    const host = env.element('discover-results');
+    discoverParent.appendChild(host);
+    env.element('discover-results-note');
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    const chips = [
+      { id: 'houses', kind: 'property' },
+      { id: 'broker', kind: 'broker' }
+    ];
+    Object.assign(ctx, {
+      discoverCache: {
+        id: 'houses',
+        rows: [{ id: 'test-property', title: 'Test house', price: 1000 }, { id: 'test-property-2', title: 'Test house two', price: 2000 }]
+      },
+      discoverChipId: 'houses',
+      discoverChipById: id => chips.find(c => c.id === id),
+      getBrokerProfilePath: row => '/agents/' + row.id,
+      getPropertyDetailPath: row => '/property/' + row.id,
+      discoverPhotoUrl: x => x || '',
+      firstRealListingPhotoUrl: () => '',
+      adminAttr: x => String(x ?? ''),
+      adminEscape: x => String(x ?? ''),
+      formatCompact: String,
+      discoverPriceText: row => 'Test price',
+      aiTr: x => x,
+      isFoundOnlineListing: () => true,
+      loadDiscoverShufflePriority: () => pending
+    });
+    env.document.createTextNode = text => ({ textContent: text });
+    vm.runInContext(['discoverCardHtml', 'discoverMetaHtml', 'renderDiscoverResults'].map(extractAppFunction).join('\n'), ctx);
+    ctx.renderDiscoverResults();
+    assert.ok(env.document.getElementById('mk-shuffle-deck-discover'), lang + ' property discover deck');
+    assert.equal(host.classList.contains('hidden'), true, lang);
+
+    // The lightweight DOM does not clear removed ids automatically; make removal faithful.
+    for (const id of ['mk-shuffle-deck-discover', 'mk-shuffle-toggle-host-discover']) {
+      const el = env.document.getElementById(id);
+      el.remove = function () { this.id = ''; };
+    }
+    const originalGet = env.document.getElementById;
+    const removed = new Set(['mk-shuffle-deck-discover', 'mk-shuffle-toggle-host-discover']);
+    env.document.getElementById = id => {
+      const el = originalGet(id);
+      return el && removed.has(id) && el.id === '' ? null : el;
+    };
+
+    ctx.discoverCache = { id: 'broker', rows: [{ id: 'test-a', full_name: 'Test Agent A' }, { id: 'test-b', full_name: 'Test Agent B' }] };
+    ctx.renderDiscoverResults();
+    assert.equal(host.classList.contains('hidden'), false, lang);
+    assert.match(host.innerHTML, /Test Agent A/);
+    assert.match(host.innerHTML, /Test Agent B/);
+    assert.equal(env.document.getElementById('mk-shuffle-deck-discover'), null, lang);
+    assert.equal(env.document.getElementById('mk-shuffle-toggle-host-discover'), null, lang);
+
+    release([{ id: 'late-property', title: 'Late property' }]);
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    assert.equal(env.api.getDeckState('discover').items.length, 0, lang + ' stale response ignored');
+    assert.equal(host.classList.contains('hidden'), false, lang);
+  }
+});
+
+test('mobile-shuffle: agent profiles never show Back to Shuffle, while property details keep it', () => {
+  const oldSessions = [
+    { kind: 'agent', scope: 'brokers', agentId: 'test-a', index: 0, total: 2, returnUrl: '/brokers' },
+    { kind: 'property', scope: 'discover', propertyId: 'test-a', index: 0, total: 2, returnUrl: '/discover-ai-chatbot', customDetailPath: '/agents/test-a', discover: { chipId: 'broker' } },
+    { kind: 'property', scope: 'discover', propertyId: 'test-a', index: 0, total: 2, returnUrl: '/discover-ai-chatbot', customDetailPath: '/agents/test-a' }
+  ];
+  for (const old of oldSessions) {
+    const storage = new Map([['makaug_shuffle_session_v1', JSON.stringify(old)]]);
+    const env = shuffleReturnEnvironment(storage, '/agents/test-a');
+    env.element('page-broker-profile').classList.add('active');
+    env.api.mountBackToShuffleControls();
+    assert.equal(env.document.body.children.length, 0);
+    assert.equal(env.api.loadShuffleSession(), null);
+  }
+
+  const propertySession = { kind: 'property', scope: 'sale', propertyId: 'test-property', index: 0, total: 2, returnUrl: '/for-sale' };
+  const storage = new Map();
+  const profile = shuffleReturnEnvironment(storage, '/agents/test-a');
+  profile.api.saveShuffleSession(propertySession);
+  profile.element('page-broker-profile').classList.add('active');
+  profile.api.mountBackToShuffleControls();
+  assert.equal(profile.document.body.children.filter(e => e.getAttribute('data-back-to-shuffle-float')).length, 0);
+
+  const detail = shuffleReturnEnvironment(storage, '/property/test-property');
+  detail.element('page-detail').classList.add('active');
+  detail.api.mountBackToShuffleControls();
+  assert.equal(detail.document.body.children.filter(e => e.getAttribute('data-back-to-shuffle-float')).length, 1);
+  assert.equal(detail.api.loadShuffleSession().propertyId, 'test-property');
 });

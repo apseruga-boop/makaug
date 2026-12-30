@@ -8956,6 +8956,13 @@ function renderDiscoverResults() {
   const note = document.getElementById("discover-results-note");
   if (!host || !note) return;
   const chip = discoverChipById(discoverCache.id || discoverChipId);
+  if (chip && chip.kind === "broker") {
+    if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.clearDiscoverShuffle === "function") {
+      window.MakaugMobileShuffle.clearDiscoverShuffle(host);
+    } else {
+      host.classList.remove("hidden");
+    }
+  }
   if (!discoverCache.rows.length) {
     host.innerHTML = "";
     note.textContent = "";
@@ -9019,11 +9026,8 @@ function renderDiscoverResults() {
       ])
     });
   }).join("");
-  if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === "function" && discoverCache.rows.length) {
+  if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderPropertyShuffleOrList === "function" && discoverCache.rows.length && chip.kind !== "broker") {
     const discoverItems = discoverCache.rows.map((row) => {
-      if (chip.kind === "broker") {
-        return { id: row.id, title: row.full_name || row.company_name || "MakaUG Agent", area: Array.isArray(row.districts_covered) ? row.districts_covered.filter(Boolean).slice(0, 2).join(", ") : "", district: "", price: 0, img: row.profile_photo_url || "", subtype: aiTr("approvedBroker"), listing_origin: "agent", _shuffleHref: getBrokerProfilePath(row), _shuffleNoDetailFetch: true };
-      }
       if (chip.kind === "short-term") {
         return { ...row, id: row.id, price: Number(row.price_per_night) || 0, period: "night", img: row.primary_image_url || row.cover_image || row.image || "", _shuffleHref: row.url || ("/short-term?q=" + encodeURIComponent(chip.params?.q || "Entebbe")), _shuffleNoDetailFetch: true };
       }
@@ -59847,9 +59851,7 @@ function renderBrokers(id, list) {
   })).join("");
   if (directory) {
     setBrokerMapMarkers(list);
-    if (window.MakaugMobileShuffle && typeof window.MakaugMobileShuffle.renderAgentShuffleOrList === "function") {
-      window.MakaugMobileShuffle.renderAgentShuffleOrList(list);
-    }
+    el.classList.remove("hidden");
   }
 }
 
