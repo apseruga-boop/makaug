@@ -3003,7 +3003,7 @@ function normalizeStaffListingPatch(existing = {}, patch = {}) {
     const supplied = toNullableFloat(patchSourceUsd);
     const retained = originalGivenNow
       ? supplied
-      : (String(existing.price_original_currency || '').toUpperCase() === 'USD' ? toNullableFloat(existing.price_original) : null);
+      : require('../utils/listingSourcePrice').retainedUsdSourceAmount(existing);
     normalized.price_original_currency = 'USD';
     normalized.price_original = retained > 0 ? retained : null;
     // The moderator picked USD, so the stored currency is USD, also when no
@@ -3175,6 +3175,7 @@ async function persistStaffReviewSafeFields(req, propertyId, existing, patch = {
     changed.push('extra_fields');
   }
   if (!setParts.length) return { fieldsSaved: false, savedFields: [] };
+  require('../utils/listingSourcePrice').appendStaffPriceExtraSync(setParts, changed, existing);
   await db.query(
     `UPDATE properties SET ${setParts.join(', ')}, updated_at = NOW() WHERE id = $1`,
     values
@@ -3557,6 +3558,7 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
   if (!liveEdit) add('moderation_stage', stage);
 
   if (!setParts.length) return { changed_fields: [], property: existing };
+  require('../utils/listingSourcePrice').appendStaffPriceExtraSync(setParts, changed, existing);
 
   const reviewerId = toUuidOrNull(actorId(req));
   let updated;
@@ -4321,6 +4323,7 @@ async function approveStaffBulkFoundOnlineListing(client, req, row = {}) {
          extra_fields = COALESCE(extra_fields, '{}'::jsonb)
            || jsonb_build_object('moderation_reason', $5::text, 'review_warning_overrides', $6::jsonb)
            || $7::jsonb
+           || (${require('../utils/listingSourcePrice').APPROVED_PRICE_EXTRA_SYNC_SQL})
      WHERE id = $1
      RETURNING id, title, status`,
     [

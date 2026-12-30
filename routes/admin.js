@@ -6172,7 +6172,7 @@ router.post('/properties/:id/direct-publish', async (req, res, next) => {
                'direct_agent_published_at', NOW()::text,
                'direct_agent_published_by', $6::text,
                'listing_media_pending', false
-             ),
+             ) || (${require('../utils/listingSourcePrice').APPROVED_PRICE_EXTRA_SYNC_SQL}),
            updated_at = NOW()
        WHERE id = $1
        RETURNING id, title, status, moderation_stage, approved_at, agent_id, extra_fields`,

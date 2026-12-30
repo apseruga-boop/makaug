@@ -276,7 +276,7 @@ function buildThirdPartyPublicTitle(property = {}, extra = {}) {
   const reviewedFields = review.kingFields;
   const reviewedTitle = collapseDuplicatePublicTransaction(property.title || '');
   const reviewedTitleLooksCopied = String(property.title || '').includes('#')
-    || reviewedTitle.length > 120
+    || reviewedTitle.length > 160
     || reviewedTitle.split(/\s+/).filter(Boolean).length > 14;
   const typeForReview = cleanText(property.listing_type || property.category || '').toLowerCase();
   if (
@@ -403,8 +403,10 @@ function isFoundOnlinePublicRow(property = {}, safeExtra = null) {
 // Captions were used as titles: "Land on sale!! Location: Gayaza Road … 120m
 // per acre…", "NEW APARTMENT ALERT – KIWATULE! Looking for a modern…",
 // "Plotforsale 50x100ft@15m team". Strip noise, sentence-case ALL CAPS, cut at
-// a word boundary (≤ 60 chars), else fall back to a factual title.
-const TITLE_MAX_CHARS = 60;
+// a word boundary (≤ 160 chars), else fall back to a factual title.
+// properties.title is unbounded text. 160 matches the listing form maxlength.
+// Search-result titles are built separately by propertySeoTitle.
+const TITLE_MAX_CHARS = 160;
 const DANGLING_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'in', 'at', 'on', 'for', 'to', 'with', 'near', 'from', 'by', 'off', 'along', 'opposite', 'behind', 'per', 'via', '&']);
 
 function sentenceCaseSegment(segment = '') {
