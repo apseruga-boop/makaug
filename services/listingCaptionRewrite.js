@@ -60,7 +60,9 @@ const TYPO_FIXES = [
   [/\b(\d{1,2})\s*bativoom\b/gi, '$1 bathroom'],
   [/\bmasska\b/gi, 'Masaka'],
   [/\bawalkable\b/gi, 'a walkable'],
-  [/\barce\b/gi, 'acre']
+  [/\barce\b/gi, 'acre'],
+  [/\b(W|w)are\s+(houses?)\b/g, '$1are$2'],
+  [/\bWARE\s+(HOUSES?)\b/g, 'WARE$1']
 ];
 
 // The spelling fixes that change what a caption is read as (a "hoouse" is a
@@ -75,6 +77,8 @@ function fixParsingTypos(text = '') {
     .replace(/(\b\d{2,3}\s*(?:x|by|\*)\s*\d{2,3})1t\b/gi, '$1ft')
     .replace(/\bS(bed\s*rooms?|bedrooms?)\b/g, '5 $1')
     .replace(/\barce\b/gi, 'acre')
+    // "A ware house for sale in Mpererwe" (30 Dec 2026) went live as land.
+    .replace(/\bware\s+(houses?)\b/gi, 'ware$1')
     // "I deal for industrial activities" is "ideal for": read as a use, not as
     // what is for sale.
     .replace(/\bi[ -]deal(?=\s+(?:for|use)\b)/gi, 'ideal');

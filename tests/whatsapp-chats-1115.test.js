@@ -334,7 +334,8 @@ test('a title says what the property is, not how the advert opens', () => {
   assert.strictEqual(title(RENTALS, { title: 'property for sale in Kagoma', listing_type: 'sale', area: 'Kagoma', district: 'Wakiso' }),
     '4 single rentals for sale in Kagoma');
   assert.strictEqual(title(ACRES, { title: 'Land for sale in Wabusana', listing_type: 'land', area: 'Wabusana', district: 'Luwero' }),
-    '2 acres on sale with all mango plantation very good');
+    // Titles can be up to 160 characters since 30 Dec 2026 (they were 60).
+    '2 acres on sale with all mango plantation very good and ready to eat');
   assert.strictEqual(title(LAND, { title: 'Land for sale in Kiteredde', listing_type: 'land', area: 'Kiteredde', district: 'Mityana' }),
     'Land for sale 3 acres in Kiteredde');
   assert.strictEqual(title('Three double rooms for sale,plot size 35x45ft, collecting 750k per month,found in lugoba,Nansana,wakiso,sold at 60M',

@@ -36679,6 +36679,18 @@ async function resolveUgandaLocationFromSharedRegistry(query = "", district = ""
   }
 }
 
+// 30 Dec 2026: a block on Mutungo Hill, saved by the assistant in Kampala, was
+// moved to Wakiso when a reviewer saved it. The review screen looked "Mutungo"
+// up with no district, was given the village of that name on Kigo Road, and
+// put its district over the one on the form. A name is looked for first in the
+// district the form already has.
+async function adminReviewPlaceInFormDistrict(query = "") {
+  const district = String(document.getElementById("admin-review-district-edit")?.value || "").trim();
+  if (!district || String(query || "").includes(",")) return null;
+  const inDistrict = await resolveUgandaLocationFromSharedRegistry(query, district);
+  return inDistrict.status === "matched" ? inDistrict : null;
+}
+
 async function resolveUgandaLocationWithLabelFallback(query = "", label = "") {
   const primary = await resolveUgandaLocationFromSharedRegistry(query);
   if (primary.status === "matched" || !String(label || "").trim() || String(label).trim() === String(query).trim()) return primary;
@@ -37234,7 +37246,7 @@ async function adminReviewChooseAddressSuggestion(index = 0) {
   let canonicalLocation = point.registryLocation || null;
   let canonicalResolution = { status: canonicalLocation ? "matched" : "unmatched", candidates: [] };
   if (!canonicalLocation) {
-    canonicalResolution = await resolveUgandaLocationWithLabelFallback(query, point.canonicalQuery || "");
+    canonicalResolution = await adminReviewPlaceInFormDistrict(query) || await resolveUgandaLocationWithLabelFallback(query, point.canonicalQuery || "");
     canonicalLocation = canonicalResolution.status === "matched" ? canonicalResolution.location : null;
   }
   if (canonicalLocation) applyAdminReviewCanonicalLocation(canonicalLocation);
@@ -37279,7 +37291,7 @@ async function adminReviewFindAddressOrPlaceSearch(options = {}) {
   // The makaug registry decides the place; external geocoders only add street
   // detail and are ignored when they land more than 15 km from that place
   // ("Lubowa" used to land in central Kampala via Nominatim).
-  const registryFirst = await resolveUgandaLocationFromSharedRegistry(query);
+  const registryFirst = await adminReviewPlaceInFormDistrict(query) || await resolveUgandaLocationFromSharedRegistry(query);
   const registryLocation = registryFirst.status === "matched" ? registryFirst.location : null;
   const googleQuery = uniqueTextParts([query, ACTIVE_LOCATION_COUNTRY.countryName]).join(", ");
   let externalPoint = null;
@@ -37320,7 +37332,7 @@ async function adminReviewFindAddressOrPlaceSearch(options = {}) {
   adminReviewRenderAddressSuggestions(suggestions.slice(0, 6));
   adminReviewRestoreAddressNote(addressNote);
   if (!suggestions.length && !findChoice.point) {
-    const labelFallback = await resolveUgandaLocationWithLabelFallback(query, externalPoint?.canonicalQuery || "");
+    const labelFallback = await adminReviewPlaceInFormDistrict(query) || await resolveUgandaLocationWithLabelFallback(query, externalPoint?.canonicalQuery || "");
     const canonicalLocation = registryFirst.status === "matched"
       ? registryFirst.location
       : (labelFallback.status === "matched" ? labelFallback.location : null);
@@ -73716,6 +73728,10 @@ function agentBookingPlaceMarkup(places, withChange) {
     return `<input id="agent-booking-place" type="hidden" value="${adminAttr(agentBookingLockedPlace)}">
     <div class="agent-booking-place-line agent-booking-place-line--locked" id="agent-booking-place-line" hidden></div>`;
   }
+  // Nothing of theirs to choose from (an agent with only an off-plan project,
+  // 30 Dec 2026): a callback or a question needs no property, and the box does
+  // not say "No properties yet" above it.
+  if (agentBookingTab !== "viewing" && !(agentBookingOptions?.properties || []).length && !(agentBookingOptions?.stays || []).length) return "";
   const label = agentBookingPlaceStepLabel();
   const single = (String(places).match(/<option /g) || []).length <= 1;
   return `<div class="agent-booking-step${single ? " is-single-place" : ""}">
@@ -74364,7 +74380,7 @@ async function refreshAgentBookingDays(value) {
 
 async function initAgentBookingPanel(agentId, options = {}) {
   agentBookingAgentId = String(agentId || "");
-  agentBookingTab = "viewing";
+  agentBookingTab = options.tab || "viewing";
   agentBookingLockedPlace = options.lockedPlace || "";
   const listingId = agentBookingLockedPlace.startsWith("property:")
     ? agentBookingLockedPlace.slice("property:".length)
@@ -74604,7 +74620,11 @@ async function openBrokerProfile(id) {
   const liveCount = Number(b.listings || 0) > 0 ? Number(b.listings || 0) : list.length;
   const priceLabel = agentProfilePriceLabelFromBroker(b, list);
   const summaryVideos = Number(b.public_summary?.video_tours);
-  const totalVideoTours = Number.isFinite(summaryVideos) ? summaryVideos : list.reduce((sum, property) => sum + propertyVideoUrls(property).length, 0);
+  const projectFilms = offPlanShown.reduce((sum, project) => sum
+    + (Array.isArray(project.extra_fields?.walkthroughs) ? project.extra_fields.walkthroughs.length : 0)
+    + (Array.isArray(project.videos) ? project.videos.length : 0), 0);
+  const totalVideoTours = projectsOnly ? projectFilms
+    : (Number.isFinite(summaryVideos) ? summaryVideos : list.reduce((sum, property) => sum + propertyVideoUrls(property).length, 0));
   const firstName = agentProfileFirstName(b);
   const experienceLabel = agentProfileExperienceLabel(b);
   const joinedText = agentProfileJoinedText(b);
@@ -74663,7 +74683,7 @@ async function openBrokerProfile(id) {
             <div class="agent-profile-stat"><strong>${projectFromPrice > 0 ? adminEscape(fmtP(projectFromPrice)) : adminEscape(priceLabel)}</strong><span>${projectFromPrice > 0 ? "Homes from" : "Price range"}</span></div>`
               : `<div class="agent-profile-stat"><strong id="agent-profile-live-count">${liveCount}</strong><span>Live listings</span></div>
             <div class="agent-profile-stat"><strong>${adminEscape(priceLabel)}</strong><span>Price range</span></div>`}
-            <div class="agent-profile-stat"><strong>${totalVideoTours}</strong><span>Video tours</span></div>
+            ${projectsOnly && !totalVideoTours ? "" : `<div class="agent-profile-stat"><strong>${totalVideoTours}</strong><span>Video tours</span></div>`}
             <div class="agent-profile-stat"><strong>${projectsOnly ? projectAreas.length : areaCounts.length}</strong><span>Areas covered</span></div>
             <div class="agent-profile-stat"><strong>${agentShowsVerifiedBadge(b) ? "Verified" : "Unverified"}</strong><span>Verified status</span></div>
           </div>
@@ -74701,10 +74721,10 @@ async function openBrokerProfile(id) {
             </div>
             <p class="agent-booking-response" hidden></p>
             <div class="agent-booking-tabs" role="tablist">
-              <button type="button" class="is-active" data-agent-booking-tab="viewing" onclick="setAgentBookingTab('viewing')" aria-label="Book a viewing" title="Book a viewing"><i class="fas fa-calendar-check" aria-hidden="true"></i><span>Viewing</span></button>
-              <button type="button" data-agent-booking-tab="callback" onclick="setAgentBookingTab('callback')" aria-label="Request a callback" title="Request a callback"><i class="fas fa-phone" aria-hidden="true"></i><span>Callback</span></button>
+              ${projectsOnly ? "" : `<button type="button" class="is-active" data-agent-booking-tab="viewing" onclick="setAgentBookingTab('viewing')" aria-label="Book a viewing" title="Book a viewing"><i class="fas fa-calendar-check" aria-hidden="true"></i><span>Viewing</span></button>`}
+              <button type="button"${projectsOnly ? ' class="is-active"' : ""} data-agent-booking-tab="callback" onclick="setAgentBookingTab('callback')" aria-label="Request a callback" title="Request a callback"><i class="fas fa-phone" aria-hidden="true"></i><span>Callback</span></button>
               <button type="button" data-agent-booking-tab="question" onclick="setAgentBookingTab('question')" aria-label="Ask a question" title="Ask a question"><i class="fas fa-comment" aria-hidden="true"></i><span>Question</span></button>
-              <button type="button" data-agent-booking-tab="offer" onclick="setAgentBookingTab('offer')" aria-label="Make an offer" title="Make an offer"><i class="fas fa-tag" aria-hidden="true"></i><span>Offer</span></button>
+              ${projectsOnly ? "" : `<button type="button" data-agent-booking-tab="offer" onclick="setAgentBookingTab('offer')" aria-label="Make an offer" title="Make an offer"><i class="fas fa-tag" aria-hidden="true"></i><span>Offer</span></button>`}
             </div>
             <form class="agent-profile-form" onsubmit="event.preventDefault(); submitAgentProfileRequest(${idArg});">
               <input id="agent-profile-website" name="website" class="agent-profile-hp" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" value="">
@@ -74726,7 +74746,7 @@ async function openBrokerProfile(id) {
       <div class="agent-profile-mobile-bar">${agentProfileContactButtons(b, { mobile: true })}</div>
     </div>`;
   renderAgentProfileListingGrid();
-  initAgentBookingPanel(b.id);
+  initAgentBookingPanel(b.id, projectsOnly ? { tab: "callback" } : {});
   setTimeout(() => { initAgentProfileMap(list, offPlanShown); }, 80);
   showPage("broker-profile", { history: false, source: "broker_profile_loaded", scroll: false });
 }

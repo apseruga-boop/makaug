@@ -84,8 +84,17 @@ function withoutDescriptiveEach(text = '') {
     .replace(/(\bbed(?:\s*rooms?|rooms?|s)?\b[^.\n\d]{0,12})\beach\b/gi, '$1 ');
 }
 
+// "UGX 7M / Acre (Fixed)" (30 Dec 2026): with a space before the stroke, 1,645
+// acres went to review at UGX 7,000,000 in all. After a figure, a stroke and
+// the unit is "per". Only after a figure: "land / plots for sale" is not.
+const SLASHED_RATE = /(\d[\d,.]*\s*(?:m|mn|k|b|bn|million|billion|thousand)?\s*(?:ugx|ush|shs?|usd|\/?=)?)\s*\/\s*(acres?|decimals?|plots?|units?|hectares?)\b/gi;
+
+function slashedRatesSpelled(text = '') {
+  return String(text || '').replace(SLASHED_RATE, (_all, figure, unit) => `${figure} per ${unit}`);
+}
+
 function unitPriceQuote(text = '') {
-  const raw = withoutDescriptiveEach(String(text || '').replace(PART_OF_AN_ACRE, ' '));
+  const raw = withoutDescriptiveEach(slashedRatesSpelled(text).replace(PART_OF_AN_ACRE, ' '));
   const perAcre = /\b(?:per|each|an|a|\/)\s*acres?\b|\bacres?\s+(?:each|apiece)\b|\/acre\b/i.test(raw);
   const perPlot = /\b(?:per|each)\s+plots?\b|\bplots?\s+(?:each|apiece)\b|\/plot\b|\bper\s+unit\b/i.test(raw);
   const bareEach = /\b(?:each|apiece|a\s?piece)\b/i.test(raw);
@@ -307,6 +316,7 @@ function decideIntakeRepeat(incoming = {}, rows = []) {
 }
 
 module.exports = {
+  slashedRatesSpelled,
   captionBedrooms,
   captionLandDecimals,
   captionsDescribeDifferentListings,

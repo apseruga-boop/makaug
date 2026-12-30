@@ -178,5 +178,5 @@ test('"1- Kiboga distr", answering which area, puts the property in Kiboga, not 
   // An answer in the same district, or one that is not a place, changes nothing.
   assert.strictEqual(t.placeAnswerFirst('3 bedroom house for sale in Kira 300m', 'Kira, Wakiso', {}), '');
   assert.strictEqual(t.placeAnswerFirst(advert, 'price 1.5m', {}), '');
-  assert.ok(source.includes('const mergedCaption = placeAnswerFirst(pendingCaption, cleanBody, data) || `${pendingCaption}\\n${cleanBody}`;'));
+  assert.match(source, /const mergedCaption = bareNumberWithWords\(pendingCaption, cleanBody, data\)\s+\|\| placeAnswerFirst\(pendingCaption, cleanBody, data\)\s+\|\| `\$\{pendingCaption\}\\n\$\{cleanBody\}`;/);
 });

@@ -14,6 +14,7 @@ const { createLead } = require('../services/leadService');
 const { logNotification } = require('../services/notificationLogService');
 const { loadAgentPublicSummary, loadAgentCardBios } = require('../services/agentPublicProfileService');
 const { inferProfilePhotoKind } = require('../services/agentProfileImageService');
+const { carryAgentNameToListings } = require('../services/agentNameOnListings');
 const { ensurePostVerificationRecords } = require('../services/authFlowService');
 const {
   DIRECT_AGENT_PROFILE_MARKER,
@@ -661,6 +662,10 @@ router.patch('/me', async (req, res, next) => {
         JSON.stringify(socialPatch.links)
       ]
     );
+    // Their listings carry the name too (30 Dec 2026).
+    if (fullName && fullName !== agent.full_name) {
+      await carryAgentNameToListings({ agentId: agent.id, from: agent.full_name, to: fullName });
+    }
 
     await db.query(
       `UPDATE users

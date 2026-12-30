@@ -24,6 +24,11 @@
  * own: "boda" (a boda fare is a distance), "Crown" and "Noah" (names), "Wish",
  * "Fit" and "Civic" (words).
  *
+ * Trees sold without the land they stand on (kind 'trees') are not property
+ * either. 30 Dec 2026: "MATURE PINE TREES … Selling at shs 9.5m per acre …
+ * Only selling trees not Land" was taken for 408 acres of land; two adverts
+ * like it had gone up the week before. Only when the advert says so itself.
+ *
  * fragmentLike() is the rest of such an advert sent in pieces: a price, a
  * year, "It is for sale", a place on its own, "money needed". Never a
  * question, never anything with a property word in it.
@@ -48,6 +53,25 @@ const PLATE_RE = /\bU[A-Z]{2}\s?\d{3}\s?[A-Z]\b/;
 const AIRCRAFT_RE = /🚁|✈|\b(?:helicopter|aircraft|airframe|cessna|bell\s?20\d[a-z]?|piper\s+(?:pa|cub)|rotor\s+time|engine\s+total\s+time)\b/i;
 const MOTORBIKE_RE = /\b(?:motor\s?bike|motor\s?cycle|bajaj|tvs\s+(?:star|apache)|yamaha|scooter)\b/i;
 const BOAT_RE = /\b(?:speed\s?boat|yacht|outboard\s+engine|fishing\s+boat|boat\s+for\s+sale|jet\s?ski)\b/i;
+
+// Trees or timber on their own, and the advert saying the land is not for sale.
+const TREES = '(?:trees?|pines?|eucalyptus|timber|logs?|poles)';
+const TREES_ONLY_RE = [
+  new RegExp(`\\b(?:only\\s+sell(?:ing)?|sell(?:ing)?\\s+only|only\\s+for\\s+sale\\s+(?:are|is))\\s+(?:the\\s+|these\\s+|mature\\s+|standing\\s+)*(?:pine\\s+|eucalyptus\\s+)?${TREES}\\b`, 'i'),
+  new RegExp(`\\bsell(?:ing)?\\s+(?:the\\s+|these\\s+|mature\\s+|standing\\s+)*(?:pine\\s+|eucalyptus\\s+)?${TREES}\\s+only\\b`, 'i'),
+  new RegExp(`\\b${TREES}\\s+(?:only\\s+(?:for|on)\\s+sale|(?:for|on)\\s+sale\\s+only)\\b`, 'i'),
+  // "PINE TREES FOR CUTTING … 14 acres at 6m per acre" (12 Dec 2026).
+  new RegExp(`\\b${TREES}\\s+(?:ready\\s+)?for\\s+(?:cutting|harvest(?:ing)?|felling)\\b`, 'i'),
+  new RegExp(`\\b${TREES}\\b[^.\\n]{0,25}\\b(?:not|without|excluding|minus)\\s+(?:selling\\s+)?(?:the\\s+|its\\s+)?land\\b(?!\\s*-?\\s*lock)`, 'i'),
+  new RegExp(`\\b${TREES}\\b[\\s\\S]{0,200}\\bland\\s+(?:itself\\s+)?(?:is\\s+)?not\\s+(?:for\\s+sale|on\\s+sale|included|part\\s+of\\s+(?:it|the\\s+(?:sale|deal)))\\b`, 'i')
+];
+const TREES_AND_LAND_RE = /\b(?:not\s+only\s+(?:the\s+)?(?:pine\s+)?(?:trees|timber)|trees\s+and\s+(?:the\s+)?land|land\s+(?:and|with|plus)\s+(?:the\s+)?(?:pine\s+|eucalyptus\s+|mature\s+)*(?:trees|pines|eucalyptus|timber))\b/i;
+
+function sellsOnlyTrees(text = '') {
+  const words = normalize(text);
+  if (!words || TREES_AND_LAND_RE.test(words)) return false;
+  return TREES_ONLY_RE.some((re) => re.test(words));
+}
 
 // The words of a property. Any one of them and a single strong sign is not enough.
 const PROPERTY_RE = /\b(?:house|houses|home|homes|bungalow|villa|mansion|apartments?|flats?|condos?|rooms?|bedrooms?|beds?|bed\s?rooms?|self[\s-]?contained|plots?|land|acres?|acers?|decimals?|hectares?|mailo|freehold|lease\s?hold|kibanja|title|titled|rentals?|shops?|offices?|warehouse|godown|stores?|hostels?|hotel|lodge|guest\s?house|school|church|building|storey|storied|estate|compound|farm|farmland|plantation|garden|sq\.?\s?(?:ft|feet|m)|square\s+(?:feet|metres|meters)|ft\s+by|\d+\s?x\s?\d+|\d+\s?by\s?\d+|units?|duplex|maisonette|town\s?house|commercial|residential|kitchen|toilet|bathroom|sitting\s?room|parking\s+for)\b/i;
@@ -83,12 +107,14 @@ function kindOf(strong = []) {
 }
 
 /**
- * { vehicle, kind, signs }. `vehicle` is true for one strong sign and no
+ * { vehicle, kind, signs }: `vehicle` means "not a property we list". It is
+ * true for trees sold without the land, for one strong sign and no
  * property words, or for two kinds of strong sign whatever else is said.
  */
 function read(text = '') {
   const words = normalize(text);
   if (!words) return { vehicle: false, kind: '', signs: [] };
+  if (sellsOnlyTrees(words)) return { vehicle: true, kind: 'trees', signs: ['trees_only'], property: true };
   const { strong, property } = signsIn(words);
   const vehicle = strong.length >= 2 || (strong.length >= 1 && !property);
   return { vehicle, kind: vehicle ? kindOf(strong) : '', signs: strong, property };
@@ -116,6 +142,9 @@ function fragmentLike(text = '') {
 
 /** What the agent is told, once: kind, and what makaug lists instead. */
 function notice(kind = 'car') {
+  if (kind === 'trees') {
+    return '🌲 That advert sells only the trees, not the land, so I have not saved it. makaug lists land and buildings: houses, land, rentals, shops, offices and short stays.\n\nIs the land for sale too? Send it again and say so, with the area and the price.';
+  }
   const what = kind === 'aircraft' ? 'an aircraft'
     : kind === 'boat' ? 'a boat'
       : kind === 'motorbike' ? 'a motorbike'
@@ -124,7 +153,7 @@ function notice(kind = 'car') {
   return `${icon} That looks like ${what}, not a property, so I have not saved it. makaug lists property only: houses, land, rentals, shops, offices and short stays.\n\nSend your properties the same way: photos or a video, with what it is, the area and the price.`;
 }
 
-const NOTICE_START = /^(?:🚁|🚤|🏍️|🚗) That looks like (?:an aircraft|a boat|a motorbike|a car), not a property, so I have not saved it\./u;
+const NOTICE_START = /^(?:(?:🚁|🚤|🏍️|🚗) That looks like (?:an aircraft|a boat|a motorbike|a car), not a property|🌲 That advert sells only the trees, not the land), so I have not saved it\./u;
 
 module.exports = {
   read,

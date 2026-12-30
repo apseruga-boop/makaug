@@ -582,6 +582,51 @@ function listingSaysFurnished(listing = {}) {
   return FURNISHED_WORD.test(said) && !UNFURNISHED_WORD.test(said);
 }
 
+/** One person, however many entries they have on the desk. */
+function leadPersonKey(lead = {}) {
+  return text(lead.phone_key) || String(lead.phone || '').replace(/\D/g, '').slice(-9);
+}
+
+/**
+ * What one person has said, taken together. 28 Dec 2026: "Am looking for a
+ * studio in Ntinda" and, seven minutes later, the same with "budget 300k" were
+ * two entries on the desk. The first had no budget, so it was matched with a
+ * flat at 1.5M a month, and she was sent that. An entry without a budget takes
+ * the one the same person gave for the same kind of place, nearest in time.
+ */
+const SAME_PERSON_BUDGET_MS = 30 * 24 * 3600 * 1000;
+function withBudgetThePersonGave(leads = [], alsoSaid = []) {
+  const given = new Map();
+  for (const lead of [...leads, ...alsoSaid]) {
+    const key = leadPersonKey(lead);
+    if (!key || !(Number(lead.budget) > 0)) continue;
+    if (!given.has(key)) given.set(key, []);
+    given.get(key).push(lead);
+  }
+  return leads.map((lead) => {
+    if (Number(lead.budget) > 0) return lead;
+    const want = inferWantFromText(lead.message, lead.want);
+    const at = new Date(lead.asked_at || 0).getTime();
+    const near = (given.get(leadPersonKey(lead)) || [])
+      .filter((other) => String(other.id) !== String(lead.id))
+      .map((other) => ({ other, apart: Math.abs(new Date(other.asked_at || 0).getTime() - at), want: inferWantFromText(other.message, other.want) }))
+      .filter((row) => row.apart <= SAME_PERSON_BUDGET_MS && (!want || !row.want || want === 'any' || row.want === 'any' || row.want === want))
+      .sort((a, b) => a.apart - b.apart)[0];
+    return near ? { ...lead, budget: near.other.budget, budget_from_lead_id: near.other.id } : lead;
+  });
+}
+
+/** The budgets people gave, on every entry they have: an answered or archived one still says what they can pay. */
+async function budgetsPeopleGave(db) {
+  const rows = await db.query(
+    `SELECT id, phone, phone_key, want, message, budget, asked_at
+       FROM demand_leads
+      WHERE budget > 0 AND phone_key IS NOT NULL
+        AND asked_at >= NOW() - INTERVAL '120 days'`
+  ).catch(() => ({ rows: [] }));
+  return rows.rows || [];
+}
+
 /**
  * Pure matching function for a demand lead against an approved live listing.
  * Returns null if not a fit, or { score, exactArea, priceUgx } if it fits.
@@ -671,7 +716,7 @@ async function refreshMatches(db, { force = false } = {}) {
 
   const [leadsRes, propsRes] = await Promise.all([
     db.query(`
-      SELECT id, want, area, budget, bedrooms, message, asked_at, status, first_sent_at,
+      SELECT id, phone, phone_key, want, area, budget, bedrooms, message, asked_at, status, first_sent_at,
              matched_listing_ids, match_checked_at, client_notified_at, metadata
         FROM demand_leads
        WHERE archived_at IS NULL
@@ -693,7 +738,7 @@ async function refreshMatches(db, { force = false } = {}) {
   const listings = propsRes.rows || [];
   let changed = 0;
 
-  for (const lead of (leadsRes.rows || [])) {
+  for (const lead of withBudgetThePersonGave(leadsRes.rows || [], await budgetsPeopleGave(db))) {
     const effectiveWant = inferWantFromText(lead.message, lead.want);
     if (!effectiveWant || effectiveWant === 'any') {
       if ((lead.matched_listing_ids || []).length > 0) {
@@ -779,8 +824,10 @@ async function onListingApproved(db, listingId, { autoNotify = null, waitsForThe
   let matched = 0;
   let notified = 0;
   let skippedOutside7d = 0;
+  // One message for one person, however many entries they have on the desk.
+  const told = new Set();
 
-  for (const lead of (leadsRes.rows || [])) {
+  for (const lead of withBudgetThePersonGave(leadsRes.rows || [], await budgetsPeopleGave(db))) {
     const m = scoreLeadListingMatch(lead, listing);
     if (!m) continue;
     matched += 1;
@@ -801,6 +848,7 @@ async function onListingApproved(db, listingId, { autoNotify = null, waitsForThe
     if (lead.metadata?.match_opt_out === true) continue;
     const alreadySentIds = Array.isArray(lead.metadata?.notified_listing_ids) ? lead.metadata.notified_listing_ids.map(String) : [];
     if (String(lead.client_notified_listing_id || '') === String(listing.id) || alreadySentIds.includes(String(listing.id))) continue;
+    if (told.has(leadPersonKey(lead))) continue;
 
     if (await waitsForThem(lead.phone)) {
       skippedOutside7d += 1;
@@ -813,7 +861,7 @@ async function onListingApproved(db, listingId, { autoNotify = null, waitsForThe
       actor: 'auto_match',
       waitsForThem
     }).catch((err) => ({ error: err.message }));
-    if (res && res.delivered) notified += 1;
+    if (res && res.delivered) { notified += 1; told.add(leadPersonKey(lead)); }
   }
 
   return { matched, notified, skipped_outside_7d: skippedOutside7d };
@@ -1304,6 +1352,16 @@ async function notifyClientOfMatch(db, {
   if (!previewTo && !dryRun && (String(lead.client_notified_listing_id || '') === String(listing.id) || prevNotified.includes(String(listing.id)))) {
     return { error: 'This client has already been sent that property', status: 409 };
   }
+  if (!previewTo && !dryRun && leadPersonKey(lead)) {
+    const other = await db.query(
+      `SELECT id FROM demand_leads
+        WHERE id <> $1 AND phone_key = $2
+          AND (client_notified_listing_id = $3::uuid OR COALESCE(metadata->'notified_listing_ids', '[]'::jsonb) @> jsonb_build_array($3::text))
+        LIMIT 1`,
+      [lead.id, leadPersonKey(lead), String(listing.id)]
+    ).catch(() => ({ rows: [] }));
+    if ((other.rows || [])[0]) return { error: 'This client has already been sent that property', status: 409 };
+  }
   const generated = buildClientMatchMessage({ lead, listing });
   const outside7d = lead.phone ? Boolean(await waitsForThem(lead.phone)) : true;
   if (dryRun) {
@@ -1375,7 +1433,7 @@ async function markClientContacted(db, { leadId, listingId = '', channel = 'sms'
 async function notifyAllEligibleMatches(db, { actor = 'admin', limit = 25, waitsForThem = waitsForThemByDefault } = {}) {
   const cap = Math.max(1, Math.min(100, Number(limit) || 25));
   const rows = await db.query(
-    `SELECT id, phone, matched_listing_ids, metadata
+    `SELECT id, phone, phone_key, matched_listing_ids, metadata
        FROM demand_leads
       WHERE archived_at IS NULL
         AND status NOT IN ('closed', 'client_notified')
@@ -1391,9 +1449,14 @@ async function notifyAllEligibleMatches(db, { actor = 'admin', limit = 25, waits
   let skippedOutside7d = 0;
   let failed = 0;
   const results = [];
+  const told = new Set();
   for (const lead of (rows.rows || [])) {
     const listingId = lead.matched_listing_ids[0];
     if (!listingId) continue;
+    if (leadPersonKey(lead) && told.has(leadPersonKey(lead))) {
+      results.push({ lead_id: lead.id, listing_id: listingId, status: 'skipped_same_person' });
+      continue;
+    }
     if (await waitsForThem(lead.phone)) {
       skippedOutside7d += 1;
       results.push({ lead_id: lead.id, listing_id: listingId, status: 'skipped_outside_7d' });
@@ -1402,6 +1465,7 @@ async function notifyAllEligibleMatches(db, { actor = 'admin', limit = 25, waits
     const res = await notifyClientOfMatch(db, { leadId: lead.id, listingId, actor, waitsForThem });
     if (res && res.delivered) {
       sent += 1;
+      told.add(leadPersonKey(lead));
       results.push({ lead_id: lead.id, listing_id: listingId, status: 'sent' });
     } else {
       failed += 1;
@@ -2808,6 +2872,7 @@ module.exports = {
   inferDealIntentFromText,
   inferBedroomsFromText,
   scoreLeadListingMatch,
+  withBudgetThePersonGave,
   onListingApproved,
   notifyClientOfMatch,
   notifyAllEligibleMatches,

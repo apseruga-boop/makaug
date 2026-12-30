@@ -171,8 +171,9 @@ test('the next property the agent sends does not drop it', () => {
 test('wired in where the media of a new property is stored', () => {
   assert.match(source, /const tooLarge = employeeMediaTooLarge\(error\);\s+if \(tooLarge && shouldStartProperty && caption\) \{\s+keepEmployeeCaptionForMedia\(data, \{ caption, inboundMessageId, senderMs: mediaSenderMs \}\);/);
   // Four since 22 Nov 2026: an advert found already on makaug by its files
-  // releases its description too (findListingWithSameMedia).
-  assert.strictEqual((source.match(/releaseEmployeePendingCaption\(data, \{ before: pendingCaptionBeforeMessage, caption \}\);/g) || []).length, 4);
+  // releases its description too (findListingWithSameMedia). Five since 30 Dec
+  // 2026: so do pictures filed with a developer's project.
+  assert.strictEqual((source.match(/releaseEmployeePendingCaption\(data, \{ before: pendingCaptionBeforeMessage, caption \}\);/g) || []).length, 5);
 });
 
 // ── 4. Per acre ─────────────────────────────────────────────────────────────
