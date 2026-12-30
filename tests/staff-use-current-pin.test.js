@@ -45,7 +45,7 @@ test('server: real pins are kept, including ones near the equator', () => {
 
 test('server: the save route uses the normalised patch', () => {
   const source = fs.readFileSync(path.join(__dirname, '../routes/staff.js'), 'utf8');
-  assert.match(source, /const \{ patch, hierarchy, errors \} = normalizeStaffListingPatch\(existing, listingPatch\);/);
+  assert.match(source, /const \{ patch, hierarchy, errors \} = normalizeStaffListingPatch\(existing, priceInput\.patch\);/);
 });
 
 function loadHandler({ marker = null, fallback = null } = {}) {
