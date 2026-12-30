@@ -79,6 +79,6 @@ test('the backfill script is a dry run unless --apply, and rollback is scoped to
   const src = fs.readFileSync(path.join(__dirname, '../scripts/backfill-tiktok-listing-covers.js'), 'utf8');
   assert.match(src, /const APPLY = has\('--apply'\)/);
   assert.match(src, /APPLY \? await apply\(rows\) : await dryRun\(rows\)/);
-  assert.match(src, /tiktok_cover_backfill_run' = \$1/);
+  assert.match(src, /l.run_id = \$1/);
   assert.match(src, /if \(!CONFIRM\) return;/);
 });
