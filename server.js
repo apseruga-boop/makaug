@@ -3080,6 +3080,7 @@ async function start() {
   scheduleHomepageSeoWarmup();
   scheduleStartupDataRepairs();
   schedulePrivateEvidenceMove();
+  scheduleTikTokCoverBackfill();
   // Writes WhatsApp alert digest rows only; never sends (area C, 26 Oct 2026).
   require('./services/whatsappAlertDigestService').startWhatsappAlertDigestSchedule();
   startMemoryLog();
@@ -3170,6 +3171,16 @@ function schedulePrivateEvidenceMove() {
     }
   }, 45_000);
   timer.unref?.();
+}
+
+// Once only (run-id tiktok-covers-3012): add real covers to live TikTok
+// listings that have only a placeholder. Non-blocking, 60 s after boot.
+function scheduleTikTokCoverBackfill() {
+  try {
+    require('./services/tiktokCoverBootBackfill').scheduleBootBackfill(db, { logger, countryCode: ACTIVE_COUNTRY_CODE });
+  } catch (error) {
+    logger.warn('TikTok cover backfill not scheduled', { message: error.message });
+  }
 }
 
 function scheduleStartupDataRepairs() {
