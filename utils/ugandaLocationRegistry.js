@@ -160,7 +160,8 @@ const DETAILED_LOCATIONS = [
   { name: 'Gayaza', district: 'Wakiso', level: 'city', lat: 0.452, lng: 32.606, aliases: ['Gayaza', 'Gayaza Town'] },
   { name: 'Matugga', district: 'Wakiso', town: 'Gombe', lat: 0.463, lng: 32.525 },
   { name: 'Maya', district: 'Wakiso', town: 'Nsangi', lat: 0.253, lng: 32.418 },
-  { name: 'Garuga', district: 'Wakiso', lat: 0.09, lng: 32.543 },
+  // Written in Luganda as "GGALUUGA KUNYANJA": Garuga, by the lake (30 Dec 2026).
+  { name: 'Garuga', district: 'Wakiso', lat: 0.09, lng: 32.543, aliases: ['Garuga', 'Ggaluuga', 'Galuuga', 'Ggaruga', 'Galuga', 'Garuga Kunyanja', 'Ggaluuga Kunyanja'] },
   { name: 'Buloba', district: 'Wakiso', level: 'city', lat: 0.328, lng: 32.444, aliases: ['Buloba', 'Buloba Town'] },
   { name: 'Nsangi', district: 'Wakiso', town: 'Nsangi', level: 'town', lat: 0.24, lng: 32.456 },
   { name: 'Zana', district: 'Wakiso', lat: 0.251, lng: 32.56 },
@@ -263,7 +264,10 @@ const DETAILED_LOCATIONS = [
   { name: 'Lugazi', district: 'Buikwe', level: 'city', lat: 0.378, lng: 32.924 },
   { name: 'Najjembe', district: 'Buikwe', lat: 0.423, lng: 32.99 },
   { name: 'Buwama', district: 'Mpigi', level: 'city', lat: 0.057, lng: 32.096 },
-  { name: 'Kammengo', district: 'Mpigi', lat: 0.16, lng: 32.2 },
+  // "KAMENGO MASAKA ROAD BUSHENYI", then "Kamengo, Mpigi" (30 Dec 2026): agents
+  // write the trading centre on the Masaka road with one m, and it was asked
+  // for again and again.
+  { name: 'Kammengo', district: 'Mpigi', lat: 0.16, lng: 32.2, aliases: ['Kammengo', 'Kamengo', 'Kammengo Mpigi', 'Kamengo Mpigi', 'Kammengo Masaka Road', 'Kamengo Masaka Road'] },
   { name: 'Muduuma', district: 'Mpigi', lat: 0.31, lng: 32.25 },
   { name: 'Busunju', district: 'Mityana', level: 'city', lat: 0.568, lng: 32.21 },
   { name: 'Zigoti', district: 'Mityana', lat: 0.48, lng: 32.18 },
@@ -679,21 +683,25 @@ function selectProminentCandidate(candidates = [], aliasKey = '', counts = new M
     knownMajor: KNOWN_MAJOR_LOCALITY_BY_ALIAS.get(aliasKey) === entry.key ? 1 : 0
   })).sort((a, b) => (
     b.level - a.level
-    || b.listingCount - a.listingCount
     || b.knownMajor - a.knownMajor
+    || b.listingCount - a.listingCount
     || a.entry.name.localeCompare(b.entry.name)
   ));
   const [first, second] = ranked;
   if (first.level > second.level) return first.entry;
+  // The place everybody means by the name comes before a lead in listings.
+  // 16 Nov 2026: one listing filed under the other Mutungo must not make the
+  // name ambiguous again. 30 Dec 2026: it was worse than that. Every listing
+  // a reviewer saved from the review screen, which looks the name up with no
+  // district, was filed under whichever Mutungo had the most listings; once
+  // the village on Kigo Road (Wakiso) had a clear lead, "Mutungo Hill"
+  // blocks went there too, and each one made the lead bigger. A lead in
+  // listings decides only between places with nobody's usual meaning.
+  const majors = ranked.filter((row) => row.knownMajor && row.level === first.level);
+  if (majors.length === 1) return majors[0].entry;
   const listingLeadIsClear = first.listingCount >= 3
     && first.listingCount >= Math.max(second.listingCount + 3, second.listingCount * 2);
   if (listingLeadIsClear) return first.entry;
-  if (first.knownMajor > second.knownMajor) return first.entry;
-  // The place everybody means, when the listings do not clearly say otherwise:
-  // one listing filed under the other Mutungo must not make the name
-  // ambiguous again (16 Nov 2026).
-  const majors = ranked.filter((row) => row.knownMajor && row.level === first.level);
-  if (majors.length === 1) return majors[0].entry;
   return null;
 }
 

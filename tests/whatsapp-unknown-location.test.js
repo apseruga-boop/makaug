@@ -82,22 +82,23 @@ test('ordinary rentals are still rentals', () => {
 
 /**
  * Adding Naalya fixes Naalya. The registry will always trail the places agents
- * actually sell in — Konge and Nsagu are both missing today — so the refusal
- * itself had to change.
+ * actually sell in — Konge and Nsagu were both missing that day — so the refusal
+ * itself had to change. (Both are on the list now, Konge since 30 Dec 2026: the
+ * name below is made up, so it stays one we do not have.)
  */
 test('a place we do not have is named back, and only its district is asked for', () => {
-  assert.deepStrictEqual(missing('Plot for sale in Konge at 180m'), ['which district Konge is in'],
+  assert.deepStrictEqual(missing('Plot for sale in Kitestamba at 180m'), ['which district Kitestamba is in'],
     'asking for "exact area and district" asks for the area they just gave');
-  const patch = facts('Plot for sale in Konge at 180m').locationPatch;
-  assert.strictEqual(patch.area, 'Konge', 'the name they wrote is kept');
+  const patch = facts('Plot for sale in Kitestamba at 180m').locationPatch;
+  assert.strictEqual(patch.area, 'Kitestamba', 'the name they wrote is kept');
   assert.strictEqual(patch.canonical_location_match, 'area_stated_district_unknown');
   assert.ok(!patch.district, 'and no district is invented');
 });
 
 test('the one-word answer completes the property', () => {
   // What intake actually evaluates: the original caption with the reply added.
-  const answered = facts('Plot for sale in Konge at 180m\nWakiso');
-  assert.strictEqual(answered.locationPatch.area, 'Konge', 'the area must survive the answer');
+  const answered = facts('Plot for sale in Kitestamba at 180m\nWakiso');
+  assert.strictEqual(answered.locationPatch.area, 'Kitestamba', 'the area must survive the answer');
   assert.strictEqual(answered.locationPatch.district, 'Wakiso');
   assert.deepStrictEqual(route.employeePropertyMissing(answered), [],
     'being asked for a district, giving it, and being refused again is the loop that made Ronald stop');

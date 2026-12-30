@@ -318,6 +318,7 @@ async function renameProfile({ agent, key = '', name = '', by = '' } = {}) {
             greeting_name = $2, updated_at = NOW()
       WHERE id = $1 RETURNING *`, [agent.id, name]))[0] || { ...agent, full_name: name, greeting_name: name };
   require('./agentNameService').setCachedGreetingName(agent.id, name);
+  await require('./agentNameOnListings').carryAgentNameToListings({ agentId: agent.id, from: agent.full_name, to: name });
   if (key.length === 9) {
     await db.query('UPDATE agent_prospects SET full_name = $2, updated_at = NOW() WHERE phone_key = $1', [key, name]).catch(() => null);
     await db.query('UPDATE call_attempts SET full_name = $2 WHERE phone_key = $1', [key, name]).catch(() => null);

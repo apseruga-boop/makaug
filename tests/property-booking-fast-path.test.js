@@ -36,7 +36,7 @@ test('the property page paints the booking shell from the listing payload and do
   assert.match(code('initAgentBookingPanel'), /primePropertyListingBooking\(agentId, listingId\)/);
   assert.match(code('initAgentBookingPanel'), /\/booking-options/);
   const profile = code('openBrokerProfile');
-  assert.match(profile, /initAgentBookingPanel\(b\.id\)/);
+  assert.match(profile, /initAgentBookingPanel\(b\.id[,)]/);
   assert.match(profile, /brokerAboutParagraphs\(b\)/);
   assert.match(code('renderAgentProfileListingGrid'), /propCard\(listing\)/);
   assert.doesNotMatch(profile, /listing-booking/);

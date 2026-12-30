@@ -30,6 +30,7 @@ const {
 } = require('../services/offPlanService');
 const { brochureBuffer } = require('../services/offPlanBrochureService');
 const { normalizeBrochureLanguage } = require('../services/offPlanBrochureI18n');
+const { printedBrochureLanguage } = require('../services/offPlanBrochureDesigns');
 const { notifyOffPlanEnquiry, notifyOffPlanPublished } = require('../services/offPlanNotificationService');
 const { prepareMediaUrlForStorage, storeBuffer, storeRemoteImageUrl } = require('../services/cloudMediaStorageService');
 const { brochureFingerprint, extractBrochureDraft, MAX_BROCHURE_BYTES } = require('../services/offPlanBrochureIntakeService');
@@ -291,7 +292,8 @@ publicRouter.get('/:slug/brochure.pdf', asyncRoute(async (req, res) => {
   const mortgageProviders = (mortgagePayload.providers || []).filter((provider) => preferredKeys.includes(provider.key)).slice(0, 3);
   const language = normalizeBrochureLanguage(req.query.lang);
   const pdf = await brochureBuffer(development, { agentProfile, mortgageProviders, language });
-  const fileName = `${development.slug}-${language}-makaug-brochure.pdf`;
+  // Named for the language it is written in, not the one it was asked in.
+  const fileName = `${development.slug}-${printedBrochureLanguage(language)}-makaug-brochure.pdf`;
   res.set({
     'Content-Type': 'application/pdf',
     'Content-Disposition': `attachment; filename="${fileName}"`,
@@ -331,7 +333,7 @@ function mountManagementRoutes(router, authMiddleware, { allowPermanentDelete = 
     const pdf = await brochureBuffer(development, { agentProfile, mortgageProviders, language });
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${development.slug}-${language}-makaug-review-brochure.pdf"`,
+      'Content-Disposition': `attachment; filename="${development.slug}-${printedBrochureLanguage(language)}-makaug-review-brochure.pdf"`,
       'Cache-Control': 'private, no-store'
     });
     return res.send(pdf);

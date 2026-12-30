@@ -78,3 +78,7 @@ moves them.
 4. Put the films on the project (`extra_fields.walkthroughs`: `unit_key`,
    `video_url`, `poster_url`, `tour_url` `/off-plan/<slug>/tour?home=<home>`,
    `layout_url`, `label`), add the video to the walkthrough job and approve it.
+   A film or picture that replaces one of the same name needs a new address:
+   Cloudflare keeps `/assets` for four hours, and on 30 Dec 2026 buyers would
+   have gone on seeing the old films. Add the day to it on the project
+   (`…/tour-2bed.mp4?v=20261230`), for its poster and floor plan too.

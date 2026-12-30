@@ -4335,6 +4335,7 @@ const DEFAULT_IMPORTER_STAFF_REVIEW_NOTE = 'Confirm the exact property pin and l
 
 const STAFF_OWNED_EXTRA_FIELD_KEYS = [
   'staff_corrected_fields',
+  'staff_edited_title',
   'staff_corrected_at',
   'staff_corrected_by',
   'staff_review_notes',

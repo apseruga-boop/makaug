@@ -11503,7 +11503,7 @@ router.patch('/agents/:id/profile', async (req, res, next) => {
     const districts = list(body.districts_covered);
     const specializations = list(body.specializations);
     const nin = cleanText(body.nin || body.national_id_number || '').slice(0, 80);
-    const existingRes = await db.query('SELECT COALESCE(to_jsonb(a)->\'social_links\', \'{}\'::jsonb) AS social_links FROM agents a WHERE id = $1::uuid LIMIT 1', [req.params.id]);
+    const existingRes = await db.query('SELECT a.full_name, COALESCE(to_jsonb(a)->\'social_links\', \'{}\'::jsonb) AS social_links FROM agents a WHERE id = $1::uuid LIMIT 1', [req.params.id]);
     if (!existingRes.rows[0]) return res.status(404).json({ ok: false, error: 'Agent not found' });
     const socialPatch = parseSocialLinksPatch(body, existingRes.rows[0].social_links || {});
     if (socialPatch.invalid.length) {
@@ -11527,6 +11527,9 @@ router.patch('/agents/:id/profile', async (req, res, next) => {
       [req.params.id, fullName, companyName, bio, email, whatsapp, districts, specializations, nin, socialPatch.hasUpdate, JSON.stringify(socialPatch.links)]
     );
     if (!updated.rows[0]) return res.status(404).json({ ok: false, error: 'Agent not found' });
+    if (fullName && fullName !== existingRes.rows[0].full_name) {
+      await require('../services/agentNameOnListings').carryAgentNameToListings({ agentId: req.params.id, from: existingRes.rows[0].full_name, to: fullName });
+    }
     await writeAudit('admin_agent_profile_updated', { agent_id: req.params.id, fields: Object.keys(body).filter((key) => body[key] != null && body[key] !== '') }, adminActorId(req));
     return res.json({ ok: true, data: { ...updated.rows[0], ...mergeAgentSocialFields(updated.rows[0]) } });
   } catch (error) {

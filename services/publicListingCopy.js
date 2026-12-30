@@ -218,7 +218,11 @@ function publicListingTitleContradictsFacts(property = {}, value = '') {
     /\b(?:shops?|retail)\b/i
   ];
   const family = families.find((pattern) => pattern.test(type));
-  return Boolean(family && !family.test(text) && families.some((pattern) => pattern.test(text)));
+  // A duplex penthouse or duplex apartment is still an apartment.
+  const typeText = family === families[2]
+    ? text.replace(/\bduplex(?:es)?[ -](?:penthouses?|apartments?|flats?|condominiums?|condos?)\b/gi, 'apartment')
+    : text;
+  return Boolean(family && !family.test(typeText) && families.some((pattern) => pattern.test(typeText)));
 }
 
 function thirdPartyTypeLabel(property = {}) {
@@ -267,7 +271,31 @@ function collapseDuplicatePublicTransaction(value = '') {
     .trim();
 }
 
+// A title newly saved by the staff editor is the public title. The marker is
+// bound to that exact title; older corrections keep their existing checks.
+function authoritativeStaffTitle(property = {}, extra = {}) {
+  const review = copyReviewState(property, extra);
+  if (!review.staffTitle) return '';
+  const candidates = [property?.admin_extra_fields, property?.extra_fields, extra];
+  const current = cleanText(property?.title || '');
+  if (!current) return '';
+  const matched = candidates.some((item) => item && typeof item === 'object'
+    && typeof item.staff_edited_title === 'string'
+    && cleanText(item.staff_edited_title) === current);
+  if (!matched) return '';
+  const title = collapseDuplicatePublicTransaction(sanitizeStaffCopy(current));
+  return title && !isPlaceholderOrGenericTitle(title) ? title : '';
+}
+
+function staffTitleCorrectionMarker(existing = {}, patch = {}) {
+  if (!Object.prototype.hasOwnProperty.call(patch, 'title')) return {};
+  const next = cleanText(patch.title);
+  return next && next !== cleanText(existing.title) ? { staff_edited_title: next } : {};
+}
+
 function buildThirdPartyPublicTitle(property = {}, extra = {}) {
+  const authoritative = authoritativeStaffTitle(property, extra);
+  if (authoritative) return authoritative;
   const review = copyReviewState(property, extra);
   if (review.staffTitle) {
     const staffTitle = sanitizeStaffCopy(property.title || '');
@@ -622,6 +650,10 @@ function cleanListingTitle(row = {}, options = {}) {
   const fallback = () => (allowTemplate ? factualListingTitle(row) : stripTitleNoise(original));
   // A title typed by staff or the King (Manage → Edit, Preview & edit) is the
   // public title, unless it contradicts the listing's facts.
+  if (allowTemplate) {
+    const authoritative = authoritativeStaffTitle(row, row.extra_fields);
+    if (authoritative) return authoritative;
+  }
   if (allowTemplate && copyReviewState(row, row.extra_fields).staffTitle) {
     const typed = collapseDuplicatePublicTransaction(sanitizeStaffCopy(original));
     if (typed && !isPlaceholderOrGenericTitle(typed) && !publicListingTitleContradictsFacts(row, typed)) return typed;
@@ -749,7 +781,7 @@ const LISTING_COPY_EXTRA_KEYS = [
   'resolved_location_label', 'size_raw', 'land_title_available', 'landTitleAvailable', 'title_available',
   'land_title_status', 'source_title', 'source_caption', 'source_description', 'source_text',
   'source_visual_text', 'video_ocr_text', 'frame_ocr_text',
-  'staff_corrected_fields', 'king_review_corrected_fields', 'king_review_facts_confirmed'
+  'staff_corrected_fields', 'king_review_corrected_fields', 'king_review_facts_confirmed', 'staff_edited_title'
 ];
 
 function listingCopyExtraSql(alias = 'p') {
@@ -800,6 +832,7 @@ function listingCopyExtraFromRaw(raw = {}) {
     size_raw: extra.size_raw || '',
     land_title_available: landTitleAvailable || null,
     staff_corrected_fields: extra.staff_corrected_fields,
+    staff_edited_title: typeof extra.staff_edited_title === 'string' ? extra.staff_edited_title : null,
     king_review_corrected_fields: extra.king_review_corrected_fields,
     king_review_facts_confirmed: extra.king_review_facts_confirmed
   };
@@ -821,6 +854,8 @@ module.exports = {
   collapseDuplicatePublicTransaction,
   copyReviewState,
   publicCopyReviewed,
+  authoritativeStaffTitle,
+  staffTitleCorrectionMarker,
   sanitizeStaffCopy,
   foundOnlineSourceLine,
   foundOnlinePublicNotice,

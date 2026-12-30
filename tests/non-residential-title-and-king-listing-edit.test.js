@@ -113,9 +113,10 @@ test('King Manage → Edit saves through the staff live edit and is audited', as
   const app = mountManager({ row: { id: LISTING_ID, agent_id: 'a', status: 'approved', listing_type: 'commercial', property_type: 'commercial_land', moderation_stage: 'approved' }, audits, saves });
   const res = await patch(app, LISTING_ID, { title: '6 acres with a warehouse for sale in Mukono', bedrooms: null, area: 'Mukono', not_allowed: 'x' });
   assert.equal(res.status, 200, JSON.stringify(res.body));
-  assert.deepEqual(Object.keys(saves[0].patch).sort(), ['area', 'bedrooms', 'title']);
+  // A new area is the place, so the neighbourhood goes with it (30 Dec 2026).
+  assert.deepEqual(Object.keys(saves[0].patch).sort(), ['area', 'bedrooms', 'neighborhood', 'title']);
   assert.equal(audits[0].action, 'admin_agent_listing_edited');
-  assert.deepEqual(audits[0].details.changed_fields.sort(), ['area', 'bedrooms', 'title']);
+  assert.deepEqual(audits[0].details.changed_fields.sort(), ['area', 'bedrooms', 'neighborhood', 'title']);
   assert.equal(audits[0].details.status_kept, 'approved');
 });
 
