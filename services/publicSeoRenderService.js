@@ -397,6 +397,7 @@ function normalizeSeoListingRow(row = {}) {
     listing_type: String(row.listing_type || ''),
     title: collapseDuplicatePublicTransaction(title) || `${ACTIVE_COUNTRY_NAME} property`,
     title_reviewed: review.staffTitle || (foundOnlinePublic && review.kingTitle),
+    ...(require('./publicListingCopy').authoritativeStaffTitle(copyRow, copyExtra) ? { staff_title_authoritative: true } : {}),
     thin: row.has_real_photo === undefined ? false : isThinFoundOnlineListing({
       foundOnline: foundOnlinePublic,
       hasRealPhoto: row.has_real_photo === true,
@@ -768,6 +769,7 @@ function generatedTypeHeading(listing = {}) {
 
 function propertyPublicHeading(listing = {}) {
   const stored = plainText(listing.title);
+  if (stored && listing.staff_title_authoritative) return stored;
   if (stored && !publicTitleContradictsListingType(listing) && (listing.title_reviewed || !listingIsLandOrPlot(listing))) {
     return stored;
   }
@@ -777,6 +779,9 @@ function propertyPublicHeading(listing = {}) {
 
 function propertySeoTitle(listing = {}) {
   const price = titlePriceSuffix(listing);
+  if (listing.staff_title_authoritative && listing.title) {
+    return [listing.title + price, ACTIVE_BRAND].join(' | ');
+  }
   if (listing.title_reviewed && listing.title && !publicTitleContradictsListingType(listing)) {
     return `${listing.title}${price} | ${ACTIVE_BRAND}`;
   }

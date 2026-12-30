@@ -190,10 +190,12 @@ test('preview save returns after the update commits', async () => {
     );
     assert.equal(saved.property.title, 'House in Najjera');
     const update = calls.find((call) => call.text.includes('UPDATE properties'));
-    const extraJson = update.params.find((value) => typeof value === 'string' && value.includes('price_status'));
+    // An unchanged price keeps all of its stored metadata as well.
+    const extraJson = update.params.find((value) => typeof value === 'string' && value.includes('"neighborhood"'));
     const extra = JSON.parse(extraJson);
-    assert.equal(extra.price_status, 'published_price_or_guide_price');
-    assert.equal(extra.price_label, null);
+    assert.equal(Object.prototype.hasOwnProperty.call(extra, 'price_status'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(extra, 'price_label'), false);
+    assert.doesNotMatch(update.text, /(?:SET|,)\s*price\s*=/);
     assert.equal(extra.neighborhood, 'Najjera');
     assert.equal(Object.prototype.hasOwnProperty.call(extra, 'source_price_label'), false);
     assert.equal(Object.prototype.hasOwnProperty.call(extra, 'source_price_rejection_reason'), false);

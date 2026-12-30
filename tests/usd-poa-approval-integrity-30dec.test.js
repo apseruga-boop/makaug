@@ -139,17 +139,20 @@ test('approve and preview save write the source amount to the column and mirror 
   assert.match(checkSync(partial.update), /'price_currency'/);
 });
 
-test('saving USD Price on application keeps a legacy source amount in the column', async () => {
+test('saving unchanged USD Price on application keeps a legacy source amount where it is stored', async () => {
   const existing = listing({
     price_original: null,
     extra_fields: { price_original: 550, price_original_currency: 'USD', price_currency: 'UGX' }
   });
   const patch = { price: '', price_original_currency: 'USD', price_on_application: true };
   const approved = await capture(existing, () => approvePatch({ body: {} }, ID, existing, patch));
-  assert.equal(Number(approved.row.price_original), 550);
-  const saved = staff.normalizeStaffListingPatch(existing, patch);
-  assert.deepEqual(saved.errors, []);
-  assert.equal(Number(saved.patch.price_original), 550);
+  assert.equal(approved.update, undefined);
+  const saved = await capture(existing, () => staff.updateStaffEditableListing(
+    { body: {}, adminAuth: { role: 'moderator' }, headers: {} }, ID, { ...patch, title: 'New title for the apartment in Muyenga' }, {}
+  ));
+  assert.equal(saved.row.price_original, null);
+  assert.equal(saved.row.extra_fields.price_original, 550);
+  assert.equal(require('../utils/listingSourcePrice').listingSourcePrice(saved.row).original, 550);
 });
 
 test('unrelated save does not rewrite old currency metadata', () => {

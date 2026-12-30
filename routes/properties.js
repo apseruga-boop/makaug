@@ -802,7 +802,16 @@ function statusListingPatchFromBody(body = {}) {
 }
 
 async function applyStatusListingPatchBeforeModeration(req, propertyId, existing = {}, rawPatch = {}) {
-  const patch = normalizeListingTimestampFields(statusListingPatchFromBody({ listing: rawPatch }));
+  const incomingPatch = normalizeListingTimestampFields(statusListingPatchFromBody({ listing: rawPatch }));
+  if (!Object.keys(incomingPatch).length) return { changed_fields: [], property: existing };
+  // Approval still normalizes other price states as before. Protect a USD
+  // Price on application listing when the approval form repeats its price.
+  const usdPoa = String(existing.price_currency || '').trim().toUpperCase() === 'USD'
+    && existing.price_on_application === true;
+  const priceInput = usdPoa
+    ? require('../utils/staffUnchangedPrice').withoutUnchangedStaffPrice(existing, incomingPatch)
+    : { patch: incomingPatch, preserve: false };
+  const patch = priceInput.patch;
   if (!Object.keys(patch).length) return { changed_fields: [], property: existing };
   const validateError = (message, details = []) => {
     const error = new Error(message);
@@ -1112,7 +1121,7 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
   }
 
   if (!setParts.length) return { changed_fields: [], property: existing };
-  require('../utils/listingSourcePrice').appendStaffPriceExtraSync(setParts, changed, existing);
+  if (!priceInput.preserve) require('../utils/listingSourcePrice').appendStaffPriceExtraSync(setParts, changed, existing);
 
   const updated = await db.query(
     `UPDATE properties
