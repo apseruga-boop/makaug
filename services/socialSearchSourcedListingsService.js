@@ -4108,6 +4108,11 @@ async function queueFoundOnlineSourcePostListings({
       throw error;
     }
     await client.query('COMMIT');
+    // New TikTok listings that arrived without a real cover get our own copy
+    // of the video's cover now. After COMMIT, best-effort, never throws.
+    if (created.length) {
+      await require('./foundOnlineImportCoverService').fillCoversForNewListings(db, created.map((item) => item.id));
+    }
     const autoLiveCreated = created.filter((item) => isLiveOrApprovedStatus(item));
     const reviewCreated = created.filter((item) => isReviewQueueStatus(item));
     const alreadyPresentReviewQueue = alreadyPresent.filter((item) => isReviewQueueStatus(item));
