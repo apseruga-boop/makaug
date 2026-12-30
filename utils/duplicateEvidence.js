@@ -15,6 +15,8 @@
 //   - (26 Oct 2026) the same property from another post: same phone, source
 //     channel or lister name, same area, and a similar plot/size/price/caption
 //     (utils/crossVideoDuplicate.js)              -> "same property from another post: ..."
+//   - (30 Dec 2026) the same photo or video file on another agent's listing,
+//     found when it was saved from WhatsApp        -> "the same photos or video, from another agent"
 // Same phone or same title on their own never count. Rejected, deleted and
 // archived rows are never "possible duplicates". One helper for staff, admin
 // and the properties automated review.
@@ -81,6 +83,21 @@ function isExcludedStatus(row = {}) {
     || EXCLUDED_DUPLICATE_STATUSES.includes(clean(row.moderation_stage).toLowerCase());
 }
 
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+
+/**
+ * Other agents' listings with the same photo or video files, noted when this
+ * one was saved from WhatsApp (routes/whatsapp.js sameMediaNote). Two agents
+ * can hold one property: whoever reviews it decides, and sees both.
+ */
+function sameMediaListingIds(row = {}) {
+  const extra = row.extra_fields && typeof row.extra_fields === 'object' ? row.extra_fields : {};
+  return (Array.isArray(extra.same_media_listing_ids) ? extra.same_media_listing_ids : [])
+    .map((id) => clean(id).toLowerCase())
+    .filter((id) => UUID.test(id))
+    .slice(0, 10);
+}
+
 // The strong-evidence reason two listings are duplicates, or null.
 function duplicateReason(listing = {}, candidate = {}) {
   if (!candidate || String(candidate.id) === String(listing.id) || isExcludedStatus(candidate)) return null;
@@ -88,6 +105,9 @@ function duplicateReason(listing = {}, candidate = {}) {
   const candidatePost = sourcePostKey(sourceUrlOf(candidate));
   if (listingPost && candidatePost && listingPost.key === candidatePost.key) {
     return { code: 'same_source_post', label: listingPost.label };
+  }
+  if (sameMediaListingIds(listing).includes(String(candidate.id).toLowerCase())) {
+    return { code: 'same_media', label: 'the same photos or video, from another agent' };
   }
   if (candidate.same_photo === true || candidate.duplicate_evidence === 'same_photo') {
     return { code: 'same_photo', label: 'same photo' };
@@ -187,6 +207,17 @@ const DUPLICATE_CANDIDATES_SQL = `
      )
    ORDER BY p.created_at DESC
    LIMIT 40
+  )
+  UNION ALL
+  (
+  -- Other agents' listings with the same photo or video files, by id.
+  SELECT ${DUPLICATE_CANDIDATE_COLUMNS_SQL}
+    FROM properties p
+   WHERE p.id <> $1
+     AND p.id = ANY($8::uuid[])
+     AND LOWER(COALESCE(p.status, '')) <> ALL($2::text[])
+     AND LOWER(COALESCE(p.moderation_stage, '')) <> ALL($2::text[])
+   LIMIT 10
   )`;
 
 // The search term for the source post: its id when it has one, else the URL.
@@ -204,7 +235,8 @@ function duplicateCandidateParams(listing = {}) {
     phoneKey(listing.lister_phone),
     clean(listing.area),
     channelKey(listing).replace(/^registry:/, ''),
-    nameKeyOf(listing)
+    nameKeyOf(listing),
+    sameMediaListingIds(listing)
   ];
 }
 
@@ -284,5 +316,6 @@ module.exports = {
   findLikelyDuplicates,
   phoneKey,
   pricesWithin,
+  sameMediaListingIds,
   sourcePostKey
 };

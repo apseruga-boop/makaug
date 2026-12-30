@@ -102,7 +102,8 @@ test('the candidate query finds same-channel rows in the same area and never wri
   assert.match(DUPLICATE_CANDIDATES_SQL, /source_registry_key/);
   assert.doesNotMatch(DUPLICATE_CANDIDATES_SQL, /\b(UPDATE|DELETE|INSERT)\b/i);
   const params = duplicateCandidateParams({ ...plot67E51F, extra_fields: {} });
-  assert.equal(params.length, 7);
+  // The eighth is other agents' listings with the same files (30 Dec 2026).
+  assert.equal(params.length, 8);
   assert.equal(params[4], 'Kira-Nsasa');
   assert.equal(params[5], 'ucgasefvmkdg-ldxzmcfgwlg');
   assert.equal(params[6], 'bitestate africa');
