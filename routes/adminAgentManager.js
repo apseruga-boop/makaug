@@ -9,6 +9,7 @@ const { approvedAgentListingsCountSql } = require('../services/agentListingCount
 const { pagination, paymentHistory, recordManagerPayment, publicListingUrl } = require('../services/adminManagerPaymentService');
 const { feeConfig, addDays } = require('../services/revenueService');
 const { hideFoundOnlineDuplicatesForPhones } = require('../services/socialSourceBlocklistService');
+const { carryAgentNameToListings } = require('../services/agentNameOnListings');
 
 // King → Agents: one place to see an agent, everything on file about them and
 // every listing they have, and to correct it. Nothing here hard-deletes: a
@@ -926,7 +927,15 @@ function registerAgentManagerRoutes(router, deps) {
       let changed = keys.filter((key) => !sameValue(key, before[key], patch[key]));
       // A staff login may add a missing NIN, never replace one it cannot see.
       if (isStaffViewer(req) && String(before.nin || '').trim()) changed = changed.filter((key) => key !== 'nin');
-      if (!changed.length) return res.json({ ok: true, data: { id: before.id, changed: [] } });
+      // The same name saved again puts it on their listings too, for a page
+      // renamed before the listings followed it (30 Dec 2026).
+      if (!changed.length) {
+        const listings = keys.includes('full_name')
+          ? await carryAgentNameToListings({ agentId: before.id, from: before.full_name, to: before.full_name }, db)
+          : 0;
+        if (listings) onListingsChanged('agent_manager_details');
+        return res.json({ ok: true, data: { id: before.id, changed: [], ...(listings ? { listings_renamed: listings } : {}) } });
+      }
       const clash = await findDuplicate({
         phone: changed.includes('phone') ? patch.phone : null,
         nin: changed.includes('nin') ? patch.nin : null,
@@ -959,9 +968,12 @@ function registerAgentManagerRoutes(router, deps) {
       }, actor.id);
       const tick = await grantVerifiedTickIfComplete(db, before.id, { source: changed.includes('nin') ? 'nin_edit' : 'staff_manage', actorId: actor.id, writeAudit });
       if (tick.granted) onListingsChanged('agent_verified_tick');
+      const listings = changed.includes('full_name')
+        ? await carryAgentNameToListings({ agentId: before.id, from: before.full_name, to: patch.full_name }, db)
+        : 0;
       // The public agent page and listing cards read the name live; drop the cached copies.
       if (changed.some((key) => PUBLIC_FIELDS.has(key))) onListingsChanged('agent_manager_details');
-      return res.json({ ok: true, data: { id: before.id, changed } });
+      return res.json({ ok: true, data: { id: before.id, changed, ...(listings ? { listings_renamed: listings } : {}) } });
     } catch (error) {
       if (error?.message) error.message = redactPhones(error.message);
       return next(error);
