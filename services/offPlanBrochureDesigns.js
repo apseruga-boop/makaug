@@ -778,9 +778,21 @@ async function editorialBrochureBuffer(projectInput, options = {}) {
   return pdfBuffer(doc);
 }
 
+/**
+ * The languages this brochure is written in. Any other prints the English
+ * words, so its file is named as English (30 Dec 2026).
+ */
+const BROCHURE_PRINTED_LANGUAGES = Object.freeze(Object.keys(COPY));
+
+function printedBrochureLanguage(language = 'en') {
+  return BROCHURE_PRINTED_LANGUAGES.includes(language) ? language : 'en';
+}
+
 module.exports = {
+  BROCHURE_PRINTED_LANGUAGES,
   MAP_H,
   MAP_W,
   editorialBrochureBuffer,
-  prepareModel
+  prepareModel,
+  printedBrochureLanguage
 };

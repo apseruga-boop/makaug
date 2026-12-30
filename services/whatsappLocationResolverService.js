@@ -50,7 +50,15 @@ function spellingVariantMatch(query = '') {
   const words = cleanText(query).split(' ');
   if (!query || words.length > 3 || placeSkeleton(query).length < 4) return null;
   const skeleton = placeSkeleton(query);
-  const same = canonicalLocationSuggestions(query, new Map(), 8)
+  // "GGALUUGA KUNYANJA" (30 Dec 2026, a seller writing in Luganda) is Garuga
+  // by the lake: with its doubled letters it was too far from the name for the
+  // list to suggest it, so it is looked up with them single as well.
+  const single = cleanText(query).replace(/([a-z])\1+/gi, '$1');
+  const suggested = [
+    ...canonicalLocationSuggestions(query, new Map(), 8),
+    ...(single.toLowerCase() !== cleanText(query).toLowerCase() ? canonicalLocationSuggestions(single, new Map(), 8) : [])
+  ];
+  const same = suggested
     .filter((item) => placeSkeleton(item.location || item.name || item.area || '') === skeleton);
   const keys = new Set(same.map((item) => item.canonical_key || item.key));
   if (keys.size !== 1) return null;

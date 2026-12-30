@@ -141,11 +141,16 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     lat: 0.347, lng: 32.649,
     source: 'makaug_verified_location_override'
   },
+  // Nabusugwe is in Goma Division, Mukono Municipality (Daily Monitor,
+  // "Nabusugwe, a residential area oozing new money"), reached from Namugongo:
+  // 30 Dec 2026, "20 Decimals In Nabusugwe Jomayi Estate" was filed under
+  // Wakiso, with Namugongo's own point. The point is the middle of the
+  // estate, between Nsasa, Sonde and Bukerere, to the nearest kilometre or so.
   {
-    name: 'Nabusugwe', district: 'Wakiso', town: 'Kira', level: 'area',
-    aliases: ['Nabusugwe', 'Namugongo Nabusugwe', 'Nabusugwe Namugongo'],
-    lat: 0.363, lng: 32.636,
-    source: 'makaug_verified_listing_location_override'
+    name: 'Nabusugwe', district: 'Mukono', town: 'Mukono', level: 'area',
+    aliases: ['Nabusugwe', 'Namugongo Nabusugwe', 'Nabusugwe Namugongo', 'Nabusugwe Jomayi Estate', 'Jomayi Nabusugwe'],
+    lat: 0.404, lng: 32.690,
+    source: 'makaug_verified_location_override'
   },
   {
     name: 'Ssenge', district: 'Wakiso', town: 'Nansana', level: 'area',
@@ -897,8 +902,10 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     name: 'Buvuma Islands', district: 'Buvuma', town: 'Buvuma', subcounty: 'Buvuma Islands', level: 'county',
     aliases: [
       'Buvuma Islands', 'BUVUMA ISLANDS COUNTY', 'Buvuma Island',
-      'Buvuma Island Buvuma', 'Buvuma Islands Buvuma'
+      'Buvuma Island Buvuma', 'Buvuma Islands Buvuma', 'Buvuma Main Island', 'Bavuma Island', 'Buvuma Island Mukono'
     ],
+    // The middle of the main island, for the map.
+    lat: 0.2160, lng: 33.2947,
     source: 'makaug_verified_location_override'
   },
 

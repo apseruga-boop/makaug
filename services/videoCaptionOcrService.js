@@ -1361,6 +1361,184 @@ async function posterImagesForOcr(bytes, deps = {}) {
 }
 
 /**
+ * The words on a designed flyer's coloured panels, as one black-on-white
+ * picture to read, or null when it has none (30 Dec 2026).
+ *
+ * A seller sent the same flyer twice, "1 ACRE FOR SALE" in white and yellow on
+ * green, the place in green on yellow, "PRICE: 250 MILLION" in white on red,
+ * all over an aerial photo, and was not understood either time. White words
+ * read; yellow ones, and dark ones on a yellow panel, were lost, and read as a
+ * whole the photo drowned them. Each panel is one flat colour: found on a
+ * small copy of the picture, cut out, turned to black words on white with
+ * everything outside it blank, and all of them stacked for a single reading.
+ */
+const PANEL_SMALL_WIDTH = 256;
+const PANEL_READ_WIDTH = 1400;
+const PANEL_MAX = 12;
+
+function flatPanels(data, width, height, channels) {
+  const total = width * height;
+  const owner = new Int32Array(total).fill(-1);
+  const panels = [];
+  const stack = new Int32Array(total);
+  for (let seed = 0, id = 0; seed < total; seed += 1) {
+    if (owner[seed] !== -1) continue;
+    let depth = 0;
+    stack[depth++] = seed;
+    owner[seed] = id;
+    let count = 0;
+    let sumR = 0; let sumG = 0; let sumB = 0;
+    let sumLuma = 0; let sumSquares = 0;
+    let left = width; let right = 0; let top = height; let bottom = 0;
+    const spans = new Map();
+    while (depth) {
+      const pixel = stack[--depth];
+      const x = pixel % width;
+      const y = (pixel - x) / width;
+      const at = pixel * channels;
+      sumR += data[at]; sumG += data[at + 1]; sumB += data[at + 2];
+      const luma = 0.299 * data[at] + 0.587 * data[at + 1] + 0.114 * data[at + 2];
+      sumLuma += luma; sumSquares += luma * luma;
+      count += 1;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+      const span = spans.get(y);
+      if (!span) spans.set(y, [x, x]);
+      else { if (x < span[0]) span[0] = x; if (x > span[1]) span[1] = x; }
+      const r = sumR / count; const g = sumG / count; const b = sumB / count;
+      for (const next of [x > 0 ? pixel - 1 : -1, x < width - 1 ? pixel + 1 : -1, y > 0 ? pixel - width : -1, y < height - 1 ? pixel + width : -1]) {
+        if (next < 0 || owner[next] !== -1) continue;
+        const from = next * channels;
+        if (Math.abs(data[from] - r) + Math.abs(data[from + 1] - g) + Math.abs(data[from + 2] - b) > 66) continue;
+        owner[next] = id;
+        stack[depth++] = next;
+      }
+    }
+    id += 1;
+    const boxWidth = right - left + 1;
+    const boxHeight = bottom - top + 1;
+    if (count < total * 0.004 || boxWidth < width * 0.1 || boxHeight < height * 0.02) continue;
+    if (boxWidth > width * 0.95 && boxHeight > height * 0.8) continue; // the picture itself
+    if (count / (boxWidth * boxHeight) < 0.35) continue;
+    // A panel is one colour, or fades a little; trees, soil and water are not.
+    const mean = sumLuma / count;
+    if (Math.sqrt(Math.max(0, sumSquares / count - mean * mean)) > 10) continue;
+    panels.push({ left, top, width: boxWidth, height: boxHeight, count, luma: mean, spans });
+  }
+  return panels.sort((a, b) => b.count - a.count).slice(0, PANEL_MAX);
+}
+
+/** The grey level that best parts the words from the panel behind them, and how far apart the two are. */
+function splitLevel(grey) {
+  const histogram = new Uint32Array(256);
+  for (const value of grey) histogram[value] += 1;
+  let sum = 0;
+  for (let value = 0; value < 256; value += 1) sum += value * histogram[value];
+  let below = 0; let sumBelow = 0; let best = 127; let most = -1; let apart = 0;
+  for (let value = 0; value < 256; value += 1) {
+    below += histogram[value];
+    const above = grey.length - below;
+    if (!below || !above) continue;
+    sumBelow += value * histogram[value];
+    const gap = sumBelow / below - (sum - sumBelow) / above;
+    const between = below * above * gap * gap;
+    if (between > most) { most = between; best = value; apart = Math.abs(gap); }
+  }
+  return { level: best, apart };
+}
+
+async function posterPanelsForOcr(bytes, deps = {}) {
+  const sharp = deps.sharp || require('sharp');
+  const small = await sharp(bytes).rotate().resize({ width: PANEL_SMALL_WIDTH }).median(3).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const panels = flatPanels(small.data, small.info.width, small.info.height, small.info.channels);
+  if (!panels.length) return null;
+  const meta = await sharp(bytes).metadata();
+  const turned = Number(meta.orientation) >= 5;
+  const fullWidth = Number(turned ? meta.height : meta.width) || 0;
+  if (!fullWidth) return null;
+  const readWidth = Math.max(1, Math.round(fullWidth * Math.min(2, Math.max(1, PANEL_READ_WIDTH / fullWidth))));
+  const grey = await sharp(bytes).rotate().resize({ width: readWidth, kernel: 'lanczos3' }).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const scale = grey.info.width / small.info.width;
+  const cut = [];
+  // Top to bottom, and left to right along a row.
+  panels.sort((a, b) => (Math.abs(a.top - b.top) > small.info.height * 0.02 ? a.top - b.top : a.left - b.left));
+  for (const panel of panels) {
+    // Other chats get their turn between one panel and the next.
+    await new Promise((resolve) => setImmediate(resolve));
+    const x0 = Math.max(0, Math.round(panel.left * scale));
+    const y0 = Math.max(0, Math.round(panel.top * scale));
+    const w = Math.min(grey.info.width - x0, Math.round(panel.width * scale));
+    const h = Math.min(grey.info.height - y0, Math.round(panel.height * scale));
+    if (w < 40 || h < 16) continue;
+    const inside = Buffer.alloc(w * h);
+    const mask = new Uint8Array(w * h);
+    const values = [];
+    // A panel lying on this one is read by itself.
+    const onTop = panels.filter((other) => other !== panel
+      && other.left >= panel.left && other.top >= panel.top
+      && other.left + other.width <= panel.left + panel.width
+      && other.top + other.height <= panel.top + panel.height);
+    // The words can reach the panel's edge: a row is as wide as the rows
+    // around it. The edge itself, often an outline, is left off.
+    const around = Math.max(1, Math.round(panel.height * 0.08));
+    const spanAt = (row) => {
+      let left = Infinity; let right = -1;
+      for (let y = row - around; y <= row + around; y += 1) {
+        const span = panel.spans.get(y);
+        if (!span) continue;
+        if (span[0] < left) left = span[0];
+        if (span[1] > right) right = span[1];
+      }
+      return right < 0 ? null : [left, right];
+    };
+    for (let y = 0; y < h; y += 1) {
+      const row = panel.top + Math.floor(y / scale);
+      if (row <= panel.top || row >= panel.top + panel.height - 1) continue;
+      const span = spanAt(row);
+      if (!span) continue;
+      const from = Math.max(0, Math.round((span[0] - panel.left + 1.5) * scale));
+      const to = Math.min(w - 1, Math.round((span[1] - panel.left - 0.5) * scale));
+      const covered = onTop.filter((other) => row >= other.top - 1 && row <= other.top + other.height)
+        .map((other) => [(other.left - panel.left - 1) * scale, (other.left + other.width - panel.left + 1) * scale]);
+      for (let x = from; x <= to; x += 1) {
+        if (covered.length && covered.some(([start, end]) => x >= start && x <= end)) continue;
+        const value = grey.data[((y0 + y) * grey.info.width + x0 + x) * grey.info.channels];
+        inside[y * w + x] = value;
+        mask[y * w + x] = 1;
+        values.push(value);
+      }
+    }
+    if (values.length < 400) continue;
+    const { level, apart } = splitLevel(values);
+    if (apart < 60) continue; // the sky, fading: nothing written on it
+    const wordsAreLight = panel.luma <= level;
+    const drawn = Buffer.alloc(w * h, 255);
+    let ink = 0;
+    for (let i = 0; i < drawn.length; i += 1) {
+      if (!mask[i]) continue;
+      if (wordsAreLight ? inside[i] > level : inside[i] <= level) { drawn[i] = 0; ink += 1; }
+    }
+    // A plain wall or the sky has nothing on it; a leafy patch is half ink.
+    const share = ink / values.length;
+    if (share < 0.012 || share > 0.62) continue;
+    cut.push({ width: w, height: h, drawn });
+  }
+  if (!cut.length) return null;
+  const gap = 28;
+  const width = Math.max(...cut.map((item) => item.width)) + gap * 2;
+  const height = cut.reduce((sum, item) => sum + item.height + gap, gap);
+  const page = Buffer.alloc(width * height, 255);
+  let y = gap;
+  for (const item of cut) {
+    for (let row = 0; row < item.height; row += 1) item.drawn.copy(page, (y + row) * width + gap, row * item.width, (row + 1) * item.width);
+    y += item.height + gap;
+  }
+  return sharp(page, { raw: { width, height, channels: 1 } }).png().toBuffer();
+}
+
+/**
  * The lines of a poster reading that look like an advert's words: a price, a
  * plot size, or mostly words we know. A bright sky or a white wall reads as
  * lines of noise ("2 Weer wt,") above the words, and judged as a whole the
@@ -1392,9 +1570,11 @@ function posterLineText(line = '') {
     .trim();
 }
 
-function readablePosterLines(text = '') {
+function readablePosterLines(text = '', { singleWords = false } = {}) {
   return String(text || '').split(/\n+/).map(posterLineText).filter((line) => {
     if (line.length < 4) return false;
+    // "Titled" on a panel of its own.
+    if (singleWords && /^[A-Za-z]{5,}[:.]?$/.test(line) && OCR_KNOWN_WORDS.has(line.toLowerCase().replace(/[^a-z]/g, ''))) return true;
     const lower = line.toLowerCase();
     if (/\d+(?:\.\d+)?\s*(?:m|mn|bn|b|k|million|millions|billion|billions)\b|\b(?:ugx|ush|shs|usd)\s*\d|\d\s*(?:ugx|ush|shs|usd)\b|\$\s*\d/.test(lower)) return true;
     if (/\b\d{2,4}\s*(?:by|x|\*)\s*\d{2,4}\b|\b\d+(?:\.\d+)?\s*(?:acres?|decimals?|ft|feet)\b/.test(lower)) return true;
@@ -1417,7 +1597,7 @@ function readablePosterLines(text = '') {
  * (white words kept on their own) first, and both together as `text`. Empty
  * when the picture is missing, too small or too big, or nothing reads.
  */
-async function readPosterWordsJob(dataUrl, { deadline, deps = {} } = {}) {
+async function readPosterWordsJob(dataUrl, { deadline, deps = {}, panels = false, enough = null } = {}) {
   const none = { text: '', readings: [] };
   const match = /^data:image\/(?:jpe?g|png|webp);base64,([a-z0-9+/=\s]+)$/i.exec(String(dataUrl || ''));
   if (!match) return none;
@@ -1426,20 +1606,32 @@ async function readPosterWordsJob(dataUrl, { deadline, deps = {} } = {}) {
   throwIfOcrExpired({ deadline });
   const images = await posterImagesForOcr(bytes, deps);
   if (!images) return none;
+  // A flyer's panels, for a still picture only (posterPanelsForOcr).
+  const panelWords = panels ? await posterPanelsForOcr(bytes, deps).catch(() => null) : null;
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'makaug-poster-ocr-'));
   const texts = [];
   try {
-    for (const [name, image] of [['isolated', images.isolated], ['plain', images.plain]]) {
-      throwIfOcrExpired({ deadline });
-      const file = path.join(dir, `${name}.png`);
-      await fsp.writeFile(file, image);
+    for (const [name, image] of [...(panelWords ? [['panels', panelWords]] : []), ['isolated', images.isolated], ['plain', images.plain]]) {
+      // A flyer read whole off its panels, and its white words read as well to
+      // check it by: the photo behind them has nothing to add.
+      if (name === 'plain' && panelWords && texts.length && typeof enough === 'function' && enough(texts[0])) break;
       try {
+        throwIfOcrExpired({ deadline });
+        const file = path.join(dir, `${name}.png`);
+        await fsp.writeFile(file, image);
         // Each reading is judged on its own: the leaves and walls in the plain
         // one can bury good words from the other in noise.
-        const read = readablePosterLines(await (deps.recognize || recognizePoster)(file));
+        const read = readablePosterLines(
+          await (deps.recognize || recognizePoster)(file, name === 'panels' ? { layout: '4' } : {}),
+          { singleWords: name === 'panels' }
+        );
         if (read) texts.push(read);
       } catch (error) {
-        if (error.code === 'OCR_TIMEOUT') throw error;
+        // What was read before the time ran out still counts, when the panels gave it.
+        if (error.code === 'OCR_TIMEOUT') {
+          if (panelWords && texts.length) break;
+          throw error;
+        }
       }
     }
   } finally {
@@ -1510,10 +1702,12 @@ let posterTail = Promise.resolve();
 let posterWorker = null;
 let posterWorkerIdle = null;
 
-async function recognizePoster(imagePath) {
+// `layout` is Tesseract's page mode: 6, one block of words, or 4, one column
+// of words of different sizes, which is what a flyer's panels are once stacked.
+async function recognizePoster(imagePath, { layout = '6' } = {}) {
   const cli = await tesseractCliAvailable();
   if (cli) {
-    const result = await runProcess(cli, [imagePath, 'stdout', '-l', 'eng', '--psm', '6', '--oem', '1'], {
+    const result = await runProcess(cli, [imagePath, 'stdout', '-l', 'eng', '--psm', layout, '--oem', '1'], {
       timeoutMs: FRAME_TIMEOUT_MS(),
       children: posterChildren
     });
@@ -1536,8 +1730,13 @@ async function recognizePoster(imagePath) {
     starting.catch(() => { if (posterWorker === starting) posterWorker = null; });
   }
   const worker = await posterWorker;
-  const result = await worker.recognize(imagePath);
-  return result?.data?.text || '';
+  if (layout !== '6') await worker.setParameters({ tessedit_pageseg_mode: layout });
+  try {
+    const result = await worker.recognize(imagePath);
+    return result?.data?.text || '';
+  } finally {
+    if (layout !== '6') await worker.setParameters({ tessedit_pageseg_mode: '6' }).catch(() => {});
+  }
 }
 
 // Kept a minute between the videos of a burst, then let go.
@@ -1821,6 +2020,7 @@ module.exports = {
   ocrVideoFile,
   ocrPropertyVideos,
   readPosterWords,
+  posterPanelsForOcr,
   isBlankOrDarkFrame,
   readLaterVideoFrameWords,
   readablePosterLines,

@@ -199,6 +199,45 @@ function describedWaiting(key) {
   return line.waiting.filter((entry) => entry.describes).length;
 }
 
+// Messages sent this close together are one run: an advert and its photos.
+const SAME_RUN_GAP_MS = 5000;
+
+/**
+ * Of the descriptions waiting in line, how many were sent in the same run as
+ * the message sent at `senderMs`: each message no more than five seconds after
+ * the one before it.
+ *
+ * 30 Dec 2026, 13:27 in Kampala. An agent sent the words of a house and its ten
+ * photos inside three seconds, and his next advert 22 seconds later. The photos
+ * are stored one by one, so by the third one the next advert was already in
+ * line, and the other eight were set aside as photos "in the middle of several
+ * properties". They were not: nothing else was sent with them. An advert that
+ * is waiting counts only when it was sent in their run. A message with no send
+ * time counts, as it did: its place is not known.
+ */
+function describedInSameRun(key, senderMs = 0, gapMs = SAME_RUN_GAP_MS) {
+  const line = lines.get(String(key || 'unknown'));
+  if (!line) return 0;
+  const from = Number(senderMs) || 0;
+  if (!(from > 0)) return describedWaiting(key);
+  let described = line.waiting.filter((entry) => entry.describes && !(entry.senderMs > 0)).length;
+  let last = from;
+  const after = line.waiting
+    .filter((entry) => entry.senderMs > 0)
+    .sort((a, b) => a.senderMs - b.senderMs || a.seq - b.seq);
+  for (const entry of after) {
+    // Sent before it and still in line: part of what is around it.
+    if (entry.senderMs <= from) {
+      if (entry.describes && from - entry.senderMs <= gapMs) described += 1;
+      continue;
+    }
+    if (entry.senderMs - last > gapMs) break;
+    last = entry.senderMs;
+    if (entry.describes) described += 1;
+  }
+  return described;
+}
+
 /**
  * How many photos, videos or documents from this phone are waiting in line
  * behind the one being handled now (23 Nov 2026). An agent's description
@@ -226,7 +265,9 @@ module.exports = {
   closeHoldMs,
   nextArrivalSeq,
   runInSendOrder,
+  SAME_RUN_GAP_MS,
   describedWaiting,
+  describedInSameRun,
   mediaWaiting,
   resetSendOrderForTests
 };

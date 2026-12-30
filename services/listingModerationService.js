@@ -458,7 +458,9 @@ function vehicleCheck(listing = {}, extra = {}) {
   return checkResult(
     'not_a_vehicle',
     read.vehicle ? 'warning' : 'pass',
-    read.vehicle
+    read.kind === 'trees'
+      ? 'The words say only the trees are for sale, not the land. makaug lists land and buildings: check before approving.'
+      : read.vehicle
       ? `The words read like ${what}'s advert (${read.signs.join(', ').replace(/_/g, ' ')}). makaug lists property only: check the photos and the description before approving.`
       : 'Nothing in the words reads like a vehicle advert.',
     { signs: read.signs },
@@ -934,7 +936,8 @@ function plainKingReason(typed = '') {
  * here again — I will put it up", whatever was wrong: an agent asked for
  * better pictures sent new photos, and was asked what property they were.
  */
-const ASKS_FOR_PICTURES = /\b(?:better|more|clear(?:er)?|new|other|real|actual|good|recent|enough)\s+(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|images?|videos?)\b[^.]{0,40}\b(?:not\s+clear|unclear|blurr?y|blurred|too\s+dark|dark|missing|needed|required|few|poor|low)\b|\b(?:no|without|missing|one)\s+(?:clear\s+)?(?:photos?|pictures?|pics?|images?)\b|\bunclear\b|\bblurr?y\b/i;
+// "Please provide pictures" with no word before "pictures" is asking for them too (30 Dec 2026).
+const ASKS_FOR_PICTURES = /\b(?:provide|send|add|upload|attach|share|include|submit|needs?)\s+(?:us\s+)?(?:(?:some|the|its|any|a\s+few|few|property|land)\s+)?(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:better|more|clear(?:er)?|new|other|real|actual|good|recent|enough)\s+(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|images?|videos?)\b[^.]{0,40}\b(?:not\s+clear|unclear|blurr?y|blurred|too\s+dark|dark|missing|needed|required|few|poor|low)\b|\b(?:no|without|missing|one)\s+(?:clear\s+)?(?:photos?|pictures?|pics?|images?)\b|\bunclear\b|\bblurr?y\b/i;
 const TURNED_DOWN_FOR_GOOD = /\b(?:duplicate|a copy of|already on makaug|spam|prohibited|does not look like a property|not a property|vehicles?|cars?|motor\s*bikes?|boda|only the (?:pine\s+)?trees|trees only|fraud|scam|sold)\b/i;
 const TURNED_DOWN_FOR_ITS_PLACE = /\b(?:area|location|place|district|village|town|where it is|map|pin)\b/i;
 
@@ -948,10 +951,13 @@ function turnedDownForGood(why = '') {
 }
 
 /** The last lines of "We couldn't put this one up yet", for an agent: what to send. */
-function turnedDownNextStep(why = '') {
+function turnedDownNextStep(why = '', { waitingPhotos = '' } = {}) {
   const said = String(why || '');
   const wrong = 'If you think we have got it wrong, reply here and a person will look at it.';
   if (turnedDownForGood(said)) return wrong;
+  if (turnedDownForItsPictures(said) && waitingPhotos) {
+    return `📸 I have ${waitingPhotos} of yours that came with no words. Are they of this property? Reply *YES* and I will add them and send it back to our team for review. If they are not, send the new photos or a short video of it here, on their own. ${wrong}`;
+  }
   if (turnedDownForItsPictures(said)) {
     return `📸 Send the new photos or a short video of it here, on their own, and I will add them to this property and send it back to our team for review. ${wrong}`;
   }
@@ -980,7 +986,53 @@ function listerFacingRejectionReason(reason = '', listing = {}) {
   return 'some of the details did not match what our team could see in the photos or video. Please check the type, the area and the price';
 }
 
-function buildOwnerStatusMessage({ listing: asStored = {}, status, reason, listerFee = null, agentLiveCount = null }) {
+/**
+ * 30 Dec 2026: an agent's half acre was turned down for having no pictures,
+ * and he was asked for some. His six had been waiting in his chat since they
+ * came with no words. When a listing is turned down for its pictures, photos
+ * waiting like that are offered to it, and his YES puts them on it
+ * (whatsapp.js turnedDownPhotosAnswer). "6 photos", or '' when none wait.
+ */
+async function offerWaitingPhotos(listing = {}, why = '') {
+  const last9 = String(listing.lister_phone || '').replace(/\D/g, '').slice(-9);
+  if (!listing.id || !listing.agent_id || last9.length !== 9 || !turnedDownForItsPictures(why)) return '';
+  const db = require('../config/database');
+  try {
+    const row = (await db.query(
+      `SELECT phone, current_step, session_data
+         FROM whatsapp_sessions
+        WHERE RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 9) = $1
+        ORDER BY updated_at DESC
+        LIMIT 1`,
+      [last9]
+    )).rows[0];
+    const data = row && row.session_data && typeof row.session_data === 'object' ? row.session_data : {};
+    if (!row || row.current_step !== 'employee_property_media' || data.whatsapp_agent_self_intake !== true) return '';
+    if (String(data.pending_property_caption || '').trim()) return '';
+    if (Array.isArray(data.pending_property_queue) && data.pending_property_queue.length) return '';
+    const media = Array.isArray(data.pending_property_media) ? data.pending_property_media : [];
+    const photos = media.filter((item) => item && item.kind === 'image').length;
+    const videos = media.filter((item) => item && item.kind === 'video').length;
+    if (!photos && !videos) return '';
+    const offer = {
+      turned_down_photo_offer: {
+        at: Date.now(),
+        items: [{
+          id: String(listing.id),
+          title: stripMarkdownEmphasis(listing.title || '').replace(/\s+/g, ' ').trim() || 'your property',
+          reference: String(listing.inquiry_reference || '').trim()
+        }]
+      }
+    };
+    await db.query('UPDATE whatsapp_sessions SET session_data = session_data || $2::jsonb, updated_at = NOW() WHERE phone = $1', [row.phone, JSON.stringify(offer)]);
+    return [photos ? `${photos} ${photos === 1 ? 'photo' : 'photos'}` : '', videos ? `${videos} ${videos === 1 ? 'video' : 'videos'}` : ''].filter(Boolean).join(' and ');
+  } catch (error) {
+    logger.warn('Photos waiting for a turned-down listing could not be offered', { error: error.message || String(error) });
+    return '';
+  }
+}
+
+function buildOwnerStatusMessage({ listing: asStored = {}, status, reason, listerFee = null, agentLiveCount = null, waitingPhotos = '' }) {
   // A title pasted with **stars** round it would print them in the WhatsApp
   // message, the email and the share links, so everything below reads the plain one.
   const plainTitle = stripMarkdownEmphasis(asStored.title || '').replace(/\s+/g, ' ').trim();
@@ -1081,7 +1133,7 @@ function buildOwnerStatusMessage({ listing: asStored = {}, status, reason, liste
           '',
           `Why: ${why}`,
           // Not "I will put it up": a fixed listing goes back to our team (29 Dec 2026).
-          ...(turnedDownNextStep(why) ? ['', turnedDownNextStep(why)] : [])
+          ...(turnedDownNextStep(why) ? ['', turnedDownNextStep(why, { waitingPhotos })] : [])
         ].filter((line) => line !== null).join('\n')
         : [
           `Hi ${listing?.lister_name || 'there'}, we couldn't approve your makaug listing yet.`,
@@ -1185,7 +1237,10 @@ async function sendOwnerListingStatusNotifications({ listing = {}, status, reaso
   const agentLiveCount = String(status || '').toLowerCase() === 'approved' && listing.agent_id
     ? await agentLiveListingCount(listing.agent_id)
     : null;
-  const message = buildOwnerStatusMessage({ listing, status, reason, listerFee, agentLiveCount });
+  const waitingPhotos = String(status || '').toLowerCase() === 'rejected' && listing.agent_id
+    ? await offerWaitingPhotos(listing, listerFacingRejectionReason(reason || listing.moderation_reason || '', listing))
+    : '';
+  const message = buildOwnerStatusMessage({ listing, status, reason, listerFee, agentLiveCount, waitingPhotos });
   const result = {
     email: { sent: false, reason: 'no_lister_email', subject: message.subject, message: message.text },
     whatsapp: { sent: false, reason: 'no_lister_phone', phone: listing.lister_phone || null, message: message.whatsapp }
@@ -1386,6 +1441,7 @@ module.exports = {
   turnedDownForItsPictures,
   turnedDownForGood,
   turnedDownNextStep,
+  offerWaitingPhotos,
   approvalListerFee,
   privateListerFeeLines,
   buildAutomatedListingReview,

@@ -144,7 +144,7 @@ test('staff hear what the property still needs, not that their words are not a p
 test('every path of a one-property batch puts the property together first', () => {
   // Words: gathered before the waiting description and photos are read.
   const gatherAt = source.indexOf('const gatheredOne = oneStaffProperty && gatherOneStaffProperty(data);');
-  const readAt = source.indexOf("const pendingStoredMedia = employeePendingStoredMedia(data);\n      const pendingCaption = normalizeInput(data.pending_property_caption || '');\n      // 26 Nov 2026");
+  const readAt = source.indexOf("let pendingStoredMedia = employeePendingStoredMedia(data);\n      const pendingCaption = normalizeInput(data.pending_property_caption || '');\n      // 26 Nov 2026");
   assert.ok(gatherAt > 0 && readAt > gatherAt);
   // Each line is more of it, and none is refused as "not a property".
   assert.ok(source.includes('if (oneStaffProperty && pendingCaption && !mergedWithPendingCaption) {\n        textCaption = oneStaffPropertyWords(pendingCaption, cleanBody);'));
