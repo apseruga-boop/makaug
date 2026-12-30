@@ -42,7 +42,7 @@ test('boot job is scheduled 60 seconds later without blocking, and obeys the kil
   const noDb = { query() { throw new Error('must not query'); } };
   assert.equal((await svc.runBackfill(noDb, { env: { TIKTOK_COVER_BOOT_BACKFILL: 'off' }, logger })).status, 'disabled');
   const server = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
-  assert.match(server, /\n  scheduleTikTokCoverBackfill/);
+  assert.ok(server.includes('\n  scheduleTikTokCoverBackfillRollback();'));
 });
 
 test('a completed or rolled-back run is skipped before any listing is read', async () => {
@@ -261,4 +261,16 @@ test('Postgres: backfill, once-only guard, limits and rollback', { skip: !testUr
     const primary = (await imagesOf(id)).filter((i) => i.is_primary);
     assert.deepEqual(primary.map((i) => i.url), ['https://media.makaug.com/chosen.jpg']);
   });
+});
+
+test('rollback deployment schedules only the rollback for tiktok-covers-3012', () => {
+  const server = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
+  assert.equal(server.includes('scheduleTikTokCoverBackfill();'), false);
+  assert.equal(server.includes('scheduleBootBackfill'), false);
+  const start = server.indexOf('function scheduleTikTokCoverBackfillRollback()');
+  const end = server.indexOf('function scheduleStartupDataRepairs()', start);
+  assert.ok(start > 0 && end > start);
+  const body = server.slice(start, end);
+  assert.ok(body.includes('rollbackBackfill(db, { runId: RUN_ID, logger })'));
+  assert.equal(body.includes('TIKTOK_COVER_BOOT_BACKFILL'), false);
 });
