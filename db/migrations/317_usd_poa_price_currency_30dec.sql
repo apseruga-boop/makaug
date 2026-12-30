@@ -8,6 +8,21 @@
 SET LOCAL lock_timeout = '8s';
 SET LOCAL statement_timeout = '60s';
 
+-- Approved and pending listings could only store UGX as price_currency
+-- (migration 116). Allow USD only for a Price on application listing that
+-- has no stored price. Every other listing still has to be UGX.
+ALTER TABLE properties DROP CONSTRAINT IF EXISTS properties_price_currency_supported;
+ALTER TABLE properties
+  ADD CONSTRAINT properties_price_currency_supported CHECK (
+    status NOT IN ('approved', 'pending')
+    OR price_currency IS NOT DISTINCT FROM 'UGX'
+    OR (
+      price_currency IS NOT DISTINCT FROM 'USD'
+      AND price_on_application IS TRUE
+      AND price IS NULL
+    )
+  );
+
 UPDATE properties
    SET price_currency = 'USD'
  WHERE id IN (
