@@ -3079,6 +3079,7 @@ async function start() {
   schedulePublicCacheWarmup(`http://127.0.0.1:${port}`);
   scheduleHomepageSeoWarmup();
   scheduleStartupDataRepairs();
+  schedulePrivateEvidenceMove();
   // Writes WhatsApp alert digest rows only; never sends (area C, 26 Oct 2026).
   require('./services/whatsappAlertDigestService').startWhatsappAlertDigestSchedule();
   startMemoryLog();
@@ -3155,6 +3156,22 @@ function scheduleHomepageSeoWarmup() {
 // One-off tidy-ups that are safe to repeat on every start: move inline agent ID
 // photos into private storage. The delay sits after the harvest schedulers so
 // a deploy does not run repairs in the same minute as the drip ticks.
+// Quarantined listing evidence: copy it into private storage, point staff
+// previews at the staff-only route, then remove the public copy. Safe to repeat.
+function schedulePrivateEvidenceMove() {
+  if (process.env.NODE_ENV === 'test' || process.env.PRIVATE_EVIDENCE_MOVE === 'off') return;
+  const timer = setTimeout(async () => {
+    try {
+      const { privatizeExistingEvidence } = require('./services/privateEvidenceService');
+      const moved = await privatizeExistingEvidence(db, { logger });
+      logger.info('Private evidence move finished', moved);
+    } catch (error) {
+      logger.warn('Private evidence move skipped:', error.message || String(error));
+    }
+  }, 45_000);
+  timer.unref?.();
+}
+
 function scheduleStartupDataRepairs() {
   if (process.env.NODE_ENV === 'test' || process.env.STARTUP_DATA_REPAIRS === 'off') return;
   const timer = setTimeout(async () => {

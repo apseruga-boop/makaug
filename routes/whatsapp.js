@@ -6655,6 +6655,15 @@ async function storeEmployeeMediaCandidate(candidate, {
   }
 
   if (!storedUrl) throw new Error('Permanent media storage is unavailable');
+  // Held-back evidence (not a public photo) is kept in private storage and
+  // served only to signed-in staff. Only where the file is stored changes.
+  if (kind === 'image' && !publicEligible && !privateMedia && /^https:\/\//i.test(storedUrl)) {
+    try {
+      storedUrl = await require('../services/privateEvidenceService').privatizeEvidenceUrl(db, storedUrl, { logger });
+    } catch (error) {
+      logger.warn('Employee intake evidence could not be moved to private storage yet', { error: error.message });
+    }
+  }
   return {
     url: storedUrl,
     sha256,
