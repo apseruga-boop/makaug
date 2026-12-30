@@ -409,7 +409,9 @@ function normalizeSeoListingRow(row = {}) {
     district: plainText(canonicalDisplay.district),
     // C17: an implausible price is shown as "Price on application" and the page is noindexed.
     // A dollar-priced listing shows today's shilling equivalent (services/fxRateService).
-    price: priceImplausible ? 0 : (Number(effectivePriceUgx(row) || 0) || 0),
+    // A Price on application listing never publishes a figure, including the
+    // shilling equivalent of a retained USD source amount.
+    price: priceImplausible || row.price_on_application === true ? 0 : (Number(effectivePriceUgx(row) || 0) || 0),
     price_original: Number(row.price_original) > 0 ? Number(row.price_original) : null,
     price_original_currency: plainText(row.price_original_currency || ''),
     price_implausible: priceImplausible,

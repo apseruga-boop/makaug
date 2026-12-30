@@ -2935,9 +2935,16 @@ function normalizeStaffListingPatch(existing = {}, patch = {}) {
   const currencyGivenNow = sourceCurrencyInput != null;
   const originalGivenNow = Object.prototype.hasOwnProperty.call(normalized, 'price_original');
   const patchSourceUsd = normalized.price_original;
+  const pickedUsdNow = currencyGivenNow && cleanText(sourceCurrencyInput).toUpperCase() === 'USD';
+  const poaPickedNow = String(normalized.price_period || '').trim().toLowerCase() === 'poa'
+    || (Object.prototype.hasOwnProperty.call(normalized, 'price_on_application')
+      && ['true', '1', 'yes', 'on'].includes(String(normalized.price_on_application).trim().toLowerCase())
+      && positiveCanonicalPrice(normalized.price) == null);
   let effectiveCurrency = normalized.price_original_currency || existing.price_original_currency || 'UGX';
   if (effectiveCurrency === 'USD' && !(currencyGivenNow && originalGivenNow)) {
-    if (Object.prototype.hasOwnProperty.call(normalized, 'price')) {
+    if (pickedUsdNow && poaPickedNow) {
+      // USD picked with Price on application and no USD amount: keep USD.
+    } else if (Object.prototype.hasOwnProperty.call(normalized, 'price')) {
       normalized.price_original_currency = 'UGX';
       effectiveCurrency = 'UGX';
     } else if (originalGivenNow || currencyGivenNow) {
@@ -2999,6 +3006,9 @@ function normalizeStaffListingPatch(existing = {}, patch = {}) {
       : (String(existing.price_original_currency || '').toUpperCase() === 'USD' ? toNullableFloat(existing.price_original) : null);
     normalized.price_original_currency = 'USD';
     normalized.price_original = retained > 0 ? retained : null;
+    // The moderator picked USD, so the stored currency is USD, also when no
+    // USD amount was given.
+    normalized.price_currency = 'USD';
   }
   // Thousand separators ("1,000,000,000") are a real amount. The UGX original
   // has to follow the resolved number, not parseFloat of the commas.
