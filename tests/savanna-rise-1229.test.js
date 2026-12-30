@@ -19,6 +19,11 @@
  *   and the ones already there can be moved.
  * - A film to watch is not shown with the PDF sign.
  * - The film script can make a full HD film.
+ *
+ * 30 Dec 2026: the project's agent asked for our pictures of the floor plans to
+ * come off and sent the developer's own. The homes in the tour are now the same
+ * way round as those plans, with the entrance hall the plans draw (tests at the
+ * end).
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -66,8 +71,8 @@ test('the Savanna Rise tour is one self-contained page with its homes', () => {
 test('each Savanna Rise home is sound: doors in walls, every room reached, a clear walk', () => {
   const expected = {
     '2bed': { beds: 2, rooms: ['living', 'yard', 'dsq', 'dsqwc', 'bath', 'master', 'bed2', 'bath2', 'balcony'] },
-    '3bedc': { beds: 3, rooms: ['living', 'master', 'bath1', 'bath2', 'bedA', 'bath3', 'bedB', 'yard', 'dsq', 'dsqwc', 'balcony', 'sunroom'] },
-    '3bedl': { beds: 3, rooms: ['living', 'dressing', 'mbath', 'master', 'bed2', 'bath4', 'bed3', 'bath3', 'bath2', 'yard', 'dsq', 'dsqwc', 'balcony', 'mbalc'] }
+    '3bedc': { beds: 3, rooms: ['living', 'hall', 'kitchen', 'master', 'bath1', 'bedA', 'bath2', 'bedB', 'bath3', 'yard', 'dsq', 'dsqwc', 'balcony', 'sunroom'] },
+    '3bedl': { beds: 3, rooms: ['living', 'hall', 'kitchen', 'dressing', 'mbath', 'master', 'bed2', 'bath4', 'bed3', 'bath3', 'bath2', 'yard', 'dsq', 'dsqwc', 'balcony', 'mbalc'] }
   };
   for (const key of Object.keys(expected)) {
     const home = DATA.homes[key];
@@ -146,7 +151,6 @@ test('the duplex penthouse is one home on two floors: one walk, one film', () =>
   assert.match(film, /if \(upper\) fs\.writeFileSync\(cutFile, first\.toFixed\(3\)\); else if \(fs\.existsSync\(cutFile\)\) fs\.unlinkSync\(cutFile\);/, 'a one-floor film never keeps an old cut');
   assert.match(film, /fade=t=out:st=\$\{\(cut - 0\.4\)\.toFixed\(3\)\}:d=0\.4:enable=/, 'a dip to black where the floor changes');
   assert.match(film, /const want = upper && time >= first \? upper\.home : home;/);
-  for (const name of ['plan-penthouse.jpg', 'plan-penthouse-top.jpg']) assert.ok(fs.existsSync(path.join(root, 'assets', 'off-plan', 'savanna-rise', name)), name);
 });
 
 test('outside the windows is Bugolobi in 3D: streets, houses, flats and trees, with the hills where they lie', () => {
@@ -290,7 +294,7 @@ test('a film or a page among the documents is not shown as a PDF', () => {
   assert.equal(documentIcon({ kind: 'developer_guide' }), 'fas fa-file-pdf');
   assert.equal(documentIcon({}), 'fas fa-file-pdf');
   assert.match(client, /<i class="\$\{documentIcon\(item\)\}" aria-hidden="true"><\/i>/);
-  assert.match(read('index.html'), /off-plan\.js\?v=20261230-off-plan-v23/, 'visitors get the new script');
+  assert.match(read('index.html'), /off-plan\.js\?v=20261230-off-plan-v24/, 'visitors get the new script');
 });
 
 test('the film script can make a full HD film of a Savanna Rise home', () => {
@@ -298,7 +302,6 @@ test('the film script can make a full HD film of a Savanna Rise home', () => {
   assert.match(film, /const WIDTH = Math\.max\(320, Math\.round\(Number\(process\.env\.WIDTH \|\| 1280\) \/ 2\) \* 2\);/);
   assert.match(film, /const HEIGHT = Math\.max\(180, Math\.round\(Number\(process\.env\.HEIGHT \|\| 720\) \/ 2\) \* 2\);/);
   for (const home of ['2bed', '3bedc', '3bedl', 'penthouse', 'penthouseup']) assert.match(home, /^[a-z0-9]+$/, 'a home key the script accepts');
-  for (const home of ['2bed', '3bedc', '3bedl']) assert.ok(fs.existsSync(path.join(root, 'assets', 'off-plan', 'savanna-rise', `plan-${home}.jpg`)), `the from-above picture of ${home}`);
 });
 
 test('a project of apartments is tagged apartments, never "House"', () => {
@@ -367,5 +370,87 @@ test('a YouTube film plays in a box on the project page; social links wear their
   const css = read('assets/off-plan.css');
   assert.match(css, /\.off-plan-youtube \{[^}]*aspect-ratio: 16 \/ 9/);
   assert.match(css, /\.off-plan-youtube iframe \{[^}]*width: 100%/);
-  assert.match(read('index.html'), /off-plan\.css\?v=20261230-off-plan-v9/);
+  assert.match(read('index.html'), /off-plan\.css\?v=20261230-off-plan-v10/);
+});
+
+// ------------------------------------------------ the developer's own floor plans, 30 Dec 2026
+
+/* The size of each plan picture and where the home's outer corner stands on it, in pixels, read
+ * from the measurements printed on the plan: [width, height, x of the corner, y, pixels a metre]. */
+const PICTURES = {
+  '2bed': [974, 759, 45.5, 59, 73.7],
+  '3bedc': [768, 758, 44, 22, 48.64],
+  '3bedl': [768, 758, 36.5, 29.5, 48.65]
+};
+
+test('the floor plans on the page are the developer\'s own, and ours are gone', () => {
+  const folder = path.join(root, 'assets', 'off-plan', 'savanna-rise');
+  const files = fs.readdirSync(folder);
+  assert.deepStrictEqual(files.filter((name) => /^plan-/.test(name)), [], 'no picture of ours is offered as a floor plan');
+  const viewer = read('assets/off-plan-unit-viewer.js');
+  for (const key of Object.keys(PICTURES)) {
+    const jpeg = fs.readFileSync(path.join(folder, `floor-plan-${key}.jpg`));
+    // the size written in the picture itself
+    let at = 2, size = null;
+    while (at < jpeg.length && !size) {
+      const marker = jpeg[at + 1];
+      if (marker >= 0xc0 && marker <= 0xc3) size = [jpeg.readUInt16BE(at + 7), jpeg.readUInt16BE(at + 5)];
+      at += 2 + jpeg.readUInt16BE(at + 2);
+    }
+    assert.deepStrictEqual(size, PICTURES[key].slice(0, 2), `${key}: the picture's size`);
+    assert.ok(viewer.includes(`img: P + 'floor-plan-${key}.jpg', w: ${size[0]}, h: ${size[1]}, rooms: [`), `${key}: the viewer shows it`);
+  }
+  assert.doesNotMatch(viewer, /plan-penthouse/, 'the penthouse shows no plan until the developer sends one');
+  assert.match(viewer, /var listed = \(currentProject && Array\.isArray\(currentProject\.floor_plans\)/, 'the project\'s own list of plans decides');
+  assert.match(viewer, /if \(!entry\) return null;/);
+  assert.match(read('assets/off-plan.js'), /off-plan-unit-viewer\.js\?v=3'/, 'visitors get the new viewer');
+});
+
+test('every pin on a floor plan stands in the same room of the walk-around, so the two are the same way round', () => {
+  const viewer = read('assets/off-plan-unit-viewer.js');
+  const start = viewer.indexOf("  var P = '/assets/off-plan/savanna-rise/';");
+  const ctx = vm.createContext({});
+  vm.runInContext(`${viewer.slice(start, viewer.indexOf('  // The plan picture for one floor of a home', start))}\nthis.UNITS = UNITS;`, ctx);
+  const UNITS = ctx.UNITS;
+  assert.deepStrictEqual(Object.keys(UNITS), ['2bed', '3bedc', '3bedl', 'penthouse']);
+  for (const key of Object.keys(PICTURES)) {
+    const [w, h, x0, y0, scale] = PICTURES[key];
+    const plan = PLAN.buildPlan(DATA.homes[key], DATA.PX_PER_M);
+    const pins = UNITS[key].plans[0].rooms;
+    assert.deepStrictEqual(Array.from(pins, (pin) => pin[0]).sort(), Object.keys(plan.rooms).sort(), `${key}: a pin for every room`);
+    for (const [id, name, left, top] of pins) {
+      const x = (left / 100 * w - x0) / scale, y = (top / 100 * h - y0) / scale;
+      assert.equal(plan.roomAt(x * DATA.PX_PER_M, y * DATA.PX_PER_M), id, `${key}: "${name}" at ${x.toFixed(2)} m, ${y.toFixed(2)} m`);
+      assert.equal(name, plan.rooms[id].name, `${key}: the plan and the walk-around call ${id} the same`);
+    }
+  }
+  // The penthouse: its rooms are buttons, floor by floor.
+  for (const floor of UNITS.penthouse.plans) {
+    assert.equal(floor.img, undefined);
+    assert.deepStrictEqual(Array.from(floor.rooms, (room) => room[0]).sort(), Array.from(DATA.homes[floor.home].rooms, (room) => room.id).sort());
+  }
+});
+
+test('the 3 bedroom homes start in the entrance hall the plans draw, and every bedroom has its own bathroom', () => {
+  for (const key of ['3bedc', '3bedl']) {
+    const home = DATA.homes[key];
+    const plan = PLAN.buildPlan(home, DATA.PX_PER_M);
+    const joins = (a, b) => plan.openings.some((op) => op.rooms && op.rooms.includes(a) && op.rooms.includes(b) && (op.k === 'door' || op.k === 'slider'));
+    assert.ok(joins('hall', 'living') && joins('hall', 'kitchen'), `${key}: the hall opens to the living room and to the kitchen`);
+    const front = plan.openings.filter((op) => op.shut && op.rooms.includes('hall'));
+    assert.deepStrictEqual(Array.from(front, (op) => op.type).sort(), ['entry', 'lift'], `${key}: the front door and the lift both open into it`);
+    assert.equal(home.tour[0].zone, 'hall', `${key}: the walk starts there`);
+    assert.match(DATA.say.en[key].home, /It starts in an entrance hall of its own\.$/);
+  }
+  const c = PLAN.buildPlan(DATA.homes['3bedc'], DATA.PX_PER_M);
+  const joinsC = (a, b) => c.openings.some((op) => op.rooms && op.rooms.includes(a) && op.rooms.includes(b));
+  assert.ok(joinsC('master', 'bath1') && joinsC('bedA', 'bath2') && joinsC('bedB', 'bath3'));
+  assert.ok(!joinsC('living', 'bath2'), 'bathroom 2 is bedroom 2\'s, not off the passage');
+  assert.match(html, /if \(op\.type === 'lift'\) \{/, 'the page can draw lift doors');
+  // The balconies are on the side the plans draw them: the right-hand side of the 3 bedroom homes, the bottom of the 2 bedroom.
+  assert.ok(c.rooms.balcony.centre[0] > c.rooms.living.centre[0]);
+  const l = PLAN.buildPlan(DATA.homes['3bedl'], DATA.PX_PER_M);
+  assert.ok(l.rooms.balcony.centre[0] > l.rooms.living.centre[0] && l.rooms.dsq.centre[0] < l.rooms.kitchen.centre[0]);
+  const two = PLAN.buildPlan(DATA.homes['2bed'], DATA.PX_PER_M);
+  assert.ok(two.rooms.yard.centre[0] > two.rooms.master.centre[0] && two.rooms.balcony.centre[1] > two.rooms.living.centre[1]);
 });
