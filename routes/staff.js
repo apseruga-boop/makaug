@@ -3115,9 +3115,9 @@ const STAFF_SAFE_PRICE_FIELDS = [
 // When a location (or other) validation error blocks the full save, still
 // write title, description and price from the same request. The rejected
 // area must not discard those fields (A30066, 12 Nov 2026).
-async function persistStaffReviewSafeFields(req, propertyId, existing, patch = {}, priceChoiceMode = 'unchanged', errors = []) {
+async function persistStaffReviewSafeFields(req, propertyId, existing, patch = {}, priceChoiceMode = 'unchanged', errors = [], preservePrice = false) {
   applyStaffCopyCleanupToPatch(existing, patch);
-  const canSavePrice = !errors.some(isPriceValidationError);
+  const canSavePrice = !preservePrice && !errors.some(isPriceValidationError);
   const setParts = [];
   const values = [propertyId];
   const changed = [];
@@ -3164,6 +3164,7 @@ async function persistStaffReviewSafeFields(req, propertyId, existing, patch = {
     ])];
     extraPatch.staff_corrected_at = new Date().toISOString();
     extraPatch.staff_corrected_by = actorId(req);
+    Object.assign(extraPatch, require('../services/publicListingCopy').staffTitleCorrectionMarker(existing, patch));
   }
   if (canSavePrice) {
     const priceExtra = staffPriceExtraPatch({ mode: priceChoiceMode, existing, existingExtra });
@@ -3175,7 +3176,7 @@ async function persistStaffReviewSafeFields(req, propertyId, existing, patch = {
     changed.push('extra_fields');
   }
   if (!setParts.length) return { fieldsSaved: false, savedFields: [] };
-  require('../utils/listingSourcePrice').appendStaffPriceExtraSync(setParts, changed, existing);
+  if (!preservePrice) require('../utils/listingSourcePrice').appendStaffPriceExtraSync(setParts, changed, existing);
   await db.query(
     `UPDATE properties SET ${setParts.join(', ')}, updated_at = NOW() WHERE id = $1`,
     values
@@ -3198,7 +3199,9 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
     throw error;
   }
   const existing = existingResult.rows[0];
-  const { patch, hierarchy, errors } = normalizeStaffListingPatch(existing, listingPatch);
+  const priceInput = require('../utils/staffUnchangedPrice').withoutUnchangedStaffPrice(existing, listingPatch);
+  const preservePrice = priceInput.preserve;
+  const { patch, hierarchy, errors } = normalizeStaffListingPatch(existing, priceInput.patch);
   applyStaffCopyCleanupToPatch(existing, patch);
   const priceChoiceMode = patch.__priceChoice || 'unchanged';
   delete patch.__priceChoice;
@@ -3228,7 +3231,7 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
     let fieldsSaved = false;
     let savedFields = [];
     try {
-      const partial = await persistStaffReviewSafeFields(req, propertyId, existing, patch, priceChoiceMode, errors);
+      const partial = await persistStaffReviewSafeFields(req, propertyId, existing, patch, priceChoiceMode, errors, preservePrice);
       fieldsSaved = partial.fieldsSaved;
       savedFields = partial.savedFields || [];
     } catch (saveError) {
@@ -3313,11 +3316,12 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
       ...correctedCopyFields
     ])],
     staff_corrected_at: new Date().toISOString(),
-    staff_corrected_by: actorId(req)
+    staff_corrected_by: actorId(req),
+    ...require('../services/publicListingCopy').staffTitleCorrectionMarker(existing, patch)
   } : null;
 
   const extraPatch = {};
-  const priceExtra = staffPriceExtraPatch({ mode: priceChoiceMode, existing, existingExtra });
+  const priceExtra = preservePrice ? null : staffPriceExtraPatch({ mode: priceChoiceMode, existing, existingExtra });
   if (priceExtra) {
     Object.assign(extraPatch, priceExtra);
     const poa = priceChoiceMode === 'poa';
@@ -3558,7 +3562,7 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
   if (!liveEdit) add('moderation_stage', stage);
 
   if (!setParts.length) return { changed_fields: [], property: existing };
-  require('../utils/listingSourcePrice').appendStaffPriceExtraSync(setParts, changed, existing);
+  if (!preservePrice) require('../utils/listingSourcePrice').appendStaffPriceExtraSync(setParts, changed, existing);
 
   const reviewerId = toUuidOrNull(actorId(req));
   let updated;
