@@ -134,10 +134,14 @@ test('Postgres: backfill, once-only guard, limits and rollback', { skip: !testUr
 
     const [a, b] = await Promise.all([run(), run()]);
     const statuses = [a.status, b.status].sort();
-    assert.equal(statuses[0], 'busy', JSON.stringify([a, b]));
+    // The second instance is either refused while the first runs, or skipped
+    // because the first has already finished.
+    assert.ok(['busy', 'skipped'].includes(statuses[0]), JSON.stringify([a, b]));
     assert.equal(statuses[1], 'completed', JSON.stringify([a, b]));
     const done = a.status === 'completed' ? a : b;
     assert.deepEqual({ fixed: done.fixed, skipped: done.skipped, failed: done.failed }, { fixed: 3, skipped: 1, failed: 0 });
+    const loser = a === done ? b : a;
+    assert.equal(loser.fixed, 0);
     assert.equal(done.run_id, 'tiktok-covers-3012');
     assert.ok(logger.lines.some((l) => l.includes('TikTok cover backfill summary run_id=tiktok-covers-3012 status=completed fixed=3 skipped=1 failed=0')));
 
