@@ -3080,7 +3080,7 @@ async function start() {
   scheduleHomepageSeoWarmup();
   scheduleStartupDataRepairs();
   schedulePrivateEvidenceMove();
-  scheduleTikTokCoverBackfill();
+  scheduleTikTokCoverBackfillRollback();
   // Writes WhatsApp alert digest rows only; never sends (area C, 26 Oct 2026).
   require('./services/whatsappAlertDigestService').startWhatsappAlertDigestSchedule();
   startMemoryLog();
@@ -3173,14 +3173,19 @@ function schedulePrivateEvidenceMove() {
   timer.unref?.();
 }
 
-// Once only (run-id tiktok-covers-3012): add real covers to live TikTok
-// listings that have only a placeholder. Non-blocking, 60 s after boot.
-function scheduleTikTokCoverBackfill() {
-  try {
-    require('./services/tiktokCoverBootBackfill').scheduleBootBackfill(db, { logger, countryCode: ACTIVE_COUNTRY_CODE });
-  } catch (error) {
-    logger.warn('TikTok cover backfill not scheduled', { message: error.message });
-  }
+// Rollback of run tiktok-covers-3012: remove only the covers that run added
+// and restore the previous primary placeholders. Independent of env switches.
+function scheduleTikTokCoverBackfillRollback() {
+  if (process.env.NODE_ENV === 'test' || !process.env.DATABASE_URL || ACTIVE_COUNTRY_CODE !== 'UG') return;
+  const timer = setTimeout(async () => {
+    try {
+      const { RUN_ID, rollbackBackfill } = require('./services/tiktokCoverBootBackfill');
+      await rollbackBackfill(db, { runId: RUN_ID, logger });
+    } catch (error) {
+      logger.warn('TikTok cover rollback failed', { message: error.message });
+    }
+  }, 10_000);
+  timer.unref?.();
 }
 
 function scheduleStartupDataRepairs() {
