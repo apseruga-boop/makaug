@@ -74475,7 +74475,7 @@ function openAgentProfileReport(id) {
   openModal("report-modal");
 }
 
-async function initAgentProfileMap(listings) {
+async function initAgentProfileMap(listings, projects = []) {
   const el = document.getElementById("agent-profile-map");
   if (!el) return;
   const points = (Array.isArray(listings) ? listings : []).map((listing) => {
@@ -74483,6 +74483,13 @@ async function initAgentProfileMap(listings) {
     if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lng)) return null;
     return { listing, lat: point.lat, lng: point.lng, exact: point.exact === true };
   }).filter(Boolean);
+  // Their off-plan projects are where they work too (29 Dec 2026).
+  (Array.isArray(projects) ? projects : []).forEach((project) => {
+    const lat = Number(project?.latitude);
+    const lng = Number(project?.longitude);
+    if (!project?.slug || !project?.name || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;
+    points.push({ project, lat, lng, exact: true });
+  });
   if (!(await ensureLeafletApi()) || !document.getElementById("agent-profile-map")) return;
   if (agentProfileLeafletMap?.remove) {
     try { agentProfileLeafletMap.remove(); } catch (error) {}
@@ -74522,6 +74529,9 @@ async function initAgentProfileMap(listings) {
       })
     }).addTo(map);
     const links = items.slice(0, 8).map((entry) => {
+      if (entry.project) {
+        return `<a class="agent-profile-popup" href="/off-plan/${encodeURIComponent(entry.project.slug)}">${adminEscape(entry.project.name)}</a>`;
+      }
       const title = entry.listing?.title || "Listing";
       return `<button type="button" class="agent-profile-popup" onclick="openDetail(${adminListingIdArg(entry.listing?.id)})">${adminEscape(title)}</button>`;
     }).join("");
@@ -74576,6 +74586,13 @@ async function openBrokerProfile(id) {
   const remoteListings = Array.isArray(b.remote_listings) ? b.remote_listings.filter(isListingPublicVisible) : [];
   const list = remoteListings.length ? remoteListings : getPublicListings().filter((p) => String(p.agent || "") === String(id || ""));
   const offPlanProjects = Array.isArray(b.remote_off_plan_projects) ? b.remote_off_plan_projects : [];
+  // An agent whose work here is an off-plan project (29 Dec 2026): the page
+  // opened on "0 Live listings · Price on request · No active listings yet",
+  // with the project under all of it. Their projects lead, and are counted.
+  const offPlanShown = offPlanProjects.filter((project) => project?.slug && project?.name);
+  const projectsOnly = !list.length && offPlanShown.length > 0;
+  const projectFromPrice = offPlanShown.map((project) => Number(project.launch_price_ugx || 0)).filter((price) => price > 0).sort((a, c) => a - c)[0] || 0;
+  const projectAreas = [...new Set(offPlanShown.map((project) => String(project.area || project.district || "").trim()).filter(Boolean))];
   const photoSrc = publicImageSrc(b.photo || b.profile_photo_url, `https://ui-avatars.com/api/?name=${encodeURIComponent(b.name)}&background=dcfce7&color=166534&size=300`);
   const liveCount = Number(b.listings || 0) > 0 ? Number(b.listings || 0) : list.length;
   const priceLabel = agentProfilePriceLabelFromBroker(b, list);
@@ -74634,10 +74651,13 @@ async function openBrokerProfile(id) {
             ${renderBrokerSocialLinks(b)}
           </section>
           <div class="agent-profile-stats" aria-label="Key figures">
-            <div class="agent-profile-stat"><strong id="agent-profile-live-count">${liveCount}</strong><span>Live listings</span></div>
-            <div class="agent-profile-stat"><strong>${adminEscape(priceLabel)}</strong><span>Price range</span></div>
+            ${projectsOnly
+              ? `<div class="agent-profile-stat"><strong>${offPlanShown.length}</strong><span>${offPlanShown.length === 1 ? "Off-plan project" : "Off-plan projects"}</span></div>
+            <div class="agent-profile-stat"><strong>${projectFromPrice > 0 ? adminEscape(fmtP(projectFromPrice)) : adminEscape(priceLabel)}</strong><span>${projectFromPrice > 0 ? "Homes from" : "Price range"}</span></div>`
+              : `<div class="agent-profile-stat"><strong id="agent-profile-live-count">${liveCount}</strong><span>Live listings</span></div>
+            <div class="agent-profile-stat"><strong>${adminEscape(priceLabel)}</strong><span>Price range</span></div>`}
             <div class="agent-profile-stat"><strong>${totalVideoTours}</strong><span>Video tours</span></div>
-            <div class="agent-profile-stat"><strong>${areaCounts.length}</strong><span>Areas covered</span></div>
+            <div class="agent-profile-stat"><strong>${projectsOnly ? projectAreas.length : areaCounts.length}</strong><span>Areas covered</span></div>
             <div class="agent-profile-stat"><strong>${agentShowsVerifiedBadge(b) ? "Verified" : "Unverified"}</strong><span>Verified status</span></div>
           </div>
           <section class="agent-profile-section" aria-labelledby="agent-profile-where">
@@ -74647,7 +74667,8 @@ async function openBrokerProfile(id) {
             ${mixCounts.size ? `<div class="agent-profile-mix" aria-label="Listing mix"><div class="text-xs font-bold uppercase tracking-wide text-gray-500">Listing mix</div>${[...mixCounts.entries()].map(([key, count]) => `<div class="agent-profile-mix-row"><span>${adminEscape(agentProfileTypeLabel(key))}</span><span class="agent-profile-mix-track"><span class="agent-profile-mix-fill" style="inline-size:${Math.round((count / typeMax) * 100)}%"></span></span><span>${count}</span></div>`).join("")}</div>` : ""}
             ${areaCounts.length ? `<div class="agent-profile-chips">${areaCounts.map(([name, count]) => `<span class="agent-profile-chip">${adminEscape(name)} <span>(${count})</span></span>`).join("")}</div>` : ""}
           </section>
-          <section class="agent-profile-section" aria-labelledby="agent-profile-listings-heading">
+          ${projectsOnly ? brokerOffPlanProjectsHtml(offPlanProjects) : ""}
+          <section class="agent-profile-section" aria-labelledby="agent-profile-listings-heading"${projectsOnly ? " hidden" : ""}>
             <h2 id="agent-profile-listings-heading">Listings</h2>
             <div class="agent-profile-toolbar">
               ${typeButtons.join("")}
@@ -74662,7 +74683,7 @@ async function openBrokerProfile(id) {
             <div id="agent-profile-listings-grid"></div>
             <div id="agent-profile-load-more"></div>
           </section>
-          ${brokerOffPlanProjectsHtml(offPlanProjects)}
+          ${projectsOnly ? "" : brokerOffPlanProjectsHtml(offPlanProjects)}
         </div>
         <aside class="agent-profile-contact">
           <button type="button" class="agent-booking-backdrop" onclick="closeAgentBookingSheet()" aria-label="Close"></button>
@@ -74699,7 +74720,7 @@ async function openBrokerProfile(id) {
     </div>`;
   renderAgentProfileListingGrid();
   initAgentBookingPanel(b.id);
-  setTimeout(() => { initAgentProfileMap(list); }, 80);
+  setTimeout(() => { initAgentProfileMap(list, offPlanShown); }, 80);
   showPage("broker-profile", { history: false, source: "broker_profile_loaded", scroll: false });
 }
 
