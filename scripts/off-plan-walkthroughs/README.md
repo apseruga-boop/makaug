@@ -51,6 +51,17 @@ stands with `height` (metres above the ground, 30 unless given).
 `tests/savanna-rise-1229.test.js` checks a new page the same way: doors in
 walls, every room reached, a walk clear of walls and furniture.
 
+A floor plan on the project page is the developer's own picture, never one of
+ours: on 30 Dec 2026 the project's agent asked for our pictures from above to
+come off, and sent the plans to use. Each is kept as `floor-plan-<home>.jpg` and
+listed in the project's `floor_plans` with its `unit_key`; the project page shows
+what that list holds. `assets/off-plan-unit-viewer.js` puts a pin on the picture
+for each room of the walk-around. Lay the 3D home out the same way round as the
+plan the page shows: the first Savanna homes were read from the other hand of
+the same plans, so every room was on the wrong side of the picture. The test
+works out each pin's place in metres and checks that it stands in the same room
+of the 3D home.
+
 Pictures a developer sends on WhatsApp reach the desk as links to our media
 relay. The images and floor-plans routes copy them onto our storage; for a
 project that already holds relay links, `POST /api/admin/off-plan/developments/:id/media/rehost`

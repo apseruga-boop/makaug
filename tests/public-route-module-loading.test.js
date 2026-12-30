@@ -50,7 +50,7 @@ test('protected startup retains ordered admin code and its management modules wi
   f.finishApp();
   assert.deepEqual(f.scripts().map(node => node.src), [
     '/assets/makaug-admin.js?v=fixture-release', '/assets/makaug-app.js?v=fixture-release',
-    '/assets/off-plan.js?v=20261230-off-plan-v23', '/assets/short-term-admin.js?v=20261219-king-ids'
+    '/assets/off-plan.js?v=20261230-off-plan-v24', '/assets/short-term-admin.js?v=20261219-king-ids'
   ]);
   assert.equal(f.scripts()[0].async, false);
   assert.equal(f.scripts()[1].async, false);
