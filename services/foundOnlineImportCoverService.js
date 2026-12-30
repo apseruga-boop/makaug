@@ -18,7 +18,7 @@ const { realHostedPhotoExistsSql } = require('../utils/realListingPhoto');
 const { saveTikTokCoverForListing, tiktokVideoUrlFromExtra } = require('./tiktokCoverService');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEFAULT_BUDGET_MS = 90_000;
+const DEFAULT_BUDGET_MS = 60_000;
 const DEFAULT_MAX = 40;
 
 function importCoversEnabled() {
