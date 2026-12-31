@@ -28,6 +28,9 @@ const STUDENT_PATTERN = /\b(?:student\s+(?:accommodation|hostel|room)|hostel\s+(
 const RESIDENTIAL_PATTERN = /\b(?:bed(?:room)?s?|bath(?:room)?s?|house|home|apartment(?:\s+block)?|appartment|flat|villa|bungalow|mansion|duplex|condo|townhouse|residence|residential|rentals?|double\s+rooms?|single\s+rooms?|muzigos?|self[-\s]*contained|bedsitter|studio|rental\s+(?:rooms?|units?))\b/i;
 const SPECIFIC_PROPERTY_PATTERN = /\b(?:bed(?:room)?s?|studio|bedsitter|house|home|app?artment|flat|villa|bungalow|mansion|duplex|condo|townhouse|plots?|land|acres?|decimals?|hostel|rooms?|muzigos?|self[-\s]*contained|shop|office|warehouse|factory|arcade|showroom|building)\b/i;
 
+// A dwelling that is itself offered, or a bedroom count tied to a dwelling.
+const DWELLING_OFFERED_PATTERN = /\b(?:houses?|homes?|bungalows?|apartments?|flats?|villas?|mansions?|duplex(?:es)?|townhouse|rental\s+units?|apartment\s+blocks?)\s+(?:is\s+|are\s+)?(?:for\s+sale|on\s+sale|for\s+rent|to\s+let)\b|\b\d+\s*[- ]?bed(?:room)?s?\s+(?:\w+\s+){0,2}?(?:house|bungalow|apartment|flat|villa|mansion|duplex|home)\b/i;
+
 function compact(value = '') {
   return String(value ?? '').replace(/\s+/g, ' ').trim();
 }
@@ -60,6 +63,16 @@ function detectPropertyTypeEvidence(value = '') {
   if (plotSaleBeatsStudentWords(text)) {
     const land = matches.find((item) => item.physical_type === 'land');
     if (land) return { ...land, matches, evidence_excerpt: text.slice(0, 240) };
+  }
+  // 31 Dec 2026: a house or bungalow that is itself for sale, standing on
+  // "100x100ft land" or "15 decimals", is the building, not the land
+  // (MK-20261231-160BDD, D47D89, 8AD732 were imported as Land).
+  if (DWELLING_OFFERED_PATTERN.test(text) && !/\bplots?\s+for\s+sale\b|\bland\s+for\s+sale\b(?![^.]*\b(?:house|bungalow)\s+for\s+sale\b)/i.test(text.replace(/^land\s+for\s+sale\s+in\s+[^]*?(?=\b\d+\s*[- ]?bed|\b(?:house|bungalow)\b)/i, ' '))) {
+    const dwelling = matches.find((item) => item.physical_type === 'residential' && item.property_type !== 'house')
+      || matches.find((item) => item.physical_type === 'residential');
+    if (dwelling && !matches.some((item) => item.physical_type === 'student')) {
+      return { ...dwelling, matches, evidence_excerpt: text.slice(0, 240) };
+    }
   }
   // Student and land are asset-level evidence. Bedrooms/rooms are residential
   // and must beat generic commercial words such as "block" or "income".

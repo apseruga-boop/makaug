@@ -3652,7 +3652,16 @@ async function loadStaffPropertyPreview(propertyId) {
     null,
     previewQueryOptions('staff_preview_property')
   );
-  if (!property || property._fallback_reason || !property.id) return null;
+  // 31 Dec 2026: a busy database (pool or statement timeout) made the preview
+  // answer 404 "Property not found" for a listing that exists, e.g. the
+  // Kira-Najjera bungalow at 12:12. Report it as temporarily unavailable.
+  if (property && property._fallback_reason) {
+    const error = new Error('The listing could not be loaded right now. Please try again.');
+    error.status = 503;
+    error.code = property._fallback_reason;
+    throw error;
+  }
+  if (!property || !property.id) return null;
   // Photos first. The hash lookup below uses md5(url) = ANY($hashes), which
   // matches idx_property_images_duplicate_url_lookup. The old join computed
   // md5() across property_images inside the same Promise.all as the duplicate
@@ -4918,10 +4927,14 @@ router.get('/properties/review-queue', async (req, res, next) => {
       : '';
     const rowLimit = limit + 1;
     const rawResult = await safeRowsResult(
-      `WITH paged_review_queue AS MATERIALIZED (
-         SELECT p.id
+      `WITH review_queue_candidates AS MATERIALIZED (
+         SELECT p.id, p.created_at
          FROM properties p
          ${where}
+       ),
+       paged_review_queue AS MATERIALIZED (
+         SELECT p.id
+         FROM review_queue_candidates p
          ORDER BY ${STAFF_REVIEW_QUEUE_ORDER}
          LIMIT $${values.length + 1}
          OFFSET $${values.length + 2}
