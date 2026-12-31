@@ -284,6 +284,24 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
   // C11 (10 Oct 2026, Fisher): places staff couldn't find in the Town and
   // Neighbourhood dropdowns. Kyaliwajjala and Mbalwa are in Kira Municipality.
   ...rows(['Kungu', 'Kiwologoma', 'Kitukutwe', 'Kyaliwajjala'], 'Wakiso', 'Kira'),
+  // Named in live titles and on no list (31 Dec 2026): "50 by 100 ft plots for
+  // sale in Kijjabijo" (an agent's, near Kitukutwe) and "Plot on sale in mukono
+  // mbalala" (on the Jinja road). No pins. "Wakiso Kaliti estate" is Kaliiti.
+  {
+    name: 'Kijjabijo', district: 'Wakiso', town: 'Kira', level: 'area',
+    aliases: ['Kijjabijo', 'Kijabijo', 'Kira Kijabijo'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Kaliiti', district: 'Wakiso', town: 'Mende', level: 'parish',
+    aliases: ['Kaliiti', 'Kaliti', 'Wakiso Kaliti', 'Kaliti Estate'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Mbalala', district: 'Mukono', town: 'Mukono', level: 'area',
+    aliases: ['Mbalala', 'Mukono Mbalala', 'Mbalala Mukono'],
+    source: 'makaug_verified_location_override'
+  },
   {
     // Mbalwa sits on the Namugongo side of Kira Municipality.
     name: 'Mbalwa', district: 'Wakiso', town: 'Kira', level: 'area',

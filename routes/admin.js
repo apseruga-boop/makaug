@@ -10072,6 +10072,39 @@ router.post('/maintenance/listing-coordinates', async (req, res, next) => {
       }, adminActorId(req));
       return res.json({ ok: true, data: { mode, ...result } });
     }
+    // Listings saved only under their district, given the place their title
+    // names (services/listingPlaceFromTitleService.js). Those that would move
+    // to another district are written only when their ids are in move_ids.
+    if (mode === 'places_from_titles' || mode === 'rollback_places_from_titles') {
+      const service = require('../services/listingPlaceFromTitleService');
+      const batch = String(req.body?.batch || '').trim().slice(0, 80) || null;
+      if (mode === 'rollback_places_from_titles' && !batch) {
+        return res.status(400).json({ ok: false, error: 'batch is required to roll back places from titles' });
+      }
+      const result = mode === 'places_from_titles'
+        ? await service.placesFromTitles(db, {
+          apply,
+          batch,
+          limit: req.body?.limit,
+          moveIds: (Array.isArray(req.body?.move_ids) ? req.body.move_ids : []).slice(0, 200),
+          actor: adminActorId(req)
+        })
+        : await service.rollbackPlacesFromTitles(db, { apply, batch });
+      if (apply && (result.applied || result.reverted)) {
+        require('./properties').clearPublicPropertiesCache(mode);
+      }
+      await writeAudit(mode === 'places_from_titles' ? 'admin_listing_places_from_titles' : 'admin_listing_places_from_titles_rollback', {
+        apply,
+        batch: result.batch,
+        checked: result.checked ?? null,
+        placeable: result.placeable ?? null,
+        moves: result.moves ?? null,
+        pins: result.pins ?? null,
+        applied: result.applied ?? null,
+        reverted: result.reverted ?? null
+      }, adminActorId(req));
+      return res.json({ ok: true, data: { mode, ...result } });
+    }
     if (mode === 'pin_unpinned' || mode === 'rollback_auto_pins') {
       const service = require('../services/listingCoordinateRepairService');
       const batch = String(req.body?.batch || '').trim().slice(0, 80) || null;
@@ -14323,7 +14356,7 @@ async function runReferral(req, res, { need, onSent, relatedLeadId = null, kind 
   const body = String(req.body.text || '').trim().slice(0, 3500) || generated;
   const notifyClients = !(req.body.notify_clients === false || req.body.notify_clients === 'false');
   if (req.body.dry_run === true || req.body.dry_run === 'true') {
-    const sample = need.people[0] || {};
+    const sample = (await leadReferral.withLiveMatches({ ...need, people: need.people.slice(0, 1) })).people[0] || {};
     const clientText = leadReferral.buildClientReferralMessage({ agent: coveredAgent, need, person: sample });
     return res.json({ ok: true, data: {
       text: generated, agent, people: need.people.length,
