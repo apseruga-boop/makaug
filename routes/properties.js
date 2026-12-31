@@ -9,6 +9,7 @@ const {
 const { moderationActorLabel, moderationNotesForApproval, moderationNotesForRejection } = require('../utils/moderationNotes');
 const { patchAsksForShortStay, movePropertyToShortStay } = require('../services/moderationMoveToShortStay');
 const { autoPinForApproval, correctedPinForNewListing } = require('../services/listingCoordinateRepairService');
+const { placeIdAtApproval, placeIdForReviewSave, placeOfListing } = require('../services/listingPlaceIdService');
 const { foundOnlinePropertySql, shufflePriorityRequested, shufflePriorityOrderSql } = require('../utils/foundOnlineSql');
 const {
   approvedSignedUpAgentListingSql,
@@ -1086,14 +1087,13 @@ async function applyStatusListingPatchBeforeModeration(req, propertyId, existing
   LISTING_EXTRA_TIMESTAMP_FIELDS.forEach((key) => {
     if (Object.prototype.hasOwnProperty.call(patch, key)) extraPatch[key] = patch[key];
   });
-  [
-    'canonical_location_id',
-    'canonical_location_level',
-    'location_resolution_status',
-    'location_confirmation_source'
-  ].forEach((key) => {
-    if (Object.prototype.hasOwnProperty.call(patch, key)) extraPatch[key] = cleanText(patch[key]) || null;
-  });
+  if (Object.prototype.hasOwnProperty.call(patch, 'location_confirmation_source')) {
+    extraPatch.location_confirmation_source = cleanText(patch.location_confirmation_source) || null;
+  }
+  // The approval form sends a blank place id unless the place was looked up in
+  // it, and the blank was saved over the id the listing is found by: 1,933 of
+  // 5,275 live listings were in no search by place (31 Dec 2026).
+  Object.assign(extraPatch, placeIdForReviewSave({ existing, patch }));
   if (Object.prototype.hasOwnProperty.call(patch, 'students_welcome')) {
     extraPatch.students_welcome = parseBooleanLike(patch.students_welcome, false);
   }
@@ -6400,9 +6400,14 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
       }
     }
 
+    // The place the listing names, when it has no place id: read from the
+    // district alone, this confirmed "Wakiso" for a house in Seguku.
     const humanConfirmedCanonicalLocation = humanLocationConfirmed
-      ? canonicalLocationForRow(current)
+      ? (placeOfListing(current) || canonicalLocationForRow(current))
       : null;
+    const approvedPlaceId = nextStatus === 'approved'
+      ? placeIdAtApproval(current, { confirmed: humanLocationConfirmed })
+      : {};
     const humanLocationConfirmationExtraFields = nextStatus === 'approved' && humanLocationConfirmed
       ? {
         human_location_confirmed: true,
@@ -6500,6 +6505,7 @@ router.patch('/:id/status', requireListingModerationAccess, async (req, res, nex
       ...(priceBasisExtraFields || {}),
       ...(humanLocationConfirmationExtraFields || {}),
       ...(locationReclassificationExtraFields || {}),
+      ...approvedPlaceId,
       ...(nextStatus === 'approved' ? {
         data_integrity_review_required: false,
         data_integrity_issue_codes: [],

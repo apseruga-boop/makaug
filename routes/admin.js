@@ -10043,10 +10043,35 @@ router.post('/agents/from-listings', async (req, res, next) => {
 // mode 'pin_unpinned': live listings with no pin get their area centre
 // (dry run unless apply=true; never from a district-only or blank area).
 // mode 'rollback_auto_pins' with batch: undo one such run.
+// mode 'restore_place_ids': listings with no place id (an approval had blanked
+// it) get the one their area and district name, so searches by place find them;
+// 'rollback_place_ids' with batch undoes one such run. Dry run unless apply.
 router.post('/maintenance/listing-coordinates', async (req, res, next) => {
   try {
     const apply = req.body?.apply === true;
     const mode = String(req.body?.mode || '').trim();
+    if (mode === 'restore_place_ids' || mode === 'rollback_place_ids') {
+      const service = require('../services/listingPlaceIdService');
+      const batch = String(req.body?.batch || '').trim().slice(0, 80) || null;
+      if (mode === 'rollback_place_ids' && !batch) {
+        return res.status(400).json({ ok: false, error: 'batch is required to roll back place ids' });
+      }
+      const result = mode === 'restore_place_ids'
+        ? await service.restoreListingPlaceIds(db, { apply, batch, limit: req.body?.limit, actor: adminActorId(req) })
+        : await service.rollbackListingPlaceIds(db, { apply, batch });
+      if (apply && (result.applied || result.reverted)) {
+        require('./properties').clearPublicPropertiesCache(mode);
+      }
+      await writeAudit(mode === 'restore_place_ids' ? 'admin_listing_place_ids_restored' : 'admin_listing_place_ids_rollback', {
+        apply,
+        batch: result.batch,
+        checked: result.checked ?? null,
+        restorable: result.restorable ?? null,
+        applied: result.applied ?? null,
+        reverted: result.reverted ?? null
+      }, adminActorId(req));
+      return res.json({ ok: true, data: { mode, ...result } });
+    }
     if (mode === 'pin_unpinned' || mode === 'rollback_auto_pins') {
       const service = require('../services/listingCoordinateRepairService');
       const batch = String(req.body?.batch || '').trim().slice(0, 80) || null;
