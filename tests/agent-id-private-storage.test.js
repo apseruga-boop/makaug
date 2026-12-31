@@ -61,7 +61,9 @@ test('identity photos accept HEIC, WebP and PDF, including aliases and parameter
   assert.equal(parseIdentityDataUrl(dataUrl('application/pdf', PDF)).mimeType, 'application/pdf');
   assert.equal(parseIdentityDataUrl(dataUrl('application/x-pdf', PDF)).mimeType, 'application/pdf');
   assert.equal(isInlineImage(dataUrl('image/heic', heicBytes())), true);
-  assert.equal(isInlineImage('data:application/pdf;base64,AAAA'), true);
+  // Magic bytes are required now: a declared PDF whose bytes are not a PDF is refused.
+  assert.equal(isInlineImage('data:application/pdf;base64,AAAA'), false);
+  assert.equal(isInlineImage(dataUrl('application/pdf', PDF)), true);
   assert.equal(parseIdentityDataUrl('data:text/html;base64,PGh0bWw+'), null);
   assert.equal(isInlineImage('data:text/html;base64,PGh0bWw+'), false);
 });
@@ -114,13 +116,14 @@ test('the private-storage move keeps HEIC, WebP and PDF as s3 refs and does not 
     assert.equal(result.agents_moved, 4);
     assert.equal(updates.length, 4);
     for (const ref of updates) {
-      assert.match(ref, /^s3:\/\/makaug-private\//);
+      // Inline ID photos now move into Postgres (pgid://); s3 only if the database cannot take them.
+      assert.match(ref, /^(pgid:\/\/[0-9a-f-]{36}|s3:\/\/makaug-private\/)/);
       assert.doesNotMatch(ref, /^https?:\/\//);
       assert.equal(ref.includes('base64'), false);
     }
-    assert.ok(puts.some((put) => put.type === 'image/heic'));
-    assert.ok(puts.some((put) => put.type === 'application/pdf'));
-    assert.ok(puts.every((put) => put.url.startsWith('https://s3.test.local/')));
+    // Nothing is written to the media bucket when the database takes the file.
+    assert.equal(puts.length, 0);
+    assert.ok(updates.every((ref) => ref.startsWith('pgid://')));
     assert.equal(warnings.join(' ').includes('base64'), false);
     const html = dataUrl('text/html', Buffer.from('<html>'));
     const htmlDb = {
@@ -145,7 +148,7 @@ test('a public https result is not written back over the private photo', async (
   global.fetch = async () => ({ ok: true, status: 200, text: async () => '' });
   try {
     const stored = await toPrivateIdentityRef(dataUrl('application/pdf', PDF));
-    assert.match(stored, /^s3:\/\/makaug-private\//);
+    assert.match(stored, /^(pgid:\/\/[0-9a-f-]{36}|s3:\/\/makaug-private\/)/);
     const source = require('fs').readFileSync('services/agentIdentityStorageService.js', 'utf8');
     assert.match(source, /if \(stored && \/\^https\?:/);
     assert.match(source, /isPrivate: true/);
@@ -153,4 +156,9 @@ test('a public https result is not written back over the private photo', async (
     global.fetch = originalFetch;
     restore();
   }
+});
+
+test.after(async () => {
+  // Importing the database pool keeps the process open; close it.
+  try { await require('../config/database').pool.end(); } catch (_e) {}
 });

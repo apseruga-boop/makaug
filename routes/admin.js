@@ -10165,7 +10165,7 @@ router.get('/agents/:id/identity-document', async (req, res, next) => {
     if (refuseNonKing(req, res)) return undefined;
     const row = (await db.query('SELECT id, full_name, identity_document_url FROM agents WHERE id = $1', [req.params.id])).rows[0];
     if (!row) return res.status(404).json({ ok: false, error: 'Agent not found' });
-    const view = agentIdentityStorage.viewableIdentityUrl(row.identity_document_url, { expiresSeconds: 600 });
+    const view = await agentIdentityStorage.viewableIdentityUrlAsync(row.identity_document_url, { expiresSeconds: 600 });
     await writeAudit('admin_agent_identity_viewed', { agent_id: row.id, storage: view.storage }, adminActorId(req));
     if (!view.available) return res.status(404).json({ ok: false, error: 'No ID photo on file for this agent' });
     return res.json({ ok: true, data: view });

@@ -3080,6 +3080,7 @@ async function start() {
   scheduleHomepageSeoWarmup();
   scheduleStartupDataRepairs();
   schedulePrivateEvidenceMove();
+  schedulePrivateAgentIdMove(db, { logger });
   scheduleTikTokCoverBackfill();
   // Writes WhatsApp alert digest rows only; never sends (area C, 26 Oct 2026).
   require('./services/whatsappAlertDigestService').startWhatsappAlertDigestSchedule();
@@ -3159,6 +3160,17 @@ function scheduleHomepageSeoWarmup() {
 // a deploy does not run repairs in the same minute as the drip ticks.
 // Quarantined listing evidence: copy it into private storage, point staff
 // previews at the staff-only route, then remove the public copy. Safe to repeat.
+// Agent / broker ID documents kept as s3:// refs in the public media bucket
+// move into Postgres, then the bucket copy is removed. Runs after boot and
+// every 10 minutes. Safe to repeat.
+function schedulePrivateAgentIdMove(db, { logger }) {
+  try {
+    require('./services/privateAgentIdService').schedulePrivateAgentIdMove(db, { logger });
+  } catch (error) {
+    logger.warn('Private agent ID move not scheduled', { message: error.message });
+  }
+}
+
 function schedulePrivateEvidenceMove() {
   if (process.env.NODE_ENV === 'test' || process.env.PRIVATE_EVIDENCE_MOVE === 'off') return;
   const timer = setTimeout(async () => {
