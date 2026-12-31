@@ -39,6 +39,7 @@ const { insertFoundOnlineShortStayListing } = require('./foundOnlineShortStayInt
 const { enqueueFoundOnlinePhones } = require('./foundOnlineCallQueueService');
 const { plotSaleBeatsStudentWords } = require('../utils/listingCategorySignals');
 const { detectPropertyTypeEvidence } = require('../utils/propertyTypeVocabulary');
+const importClassification = require('../utils/foundOnlineImportClassification');
 const { factualListingTitle, isPlaceholderOrGenericTitle } = require('./publicListingCopy');
 const { isApartmentBlockText, modestPriceDrop, videoIdFromText } = require('../utils/listingIntakeQuality');
 const { correctedPinForNewListing } = require('./listingCoordinateRepairService');
@@ -2284,12 +2285,18 @@ function buildSocialSearchListing(item, agentId = null) {
       ].filter(Boolean).join(' ')
     })
     : '';
-  const propertyType = listingType === 'commercial'
+  const detectedPropertyType = listingType === 'commercial'
     ? normalizeCommercialPropertyType(item.subtype || item.property_type, {
       title: item.title,
       description: item.description
     })
     : (item.subtype || inferSourcePropertyType(item)?.label || null);
+  const propertyType = listingType === 'commercial'
+    && item.importedFromSourcePost
+    && item.importedCommercialBuilding === true
+    && (!detectedPropertyType || detectedPropertyType === 'other')
+    ? 'Commercial building'
+    : detectedPropertyType;
   const classificationWarning = commercialMisclassificationWarning({
     ...item,
     listing_type: listingType
@@ -2906,7 +2913,7 @@ function applyCorrectedPinToSourceItem(item = {}) {
   };
 }
 
-function normalizeFoundOnlineSourcePost(raw = {}, index = 0) {
+function normalizeFoundOnlineSourcePost(raw = {}, index = 0, normalizationOptions = {}) {
   const sourceUrl = sourceUrlForItem(raw)
     || safeUrl(raw.source_url)
     || safeUrl(raw.post_url)
@@ -3040,10 +3047,33 @@ function normalizeFoundOnlineSourcePost(raw = {}, index = 0) {
     if (/\b(?:for\s+sale|on\s+sale|selling)\b/.test(withoutLabel)
       && !/\b(?:for\s+rent|to\s+rent|to\s+let)\b/.test(withoutLabel)) listingType = 'sale';
   }
+  // Keep reprocessing of existing listings on its previous classification.
+  const correctNewImport = !IS_SOUTH_AFRICA && normalizationOptions?.preserveExistingClassification !== true;
+  const inferredImportType = inferSourcePropertyType({ ...raw, source_text: sourceText })?.label;
+  const wholeHouse = correctNewImport && !raw.subtype && !raw.property_type
+    ? importClassification.houseForSale(sourceText)
+    : null;
+  const correctedImportType = wholeHouse && (!inferredImportType || inferredImportType === 'Room')
+    ? wholeHouse
+    : null;
+  const previousImportListingType = listingType;
+  if (correctNewImport) {
+    if (listingType === 'rent' && importClassification.urgentRentalSale(sourceText)) {
+      listingType = 'sale';
+    }
+    if (listingType === 'land' && importClassification.houseListingBecomesSale(
+      raw.subtype || raw.property_type || correctedImportType || inferredImportType,
+      sourceText,
+      evidenceClassification.transaction_type
+    )) {
+      listingType = 'sale';
+    }
+  }
+  const importListingCorrected = listingType !== previousImportListingType;
   const rawTitle = raw.title || raw.source_title || raw.caption;
   const harvestFacts = {
     listing_type: listingType,
-    property_type: inferSourcePropertyType({ ...raw, source_text: sourceText })?.label || raw.property_type || raw.subtype,
+    property_type: correctedImportType || inferredImportType || raw.property_type || raw.subtype,
     bedrooms: raw.bedrooms ?? raw.beds,
     area,
     district
@@ -3057,7 +3087,7 @@ function normalizeFoundOnlineSourcePost(raw = {}, index = 0) {
     baseDescription,
     sourceVisualText ? `Visible video/still text adds: ${sourceVisualText}` : '',
   ].filter(Boolean).join(' '));
-  const pricePeriod = evidenceClassification.price_period || normalizeListingPricePeriod(raw.price_period || raw.pricePeriod || raw.period, {
+  const pricePeriod = (importListingCorrected ? 'once' : evidenceClassification.price_period) || normalizeListingPricePeriod(raw.price_period || raw.pricePeriod || raw.period, {
     listingType,
     title,
     description: `${description} ${sourceText}`
@@ -3068,12 +3098,22 @@ function normalizeFoundOnlineSourcePost(raw = {}, index = 0) {
       { pricePeriod, title, description: `${description} ${sourceText}` }
     ) || evidenceClassification.transaction_type
     : '';
-  const commercialSubtype = listingType === 'commercial'
+  const detectedCommercialSubtype = listingType === 'commercial'
     ? normalizeCommercialPropertyType(raw.subtype || raw.property_type || raw.commercial_type, {
       title,
       description: `${description} ${sourceText}`
     }) || evidenceClassification.commercial_type
     : (raw.subtype || raw.property_type || inferSourcePropertyType({ ...raw, title, description, source_text: sourceText })?.label || null);
+  let commercialSubtype = detectedCommercialSubtype;
+  if (correctNewImport && !raw.subtype && !raw.property_type && !raw.commercial_type) {
+    if (listingType !== 'commercial' && (correctedImportType || (wholeHouse && detectedCommercialSubtype === 'Room'))) {
+      commercialSubtype = correctedImportType || wholeHouse;
+    } else if (listingType === 'commercial'
+      && (!detectedCommercialSubtype || detectedCommercialSubtype === 'other')
+      && importClassification.commercialBuildingForSale(sourceText)) {
+      commercialSubtype = 'Commercial building';
+    }
+  }
   const normalizedStudentSource = isStudentSourceListing({
     ...raw,
     listingType,
@@ -3284,6 +3324,8 @@ function normalizeFoundOnlineSourcePost(raw = {}, index = 0) {
     nearest_university: nearestUniversity || null,
     student_universities: nearestUniversity ? normalizeUniversityList([nearestUniversity]) : [],
     subtype: commercialSubtype || null,
+    ...(importListingCorrected ? { importListingTypeCorrected: true } : {}),
+    ...(correctNewImport && commercialSubtype === 'Commercial building' ? { importedCommercialBuilding: true } : {}),
     beds: numberOrNull(raw.bedrooms ?? raw.beds),
     baths: numberOrNull(raw.bathrooms ?? raw.baths),
     landSizeValue: numberOrNull(raw.land_size_value ?? raw.landSizeValue),
@@ -3613,6 +3655,9 @@ function foundOnlinePriceDropAllowed(existingRow = {}, item = {}) {
 }
 
 async function applyFoundOnlinePriceDrop(client, existingRow = {}, item = {}) {
+  // A repeated import with a corrected classification must not rewrite an
+  // existing listing using the new classification's price.
+  if (item.importListingTypeCorrected === true) return false;
   const next = Number(item.price) || 0;
   const current = Number(existingRow.price) || 0;
   if (!client || !existingRow.id || !foundOnlinePriceDropAllowed(existingRow, item)) return false;
@@ -4699,7 +4744,7 @@ async function reprocessExistingFoundOnlineSourcePostListings({
   dryRun = false,
 } = {}) {
   const items = (Array.isArray(posts) ? posts : [])
-    .map((post, index) => normalizeFoundOnlineSourcePost(post, index))
+    .map((post, index) => normalizeFoundOnlineSourcePost(post, index, { preserveExistingClassification: true }))
     .filter((item) => item.sourceUrl || item.title);
   const evaluated = items.map((item) => ({
     item,

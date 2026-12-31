@@ -445,6 +445,25 @@ function listingDataIntegrityReport(record = {}, options = {}) {
     }
   }
 
+  // Accept the corrected sale category for a whole house or rental property
+  // explicitly offered for sale. This removes a false validation conflict only;
+  // it does not reclassify or write any stored listing.
+  if (ACTIVE_COUNTRY_CODE === 'UG' && category === 'sale') {
+    const importSignals = require('./foundOnlineImportClassification');
+    const evidence = sourceClassificationEvidenceText(record);
+    const houseSale = importSignals.houseListingBecomesSale(record.property_type || record.subtype, evidence, record.transaction_type || record.transactionType);
+    const rentalSale = importSignals.urgentRentalSale(evidence);
+    const landConflict = classification.listing_type === 'land' && houseSale;
+    const ambiguousRental = classification.category_ambiguous && rentalSale;
+    const rentalConflict = classification.listing_type === 'rent' && rentalSale;
+    if (landConflict || ambiguousRental || rentalConflict) {
+      classification.listing_type = 'sale';
+      classification.category_ambiguous = false;
+      classification.ambiguity_reason = '';
+      classification.confidence = 'strong';
+    }
+  }
+
   if (classification.category_ambiguous) {
     const missingPhysicalType = /does not identify a specific physical property type/i.test(classification.ambiguity_reason || '');
     add('category_ambiguous', missingPhysicalType
