@@ -939,6 +939,33 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     ],
     lat: 0.2682646, lng: 32.6058578,
     source: 'openstreetmap_verified_override'
+  },
+
+  // 31 Dec 2026: Koranorya is a neighbourhood (and ward) of Kakiika Division,
+  // Mbarara City, named after Koranorya Market (Wikipedia, "Kakiika Division").
+  // It sits beside Migamba and Rwemigyina. Filed with Kakiika under the
+  // Mbarara town, like the Kakiika override above. MK-20261231-E3C872 was
+  // rejected because the place could not be picked.
+  {
+    name: 'Koranorya', district: 'Mbarara', town: 'Mbarara', level: 'area',
+    aliases: [
+      'Koranorya', 'Koranorya Market', 'Koranorya Ward', 'Koranonya', 'Koranora',
+      'Koranorya Mbarara', 'Mbarara Koranorya', 'Koranorya Mbarara City'
+    ],
+    source: 'makaug_verified_location_override'
+  },
+
+  // 31 Dec 2026: "Mile 1, Mbarara City" is used as a place name in adverts
+  // (MK-20261231-160BDD, "3 bedroom house for sale ... at Mile 1, Mbarara
+  // City"). Mbarara names roadside places by mile, like Mile 3 at Ruharo and
+  // Mile 12 on the Ibanda road. Filed under the Mbarara town.
+  {
+    name: 'Mile 1', district: 'Mbarara', town: 'Mbarara', level: 'area',
+    aliases: [
+      'Mile 1', 'Mile One', 'Mile-1', 'Mile1',
+      'Mile 1 Mbarara', 'Mbarara Mile 1', 'Mile 1 Mbarara City', 'Mile One Mbarara'
+    ],
+    source: 'makaug_verified_location_override'
   }
 ];
 

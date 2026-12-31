@@ -752,7 +752,53 @@ function canonicalCurrencyFirst(texts = []) {
   return [...shilling, ...texts.filter((text) => !ugx.test(text) && !usd.test(text)), ...texts.filter((text) => !ugx.test(text) && usd.test(text))];
 }
 
+// 31 Dec 2026: "monthly income ( 12 million per month ) selling price ( 1. 3
+// BILLION )" stored 12,000,000, and "INCOME: 47M UGX PER MONTH PRICE: 3.7BN"
+// stored 47,000,000. On a sale, an amount that is rental income is not the
+// price when the source also gives a selling price.
+const INCOME_BEFORE_AMOUNT = /\b(?:income|rental\s+income|monthly\s+income|earns?|earning|collects?|generat(?:es|ing))\b[^\d]{0,25}$/i;
+const INCOME_AFTER_AMOUNT = /^[^\d]{0,20}\b(?:per\s+month|monthly|a\s+month|\/\s*month|income|per\s+annum)/i;
+const SELLING_PRICE_BEFORE_AMOUNT = /\b(?:selling\s+price|sale\s+price|asking\s+price|price|selling\s+at|going\s+for)\b[^\d]{0,15}$/i;
+
+function sourcePriceMentionsWithContext(text = '') {
+  const sourceText = maskConstructionCostsForPriceExtraction(compactText(text));
+  const pattern = /(?:\b(?:UGX|USh|Shs?|USD|US\$)\s*|\$\s*)?\d[\d,.]*(?:\s+\d[\d,.]*)?\s*(?:bn|b|billion|billions|m|mn|million|millions|k|thousand|thousands)?\b(?:\s*(?:UGX|USh|Shs?))?/gi;
+  const mentions = [];
+  for (const match of sourceText.matchAll(pattern)) {
+    const value = compactText(match[0]);
+    if (!/\d/.test(value)) continue;
+    const hasUnit = /\b(?:bn|b|billion|billions|m|mn|million|millions|k|thousand|thousands)\b|\b(?:UGX|USh|Shs?|USD)\b|\$/i.test(value);
+    if (!hasUnit) continue;
+    const before = sourceText.slice(Math.max(0, match.index - 40), match.index);
+    const after = sourceText.slice(match.index + match[0].length, match.index + match[0].length + 30);
+    mentions.push({ value, before, after });
+  }
+  return mentions;
+}
+
+function sellingPriceInsteadOfIncome(sourceText = '') {
+  if (IS_SOUTH_AFRICA) return null;
+  const text = compactText(sourceText);
+  if (!/\b(?:for\s+sale|on\s+sale|selling|sale)\b/i.test(text)) return null;
+  if (!/\bincome\b|\bper\s+month\b|\bmonthly\b/i.test(text)) return null;
+  const mentions = sourcePriceMentionsWithContext(text);
+  const isIncome = (m) => (INCOME_BEFORE_AMOUNT.test(m.before) || INCOME_AFTER_AMOUNT.test(m.after))
+    && !SELLING_PRICE_BEFORE_AMOUNT.test(m.before);
+  if (!mentions.some(isIncome)) return null;
+  const labelled = mentions.find((m) => !isIncome(m) && SELLING_PRICE_BEFORE_AMOUNT.test(m.before));
+  if (labelled) return labelled.value;
+  const other = mentions.find((m) => !isIncome(m));
+  return other ? other.value : null;
+}
+
 function strongestSourcePriceCandidate(raw = {}, sourceText = '') {
+  const selling = sellingPriceInsteadOfIncome(sourceText);
+  if (selling) {
+    // "1. 3 BILLION" is 1.3 billion, not 3 billion.
+    const joinSpacedDecimal = (value) => String(value).replace(/(\d)\.\s+(\d)/g, '$1.$2');
+    const safe = safeSourcePriceCandidate(joinSpacedDecimal(selling), joinSpacedDecimal(sourceText));
+    if (safe.value != null && safe.value !== '') return safe;
+  }
   const evidence = canonicalCurrencyFirst(explicitSourcePriceTextsFromEvidence(sourceText));
   // 3FD54E / 0C0E8C: the harvester's price_text was the "($17,682)" beside
   // "Ugx 75 million". A shilling figure in the source text wins over a USD
@@ -2814,6 +2860,14 @@ function normalizeFoundOnlineListingType(value = '', options = {}) {
   }
   const hasDwelling = /\b(apartment|flat|house|home|villa|mansion|duplex|bungalow|bedroom|bedrooms|beds?|living room|sitting room)\b/.test(raw);
   if (/\b(rental|income|investment)\s+(property|building|block)\s+(?:available\s+)?for sale\b/.test(raw)) return 'sale';
+  // 31 Dec 2026: "5 rental units for sale" is a sale. Ignore a generated
+  // "Property for rent in <area>" label that discovery puts in front of it.
+  {
+    const withoutLabel = raw.replace(/\b(?:property|house|apartment|\d+[- ]?bed(?:room)?(?:\s+property)?)\s+for\s+rent\s+in\s+[a-z]+/g, ' ');
+    if (/\b(?:for\s+sale|on\s+sale|selling)\b/.test(withoutLabel)
+      && !/\b(?:for\s+rent|to\s+rent|to\s+let)\b/.test(withoutLabel)
+      && /\b(?:rental|income|units?|blocks?|building|investment)\b/.test(withoutLabel)) return 'sale';
+  }
   if (plotSaleBeatsStudentWords(raw)) return 'land';
   if (raw.includes('commercial') || raw.includes('shop') || raw.includes('office') || raw.includes('warehouse')) return 'commercial';
   if (STUDENT_SOURCE_LISTING_PATTERN.test(raw)) return 'student';
@@ -2976,6 +3030,16 @@ function normalizeFoundOnlineSourcePost(raw = {}, index = 0) {
   let listingType = canonicalStudentListingType((sourceHasExplicitTransaction || sourceHasPropertyCategorySignal)
     ? (evidenceClassification.listing_type || normalizeFoundOnlineListingType(sourceText, { price: unsafeSourcePrice }))
     : rawListingType);
+  // 31 Dec 2026: when the evidence is ambiguous, the classification keeps the
+  // discovery seed, and discovery calls "5 rental units for sale" a rent
+  // because of the word "rental" (MK-20261231-E3C872). If the source says
+  // for sale and never says for rent, keep it a sale.
+  if (listingType === 'rent' && evidenceClassification.category_ambiguous) {
+    const withoutLabel = String(sourceText || '').toLowerCase()
+      .replace(/\b(?:property|house|apartment|\d+[- ]?bed(?:room)?(?:\s+property)?)\s+for\s+rent\s+in\s+[a-z]+/g, ' ');
+    if (/\b(?:for\s+sale|on\s+sale|selling)\b/.test(withoutLabel)
+      && !/\b(?:for\s+rent|to\s+rent|to\s+let)\b/.test(withoutLabel)) listingType = 'sale';
+  }
   const rawTitle = raw.title || raw.source_title || raw.caption;
   const harvestFacts = {
     listing_type: listingType,

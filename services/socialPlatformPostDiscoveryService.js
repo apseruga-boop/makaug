@@ -3920,6 +3920,13 @@ function listingTypeFromText(text = '') {
   if (plotSaleBeatsStudentWords(raw)) return 'land';
   if (/\b(hostel|student|campus|makerere|kyambogo|mubs|ucu|university|campus room)\b/.test(raw)) return 'student';
   if (/\b(commercial|office|shop|retail|warehouse|factory|showroom|arcade|duuka|madduuka|store)\b/.test(raw)) return 'commercial';
+  // 31 Dec 2026: "5 rental units for sale" and "apartment blocks for sale ...
+  // monthly income" are sales. "Rental" or "monthly" alone used to win first
+  // (MK-20261231-E3C872, MK-20261226-51D8D3 were imported as To rent).
+  if (/\b(?:for\s+sale|on\s+sale|selling)\b/.test(raw)
+    && /\b(?:rental|rentals|income|monthly|per\s+month)\b/.test(raw)
+    && (hasDwelling || /\b(?:units?|blocks?|building)\b/.test(raw))
+    && !/\b(?:for\s+rent|to\s+rent|to\s+let)\b/.test(raw.replace(/\b(?:property|house|apartment|\d+[- ]?bed(?:room)?(?:\s+property)?)\s+for\s+rent\s+in\s+[a-z]+/g, ' '))) return 'sale';
   if (/\b(rent|rental|to let|month|monthly|kupangisa|renti|for rent|ku rentinga|muzigo|mizigo)\b/.test(raw)) return 'rent';
   if (/\b(land|plot|acre|acres|decimal|decimals|mailo|ettaka|kibanja|bibanja|akabanja|plots?)\b/.test(raw) && !hasDwelling) return 'land';
   if (hasDwelling && /\b(for sale|sale|selling|buy|purchase|kitundibwa|kutunda|gula|okugula)\b/.test(raw)) return 'sale';

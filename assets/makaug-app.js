@@ -36981,16 +36981,72 @@ function adminReviewClearCanonicalSuggestions() {
   }
 }
 
+// 31 Dec 2026: a suggestion that is a whole district ("Mbarara", shown with
+// its town "Mbarara Town") was refused by applyAdminReviewCanonicalLocation,
+// which never treats a district as an area, so the click did nothing. Fill
+// the region, district and town from it instead, and clear an area box that
+// only repeats the district, so the moderator can then pick the neighbourhood.
+function adminReviewApplyDistrictSuggestion(candidate = {}) {
+  const district = String(candidate.district || candidate.province || candidate.name || "").trim();
+  if (!district) return false;
+  const region = candidate.region || regionForDistrict(district) || "";
+  const town = String(candidate.city || candidate.town || "").trim();
+  adminReviewCanonicalLocationResolution = null;
+  adminSetReviewEditValue("admin-review-region-edit", region);
+  adminReviewSetOptions("admin-review-district-edit", adminReviewDistrictOptionsHtml(region, district), district);
+  ensureSelectHasValue("admin-review-district-edit", district, district);
+  adminReviewSetOptions("admin-review-city-edit", adminReviewCityOptionsHtml(district, town), town);
+  if (town) ensureSelectHasValue("admin-review-city-edit", town, town);
+  const areaEl = document.getElementById("admin-review-area-edit");
+  if (areaEl && adminReviewPlaceEqualsDistrict(areaEl.value, district)) {
+    areaEl.value = "";
+    areaEl.dataset.auto = "0";
+  }
+  const neighborhoodEl = document.getElementById("admin-review-neighborhood-edit");
+  const keepNeighborhood = neighborhoodEl && !adminReviewPlaceEqualsDistrict(neighborhoodEl.value, district) ? neighborhoodEl.value : "";
+  adminReviewSetOptions("admin-review-neighborhood-edit", adminReviewNeighborhoodOptionsHtml(district, town, keepNeighborhood), keepNeighborhood);
+  if (district && typeof loadSharedLocationCatalogForDistrict === "function") {
+    loadSharedLocationCatalogForDistrict(district).then(() => {
+      const cityEl = document.getElementById("admin-review-city-edit");
+      if (!cityEl) return;
+      const current = cityEl.value || town;
+      adminReviewSetOptions("admin-review-city-edit", adminReviewCityOptionsHtml(district, current), current);
+      if (current) ensureSelectHasValue("admin-review-city-edit", current, current);
+      const neighborhood = document.getElementById("admin-review-neighborhood-edit")?.value || "";
+      adminReviewSetOptions("admin-review-neighborhood-edit", adminReviewNeighborhoodOptionsHtml(district, current, neighborhood), neighborhood);
+    }).catch(() => {});
+  }
+  return true;
+}
+
+function adminReviewSuggestionIsDistrict(candidate = {}) {
+  const level = String(candidate.level || "").toLowerCase();
+  const district = candidate.district || candidate.province || "";
+  return level === "district" || level === "region" || adminReviewPlaceEqualsDistrict(candidate.name, district);
+}
+
 function adminReviewChooseCanonicalSuggestion(index = 0) {
   adminReviewLocationAutofillSeq += 1;
   const candidate = window.__adminReviewCanonicalSuggestions?.[Number(index)];
   if (!candidate?.canonical_location_id) return false;
+  if (adminReviewSuggestionIsDistrict(candidate) && adminReviewApplyDistrictSuggestion(candidate)) {
+    adminReviewClearCanonicalSuggestions();
+    const town = String(candidate.city || candidate.town || "").trim();
+    adminReviewSetAddressSearchStatus(town
+      ? candidate.name + " is a district, so the district and town (" + town + ") were filled in. Now choose the neighbourhood or area, then check the pin."
+      : candidate.name + " is a district, so the district was filled in. Now choose the neighbourhood or area, then check the pin.", "amber");
+    adminReviewScheduleLocationSync();
+    return true;
+  }
   const applied = applyAdminReviewCanonicalLocation({
     ...candidate,
     match: "exact_alias",
     confidence: 1
   }, { preferCanonicalTown: true });
-  if (!applied) return false;
+  if (!applied) {
+    adminReviewSetAddressSearchStatus("That suggestion could not be filled in. Choose the district, town and area in the boxes below.", "amber");
+    return false;
+  }
   adminReviewClearCanonicalSuggestions();
   adminReviewSetAddressSearchStatus(`Canonical location selected: ${candidate.name}, ${candidate.district}. Check the full cascade and pin before approval.`, "green");
   adminReviewScheduleLocationSync();
