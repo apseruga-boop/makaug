@@ -315,7 +315,9 @@ async function buildStaffIdentityDocumentPayload(db, listingId, { actorId, actor
     };
   }
 
-  const viewed = viewableIdentityUrl(rawUrl, { expiresSeconds: 300 });
+  const viewed = /^pgid:\/\//i.test(rawUrl)
+    ? await require('./agentIdentityStorageService').viewableIdentityUrlAsync(rawUrl)
+    : viewableIdentityUrl(rawUrl, { expiresSeconds: 300 });
   const document = {
     available: viewed.available === true,
     url: viewed.url || '',

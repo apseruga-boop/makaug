@@ -48,6 +48,8 @@ async function readSignupIdentityDocument(ref, { fetchImpl = global.fetch } = {}
   const raw = String(ref || '').trim();
   if (!raw) return null;
   const { parseIdentityDataUrl } = require('../services/agentIdentityStorageService');
+  const privateIds = require('../services/privateAgentIdService');
+  if (privateIds.isPgIdRef(raw)) return privateIds.loadPrivateIdFile(require('../config/database'), raw);
   if (raw.toLowerCase().startsWith('data:')) {
     const parsed = parseIdentityDataUrl(raw);
     return parsed ? { bytes: parsed.bytes, mimeType: parsed.mimeType } : null;

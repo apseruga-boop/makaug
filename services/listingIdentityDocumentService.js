@@ -139,7 +139,12 @@ async function buildListingIdentityDocumentPayload(db, propertyId, { actorId, ac
   }
 
   let document;
-  if (/^s3:\/\//i.test(rawDocumentUrl)) {
+  if (/^pgid:\/\//i.test(rawDocumentUrl)) {
+    const dataUrl = await require('./privateAgentIdService').privateIdDataUrl(db, rawDocumentUrl).catch(() => null);
+    document = dataUrl
+      ? { available: true, url: dataUrl, signed_url: dataUrl, expires_at: null, expires_in_seconds: null, storage: 'private_database' }
+      : { available: false, url: '', signed_url: '', expires_at: null, expires_in_seconds: null, storage: 'missing' };
+  } else if (/^s3:\/\//i.test(rawDocumentUrl)) {
     const signed = createSignedS3GetUrl(rawDocumentUrl, { expiresSeconds: 300 });
     document = {
       available: true,

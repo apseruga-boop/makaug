@@ -7,6 +7,12 @@
 
 const crypto = require('crypto');
 const {
+  isPgIdRef,
+  privateIdDataUrl,
+  sniffIdBytes,
+  storeNewIdUpload
+} = require('./privateAgentIdService');
+const {
   cloudMediaStorageConfigured,
   createSignedS3GetUrl,
   storeDataUrl
@@ -57,9 +63,13 @@ function parseIdentityDataUrl(value) {
   if (!match) return null;
   const bytes = Buffer.from(match[3].replace(/\s+/g, ''), 'base64');
   if (!bytes.length) return null;
+  // Magic bytes decide what the file is: a declared type is not trusted on
+  // its own, so a renamed or disguised file is never stored as an ID.
+  const sniffed = sniffIdentityMime(bytes);
+  if (!ID_MIME_SET.has(sniffed)) return null;
   const mimeType = canonicalIdentityMime(match[1], bytes);
   if (!mimeType) return null;
-  return { bytes, mimeType };
+  return { bytes, mimeType: sniffed };
 }
 
 function isInlineImage(value) {
@@ -93,8 +103,16 @@ function isPrivateRef(value) {
 async function toPrivateIdentityRef(value, { keyPrefix = 'agents/identity', label = 'Agent National ID photo' } = {}) {
   const raw = String(value || '').trim();
   const parsed = parseIdentityDataUrl(raw);
-  if (!parsed || !cloudMediaStorageConfigured()) return raw;
+  if (!parsed) return raw;
   const prepared = await normaliseIdentityBytes(parsed.bytes, parsed.mimeType);
+  // New ID uploads go to Postgres (private_agent_id_files), never to the
+  // media bucket, which is served publicly. If the database cannot take it,
+  // the old private s3 path is used and the boot move picks it up later.
+  if (sniffIdBytes(prepared.bytes)) {
+    const pgRef = await storeNewIdUpload(prepared.bytes, prepared.mimeType, { source: keyPrefix });
+    if (pgRef) return pgRef;
+  }
+  if (!cloudMediaStorageConfigured()) return raw;
   const dataUrl = `data:${prepared.mimeType};base64,${prepared.bytes.toString('base64')}`;
   const digest = crypto.createHash('sha256').update(dataUrl).digest('hex').slice(0, 16);
   // If storage is down, keep the photo as it came (the start-up tidy-up moves it
@@ -113,6 +131,20 @@ async function toPrivateIdentityRef(value, { keyPrefix = 'agents/identity', labe
   });
   if (stored && /^https?:\/\//i.test(stored)) return raw;
   return stored || raw;
+}
+
+/**
+ * A link King can open. Postgres-backed IDs (pgid://) come back as an inline
+ * data URL, which the King dashboard already displays. Inline photos are
+ * returned as they are.
+ */
+async function viewableIdentityUrlAsync(value, options = {}) {
+  const raw = String(value || '').trim();
+  if (isPgIdRef(raw)) {
+    const url = await privateIdDataUrl(null, raw).catch(() => null);
+    return url ? { available: true, url, storage: 'private_database' } : { available: false, url: '', storage: 'missing' };
+  }
+  return viewableIdentityUrl(raw, options);
 }
 
 /** A short-lived link staff can open. Inline photos are returned as they are. */
@@ -153,7 +185,7 @@ async function migrateInlineAgentIdentityDocuments(db, { limit = 200, logger = c
   for (const row of agents.rows) {
     try {
       const ref = await toPrivateIdentityRef(row.identity_document_url, { keyPrefix: `agents/${row.id}/identity` });
-      if (!isPrivateRef(ref)) { result.failed += 1; continue; }
+      if (!isPrivateRef(ref) && !isPgIdRef(ref)) { result.failed += 1; continue; }
       await db.query(
         `UPDATE agents SET identity_document_url = $2, updated_at = NOW()
           WHERE id = $1 AND identity_document_url = $3`,
@@ -176,7 +208,7 @@ async function migrateInlineAgentIdentityDocuments(db, { limit = 200, logger = c
   for (const row of users.rows) {
     try {
       const ref = await toPrivateIdentityRef(row.doc, { keyPrefix: `users/${row.id}/identity` });
-      if (!isPrivateRef(ref)) { result.failed += 1; continue; }
+      if (!isPrivateRef(ref) && !isPgIdRef(ref)) { result.failed += 1; continue; }
       await db.query(
         `UPDATE users
             SET profile_data = jsonb_set(profile_data, '{broker_identity_document_url}', to_jsonb($2::text)),
@@ -201,5 +233,6 @@ module.exports = {
   normaliseIdentityBytes,
   parseIdentityDataUrl,
   toPrivateIdentityRef,
-  viewableIdentityUrl
+  viewableIdentityUrl,
+  viewableIdentityUrlAsync
 };
