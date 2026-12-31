@@ -105,8 +105,8 @@ test('the one-word answer completes the property', () => {
 });
 
 test("Ronald's 28 September caption keeps its area too", () => {
-  const patch = facts('WAKISO -BULABAKULU ROADSIDE ESTATE 100BY50FTS @ 45M').locationPatch;
-  assert.strictEqual(patch.area, 'Bulabakulu');
+  const patch = facts('WAKISO -BULIRAKULU ROADSIDE ESTATE 100BY50FTS @ 45M').locationPatch;
+  assert.strictEqual(patch.area, 'Bulirakulu');
   assert.strictEqual(patch.district, 'Wakiso');
 });
 
@@ -135,8 +135,8 @@ test('a sales pitch is not a location', () => {
 
 test('a word a clause away from the district is still not the area', () => {
   assert.notStrictEqual(
-    facts('Bulabakulu is a lovely place and this plot is for sale in Wakiso at 45m').locationPatch.area,
-    'Bulabakulu',
+    facts('Bulirakulu is a lovely place and this plot is for sale in Wakiso at 45m').locationPatch.area,
+    'Bulirakulu',
     'once a district has matched, the area has to sit beside it'
   );
 });

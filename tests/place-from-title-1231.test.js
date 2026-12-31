@@ -33,6 +33,7 @@ test('the place a title names is read inside the listing\'s own district', () =>
   assert.equal(read('300 Acres for sale in Luwero kikyusa for 14Million per Acre', 'Luwero'), 'luwero:kikyusa');
   assert.equal(read('1-bedroom condo for sale in Kyaliwajala town'), 'wakiso:kyaliwajjala');
   assert.equal(read('50 by 100 ft plots for sale in Kijjabijo'), 'wakiso:kijjabijo');
+  assert.equal(read('Property for sale in Bulabakulu'), 'wakiso:bulabakulu');
   assert.equal(read('Plot on sale in mukono mbalala', 'Mukono'), 'mukono:mbalala');
   assert.equal(read('Rentals on sale at kayunga wakiso town making Shs 2.8m monthly'), 'wakiso:kayunga');
 });
@@ -89,15 +90,19 @@ function fakeDb({ unplaced = [], placed = [], batchRows = 0 } = {}) {
       }
       if (/^\s*UPDATE properties/.test(sql)) return { rows: [], rowCount: batchRows };
       if (/COUNT\(\*\)/.test(sql)) return { rows: [{ n: batchRows }] };
-      if (/extra_fields->>'canonical_location_id', ''\) = ''/.test(sql)) return { rows: unplaced };
-      return { rows: placed };
+      return { rows: [...unplaced, ...placed] };
     }
   };
 }
 
 test('a run says what it would do, writes only when told to, and moves only what a person named', async () => {
   const unplaced = [
-    row(1, '4-bedroom house on 20 decimals in Naalya', 'Wakiso', 'Wakiso', { region: 'Central', city: 'Wakiso', resolved_location_label: 'Wakiso, Uganda' }),
+    // Filed under the district's own id, as most of them were.
+    row(1, '4-bedroom house on 20 decimals in Naalya', 'Wakiso', 'Wakiso', {
+      region: 'Central', city: 'Wakiso', resolved_location_label: 'Wakiso, Uganda',
+      canonical_location_id: 'wakiso:wakiso', canonical_location_level: 'district',
+      human_location_confirmed: true, location_review_confirmed_area: 'Wakiso'
+    }),
     row(2, '8-bed property for sale in Bwebajja', 'Mbarara', 'Mbarara', {}, [-0.607, 30.654]),
     row(3, 'Land in Banda', 'Wakiso', 'Wakiso'),
     row(4, 'House for sale in Wakiso', 'Wakiso', 'Wakiso'),
@@ -127,9 +132,10 @@ test('a run says what it would do, writes only when told to, and moves only what
   assert.equal(naalya.extra.neighborhood, 'Naalya');
   assert.equal(naalya.extra.resolved_location_label, 'Naalya, Wakiso');
   assert.equal(naalya.extra.location_precision, 'area');
+  assert.deepEqual([naalya.extra.location_review_confirmed_area, naalya.extra.location_review_confirmed_canonical_location_id], ['Naalya', 'wakiso:naalya']);
   assert.ok(Math.abs(naalya.latitude - 0.4044) > 0.001 || Math.abs(naalya.longitude - 32.4594) > 0.1, 'the pin left the middle of Wakiso');
   const before = naalya.extra.place_from_title.before;
-  assert.deepEqual([before.area, before.latitude, before.resolved_location_label, before.canonical_location_id], ['Wakiso', '0.4044', 'Wakiso, Uganda', null]);
+  assert.deepEqual([before.area, before.latitude, before.resolved_location_label, before.canonical_location_id], ['Wakiso', '0.4044', 'Wakiso, Uganda', 'wakiso:wakiso']);
 
   assert.deepEqual([byId[id(2)].area, byId[id(2)].district], ['Bwebajja', 'Wakiso']);
   assert.ok(byId[id(2)].latitude > 0, 'and its pin came with it from Mbarara');
