@@ -113,7 +113,13 @@ test('Kayunga exact Find result fills the human review cascade and is persisted 
   assert.match(app, /function canonicalTownForLocation[\s\S]+`\$\{name\} Town`/);
   assert.match(app, /function applyAdminReviewCanonicalLocation[\s\S]+canonicalTownForLocation/);
   assert.match(app, /human_location_confirmed: locationConfirmation\.confirmed/);
-  assert.match(route, /'canonical_location_id',[\s\S]+'location_resolution_status'/);
+  // The place found in the form is saved with the approval as it was found,
+  // by services/listingPlaceIdService since 31 Dec 2026.
+  assert.match(route, /Object\.assign\(extraPatch, placeIdForReviewSave\(\{ existing, patch \}\)\)/);
+  assert.deepEqual(require('../services/listingPlaceIdService').placeIdForReviewSave({
+    existing: {},
+    patch: { area: 'Kayunga', district: 'Kayunga', canonical_location_id: 'kayunga:kayunga', canonical_location_level: 'district', location_resolution_status: 'canonical_shared_resolver' }
+  }), { canonical_location_id: 'kayunga:kayunga', canonical_location_level: 'district', location_resolution_status: 'canonical_shared_resolver' });
   assert.match(route, /allowDistrictNode: humanLocationConfirmed/);
   assert.match(admin, /allowDistrictNode: true/);
 });
