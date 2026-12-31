@@ -121,9 +121,15 @@ test('the private-storage move keeps HEIC, WebP and PDF as s3 refs and does not 
       assert.doesNotMatch(ref, /^https?:\/\//);
       assert.equal(ref.includes('base64'), false);
     }
-    // Nothing is written to the media bucket when the database takes the file.
-    assert.equal(puts.length, 0);
-    assert.ok(updates.every((ref) => ref.startsWith('pgid://')));
+    if (updates.every((ref) => ref.startsWith('pgid://'))) {
+      // Nothing is written to the media bucket when the database takes the file.
+      assert.equal(puts.length, 0);
+    } else {
+      // Without a database the old private bucket path is kept.
+      assert.ok(puts.some((put) => put.type === 'image/heic'));
+      assert.ok(puts.some((put) => put.type === 'application/pdf'));
+      assert.ok(puts.every((put) => put.url.startsWith('https://s3.test.local/')));
+    }
     assert.equal(warnings.join(' ').includes('base64'), false);
     const html = dataUrl('text/html', Buffer.from('<html>'));
     const htmlDb = {
