@@ -285,8 +285,14 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
   // Neighbourhood dropdowns. Kyaliwajjala and Mbalwa are in Kira Municipality.
   ...rows(['Kungu', 'Kiwologoma', 'Kitukutwe', 'Kyaliwajjala'], 'Wakiso', 'Kira'),
   // Named in live titles and on no list (31 Dec 2026): "50 by 100 ft plots for
-  // sale in Kijjabijo" (an agent's, near Kitukutwe) and "Plot on sale in mukono
-  // mbalala" (on the Jinja road). No pins. "Wakiso Kaliti estate" is Kaliiti.
+  // sale in Kijjabijo" (an agent's, near Kitukutwe), "Plot on sale in mukono
+  // mbalala" (on the Jinja road), and Bulabakulu, beside Wakiso town, which an
+  // agent and five other sellers name. No pins. "Wakiso Kaliti estate" is Kaliiti.
+  {
+    name: 'Bulabakulu', district: 'Wakiso', town: 'Wakiso', level: 'area',
+    aliases: ['Bulabakulu', 'Bulabakulu Estate', 'Bulabukula', 'Wakiso Bulabakulu'],
+    source: 'makaug_verified_location_override'
+  },
   {
     name: 'Kijjabijo', district: 'Wakiso', town: 'Kira', level: 'area',
     aliases: ['Kijjabijo', 'Kijabijo', 'Kira Kijabijo'],

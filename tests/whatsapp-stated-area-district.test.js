@@ -16,7 +16,8 @@
  *
  *   const exactLocation = matched && !['district','region'].includes(level) && confidence >= 1;
  *
- * Bulabakulu is simply not in our location registry, so the only thing that
+ * Bulabakulu was simply not in our location registry (it is since 31 Dec 2026, so
+ * a made-up "Bulirakulu" stands in for it in these tests), so the only thing that
  * could match was the district, and the district was refused. Nothing he could
  * type would ever have saved that plot. The example in the prompt — "Kira,
  * Wakiso" — works only because Kira happens to be a place we already know.
@@ -36,14 +37,14 @@ const {
   resolveWhatsappLocation
 } = require('../routes/whatsapp').__test;
 
-const RONALD_CAPTION = '*WAKISO -BULABAKULU ROADSIDE ESTATE 100BY50FTS @ 45M WITH READY LANDTITLE EXACTLY 500METRES OFF TARMAC';
+const RONALD_CAPTION = '*WAKISO -BULIRAKULU ROADSIDE ESTATE 100BY50FTS @ 45M WITH READY LANDTITLE EXACTLY 500METRES OFF TARMAC';
 
 const facts = (text) => employeePropertyFacts(text, {});
 const missing = (text) => employeePropertyMissing(facts(text));
 
 test('the place Ronald named really is absent from the registry', () => {
   // The premise of the whole fix: he was not being vague, we were incomplete.
-  assert.strictEqual(resolveWhatsappLocation('Bulabakulu', { allowText: true }).status, 'unmatched');
+  assert.strictEqual(resolveWhatsappLocation('Bulirakulu', { allowText: true }).status, 'unmatched');
   const wakiso = resolveWhatsappLocation('Wakiso', { allowText: true });
   assert.strictEqual(wakiso.status, 'matched');
   assert.strictEqual(wakiso.match.level, 'district', 'and Wakiso only ever matches as a district');
@@ -51,7 +52,7 @@ test('the place Ronald named really is absent from the registry', () => {
 
 test('his caption now yields the area he actually wrote', () => {
   const patch = facts(RONALD_CAPTION).locationPatch;
-  assert.strictEqual(patch.area, 'Bulabakulu');
+  assert.strictEqual(patch.area, 'Bulirakulu');
   assert.strictEqual(patch.district, 'Wakiso');
   assert.strictEqual(patch.canonical_location_match, 'district_with_stated_area',
     'staff must be able to see that the area is the agent’s word, not ours');
@@ -68,7 +69,7 @@ test('the exact reply he sent at 10:49 completes the property', () => {
   assert.deepStrictEqual(missing(merged), [],
     'nothing outstanding — before this change it asked for the area forever');
   const patch = facts(merged).locationPatch;
-  assert.strictEqual(patch.area, 'Bulabakulu');
+  assert.strictEqual(patch.area, 'Bulirakulu');
   assert.strictEqual(patch.district, 'Wakiso');
   assert.strictEqual(facts(merged).listingType, 'sale');
 });
@@ -106,15 +107,15 @@ test('places we do know are untouched by any of this', () => {
 });
 
 test('a caption that opens with the price still gives up its area', () => {
-  const patch = facts('45m plot in Wakiso Bulabakulu').locationPatch;
-  assert.strictEqual(patch.area, 'Bulabakulu');
+  const patch = facts('45m plot in Wakiso Bulirakulu').locationPatch;
+  assert.strictEqual(patch.area, 'Bulirakulu');
   assert.strictEqual(patch.district, 'Wakiso');
 });
 
 test('the area is written for a reader, not shouted', () => {
   // It arrives in block capitals in most forwarded captions.
-  assert.strictEqual(facts(RONALD_CAPTION).locationPatch.area, 'Bulabakulu');
-  assert.notStrictEqual(facts(RONALD_CAPTION).locationPatch.area, 'BULABAKULU');
+  assert.strictEqual(facts(RONALD_CAPTION).locationPatch.area, 'Bulirakulu');
+  assert.notStrictEqual(facts(RONALD_CAPTION).locationPatch.area, 'BULIRAKULU');
 });
 
 /**
@@ -143,13 +144,13 @@ test('a caption that opens with a sales pitch yields no area at all', () => {
 
 test('the area has to be touching the district, not merely present', () => {
   // Beside it, in either order, with the punctuation agents actually use.
-  assert.strictEqual(facts('*WAKISO -BULABAKULU ROADSIDE ESTATE 45M').locationPatch.area, 'Bulabakulu');
-  assert.strictEqual(facts('45m plot in Wakiso Bulabakulu').locationPatch.area, 'Bulabakulu');
-  assert.strictEqual(facts('Plot for sale Wakiso, Bulabakulu at 45m').locationPatch.area, 'Bulabakulu');
+  assert.strictEqual(facts('*WAKISO -BULIRAKULU ROADSIDE ESTATE 45M').locationPatch.area, 'Bulirakulu');
+  assert.strictEqual(facts('45m plot in Wakiso Bulirakulu').locationPatch.area, 'Bulirakulu');
+  assert.strictEqual(facts('Plot for sale Wakiso, Bulirakulu at 45m').locationPatch.area, 'Bulirakulu');
 
   // The same word, a whole clause away from the district, is not an area.
   assert.notStrictEqual(
-    facts('Bulabakulu is a lovely place and this plot is for sale in Wakiso at 45m').locationPatch.area,
-    'Bulabakulu'
+    facts('Bulirakulu is a lovely place and this plot is for sale in Wakiso at 45m').locationPatch.area,
+    'Bulirakulu'
   );
 });

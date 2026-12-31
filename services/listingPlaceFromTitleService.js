@@ -35,6 +35,7 @@ const BROAD_LEVELS = new Set(['district', 'region', 'province', 'country']);
 const PLACE_LEVELS = new Set(['area', 'town', 'city', 'neighborhood']);
 const FAR_FROM_ITS_PLACE_KM = 30;
 // A pin this close to the middle of its district was put there for want of a place.
+// (Most have no pin at all: the page then shows the middle of the listing's place.)
 const MIDDLE_OF_DISTRICT_KM = 3;
 
 const words = (value) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
@@ -139,9 +140,9 @@ const round1 = (value) => (value == null ? null : Math.round(value * 10) / 10);
 
 /**
  * Where the pin goes once the place is known, or null to leave it. A pin in
- * the middle of the district was put there because nothing more was known
- * (47 of our agents' listings shared one point), so it goes to the middle of
- * the place. One in another district altogether goes with a listing that moves.
+ * the middle of the district was put there because nothing more was known, so
+ * it goes to the middle of the place. One in another district altogether goes
+ * with a listing that moves. A listing with no pin is shown at its place.
  * Any other pin may be somebody's own, and stays.
  */
 function pinFor(row, place, { moves = false } = {}) {
@@ -157,7 +158,9 @@ function pinFor(row, place, { moves = false } = {}) {
 }
 
 const KEPT = ['neighborhood', 'city', 'region', 'resolved_location_label', 'location_resolution_status', 'canonical_location_id',
-  'canonical_location_level', 'location_precision', 'location_confidence', 'geocoding_provider', 'coords_fix'];
+  'canonical_location_level', 'location_precision', 'location_confidence', 'geocoding_provider', 'coords_fix',
+  'human_location_confirmed', 'location_review_confirmed_canonical_location_id', 'location_review_confirmed_canonical_location_level',
+  'location_review_confirmed_area', 'location_review_confirmed_district'];
 
 /** What is written, and in `before` everything it replaces, for the undo. */
 function changeFor(row, place, { batch, at, actor, pin = null, label = true } = {}) {
@@ -181,7 +184,15 @@ function changeFor(row, place, { batch, at, actor, pin = null, label = true } = 
         resolved_location_label: `${place.name}, ${place.district}`,
         canonical_location_id: place.key,
         canonical_location_level: place.level,
-        location_resolution_status: 'canonical_from_title'
+        location_resolution_status: 'canonical_from_title',
+        // The district was confirmed when the listing was approved. Kept in
+        // step, as an edit in King does, or its page can go on saying it.
+        ...(String(extra.human_location_confirmed) === 'true' ? {
+          location_review_confirmed_canonical_location_id: place.key,
+          location_review_confirmed_canonical_location_level: place.level,
+          location_review_confirmed_area: place.name,
+          location_review_confirmed_district: place.district
+        } : {})
       } : {}),
       ...(pin ? {
         location_precision: 'area',
@@ -253,15 +264,18 @@ async function placesFromTitles(db, {
   const pins = [];
   let noPlace = 0;
 
-  const unplaced = (await db.query(
+  // Most of them are filed under the district's own id ("wakiso:wakiso"), the
+  // rest under none.
+  const live = (await db.query(
     `SELECT ${COLUMNS}
        FROM properties
       WHERE status = 'approved'
-        AND COALESCE(extra_fields->>'canonical_location_id', '') = ''
       ORDER BY created_at DESC
       LIMIT $1`,
     [cap]
-  )).rows;
+  )).rows.map((row) => ({ row, place: canonicalLocationByKey(row.extra?.canonical_location_id) }));
+  const unplaced = live.filter(({ place }) => !isSpecific(place)).map(({ row }) => row);
+  const placed = live.filter(({ place }) => isSpecific(place));
   for (const row of unplaced) {
     // An area that names something, known to us or not, is for a person: only
     // one that repeats the district, or none, is filled from the title.
@@ -288,21 +302,8 @@ async function placesFromTitles(db, {
     (read.moves ? moves : found).push({ entry, change: { id: row.id, ...changeFor(row, read.place, { ...stamp, pin }) } });
   }
 
-  const placed = (await db.query(
-    `SELECT ${COLUMNS}
-       FROM properties
-      WHERE status = 'approved'
-        AND COALESCE(extra_fields->>'canonical_location_id', '') <> ''
-        AND latitude IS NOT NULL
-        AND longitude IS NOT NULL
-      ORDER BY created_at DESC
-      LIMIT $1`,
-    [cap]
-  )).rows;
   const middles = new Map();
-  for (const row of placed) {
-    const place = canonicalLocationByKey(row.extra?.canonical_location_id);
-    if (!isSpecific(place)) continue;
+  for (const { row, place } of placed) {
     if (!middles.has(place.district)) middles.set(place.district, pointOf(canonicalizeUgandaLocation('', place.district)));
     const middle = middles.get(place.district);
     const pin = pinOf(row);
