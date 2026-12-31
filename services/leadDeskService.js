@@ -2596,7 +2596,8 @@ function agentBatchHeader(count = 0, agentName = '') {
 async function sendAgentAlertBatches(db, { force = false, send = sendToTeam } = {}) {
   if (!force && inQuietHours()) return { skipped: 'quiet_hours' };
   const due = await db.query(
-    `SELECT id, inquiry_reference, created_at, status, extra_fields->'team_alert_deferred' AS deferred
+    `SELECT id, inquiry_reference, created_at, status, extra_fields->'team_alert_deferred' AS deferred,
+            (SELECT a.full_name FROM agents a WHERE a.id = properties.agent_id) AS agent_name_now
        FROM properties
       WHERE extra_fields->'team_alert_deferred'->>'kind' = 'submitted_batch'
         AND NOT (extra_fields->'team_alert_deferred' ? 'sent_at')
@@ -2631,7 +2632,9 @@ async function sendAgentAlertBatches(db, { force = false, send = sendToTeam } = 
     const extraRecipients = [...new Set(group.flatMap((row) => (Array.isArray(row.deferred.extra_recipients) ? row.deferred.extra_recipients : [])
       .map((value) => String(value || '').replace(/\D+/g, '')).filter(Boolean)))];
     if (!teamRecipients(extraRecipients).length) continue;
-    const lines = [agentBatchHeader(group.length, group[0].deferred.agent_name), ''];
+    // The name on their page now: five minutes after an agent's name was put
+    // right, a note went out under the old one (31 Dec 2026).
+    const lines = [agentBatchHeader(group.length, group[0].agent_name_now || group[0].deferred.agent_name), ''];
     group.forEach((row, index) => {
       const item = withListingLinks(String(row.deferred.body).trim(), { ...row, source: 'property' })
         .replace(/^🏠 \*New property from [^\n]*\n?/, '')

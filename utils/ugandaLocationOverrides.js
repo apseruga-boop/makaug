@@ -223,7 +223,7 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
   },
   ...rows([
     'Najjanankumbi', 'Bukasa', 'Kitintale', 'Mbuya', 'Luzira',
-    'Kyambogo', 'Kibuli', 'Nsooba', 'Kabuusu', 'Salaama', 'Kawaala',
+    'Kyambogo', 'Kibuli', 'Nsooba', 'Kabuusu', 'Kawaala',
     'Nakulabye', 'Kavule', 'Namungoona', 'Kitebi', 'Lubya', 'Nabulagala',
     'Wankulukuku', 'Gangu', 'Kulambiro', 'Kisugu', 'Namuwongo',
     'Wabigalo', 'Kagugube', 'Bakuli', 'Lusaze', 'Kabusu', 'Katanga', 'Kivulu',
@@ -234,10 +234,31 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     'Ssabagabo', 'Maganjo', 'Kawanda', 'Namulonge', 'Bunamwaya', 'Kiwenda',
     'Sentema', 'Kirinya', 'Katalemwa',
     'Kabojja', 'Nkumba', 'Nyanama', 'Wampewo', 'Kitala', 'Bulenga',
-    'Buwambo', 'Kabubbu', 'Busabala', 'Namulanda', 'Busukuma', 'Masajja',
+    'Buwambo', 'Kabubbu', 'Busabala', 'Namulanda', 'Busukuma',
     'Kigungu', 'Nakawuka', 'Bwerenga', 'Nsamizi'
   ], 'Wakiso', 'Wakiso'),
 
+  // "I need rentals to buy budget 40million masaja / Kibiri / Gangu / Salama"
+  // (30 Dec 2026, a broker's buyer): only Gangu was read as a place. Kibiri
+  // trading centre is on the Busabala road; the census's only Kibiri is a
+  // parish in Kasese, which "Kibiri, Kasese" still finds. A bare "Salama" is
+  // also a greeting, so it is Salaama only with its road (and in a list of
+  // places, see namedSearchPlaces).
+  {
+    name: 'Salaama', district: 'Kampala', town: 'Kampala', level: 'area',
+    aliases: ['Salaama', 'Salaama Road', 'Salama Road'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Masajja', district: 'Wakiso', town: 'Wakiso', level: 'area',
+    aliases: ['Masajja', 'Masaja'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Kibiri', district: 'Wakiso', town: 'Makindye-Ssabagabo', level: 'area',
+    aliases: ['Kibiri', 'Kibiri Town', 'Kibiri Trading Centre', 'Kibiri Busabala Road', 'Kibiri Wakiso'],
+    source: 'makaug_verified_location_override'
+  },
   {
     name: 'Buwaate', district: 'Wakiso', town: 'Wakiso', level: 'area',
     aliases: ['Buwaate', 'Buwate'],

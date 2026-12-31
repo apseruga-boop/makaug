@@ -70,13 +70,27 @@ const TYPO_FIXES = [
 // must not change punctuation the parser's own patterns rely on.
 const PARSE_TYPO_COUNT = 6;
 
+// "4&half acres" (a school on Kabaka's land, 31 Dec 2026) went live on half an
+// acre: only the "half acres" was read. "Two and a half acres" and "4 1/2
+// acres" are the same figure written other ways.
+const COUNT_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const AND_A_HALF = new RegExp(String.raw`(?<![\d.,/])\b(\d{1,4}|${Object.keys(COUNT_WORDS).join('|')})\s*(?:(?:and|&|\+)\s*(?:an?\s+)?(?:half|1\s*/\s*2|½)|½|\s1\s*/\s*2)\s*(?:of\s+)?(?:an?\s+)?(acre|acer|decimal|hectare)s?\b`, 'gi');
+
+function writeOutHalves(text = '') {
+  return String(text || '').replace(AND_A_HALF, (_m, count, unit) => {
+    const whole = COUNT_WORDS[String(count).toLowerCase()] || Number(count);
+    return `${whole + 0.5} ${String(unit).toLowerCase().replace('acer', 'acre')}s`;
+  });
+}
+
 function fixParsingTypos(text = '') {
-  let out = String(text || '');
+  let out = writeOutHalves(text);
   for (const [re, to] of TYPO_FIXES.slice(0, PARSE_TYPO_COUNT)) out = out.replace(re, to);
   return out.replace(/\bm(?:ilo|olo|airo|iilo)\b(?=\s+(?:land|title|tittle))/gi, 'mailo')
     .replace(/(\b\d{2,3}\s*(?:x|by|\*)\s*\d{2,3})1t\b/gi, '$1ft')
     .replace(/\bS(bed\s*rooms?|bedrooms?)\b/g, '5 $1')
     .replace(/\barce\b/gi, 'acre')
+    .replace(/\bacer(s?)\b/gi, 'acre$1')
     // "A ware house for sale in Mpererwe" (30 Dec 2026) went live as land.
     .replace(/\bware\s+(houses?)\b/gi, 'ware$1')
     // "I deal for industrial activities" is "ideal for": read as a use, not as
@@ -130,6 +144,11 @@ const INLINE_ASKING_PRICE = /(?<!\b(?:reduced|down|dropped|cut)\s)(?<!\bfrom\s)(
 function dropInlineAskingPrice(text = '') {
   return String(text || '').split(/(?<=[.!?])\s+/).map((sentence) => {
     const stripped = sentence.replace(INLINE_ASKING_PRICE, '');
+    // "The asking price is UGX 85 million, slightly negotiable." went live as
+    // "The, slightly negotiable." (30 Dec 2026).
+    const left = stripped === sentence ? null : stripped.replace(/[^A-Za-z]+/g, ' ').trim()
+      .match(/^(?:the\s*)?(?:(?:is|at|of|for|but|and)\s+)*(?:(slightly|a little|a bit|still)\s+)?(?:negotiable|negotiatble)$/i);
+    if (left) return `The price is ${left[1] ? `${left[1].toLowerCase()} ` : ''}negotiable.`;
     // Keep the sentence if taking the price out leaves almost nothing.
     if (stripped.replace(/[^A-Za-z]/g, '').length < 12) return sentence;
     return stripped.replace(/\s+([,.;])/g, '$1').replace(/\s{2,}/g, ' ');
@@ -374,6 +393,7 @@ module.exports = {
   cleanupCaption,
   fixTypos,
   fixParsingTypos,
+  writeOutHalves,
   finishAiDraft,
   draftKeepsFacts,
   draftKeepsSizes,

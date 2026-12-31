@@ -44,4 +44,33 @@ async function carryAgentNameToListings({ agentId = '', from = '', to = '' } = {
   }
 }
 
-module.exports = { carryAgentNameToListings, CONTACT_SENTENCE };
+/**
+ * The name messages greet them by is kept apart from the page's
+ * (agents.greeting_name). 31 Dec 2026, 09:12 in Kampala: an agent's page had
+ * been renamed in King the day before, with our apology for the wrong name,
+ * and his reminder still opened with it: "I will subscribe later but stop
+ * calling me … please". A greeting that was the old name goes with it, and the
+ * new name's own first word is used; one somebody chose for them stays.
+ * True when it went. Never throws.
+ */
+async function carryAgentNameToGreeting({ agentId = '', from = '', to = '' } = {}, client = db) {
+  const letters = (value) => clean(value).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const said = (greeting, name) => {
+    const words = clean(name).split(' ').map(letters);
+    return letters(greeting) === letters(name) || clean(greeting).split(' ').map(letters).filter(Boolean).every((word) => words.includes(word));
+  };
+  if (!agentId || !letters(to) || letters(from) === letters(to)) return false;
+  try {
+    const row = (await client.query('SELECT greeting_name FROM agents WHERE id = $1::uuid', [String(agentId)])).rows[0];
+    const greeting = clean(row?.greeting_name);
+    if (!letters(greeting) || said(greeting, to) || !said(greeting, from)) return false;
+    await client.query('UPDATE agents SET greeting_name = NULL, updated_at = NOW() WHERE id = $1::uuid AND greeting_name = $2', [String(agentId), row.greeting_name]);
+    require('./agentNameService').setCachedGreetingName(agentId, '');
+    return true;
+  } catch (error) {
+    require('../config/logger').warn('An agent\'s new name did not reach their greeting', { message: String(error?.message || error).slice(0, 160) });
+    return false;
+  }
+}
+
+module.exports = { carryAgentNameToGreeting, carryAgentNameToListings, CONTACT_SENTENCE };

@@ -2343,6 +2343,45 @@ function asksToBeCalled(text = '') {
 }
 
 /*
+ * "Contact is 07…" (31 Dec 2026, under a new agent's own name) read as a
+ * search: "Sure, I can look for a home to buy for you". A phone number, with
+ * nothing beside it but the words that say it is one, is a way to reach them:
+ * the team is told, and they are asked what they need.
+ */
+const A_UGANDAN_NUMBER = /(?:\+?\s*256|\b0)[\s.-]?(?:\(0\)\s*)?7\d(?:[\s.-]?\d){7}(?!\d)/g;
+const SAYS_IT_IS_A_NUMBER = /^(?:my|the|this|is|are|it|its|it's|on|at|or|and|also|same|here|phone|phones|telephone|tel|mobile|cell|line|lines|number|numbers|no|contact|contacts|whatsapp|whatsap|watsapp|call|calls|reach|me|us|direct|active|available|mtn|airtel|lycamobile|utl|please|plz|thanks|thank|you|for|office|hello|hi|hey|sir|madam|boss)$/i;
+
+function onlyAPhoneNumber(text = '') {
+  const said = normalizeInput(text).replace(/\s+/g, ' ');
+  if (!said || said.length > 120) return false;
+  const without = said.replace(A_UGANDAN_NUMBER, ' ');
+  if (without === said || /\d/.test(without)) return false;
+  return without.split(/[^\p{L}'’]+/u).filter(Boolean).every((word) => SAYS_IT_IS_A_NUMBER.test(word.replace('’', "'")));
+}
+
+/** A number to reach them on, with their name or without: { name }, or null. "Name is Grace … / Contact is 07…". */
+function phoneNumberGiven(text = '') {
+  if (onlyAPhoneNumber(text)) return { name: '' };
+  const said = normalizeInput(text);
+  if (said.replace(A_UGANDAN_NUMBER, ' ') === said) return null;
+  const name = nameTheyGave(said);
+  return name ? { name } : null;
+}
+
+function phoneNumberReply(lang, name = '') {
+  const code = resolveLangCode(lang);
+  const word = normalizeInput(name).split(/\s+/)[0] || '';
+  const who = word ? `, ${word.charAt(0).toUpperCase()}${word.slice(1)}` : '';
+  const messages = {
+    en: `📞 Thank you${who}. I've passed that number to our team. We call between 9am and 6pm.\n\nWhat can I help you with? Tell me what you're looking for, the area and your budget. Or if you have a property to put on makaug, send its photos with what it is, the area and the price.`,
+    lg: `📞 Weebale${who}. Namba eyo ngituusizza ku ttiimu yaffe. Tukuba essimu wakati wa 9am ne 6pm.\n\nNkuyambe ntya? Mbuulira ky'onoonya, ekitundu ne ssente z'olina. Oba bw'oba olina property gy'oyagala okuteeka ku makaug, weereza ebifaananyi byayo, ky'eri, ekitundu n'omuwendo.`,
+    sw: `📞 Asante${who}. Nimeipa timu yetu namba hiyo. Tunapiga simu kati ya saa 3 asubuhi na saa 12 jioni.\n\nNikusaidie nini? Niambie unatafuta nini, eneo na bajeti yako. Au kama una mali ya kuweka makaug, tuma picha zake pamoja na ni nini, eneo na bei.`
+  };
+  messages.sm = messages.lg;
+  return messages[code] || messages.en;
+}
+
+/*
  * Somebody returning a call from our team (18 Dec 2026, 10:16 in Kampala): "Good
  * morning This is Fourvins apartments, you had called earlier and wasn't able to
  * hear you" was answered with a search for an apartment. A call our team made
@@ -5064,7 +5103,7 @@ function titleHomeWord(propertyType = '') {
   return 'property';
 }
 
-function ownerForwardListingTitle({ listingType = '', area = '', bedrooms = null, propertyType = '', block = null, building = null, landSizes = null } = {}) {
+function ownerForwardListingTitle({ listingType = '', area = '', bedrooms = null, propertyType = '', block = null, building = null, landSizes = null, pricePeriod = '' } = {}) {
   const place = normalizeInput(area) || 'Uganda';
   const bedPrefix = Number(bedrooms) > 0 ? `${Number(bedrooms)}-bed ` : '';
   const capitalised = (words) => words.charAt(0).toUpperCase() + words.slice(1);
@@ -5082,7 +5121,7 @@ function ownerForwardListingTitle({ listingType = '', area = '', bedrooms = null
     return capitalised(`${building.noun}${building.deal ? ` ${building.deal}` : ''} in ${place}`);
   }
   if (listingType === 'commercial' && block?.phrase) return `${block.phrase} for sale in ${place}`;
-  if (listingType === 'commercial') return propertyType === 'commercial_land' ? `Commercial land for sale in ${place}` : `Commercial property in ${place}`;
+  if (listingType === 'commercial') return propertyType === 'commercial_land' ? `Commercial land for ${/^(?:month|year|acre_yr|semester)$/.test(pricePeriod) ? 'rent' : 'sale'} in ${place}` : `Commercial property in ${place}`;
   // "9 units of 2 bedrooms apartments … on Sale UGX 1BILLION" went live as a
   // "2-bed property for sale" (25 Nov 2026): the block, not one of its flats.
   if (block && Number(block.units) >= 2) return `${unitBlockWords(block)} for sale in ${place}`;
@@ -5176,6 +5215,27 @@ function advertRentalRooms(caption = '') {
  * live as "Land for sale in Buloba" (17 Dec 2026). { noun, type, deal }, or
  * null. The type is the commercial kind staff pick in King.
  */
+/*
+ * "Nansana kyebando, Kabaka land, school, 4&half acres 4.5bn" (31 Dec 2026, an
+ * agent's whole advert) went live as land: the school on it is one word
+ * between two commas, not what the advert opens with. A building named alone,
+ * at a price no plot beside one has, is what is for sale. An advert that says
+ * what it is near, or lists what is around it ("hospital, school, market"), is
+ * not. Returns the word, or ''.
+ */
+const LONE_BUILDING = /^(?:(?:a|an|the|one|running|functional|operating|functioning|complete|unfinished|private)\s+)*((?:nursery|primary|secondary|boarding|day)(?:\s+(?:and\s+)?(?:nursery|primary|secondary|boarding|day))*\s+school|school|hotel|lodge|hospital|clinic|factory|warehouse)$/i;
+const AROUND_THE_PLACE = /\b(?:near|nearby|next\s+to|close\s+to|opposite|behind|beside|adjacent|around|surround\w*|neighbou?r\w*|walking\s+distance|minutes?|metres?|meters?|km|kms|good\s+for|best\s+for|suitable|ideal|can\s+(?:do|be)|amenit\w*|market|church|mosque|police|stage|bank|supermarket|electricity|power|water|tarmac)\b/i;
+const LONE_BUILDING_FLOOR = 300000000;
+
+function loneBuildingItem(caption = '', price = 0) {
+  const clean = normalizeInput(caption).toLowerCase();
+  if (clean.length > 260 || !(Number(price) >= LONE_BUILDING_FLOOR) || AROUND_THE_PLACE.test(clean)) return '';
+  if (/\b(?:bed(?:room)?s?|house|houses|bungalow|apartments?|flats?|rentals?|units?|rooms?)\b/.test(clean)) return '';
+  const items = clean.split(/[,;\n|•*]+/).map((item) => item.trim()).filter(Boolean);
+  const found = items.map((item) => (item.match(LONE_BUILDING) || [])[1]).filter(Boolean);
+  return found.length === 1 ? found[0] : '';
+}
+
 const BUILDING_KIND_TYPE = Object.freeze({ school: 'other', hospital: 'other', clinic: 'other', hotel: 'hospitality', lodge: 'hospitality', factory: 'warehouse_industrial', warehouse: 'warehouse_industrial' });
 
 function advertCommercialBuilding(caption = '', price = 0) {
@@ -5183,9 +5243,10 @@ function advertCommercialBuilding(caption = '', price = 0) {
     // "A ware house for sale in Mpererwe" (30 Dec 2026) went live as land.
     .replace(/\bware\s+house/g, 'warehouse');
   const subject = clean.match(BUILDING_SUBJECT);
-  if (!subject?.[1]) return null;
+  const named = subject?.[1] || loneBuildingItem(clean, price);
+  if (!named) return null;
   // "Primary/nursery school" (21 Dec 2026) is a nursery and primary school.
-  const noun = subject[1].replace(/\s*(?:\/|&|\+)\s*|\s+and\s+/g, ' and ').replace(/\s+/g, ' ');
+  const noun = named.replace(/\s*(?:\/|&|\+)\s*|\s+and\s+/g, ' and ').replace(/\s+/g, ' ');
   // "School on market" is a school for sale.
   const deal = captionSellsNotLets(clean, price) || /\bon\s+(?:the\s+)?market\b/.test(clean) ? 'for sale' : (RENT_WORDS.test(clean) ? 'for rent' : '');
   return { noun, type: BUILDING_KIND_TYPE[noun.split(' ').pop()] || 'other', deal };
@@ -5328,6 +5389,11 @@ function unitBlockWords(block = {}) {
  * warehouse, factory, hotel" went into review as a warehouse. Land a business
  * would buy is commercial land.
  */
+// "A commercial plot for sale in Kiwatule … * 25 decimals on main road, with old
+// rentals, … for office and apartments" (30 Dec 2026) went live as an
+// apartment: what it could hold. An advert that opens with the plot sells it.
+const OPENS_WITH_COMMERCIAL_LAND = /^(?:(?:a|an|the|this|prime|hot|quick|nice|good|big|titled|private|new|corner|\d+(?:\.\d+)?\s*(?:acres?|decimals?)(?:\s+of)?)\s+)*commercial\s+(?:plots?|land|acres?|piece\s+of\s+land)\b(?!\s+(?:and|&|with|\+)\s+(?:an?\s+)?(?:building|house|shops?|arcade))/i;
+
 function advertPropertyType(caption = '', listingType = '') {
   if (listingType === 'land') return null;
   // Houses and rooms let in one advert (21 Dec 2026) are houses, not the
@@ -5337,6 +5403,7 @@ function advertPropertyType(caption = '', listingType = '') {
     if (several?.units.some((unit) => unit.kind === 'house')) return 'house';
   }
   const own = withEnglishPropertyTerms(caption).replace(CAPTION_USE_LIST, ' ');
+  if (listingType === 'commercial' && OPENS_WITH_COMMERCIAL_LAND.test(normalizeInput(own).replace(/[*_~#]+/g, ' ').trim())) return 'commercial_land';
   if (listingType === 'commercial'
     && /\b(?:land|plots?|acres?|decimals?|hectares?)\b/i.test(own)
     && !BUILDING_SUBJECT.test(normalizeInput(own))
@@ -7646,7 +7713,10 @@ function perUnitPriceFacts(caption = '', unitPrice = 0) {
 
   // "each unit has 3 bedrooms" says what every unit is, not what one costs
   // (withoutDescriptiveEach, 18 Dec 2026).
-  const described = withoutDescriptiveEach(text);
+  // "A plot for sale in Kiwatule!! 2 units … Price is ugx. 300m" (30 Dec 2026):
+  // "a plot" there is what is for sale, not a price for each.
+  const described = withoutDescriptiveEach(text)
+    .replace(/(^|[.!\n•*]\s*)an?\s+(?:[a-z]+\s+){0,2}(?:plot|unit|acre)\s+(?=(?:of\s+land\s+)?(?:is\s+)?(?:for|on)\s+(?:a\s+)?(?:quick\s+|hot\s+|urgent\s+)?(?:sale|rent)\b)/gi, '$1');
   // "50 decimals (half an acre) … at 85m" is a size and one price (14 Dec 2026).
   const cue = PER_UNIT_PRICE_CUE.exec(described.replace(PART_OF_AN_ACRE, ' '));
   // "9 units, each being rented at 500k … Price is 580M" (16 Nov 2026): that
@@ -7864,6 +7934,11 @@ function offPlanProjectNameFromCaption(caption = '', sessionData = {}) {
 
 // Words a caption uses around a place that are never the place itself.
 const CAPTION_PLACE_FILLER_WORDS = /^(?:town|city|village|villages|district|division|parish|ward|estate|estates|central|north|south|east|west|uganda|trading|centre|center|land|plot|plots|acre|acres|title|ready|private|mailo|freehold|leasehold|commercial|residential|contact|sale|rent|house|houses|home|homes)$/i;
+
+// Words for what is near a property that are also small places in the census:
+// Hospital in Kisoro, Church in Lwengo, Park in Ntungamo. They are the place
+// only with their own district after them.
+const EVERYDAY_WORDS_THAT_ARE_PLACES = /\b(?:hospital|church|station|university|park|tank|forest|mission)s?\b(?!\s*,?\s*(?:kisoro|mbale|pallisa|lwengo|tororo|abim|ntungamo|kumi|bukedea|agago|nebbi|kamuli|namisindwa|pader)\b)/gi;
 
 // A title and the name after it ("Pastor Kato", "Hajji Musa") is a person.
 const CAPTION_PERSON_TITLE_NAME = /\b(?:pastor|rev(?:erend)?|bishop|sheikh|imam|apostle|prophet|hon(?:ourable)?|mzee|hajj?i|prof(?:essor)?)\.?\s+[A-Za-z][A-Za-z'’-]*/gi;
@@ -8267,6 +8342,8 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
   ) {
     listingType = 'land';
   }
+  // "…, Kabaka land, school, 4&half acres 4.5bn": the school on it (loneBuildingItem).
+  if (listingType === 'land' && loneBuildingItem(cleanCaption, price)) listingType = 'commercial';
   // "NALYA 4 RENTAL UNITS APARTMENT BLOCK OF 3 BEDROOMS EACH MAKING 10MILLION
   // MONTHLY SELLING UGX 1.1BILLION" — 4 Oct 2026. The words "rental" and
   // "monthly" describe what the block earns; "SELLING" describes what is on
@@ -8341,7 +8418,10 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
     // "near Pastor <name> home" (17 Nov 2026) is a person's home, not the town
     // in another district that shares the pastor's name. A name after a title
     // is a person.
-    .replace(CAPTION_PERSON_TITLE_NAME, ' ');
+    .replace(CAPTION_PERSON_TITLE_NAME, ' ')
+    // "House in Kira, 3 bedrooms, school, hospital nearby" was in a place
+    // called Hospital (EVERYDAY_WORDS_THAT_ARE_PLACES).
+    .replace(EVERYDAY_WORDS_THAT_ARE_PLACES, ' ');
   let locationResolution = resolveWhatsappLocation(locationCaption, { allowText: true });
   // A road is a road, not the place (resolveNotByItsRoad).
   const roadStripped = locationCaption.replace(CAPTION_ROAD_PHRASE, ' ');
@@ -9001,6 +9081,8 @@ const AREA_CANDIDATE_STOPWORDS = new Set([
   'district', 'districts', 'region', 'regions', 'subcounty', 'county', 'parish', 'ward', 'division',
   'avenue', 'street', 'lane', 'drive', 'crescent', 'river', 'rivers', 'nile', 'lake', 'swamp',
   'square', 'miles', 'hectare', 'hectares', 'hotel', 'prestigious', 'prime',
+  // "3 bedrooms, school, hospital nearby": what is around it.
+  'hospital', 'hospitals', 'clinic', 'clinics', 'nearby',
   // 28 Dec 2026: "An island seated on 10 acers lake victoria towards Mukono"
   // was saved in a place called Towards. A direction is never a place.
   'its', 'thats', 'they', 'them', 'their', 'from',
@@ -9454,6 +9536,12 @@ function photoSentWithVoiceNote(data = {}, senderMs = 0) {
   return true;
 }
 
+/** When a voice note was sent: the photos in one run with it are what it describes, whoever answers it. */
+async function rememberVoiceNoteTime(phone = '', runtime = {}) {
+  if (!phone || !(Number(runtime.senderMs || 0) > 0)) return;
+  await patchSessionData(phone, { agent_voice_note_ms: Number(runtime.senderMs) }).catch(() => null);
+}
+
 /** The property now has this photo: the run goes on from it. */
 function notePhotoOnProperty(data = {}, propertyId = '', senderMs = 0) {
   const meta = data.property_media_meta?.[String(propertyId || '')];
@@ -9791,7 +9879,8 @@ function agentAdvertLabel(caption = '', data = {}, { article = 'your' } = {}) {
     bedrooms: facts.bedroomDraft?.bedrooms,
     propertyType: advertPropertyType(caption, facts.listingType),
     block: advertBlockFor(caption, facts.listingType),
-    building: facts.listingType === 'commercial' ? advertCommercialBuilding(caption, facts.price) : null
+    building: facts.listingType === 'commercial' ? advertCommercialBuilding(caption, facts.price) : null,
+    pricePeriod: facts.pricePeriod
   });
   const what = (area ? title : title.replace(/ in Uganda$/, '')).replace(/^[A-Z]/, (first) => first.toLowerCase());
   return `${article ? `${article} ` : ''}${what}${price ? ` (${price})` : ''}`;
@@ -10032,11 +10121,20 @@ function employeePendingSubmissionQueue(data = {}) {
 function rememberEmployeeQueuedSubmission(data = {}, { caption = '', storedMedia = [], inboundMessageId = '', senderMs = 0 } = {}) {
   const queue = employeePendingSubmissionQueue(data);
   const candidateKey = employeePropertyAttemptKey({ inboundMessageId, caption });
-  const exists = queue.some((entry) => employeePropertyAttemptKey({
+  const already = queue.find((entry) => employeePropertyAttemptKey({
     inboundMessageId: entry.inboundMessageId,
     caption: entry.caption
   }) === candidateKey);
-  if (!exists) {
+  if (already) {
+    // Already in line: what it did not have yet is added to it, never dropped.
+    const has = new Set(already.media.map((item) => normalizeInput(item.sha256 || item.url)));
+    for (const item of employeePendingStoredMedia({ pending_property_media: storedMedia })) {
+      const key = normalizeInput(item.sha256 || item.url);
+      if (!key || has.has(key)) continue;
+      has.add(key);
+      already.media.push(item);
+    }
+  } else {
     queue.push({
       caption: normalizeInput(caption),
       inboundMessageId: normalizeInput(inboundMessageId),
@@ -10132,6 +10230,28 @@ function employeeCaptionLongWaiting(data = {}, nowMs = 0) {
   return at > 0 && now - at > EMPLOYEE_STALE_WAITING_CAPTION_MS;
 }
 
+// An advert's photos come within minutes of each other.
+const WAITING_ADVERT_PHOTOS_GAP_MS = 10 * 60 * 1000;
+
+/** The advert that is waiting has photos, and the last of them came long before this message. */
+function waitingAdvertHadItsPhotos(data = {}, nowMs = 0) {
+  if (!normalizeInput(data.pending_property_caption || '') || !employeePendingStoredMedia(data).length) return false;
+  const last = Date.parse(data.pending_property_media_stored_at || '') || 0;
+  const now = Number(nowMs) || Date.now();
+  return last > 0 && now - last > WAITING_ADVERT_PHOTOS_GAP_MS;
+}
+
+/**
+ * An agent's photos waiting under words of their own ("250"), while a photo
+ * goes on the property before them: they are another property's, and stay
+ * where they are (31 Dec 2026).
+ */
+function pileUnderOtherWords(data = {}) {
+  return data.whatsapp_agent_self_intake === true
+    && Boolean(normalizeInput(data.pending_property_caption || ''))
+    && employeePendingStoredMedia(data).length > 0;
+}
+
 /** The long-waiting description, with any photos it has, put in line for its answer. */
 function setAsideWaitingCaption(data = {}) {
   const caption = normalizeInput(data.pending_property_caption || '');
@@ -10160,6 +10280,42 @@ function setAsideWaitingPhotos(data = {}) {
   });
   clearEmployeePendingMedia(data);
   return true;
+}
+
+/** Photos or videos with no words are waiting, and the last of them came long before this message. */
+function looseMediaFromLongBefore(data = {}, nowMs = 0) {
+  const now = Number(nowMs) || Date.now();
+  const newest = (items, fallback) => Math.max(0, Number(fallback) || 0, ...items.map((item) => Number(item?.sentMs) || 0));
+  const times = [];
+  const waiting = employeePendingStoredMedia(data);
+  if (waiting.length && !normalizeInput(data.pending_property_caption || '')) {
+    times.push(newest(waiting, Number(data.pending_orphan_sender_ms || 0) || Date.parse(data.pending_property_media_stored_at || '')));
+  }
+  for (const entry of employeePendingSubmissionQueue(data)) {
+    if (!entry.caption && entry.media.length) times.push(newest(entry.media, entry.senderMs || Date.parse(entry.storedAt || '')));
+  }
+  return times.some((at) => at > 0) && times.every((at) => at > 0 && now - at > WAITING_ADVERT_PHOTOS_GAP_MS);
+}
+
+// How long the words of an advert wait to see whether their own photos follow.
+const OWN_PHOTOS_WAIT_MS = 4000;
+
+/**
+ * Whether photos or videos sent in one run with these words are behind them in
+ * the line. Asked only when older ones are waiting with no words: the words
+ * reach us a second or two before the photos, so they are given a moment.
+ */
+async function ownPhotosBehindTheseWords({ phone = '', runtime = {}, waitMs = null } = {}) {
+  const count = typeof runtime.mediaInRun === 'function'
+    ? runtime.mediaInRun
+    : () => (typeof sendOrder.mediaInSameRun === 'function' ? sendOrder.mediaInSameRun(whatsappLineKey(phone), Number(runtime.senderMs || 0)) : 0);
+  const testing = process.env.NODE_TEST_CONTEXT || String(process.env.NODE_ENV || '').toLowerCase() === 'test';
+  const until = Date.now() + (waitMs === null ? (testing ? 0 : OWN_PHOTOS_WAIT_MS) : waitMs);
+  for (;;) {
+    if (Number(count()) > 0) return true;
+    if (Date.now() >= until) return false;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
 }
 
 // Photos of one property come within minutes of each other.
@@ -10657,6 +10813,20 @@ function takePosterCaption(phone, caption = '') {
   return entry.reading || entry.text;
 }
 
+// Reading a video takes seconds of work: up to eight of a newcomer's an hour.
+const NEWCOMER_VIDEO_READS_AN_HOUR = 8;
+const newcomerVideoReads = new Map();
+
+function newcomerVideoReadsLeft(phone = '', now = Date.now()) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  const recent = (newcomerVideoReads.get(digits) || []).filter((at) => now - at < 60 * 60 * 1000);
+  if (recent.length >= NEWCOMER_VIDEO_READS_AN_HOUR) return false;
+  recent.push(now);
+  newcomerVideoReads.set(digits, recent);
+  if (newcomerVideoReads.size > 1000) newcomerVideoReads.delete(newcomerVideoReads.keys().next().value);
+  return true;
+}
+
 /**
  * A captionless video from somebody posting properties, whose first frame
  * shows a whole advert: that advert, read as the video's caption. null when
@@ -10669,7 +10839,7 @@ function takePosterCaption(phone, caption = '') {
  * description waits for its photos, or in a batch staff say is one property,
  * still goes with that property, as before.
  */
-async function captionFromVideoPoster({ phone, session = {}, step = '', metadata = {}, mediaType = '', mediaUrl = '' } = {}) {
+async function captionFromVideoPoster({ phone, session = {}, step = '', metadata = {}, mediaType = '', mediaUrl = '', deps = {} } = {}) {
   if (String(process.env.WHATSAPP_VIDEO_WORDS || '').toLowerCase() === 'off') return null;
   const isVideo = mediaType === 'video' || mediaType.startsWith('video/') || /^video\//i.test(String(metadata.mime || ''));
   const poster = String(metadata.video_poster_data_url || '').trim();
@@ -10682,16 +10852,29 @@ async function captionFromVideoPoster({ phone, session = {}, step = '', metadata
   const waitingLong = data.whatsapp_agent_self_intake === true && employeeCaptionLongWaiting(data, Date.now());
   if (posting && ((normalizeInput(data.pending_property_caption) && !waitingLong) || employeeOnePropertyStaffBatch(data))) return null;
   let factsData = data;
+  let newcomer = false;
   if (!posting) {
     const agent = await findApprovedAgentByPhone(phone) || await findPendingAgentByPhone(phone);
-    if (!agent) return null;
-    factsData = agentSelfIntakeSessionData(agent);
+    // 31 Dec 2026, 07:32 in Kampala: somebody new, told the day before how to
+    // send his properties, sent a video with the whole advert written on it
+    // ("Plot for sale in komambaga … 45 million") and was asked what it was.
+    // A newcomer's video is read too, when they are in no other conversation
+    // with us, and only a whole advert counts (as on a picture).
+    if (!agent) {
+      if (!FORWARDED_ADVERT_FREE_STEPS.has(String(step || '').trim().toLowerCase())) return null;
+      if (isTeamNumber(phone) || isAiCeoOwnerPhone(phone) || isStaffIntakeNumber({ phone, session })) return null;
+      if (!newcomerVideoReadsLeft(phone)) return null;
+      newcomer = true;
+    }
+    factsData = agent ? agentSelfIntakeSessionData(agent) : {};
   }
-  let ocr = null;
-  try {
-    ocr = require('../services/videoCaptionOcrService');
-  } catch (_) {
-    return null;
+  let ocr = deps.ocr || null;
+  if (!ocr) {
+    try {
+      ocr = require('../services/videoCaptionOcrService');
+    } catch (_) {
+      return null;
+    }
   }
   if (typeof ocr.readPosterWords !== 'function') return null;
   const waitMs = Math.max(3000, Number(process.env.WHATSAPP_VIDEO_WORDS_TIMEOUT_MS || 15000) || 15000);
@@ -10730,7 +10913,7 @@ async function captionFromVideoPoster({ phone, session = {}, step = '', metadata
       advert = advertFromPosterReadings(laterRead.readings, factsData);
     }
   }
-  if (!advert) return null;
+  if (!advert || (newcomer && advert.incomplete)) return null;
   rememberPosterCaption(phone, advert.text, read.text);
   logger.info('Video first-frame words read as its caption', {
     phone_end: String(phone || '').slice(-3),
@@ -11698,6 +11881,13 @@ async function applyEmployeePriceDrop(existing, facts) {
 /** "12 decimals", "2.5 acres", "1 hectare" → { value, unit } for the listing row. */
 function employeeLandSize(caption = '') {
   const clean = normalizeInput(withEnglishPropertyTerms(caption));
+  // Several sizes, each at its own price (advertLandSizes): the size of the
+  // plot the listing is priced from.
+  const several = advertLandSizes(clean);
+  if (several) {
+    const from = several.sizes.find((entry) => entry.price === several.lowest);
+    if (from) return employeeLandSize(from.label);
+  }
   // "1 acre and 50 decimals" is an acre and a half.
   const both = clean.match(/\b(\d+(?:\.\d+)?)\s*acres?\s*(?:and|&|\+)\s*(\d{1,2})\s*decimals?\b/i);
   if (both) {
@@ -11711,7 +11901,12 @@ function employeeLandSize(caption = '') {
     const acres = Math.round(Number(miles[1]) * 640);
     if (Number.isFinite(acres) && acres > 0 && acres <= 640000) return { value: acres, unit: 'acres' };
   }
-  const m = clean.match(/\b(\d+(?:\.\d+)?)\s*(decimals?|acres?|hectares?)\b/i);
+  // "1/2 acre" is half an acre, not two.
+  const m = clean
+    .replace(/(?<![\d/.,])(?:1\s*\/\s*2|½)\s*(?:of\s+)?(?:an?\s+)?(?=(?:acre|hectare)s?\b)/gi, '0.5 ')
+    .replace(/(?<![\d/.,])(?:1\s*\/\s*4|¼)\s*(?:of\s+)?(?:an?\s+)?(?=(?:acre|hectare)s?\b)/gi, '0.25 ')
+    .replace(/(?<![\d/.,])(?:3\s*\/\s*4|¾|\bthree\s+quarters?\s)\s*(?:of\s+)?(?:an?\s+)?(?=(?:acre|hectare)s?\b)/gi, '0.75 ')
+    .match(/\b(\d+(?:\.\d+)?)\s*(decimals?|acres?|hectares?)\b/i);
   if (m) {
     const value = Number(m[1]);
     if (!Number.isFinite(value) || value <= 0 || value > 10000) return { value: null, unit: null };
@@ -11722,7 +11917,9 @@ function employeeLandSize(caption = '') {
   // 26 Nov 2026: "Half acre", "100by 100feet" and "50 by 100 feet" all went
   // into review with no plot size. A plot's two sides here are in feet unless
   // metres are said.
-  const words = clean.match(/\b(half|a\s+half|quarter|a\s+quarter|one|an?|two|three|four|five)\s+(?:of\s+an?\s+)?acres?\b/i);
+  // "sitted on half an acre" (a house in Muyenga, 30 Dec 2026) went live on one
+  // acre: with no "of" in it, only the "an acre" was read.
+  const words = clean.match(/\b(half|a\s+half|quarter|a\s+quarter|one|an?|two|three|four|five)\s+(?:(?:of\s+)?an?\s+)?acres?\b/i);
   if (words) {
     const value = { half: 0.5, 'a half': 0.5, quarter: 0.25, 'a quarter': 0.25, one: 1, a: 1, an: 1, two: 2, three: 3, four: 4, five: 5 }[words[1].toLowerCase().replace(/\s+/g, ' ')];
     if (value) return { value, unit: 'acres' };
@@ -11809,7 +12006,8 @@ async function createEmployeeReviewProperty({
       propertyType: advertType,
       block: unitBlock,
       building: commercialBuilding,
-      landSizes: facts.landSizes
+      landSizes: facts.landSizes,
+      pricePeriod: facts.pricePeriod
     });
   const imageMedia = storedMedia.filter((item) => item.kind === 'image' && item.publicEligible !== false);
   const evidenceMedia = storedMedia.filter((item) => item.kind === 'image' && item.publicEligible === false);
@@ -13511,6 +13709,26 @@ function isTeamNumber(phone = '') {
 // How a voice note the assistant cannot hear is shown in the team's note.
 const AGENT_VOICE_NOTE_LINE = 'Voice note (listen to it in the chat)';
 
+/**
+ * What was heard in a voice note, fit for the team's note: a word heard over
+ * and over is said once (a note of 30 Dec 2026 came out as twelve thousand
+ * letters of one word), and it is kept short.
+ */
+function tidyHeardWords(heard = '') {
+  return normalizeInput(heard)
+    .replace(/\s+/g, ' ')
+    .replace(/(\p{L}+)(?:[\s,.;-]+\1(?!\p{L})){2,}/giu, '$1')
+    .trim()
+    .slice(0, 220)
+    .trim();
+}
+
+/** A voice note to somebody on our team: what was heard is a hint, and the note is theirs to listen to. */
+function agentVoiceNoteLine(heard = '') {
+  const words = tidyHeardWords(heard);
+  return words ? `${AGENT_VOICE_NOTE_LINE}. Heard as, and it may be wrong: ${words}` : AGENT_VOICE_NOTE_LINE;
+}
+
 // What an agent has typed that is waiting to go to the team, by number: a few
 // lines sent together make one note, sent once the line has been quiet.
 const agentTalkNotes = new Map();
@@ -13586,7 +13804,7 @@ function agentTalkNoteDelayMs({ answerToAPerson = false, lastNotedAt = 0, now = 
  * and this is talk: the line is kept for the team's note, and the assistant
  * sends nothing. False for anything the assistant should answer as before.
  */
-async function agentTalkIsForAPerson({ phone = '', agent = {}, said = '' } = {}) {
+async function agentTalkIsForAPerson({ phone = '', agent = {}, said = '', note = '' } = {}) {
   const kind = agentTalkKind(said);
   if (!kind || isTeamNumber(phone)) return false;
   const typed = await personThread.lastTypedByTeam(db, phone).catch((error) => {
@@ -13603,7 +13821,7 @@ async function agentTalkIsForAPerson({ phone = '', agent = {}, said = '' } = {})
   // Phillip thanked an agent, he answered "Alright", and three people were sent
   // a note of it). Left unanswered, and nobody is told.
   if (courtesyNeedsNobody(said, typed)) return true;
-  noteAgentTalkForTeam({ phone, agent, said, typed });
+  noteAgentTalkForTeam({ phone, agent, said: note || said, typed });
   return true;
 }
 
@@ -13862,8 +14080,11 @@ function noteAgentTalkedPrices(phone = '') {
 // his WhatsApp) was kept as the description of two videos, and he was asked
 // whether "My name is is Marvin" was for rent or for sale. A word typed twice
 // is still an introduction.
-const SELF_INTRODUCTION = /^\s*(?:(?:hi|hello|hey|good\s+(?:morning|afternoon|evening))[\s,.!]+)?(?:((?:i\s*am|iam|i['’]?m|im|am)\s+(?:called|named|known\s+as)|my\s+names?(?:\s+(?:is|are))+|(?:they|people)\s+call\s+me)|i\s*am|iam|i['’]?m|im|am)\s+(.+)$/i;
-const AFTER_A_NAME = /^(?:operating|operate|operates|from|in|at|with|based|working|work|an?|the|agent|agents|broker|realtor|dealer|dealing|selling|sell|of|and|here|there|your|ur|calling|located|staying|sir|madam|please|pliz|plz|by|for|on|to|coming|going|sending|waiting|ready|fine|ok|okay|interested|also|still|just|very|so|sorry|sure|done|back|glad|happy|busy|new|tomorrow)$/i;
+// "Name is Amos Testa / Contact is 07…" (31 Dec 2026, half an hour after an
+// agent we had called was welcomed under another name) was passed to the team
+// as words the assistant could not place, and his page kept the wrong name.
+const SELF_INTRODUCTION = /^\s*(?:(?:hi|hello|hey|good\s+(?:morning|afternoon|evening))[\s,.!]+)?(?:((?:i\s*am|iam|i['’]?m|im|am)\s+(?:called|named|known\s+as)|my\s+names?(?:\s+(?:is|are))+|(?:they|people)\s+call\s+me|(?:the\s+)?(?:full\s+|right\s+|correct\s+|real\s+)?names?(?:\s+(?:is|are)|\s*[:=–-]))|i\s*am|iam|i['’]?m|im|am)\s*(?<=[\s:=–-])(.+)$/i;
+const AFTER_A_NAME = /^(?:not|never|wrong|right|correct|incorrect|required|needed|missing|spelt|spelled|misspelled|misspelt|changed|contacts?|phones?|tel|telephone|mobile|numbers?|no|whatsapp|call|email|location|address|operating|operate|operates|from|in|at|with|based|working|work|an?|the|agent|agents|broker|realtor|dealer|dealing|selling|sell|of|and|here|there|your|ur|calling|located|staying|sir|madam|please|pliz|plz|by|for|on|to|coming|going|sending|waiting|ready|fine|ok|okay|interested|also|still|just|very|so|sorry|sure|done|back|glad|happy|busy|new|tomorrow)$/i;
 // "I am Blue Wave Property": a business's name, which has its own way in (businessIntroductionReply).
 const IN_A_BUSINESS_NAME = /^(?:real|estates?|property|properties|company|co|ltd|limited|realtors|realty|homes|housing|investments?|enterprises?|agency|agencies|group|holdings|developers?|ventures?|consults?|consultants?|solutions|services|school|hotel|lodge|apartments)$/i;
 const NAME_CORRECTION_MS = 30 * 60 * 1000;
@@ -13892,6 +14113,22 @@ function agentPageNameIsStandIn(agent = {}) {
   if (!name) return true;
   if (require('../services/callingNames').nameProblem(name)) return true;
   return !/\s/.test(name) || name === name.toLowerCase();
+}
+
+/**
+ * The name on their page is what a colleague heard on a call, and no business
+ * has its name there: their own word for it wins. 31 Dec 2026: five of the
+ * agents called that month had told us another name than the one we logged.
+ */
+async function pageNameCameFromACall(agent = {}) {
+  if (!agent.id || normalizeInput(agent.full_name).split(' ').some((word) => IN_A_BUSINESS_NAME.test(word))) return false;
+  try {
+    const row = (await db.query('SELECT agent_application_channel, registered_by_name FROM agents WHERE id = $1', [agent.id])).rows[0] || {};
+    return row.agent_application_channel === require('../services/callingFollowThrough').CHANNEL && Boolean(normalizeInput(row.registered_by_name));
+  } catch (error) {
+    logger.warn('Could not check where an agent\'s page name came from', { error: error.message || String(error) });
+    return false;
+  }
 }
 
 /**
@@ -13998,7 +14235,7 @@ async function agentSelfIntroductionReply({ phone = '', data = {}, cleanBody = '
     }
     return thanked;
   }
-  if (!correcting && !agentPageNameIsStandIn(agent)) {
+  if (!correcting && !agentPageNameIsStandIn(agent) && !(await pageNameCameFromACall(agent))) {
     // A name is never a description (29 Dec 2026): "My name is …" from an
     // agent whose page already has a name went on to be kept as the words of
     // whatever photos were waiting. It is how they want to be greeted. An
@@ -14030,6 +14267,27 @@ async function agentSelfIntroductionReply({ phone = '', data = {}, cleanBody = '
     logger.warn('Agent session not updated after a self-introduction', { error: error.message || String(error) });
   });
   return [`👍 Thank you, ${shown.split(' ')[0]}! Your makaug page now shows your name: *${shown}*.`, mediaWaitingForWordsLine(data)].filter(Boolean).join('\n\n');
+}
+
+/**
+ * The same, from an agent who is not posting just now: their page is renamed,
+ * or they are greeted by it, and the chat stays where it was. '' for anybody
+ * else, and for anything that is not a name.
+ */
+async function restingAgentIntroductionReply({ phone = '', session = {}, said = '', currentStep = '' } = {}) {
+  const text = normalizeInput(said);
+  if (!text || text.length > 200 || isTeamNumber(phone)) return '';
+  if (!selfIntroducedName(text) && !NOT_THAT_NAME.test(text.replace(/\s+/g, ' ').replace(/[\s.!]+$/, '')) && !THAT_NAME_NOT_THIS.test(text.replace(/\s+/g, ' ').replace(/[\s.!]+$/, ''))) return '';
+  const agent = await findApprovedAgentByPhone(phone) || await findPendingAgentByPhone(phone);
+  if (!agent) return '';
+  const resting = session.session_data && typeof session.session_data === 'object' ? { ...session.session_data } : {};
+  const data = { ...resting, whatsapp_agent_self_intake: true, agent };
+  if (agentLineDescribesAProperty(text, data)) return '';
+  const reply = await agentSelfIntroductionReply({ phone, data, cleanBody: text, step: currentStep });
+  if (!reply) return '';
+  // Nothing of the posting flow stays in a chat that was not posting.
+  await replaceEmployeeSession(phone, currentStep, { ...resting, ...(data.agent_named_self_at ? { agent_named_self_at: data.agent_named_self_at } : {}) });
+  return reply;
 }
 
 /**
@@ -16265,9 +16523,21 @@ async function noticeSaidLately(phone = '', text = '', { minutes = 10 } = {}) {
     [[digits, `+${digits}`], minutes]
   )).rows || [];
   const said = rows.map((row) => String(row.text || '').replace(/^🔁[^\n]{0,60}:\n\n/u, '').trim());
-  if (!said.some((line) => notice.re.test(line))) return null;
+  if (!said.some((line) => line.split('\n\n').some((part) => notice.re.test(part)))) return null;
   if (!notice.again || said.includes(notice.again)) return 'skip';
   return notice.again;
+}
+
+/**
+ * The answer without a notice at its end that they were told a little while
+ * ago. 30 Dec 2026, 22:13 in Kampala: "That looks like a car", said two
+ * minutes before, came again under "Saved" for the broker's house.
+ */
+async function withoutNoticeSaidLately(phone = '', text = '') {
+  const parts = String(text || '').split('\n\n');
+  const at = parts.findIndex((part, index) => index > 0 && SAY_ONCE_NOTICES.some((item) => item.re.test(part)));
+  if (at < 1) return text;
+  return (await noticeSaidLately(phone, parts.slice(at).join('\n\n'))) === 'skip' ? parts.slice(0, at).join('\n\n').trim() : text;
 }
 
 /** Keep a one-line note from this message for the summary ("I have added 1 video to …"). */
@@ -16479,19 +16749,59 @@ function bareNumbersQuestion(numbers = [], media = 'photos') {
   ].join('\n');
 }
 
+/**
+ * "460 nalumunye jomayi" (30 Dec 2026, 20:44 in Kampala, with a house's
+ * video): a figure with no unit and a place we know, and nothing else. A new
+ * agent's way of saying a price and where it is. { number, words, area }, or
+ * null.
+ */
+const COUNTED_IN = /^(?:by\b|x\b|ft\b|feet\b|k\b|m\b|km|bn\b|b\b|bed|bath|room|decimal|dec\b|acre|hectare|plot|unit|house|apartment|flat|shop|floor|metre|meter|mile|min|year|month|day|photo|video|pic|people|million|thousand|billion|percent|%)/i;
+
+function numberAndPlace(text = '', data = {}) {
+  const said = normalizeInput(text).replace(/\s+/g, ' ');
+  if (!said || said.length > 80 || (said.match(/\d+/g) || []).length !== 1 || /\b20[2-3]\d\b/.test(said)) return null;
+  const found = said.match(/^([1-9]\d{1,3})[\s,:/-]+([a-z][a-z'’ ,.-]{2,})$/i) || said.match(/^([a-z][a-z'’ ,.-]{2,}?)[\s,:/-]+([1-9]\d{1,3})\.?$/i);
+  if (!found) return null;
+  const first = /^\d/.test(found[1]);
+  const words = String(first ? found[2] : found[1]).trim();
+  if (COUNTED_IN.test(words) || words.split(' ').length > 6) return null;
+  const facts = employeePropertyFacts(said, data);
+  const area = normalizeInput(facts.locationPatch?.area || '');
+  if (!area || !facts.locationPatch?.canonical_location_id || facts.listingType || Number(facts.price) > 0) return null;
+  return { number: Number(first ? found[1] : found[2]), words, area };
+}
+
+function numberAndPlaceQuestion(said = {}, media = 'photos') {
+  const n = said.number;
+  const toBuy = n >= 1000 ? `${n / 1000} billion` : `${n} million`;
+  return [
+    `📝 Got your ${media} for ${said.area}, and *${n}*.`,
+    '',
+    `Is ${n} the price: UGX *${toBuy}* to buy, or UGX *${Number(n * 1000).toLocaleString('en-US')} a month* to rent?`,
+    '',
+    'And what is it: a house (how many bedrooms?), a plot, a shop…?',
+    '',
+    /^1 (?:photo|video)$/.test(media) ? 'No need to send it again.' : 'No need to send them again.'
+  ].join('\n');
+}
+
 /** The number that was waiting, read with the words that explain it, or ''. */
 function bareNumberWithWords(waiting = '', words = '', data = {}) {
-  const numbers = bareNumbersOnly(waiting);
+  const placed = numberAndPlace(waiting, data);
+  const numbers = placed ? [placed.number] : bareNumbersOnly(waiting);
   const said = normalizeInput(words);
   if (!numbers.length || !said || bareNumbersOnly(said).length) return '';
+  // The place that came with the number is where it is, unless they name one now.
+  const facts = employeePropertyFacts(said, data);
+  const where = placed && !normalizeInput(facts.locationPatch?.area || '') ? ` in ${placed.words}` : '';
   // The price written out in the new words is the price.
-  if (Number(employeePropertyFacts(said, data).price) > 0) return said;
+  if (Number(facts.price) > 0) return `${said}${where}`;
   if (numbers.length > 1) return '';
   if (/\b(?:rent|rental|renting|to\s+let|per\s+month|a\s+month|monthly|thousands?)\b/i.test(said)) {
-    return `${said}\nUGX ${Number(numbers[0] * 1000).toLocaleString('en-US')} per month${/\b(?:rent|rental|renting|let)\b/i.test(said) ? '' : ', for rent'}`;
+    return `${said}${where}\nUGX ${Number(numbers[0] * 1000).toLocaleString('en-US')} per month${/\b(?:rent|rental|renting|let)\b/i.test(said) ? '' : ', for rent'}`;
   }
   if (/\b(?:sale|sell|selling|buy|buying|millions?|m)\b/i.test(said) || /\b(?:plots?|land|acres?|decimals?)\b/i.test(said)) {
-    return `${said}\n${numbers[0]} million${/\b(?:sale|sell|selling)\b/i.test(said) ? '' : ', for sale'}`;
+    return `${said}${where}\n${numbers[0]} million${/\b(?:sale|sell|selling)\b/i.test(said) ? '' : ', for sale'}`;
   }
   return '';
 }
@@ -16671,6 +16981,8 @@ function agentPendingNotice(data = {}) {
     }
     const numbers = bareNumbersOnly(item.caption);
     if (numbers.length && showsThePlace(item.media)) return bareNumbersQuestion(numbers, mediaWords(item.media) || 'photos');
+    const placed = showsThePlace(item.media) ? numberAndPlace(item.caption, data) : null;
+    if (placed) return numberAndPlaceQuestion(placed, mediaWords(item.media) || 'photos');
     const missing = employeePropertyMissing(employeePropertyFacts(item.caption, data));
     if (!missing.length) return '';
     if (!showsThePlace(item.media)) {
@@ -18431,6 +18743,88 @@ function looksLikeSearchBrief(text = '') {
   return SEARCH_BRIEF_CUES.test(normalizeInput(text));
 }
 
+/*
+ * An agent who has a buyer or a tenant. 30 Dec 2026, 22:04 in Kampala: "I need
+ * rentals to buy budget 40million masaja Kibiri Gangu Salama", from a broker
+ * between two of his adverts, was kept as an advert of his. He was asked four
+ * times whether it was for rent or for sale, two videos were put on it, and
+ * his buyer's request reached nobody. It is a request: it goes to the lead
+ * desk, where our other agents are asked, and he is told so once.
+ */
+const CLIENT_WANTS = /^(?:(?:hi|hello|hey|good\s+(?:morning|afternoon|evening))[\s,.!]+)?(?:(?:i|we)\s+(?:have|got)\s+)?(?:(?:a|an|my|our|the)\s+)?(?:(?:serious|ready|cash|good)\s+)?(?:client|buyer|customer|tenant)s?\b[^.\n]{0,40}\b(?:needs?|wants?|wanting|looking|searching|requires?|interested\s+in)\b/i;
+const HAS_ONE_TO_OFFER = /\b(?:sell|selling|on\s+(?:quick\s+|hot\s+)?sale|list|listing|post|posting|upload\w*|advertis\w*|rent\s+(?:it\s+)?out|let\s+out|hire\s+out)\b|\b(?:buyer|tenant|client|customer|investor)s?\s+(?:for|to\s+(?:buy|rent|take))\s+(?:my|our|this|it|the)\b|\b(?:get|find)\s+(?:me\s+)?(?:an?\s+)?(?:buyer|tenant|client|customer|investor)s?\b/i;
+const WANTED_KINDS = [
+  [/\brental\s*(?:units?|houses?|rooms?)?\b|\brentals\b/i, 'rentals'],
+  [/\b(?:farm\s*land|farm)\b/i, 'farmland'], [/\bplots?\b/i, 'a plot'], [/\b(?:land|acres?|decimals?)\b/i, 'land'],
+  [/\b(?:apartments?|flats?)\b/i, 'an apartment'], [/\b(?:shops?|offices?|warehouse|commercial\s+building)\b/i, 'a commercial property'],
+  [/\b(?:rooms?|studio|bedsitter)\b/i, 'a room'], [/\b(?:house|home|bungalow|mansion|duplex|villa|property)\b/i, 'a house']
+];
+
+// "I need to know about my property in Kira", "I want your help with this house".
+const WANTS_SOMETHING_ELSE = /\b(?:to\s+(?:know|ask|understand|learn|see|check|change|edit|remove|delete|update|add|call|talk|speak|meet|confirm|inquire|enquire|get\s+back)|help|assistance|my|our|your|you|u|this|that|it|these|those|them|its|more\s+(?:info|information|details))\b/i;
+const FOR_A_CLIENT = /\b(?:my|our|a|the)\s+(?:\w+\s+)?(?:client|buyer|customer|tenant|friend|boss|brother|sister|family|relative|colleague)s?\b/gi;
+
+/** The districts a request names, when it names no area: "farmland in Luwero". */
+function namedDistricts(text = '') {
+  const { canonicalizeUgandaLocation } = require('../utils/ugandaLocationRegistry');
+  const names = normalizeInput(text).split(/[^A-Za-z'’-]+/).filter((word) => word.length >= 4 && !NOT_AN_AREA_WORD.test(word))
+    .map((word) => canonicalizeUgandaLocation(word)).filter((place) => place?.level === 'district').map((place) => place.name);
+  return [...new Set(names)];
+}
+
+/** What an agent asks us to find: { type, what, places, budget }, or null for anything else. */
+function agentClientRequest(text = '') {
+  const said = normalizeInput(text).replace(/\s+/g, ' ');
+  if (!said || said.length > 400 || HAS_ONE_TO_OFFER.test(said)) return null;
+  const cue = SEARCH_BRIEF_CUES.exec(said);
+  const client = CLIENT_WANTS.exec(said);
+  if (!client && !(cue && cue.index < 30)) return null;
+  // What they want is named after the wanting, and nothing else is wanted first.
+  const from = client ? client.index + client[0].length : cue.index + cue[0].length;
+  const wanted = said.slice(from);
+  const kind = WANTED_KINDS.find(([re]) => re.test(wanted));
+  if (!kind) return null;
+  const before = wanted.slice(0, wanted.search(new RegExp(kind[0].source, 'i')));
+  if (WANTS_SOMETHING_ELSE.test(before.replace(FOR_A_CLIENT, ' '))) return null;
+  const budget = Number(parseBudgetFromQuestion(said).maxBudgetUgx) || 0;
+  const buys = /\b(?:buy|buying|purchase|for\s+sale)\b/i.test(said);
+  const rents = /\b(?:rent|renting|hire|lease|to\s+let|per\s+month|a\s+month|monthly)\b/i.test(said);
+  const places = namedSearchPlaces(text).map((place) => place.name);
+  if (!places.length) places.push(...namedDistricts(wanted).slice(0, 3));
+  // Bare words are a chat ("I need the house photos"): a place, a figure, or
+  // what the client would do with it makes it a request.
+  if (!budget && !places.length && !buys && !rents) return null;
+  const landish = /land|plot/.test(kind[1]);
+  const type = landish ? 'land' : (buys || (!rents && budget >= 10000000) ? 'sale' : 'rent');
+  const beds = Number(said.match(/\b(\d{1,2})\s*-?\s*(?:bed(?:room)?s?|bedroomed|br)\b/i)?.[1]) || 0;
+  const what = beds && !landish ? `a ${beds}-bedroom ${kind[1].replace(/^an?\s+/, '').replace(/^rentals$/, 'home')}` : kind[1];
+  return { type, what: `${what}${landish ? '' : (type === 'sale' ? ' to buy' : ' to rent')}`, places, budget, beds };
+}
+
+/** It goes to the lead desk with who asked, and this is what they are told. */
+function passAgentClientRequest({ phone = '', agent = {}, said = '', wanted = {} } = {}) {
+  const words = normalizeInput(said).replace(/\s+/g, ' ').slice(0, 300);
+  createNoMatchLead({
+    userPhone: phone,
+    searchType: wanted.type,
+    preferredArea: wanted.places.join(', '),
+    notes: `From one of our agents${normalizeInput(agent.full_name) ? `, ${normalizeInput(agent.full_name)}` : ''}, for a client. They said: ${words}`,
+    filters: { maxBudgetUgx: wanted.budget || 0, bedsMin: wanted.beds || 0, pricePeriod: wanted.type === 'rent' ? 'month' : '' },
+    queryText: words
+  });
+  const first = agentGreetingName(agent, '');
+  const where = wanted.places.length ? ` in *${listOfPlaces(wanted.places, 'or')}*` : '';
+  const upTo = wanted.budget ? `, up to *${formatPrice(wanted.budget, wanted.type === 'rent' ? 'mo' : null)}*` : '';
+  return [
+    `🔎 Got it${first ? `, ${first}` : ''}: your client is looking for *${wanted.what}*${where}${upTo}.`,
+    '',
+    `I have passed it to our team. They will ask our agents${wanted.places.length ? ' there' : ''} and answer you here.`,
+    ...(wanted.places.length ? [`See what is live in ${wanted.places[0]} now: ${whatsappSearchResultsUrl(wanted.type, wanted.places[0])}`] : []),
+    '',
+    'Got a property of your own to post? Send it as usual.'
+  ].join('\n');
+}
+
 // What an advert has that somebody saying what they want does not: a number
 // to call, the length of a description, or the words of somebody selling.
 const ADVERT_PHONE = /(?:\+?256|\b0)[\s-]?7\d{2}[\s-]?\d{3}[\s-]?\d{3}\b/;
@@ -19959,6 +20353,15 @@ async function handleEmployeeWhatsappIntake({
     // "1️⃣ House for SALE 2️⃣ House for RENT 3️⃣ Land/Plot…". He was not
     // listing a house OR a plot; he was asking a question.
     const askedText = normalizeInput(cleanBody);
+    // "Name is Amos … / Contact is 07…" (31 Dec 2026), "Am not Martin, am …": an
+    // agent's name is theirs to give wherever they are in the chat.
+    if (!active && !mediaUrl && !Number(runtime.mediaCount || 0) && !isVoiceMediaType(runtime.mediaType)) {
+      const named = await restingAgentIntroductionReply({ phone, session, said: askedText, currentStep }).catch((error) => {
+        logger.warn('An agent\'s name could not be read outside posting', { error: error.message || String(error) });
+        return '';
+      });
+      if (named) return { handled: true, nextStep: currentStep, message: named };
+    }
     const agentVoiceOnly = !askedText && !mediaUrl && /audio|ogg|opus|voice/.test(String(runtime.mediaType || ''));
     // A voice note the assistant heard is a voice note too (8 Dec 2026: a new
     // agent's two Luganda voice notes about a flat in Ntinda were heard as
@@ -19991,13 +20394,13 @@ async function handleEmployeeWhatsappIntake({
         }
         if (agentVoiceNote) {
           // A voice note back to somebody on our team is theirs to listen to.
-          if (await agentTalkIsForAPerson({ phone, agent: askingAgent, said: AGENT_VOICE_NOTE_LINE })) {
+          if (await agentTalkIsForAPerson({ phone, agent: askingAgent, said: AGENT_VOICE_NOTE_LINE, note: agentVoiceNoteLine(askedText) })) {
             return { handled: true, nextStep: currentStep, message: '', leftUnanswered: true };
           }
           noteAgentTalkForTeam({
             phone,
             agent: askingAgent,
-            said: askedText && !agentVoiceOnly ? askedText : AGENT_VOICE_NOTE_LINE,
+            said: (!agentVoiceOnly && tidyHeardWords(askedText)) || AGENT_VOICE_NOTE_LINE,
             voice: true
           });
           return { handled: true, nextStep: currentStep, message: agentVoiceNoteReply() };
@@ -20084,7 +20487,7 @@ async function handleEmployeeWhatsappIntake({
           noteAgentTalkForTeam({
             phone,
             agent: pendingAgent,
-            said: askedText && !agentVoiceOnly ? askedText : AGENT_VOICE_NOTE_LINE,
+            said: (!agentVoiceOnly && tidyHeardWords(askedText)) || AGENT_VOICE_NOTE_LINE,
             voice: true
           });
           return { handled: true, nextStep: currentStep, message: agentVoiceNoteReply() };
@@ -21235,7 +21638,12 @@ async function handleEmployeeWhatsappIntake({
         delete data.pending_property_caption;
         await replaceEmployeeSession(phone, currentStep, data);
       }
-      const hasMediaCandidates = employeeMediaCandidates(runtime, mediaUrl).length > 0;
+      // A voice note comes with its own file, which is no photo of a property.
+      // 30 Dec 2026, 21:59 and 22:02 in Kampala: counted as one, two notes from
+      // a broker went to be stored, failed, and got a line about media; nobody
+      // on the team heard of them, and the nine photos and the video sent with
+      // the first went onto the flats he had sent before.
+      const hasMediaCandidates = employeeMediaCandidates(runtime, mediaUrl).some((item) => !isVoiceMediaType(item.mimeType));
       if (runtime.sharedLocation) {
         const pinReply = await handleAgentLocationPin({ phone, data, sharedLocation: runtime.sharedLocation, currentStep });
         if (pinReply && typeof pinReply === 'object' && pinReply.followText) {
@@ -21259,21 +21667,18 @@ async function handleEmployeeWhatsappIntake({
       // A voice note, heard or not, is never a caption. The reply says it has
       // been passed to the team, so it is (9 Dec 2026: it said so and was not).
       if (!hasMediaCandidates && (isVoiceMediaType(runtime.mediaType) || (!cleanBody && /audio|ogg|opus|voice/.test(String(runtime.mediaType || ''))))) {
+        await rememberVoiceNoteTime(phone, runtime);
         // A voice note back to somebody on our team is theirs to listen to.
-        if (await agentTalkIsForAPerson({ phone, agent: data.agent || {}, said: AGENT_VOICE_NOTE_LINE })) {
+        if (await agentTalkIsForAPerson({ phone, agent: data.agent || {}, said: AGENT_VOICE_NOTE_LINE, note: agentVoiceNoteLine(cleanBody) })) {
           await markTalkLeftUnanswered(phone);
           return { handled: true, nextStep: currentStep, message: '', leftUnanswered: true };
         }
         noteAgentTalkForTeam({
           phone,
           agent: data.agent || {},
-          said: normalizeInput(cleanBody) || AGENT_VOICE_NOTE_LINE,
+          said: tidyHeardWords(cleanBody) || AGENT_VOICE_NOTE_LINE,
           voice: true
         });
-        // Photos in one run with it are what it describes (photoSentWithVoiceNote).
-        if (phone && Number(runtime.senderMs || 0) > 0) {
-          await patchSessionData(phone, { agent_voice_note_ms: Number(runtime.senderMs) }).catch(() => null);
-        }
         return { handled: true, nextStep: currentStep, message: agentVoiceNoteReply() };
       }
     }
@@ -21687,6 +22092,16 @@ async function handleEmployeeWhatsappIntake({
             return { handled: true, nextStep: currentStep, message: renamed };
           }
         }
+        // "I need rentals to buy budget 40million …": a buyer they have, not a
+        // property of theirs (agentClientRequest).
+        const wantedFor = agentClientRequest(cleanBody);
+        if (wantedFor) {
+          const passed = passAgentClientRequest({ phone, agent: data.agent || {}, said: cleanBody, wanted: wantedFor });
+          // What they send next is not more of the property before it.
+          data.current_property_id = null;
+          await replaceEmployeeSession(phone, currentStep, data);
+          return { handled: true, nextStep: currentStep, message: passed };
+        }
         // "Iam Mukasa Joseph operating in Kampala city" names their page (agentSelfIntroductionReply).
         const introduced = await agentSelfIntroductionReply({ phone, data, cleanBody, step: currentStep });
         if (introduced) return { handled: true, nextStep: currentStep, message: introduced };
@@ -21772,6 +22187,18 @@ async function handleEmployeeWhatsappIntake({
       const gatheredOne = oneStaffProperty && gatherOneStaffProperty(data);
       if (gatheredOne) await replaceEmployeeSession(phone, currentStep, data);
       if (oneStaffProperty && isCourtesyOnly(cleanBody)) return { handled: true, nextStep: currentStep, message: '' };
+      // "460 nalumunye jomayi", with a video, eight hours after six photos and a
+      // video whose only words were "250" and "600" (30 Dec 2026): the next
+      // property, not more of the first. Both videos and all three figures
+      // went under one description, and nothing could be saved.
+      const figureAndPlace = data.whatsapp_agent_self_intake === true
+        && Boolean(numberAndPlace(cleanBody, data))
+        && await ownPhotosBehindTheseWords({ phone, runtime });
+      if (figureAndPlace
+        && bareNumbersOnly(data.pending_property_caption).length
+        && waitingAdvertHadItsPhotos(data, Number(data.current_sender_ms || 0) || Date.now())) {
+        setAsideWaitingCaption(data);
+      }
       let pendingStoredMedia = employeePendingStoredMedia(data);
       const pendingCaption = normalizeInput(data.pending_property_caption || '');
       // 26 Nov 2026, 13:21 in Kampala: a new agent sent a video, was asked what
@@ -21867,6 +22294,15 @@ async function handleEmployeeWhatsappIntake({
         textOnlyFacts = employeePropertyFacts(textCaption, data);
         textOnlyMissing = employeePropertyMissing(textOnlyFacts);
         mergedWithPendingCaption = true;
+      }
+      // Photos sent long before these words, when the words have their own
+      // right behind them, are another property's (ownPhotosBehindTheseWords).
+      const theirOwnBehind = data.whatsapp_agent_self_intake === true
+        && looksLikePropertyCaption(cleanBody)
+        && looseMediaFromLongBefore(data, Number(data.current_sender_ms || 0) || Date.now())
+        && await ownPhotosBehindTheseWords({ phone, runtime });
+      if (theirOwnBehind && !pendingCaption && pendingStoredMedia.length && setAsideWaitingPhotos(data)) {
+        pendingStoredMedia = employeePendingStoredMedia(data);
       }
       // Photos waiting from before other adverts are not this one's
       // (photosTheseWordsAreAbout, 30 Dec 2026).
@@ -21974,21 +22410,24 @@ async function handleEmployeeWhatsappIntake({
           if (sentBeforeTheseWords.length) {
             rememberEmployeeQueuedSubmission(data, { caption: '', storedMedia: sentBeforeTheseWords, inboundMessageId: `${normalizeInput(inboundMessageId)}:media-before-words`, senderMs: Number(data.current_sender_ms || 0) || Date.now() });
           }
-          const joined = data.whatsapp_agent_self_intake === true
-            ? joinWordsToWaitingPhotos(data, { caption: textCaption, senderMs: Number(data.current_sender_ms || 0) || Date.now() })
-            : null;
-          if (joined) {
-            const saved = await saveReadyKeptSubmissions({ phone, currentStep, data });
-            if (!saved.length) await replaceEmployeeSession(phone, currentStep, data);
-            const savedReplies = saved
-              .map((item) => agentSelfIntakeSavedReply({ data, facts: item.facts, storedMedia: item.storedMedia, caption: item.caption }))
-              .filter(Boolean);
-            return {
-              handled: true,
-              nextStep: currentStep,
-              ...(saved[0] ? { propertyId: saved[0].propertyId } : {}),
-              message: [...savedReplies, agentPendingNotice(data)].filter(Boolean).join('\n\n')
-            };
+          // Words with their own photos behind them take no older loose ones.
+          if (!theirOwnBehind) {
+            const joined = data.whatsapp_agent_self_intake === true
+              ? joinWordsToWaitingPhotos(data, { caption: textCaption, senderMs: Number(data.current_sender_ms || 0) || Date.now() })
+              : null;
+            if (joined) {
+              const saved = await saveReadyKeptSubmissions({ phone, currentStep, data });
+              if (!saved.length) await replaceEmployeeSession(phone, currentStep, data);
+              const savedReplies = saved
+                .map((item) => agentSelfIntakeSavedReply({ data, facts: item.facts, storedMedia: item.storedMedia, caption: item.caption }))
+                .filter(Boolean);
+              return {
+                handled: true,
+                nextStep: currentStep,
+                ...(saved[0] ? { propertyId: saved[0].propertyId } : {}),
+                message: [...savedReplies, agentPendingNotice(data)].filter(Boolean).join('\n\n')
+              };
+            }
           }
           const pendingMissing = employeePropertyMissing(employeePropertyFacts(pendingCaption, data));
           // Keep the new caption rather than asking for it again: refusing it left
@@ -22167,7 +22606,7 @@ async function handleEmployeeWhatsappIntake({
         });
         if (corrected) return { handled: true, nextStep: currentStep, message: corrected };
       }
-      if (!pendingStoredMedia.length && !looksLikePropertyCaption(cleanBody) && !oneStaffProperty) {
+      if (!figureAndPlace && !pendingStoredMedia.length && !looksLikePropertyCaption(cleanBody) && !oneStaffProperty) {
         if (data.whatsapp_agent_self_intake === true) {
           const said = normalizeInput(cleanBody);
           if (AGENT_HELP.test(said)) {
@@ -22262,7 +22701,7 @@ async function handleEmployeeWhatsappIntake({
         handled: true,
         nextStep: currentStep,
         message: data.whatsapp_agent_self_intake === true
-          ? [heldSaved, unread ? unreadAnswersReply(data, mediaWithoutWords) : (photosOnTheirWay ? '' : agentPendingNotice(data))].filter(Boolean).join('\n\n')
+          ? [heldSaved, unread ? unreadAnswersReply(data, mediaWithoutWords) : (photosOnTheirWay || figureAndPlace ? '' : agentPendingNotice(data))].filter(Boolean).join('\n\n')
           : oneStaffProperty
           ? (photosOnTheirWay ? '' : oneStaffPropertyProgress({ caption: textCaption, missing: textOnlyMissing, photos: employeePendingStoredMedia(data).length, data }))
           : employeePendingStoredMedia(data).length
@@ -22305,6 +22744,32 @@ async function handleEmployeeWhatsappIntake({
       && employeeCaptionLongWaiting(data, Number(data.current_sender_ms || 0) || Date.now())) {
       setAsideWaitingCaption(data);
     }
+    // 30 Dec 2026, 22:06 in Kampala: a house's words were on the first of its
+    // three photos, all sent in one second, while an older advert waited for
+    // its price. The other two went to that one, and the house went live with
+    // one picture. They are the house's; the other goes on waiting.
+    if (data.whatsapp_agent_self_intake === true
+      && !oneStaffPropertyMedia
+      && data.current_property_id
+      && normalizeInput(data.pending_property_caption || '')
+      && (placeholderBody || !normalizeInput(cleanBody))
+      && photoInTheRunOfItsWords(data, data.property_media_meta?.[String(data.current_property_id)] || null, {
+        senderMs: Number(runtime.senderMs || 0),
+        describedInRun: runtime.describedInRun
+      })) {
+      setAsideWaitingCaption(data);
+    }
+    // 22:41 the same evening: two film clips, thirty-five minutes after that
+    // advert's five photos, were added to them. An advert that has its photos
+    // and waits for a price takes no more on its own; what comes with no words
+    // long after them starts afresh, and is nobody's until he says.
+    if (data.whatsapp_agent_self_intake === true
+      && !oneStaffPropertyMedia
+      && (placeholderBody || !normalizeInput(cleanBody))
+      && waitingAdvertHadItsPhotos(data, Number(data.current_sender_ms || 0) || Date.now())) {
+      setAsideWaitingCaption(data);
+      data.current_property_id = null;
+    }
     const pendingCaptionBeforeMessage = normalizeInput(data.pending_property_caption || '');
     let pendingStoredMediaBeforeMessage = employeePendingStoredMedia(data);
     // Photos with no caption of their own belong to the caption that is WAITING
@@ -22341,8 +22806,15 @@ async function handleEmployeeWhatsappIntake({
     // Sent in one run with a voice note: what the voice note describes, not
     // more of the advert before it (photoSentWithVoiceNote, 30 Dec 2026). The
     // voice note's answer has asked for its details in writing.
+    // …or the voice note is next in line, and they came minutes after the
+    // property they would have gone on (voiceInSameRun, 31 Dec 2026).
+    const voiceIsComing = runtime.voiceInRun === true && data.whatsapp_agent_self_intake === true
+      && !photoInTheRunOfItsWords(data, data.property_media_meta?.[String(data.current_property_id || '')] || null, {
+        senderMs: Number(runtime.senderMs || 0),
+        describedInRun: runtime.describedInRun
+      });
     if (!mediaHasWords && candidates.length && (pendingCaptionBeforeMessage || data.current_property_id)
-      && photoSentWithVoiceNote(data, Number(runtime.senderMs || 0))) {
+      && (voiceIsComing || photoSentWithVoiceNote(data, Number(runtime.senderMs || 0)))) {
       try {
         const kept = await storeEmployeeMedia(candidates, { privateMedia: false, phone, inboundMessageId, provider: runtime.provider });
         if (pendingCaptionBeforeMessage) {
@@ -22944,15 +23416,22 @@ async function handleEmployeeWhatsappIntake({
         const parked = normalizeInput(data.pending_property_caption || '') ? [] : employeePendingStoredMedia(data);
         const parkedMessageId = normalizeInput(data.pending_property_media_message_id || '');
         const parkedSince = { senderMs: Number(data.pending_orphan_sender_ms || 0), storedAt: normalizeInput(data.pending_property_media_stored_at || '') };
-        delete data.pending_property_caption;
-        clearEmployeePendingMedia(data);
+        const anothersPile = !shouldStartProperty && pileUnderOtherWords(data);
+        if (!anothersPile) {
+          delete data.pending_property_caption;
+          clearEmployeePendingMedia(data);
+        }
         if (parked.length) rememberEmployeePendingMedia(data, parked, parkedMessageId);
         // Parked photos keep the time they were sent (29 Dec 2026): five
         // videos from the day before, parked again here, counted as held
         // "since now", and the next description took them as its own.
         if (parked.length && parkedSince.senderMs > 0) data.pending_orphan_sender_ms = parkedSince.senderMs;
         if (parked.length && parkedSince.storedAt) data.pending_property_media_stored_at = parkedSince.storedAt;
-        promoteEmployeeQueuedSubmission(data);
+        // Photos parked at the front stay there: the next in line, brought
+        // forward over them, wiped them out (31 Dec 2026, found replaying a
+        // broker's evening: nine photos and two videos of land were lost when
+        // the third photo of his next house came).
+        if (!parked.length && !anothersPile) promoteEmployeeQueuedSubmission(data);
         countAgentSavedMedia(data, data.current_property_id, storedMedia, attachment.attached);
         notePhotoOnProperty(data, data.current_property_id, Number(runtime.senderMs || 0));
         if (!caption) noteAgentAddOnMedia(data, { propertyId: data.current_property_id, storedMedia, senderMs: mediaSenderMs });
@@ -25807,7 +26286,8 @@ function namedSearchPlaces(text = '', limit = 5) {
   // A name a letter out, in a list with places we know: "around Wankulukuku,
   // Kabowa or Ndeba" (29 Dec 2026) was searched without Ndeeba.
   if (found.length >= 1 && found.length <= limit) {
-    const tokens = normalizeInput(text).split(/(\s+(?:or|and|&)\s+|\s*[,/&]+\s*)/i);
+    // One to a line is a list too: "masaja / Kibiri / Gangu / Salama" (30 Dec 2026).
+    const tokens = normalizeInput(text).split(/(\s+(?:or|and|&)\s+|\s*[,/&\n]+\s*)/i);
     const isKnown = (part) => {
       const words = String(part || '').trim().split(/[^A-Za-z'’-]+/).filter(Boolean);
       const place = words.length ? canonicalizeUgandaLocation(words[words.length - 1]) : null;
@@ -25822,7 +26302,9 @@ function namedSearchPlaces(text = '', limit = 5) {
       for (const word of [words[0], words[words.length - 1]].filter((value, at, all) => value && all.indexOf(value) === at)) {
         if (word.length < 5 || NOT_AN_AREA_WORD.test(word) || canonicalizeUgandaLocation(word)) continue;
         const guess = likelySearchPlaceForTypo(word);
-        const place = guess ? (canonicalizeUgandaLocation(`${guess.location}, ${guess.district || ''}`) || canonicalizeUgandaLocation(guess.location)) : null;
+        // "Salama", in a list of places, is Salaama (Salama road).
+        const place = (guess ? (canonicalizeUgandaLocation(`${guess.location}, ${guess.district || ''}`) || canonicalizeUgandaLocation(guess.location)) : null)
+          || canonicalizeUgandaLocation(`${word} road`);
         if (place && ['area', 'town', 'city', 'neighborhood'].includes(String(place.level || '')) && !found.some((item) => item.name === place.name)) {
           found.push({ name: place.name, key: String(place.key || ''), town: String(place.town || '') });
         }
@@ -25840,9 +26322,9 @@ function namedSearchAreas(text = '', limit = 3) {
   return namedSearchPlaces(text, limit).map((place) => place.name);
 }
 
-function listOfPlaces(places = []) {
+function listOfPlaces(places = [], joiner = 'and') {
   if (places.length <= 1) return places[0] || '';
-  return `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}`;
+  return `${places.slice(0, -1).join(', ')} ${joiner} ${places[places.length - 1]}`;
 }
 
 /**
@@ -28374,21 +28856,51 @@ function keptAdvertLabel(group = {}) {
   return `${what.charAt(0).toUpperCase()}${what.slice(1)}${area ? ` in ${area}` : ''}${price}`;
 }
 
-/** The note: what is kept for them, and how it comes back. */
-function keptAdvertsMessage({ agent = {}, groups = [], fresh = 1, fee = 0, linkSent = true } = {}) {
+/** "42 videos", "2 photos and 1 video". */
+function wordlessMediaWords(items = []) {
+  const videos = items.filter((item) => /^video/i.test(String(item?.mimeType || ''))).length;
+  const photos = items.length - videos;
+  return [photos ? `${photos} ${photos === 1 ? 'photo' : 'photos'}` : '', videos ? `${videos} ${videos === 1 ? 'video' : 'videos'}` : ''].filter(Boolean).join(' and ');
+}
+
+/**
+ * The note: what is kept for them, and how it comes back. `loose`: photos and
+ * videos they sent with no words, `freshLoose` of them since they were last
+ * told.
+ */
+function keptAdvertsMessage({ agent = {}, groups = [], fresh = 1, fee = 0, linkSent = true, loose = [], freshLoose = [] } = {}) {
   const first = agentGreetingName(agent, '');
   const all = groups.length;
   const one = Number(fresh) <= 1;
+  const comeBack = (single) => `${single ? 'It goes' : 'They all go'} to our team for review as soon as you rejoin${Number(fee) > 0 ? ` (the agent plan is UGX ${Math.round(Number(fee)).toLocaleString('en-US')} a month)` : ''}, and your earlier listings come back up at the same time. ${linkSent ? 'The payment link is in my message above.' : `Reply *REJOIN* and ${agentHelpContact().name} will call you, with the payment link.`}`;
+  const details = 'please type what it is, for rent or sale, the area and the price';
+  if (!(Number(fresh) > 0)) {
+    const before = loose.length - freshLoose.length;
+    return [
+      `Thank you${first ? `, ${first}` : ''} 🙏 I've kept your ${wordlessMediaWords(freshLoose)} safe${before > 0 || all ? ' with what you sent before' : ''}. You don't need to send ${freshLoose.length === 1 ? 'it' : 'them'} again.`,
+      '',
+      `${freshLoose.length === 1 ? 'It' : 'They'} came with no words. For each property, ${details}, so our team can put it up.`,
+      '',
+      comeBack(loose.length + all === 1),
+      '',
+      'Any questions, just reply here.'
+    ].join('\n');
+  }
   return [
     `Thank you${first ? `, ${first}` : ''} 🙏 I've kept ${one ? 'this one' : `these ${fresh}`} safe${all > fresh ? ' with the others you sent' : ''}:`,
     '',
     ...groups.slice(-6).reverse().map((group) => `• ${keptAdvertLabel(group)}`),
+    ...(loose.length ? ['', `I've also kept ${wordlessMediaWords(loose)} that came with no words. For each property, ${details}.`] : []),
     '',
-    `${all === 1 ? 'It goes' : 'They all go'} to our team for review as soon as you rejoin${Number(fee) > 0 ? ` (the agent plan is UGX ${Math.round(Number(fee)).toLocaleString('en-US')} a month)` : ''}, and your earlier listings come back up at the same time. ${linkSent ? 'The payment link is in my message above.' : `Reply *REJOIN* and ${agentHelpContact().name} will call you, with the payment link.`}`,
+    comeBack(all === 1 && !loose.length),
     '',
     'Any questions, just reply here.'
   ].join('\n');
 }
+
+// Photos and videos with no words, one after the other through the day, are
+// answered twice a day at most.
+const FORMER_AGENT_LOOSE_NOTE_EVERY_MS = 12 * 60 * 60 * 1000;
 
 /** After the burst: tell them what is kept, if anything arrived since they were last told. */
 async function sendKeptAdvertsNote({ agent = {}, phone = '' } = {}) {
@@ -28396,13 +28908,20 @@ async function sendKeptAdvertsNote({ agent = {}, phone = '' } = {}) {
   if (!current?.removed_at) return { sent: false, reason: 'not_removed' };
   const snapshot = current.removal_snapshot && typeof current.removal_snapshot === 'object' ? current.removal_snapshot : {};
   const linkSentAt = Date.parse(snapshot.rejoin_sent_at || '') || 0;
-  const toldUpTo = Math.max(linkSentAt, Date.parse(snapshot.kept_note_at || '') || 0, Date.parse(snapshot.welcome_back_at || '') || 0);
-  const { groups } = await groupForwardedAdverts(phone, { since: current.removed_at });
+  const keptNoteAt = Date.parse(snapshot.kept_note_at || '') || 0;
+  const toldUpTo = Math.max(linkSentAt, keptNoteAt, Date.parse(snapshot.welcome_back_at || '') || 0);
+  const { groups, orphans = [] } = await groupForwardedAdverts(phone, { since: current.removed_at });
   const fresh = groups.filter((group) => Date.parse(group.caption_at) > toldUpTo).length;
-  if (!fresh) return { sent: false, reason: 'nothing_new' };
+  // 28 to 31 Dec 2026: an agent whose page was off for an unpaid month sent
+  // forty-two videos with no words in three days, and heard nothing: only
+  // adverts with words were counted as something kept for him.
+  const loose = orphans;
+  const freshLoose = loose.filter((item) => (new Date(item.at).getTime() || 0) > toldUpTo);
+  if (!fresh && !freshLoose.length) return { sent: false, reason: 'nothing_new' };
+  if (!fresh && Date.now() - keptNoteAt < FORMER_AGENT_LOOSE_NOTE_EVERY_MS) return { sent: false, reason: 'told_today' };
   const settings = await require('../services/billingOpsService').getSettings(db).catch(() => ({}));
-  const body = keptAdvertsMessage({ agent: current, groups, fresh, fee: Number(settings?.agent_fee?.monthly_ugx || 0), linkSent: Date.now() - linkSentAt < FORMER_AGENT_LINK_FRESH_MS });
-  const delivery = await require('../services/leadHandoffService').deliverWhatsapp({ to: phone, body, kind: 'former_agent_kept', leadId: null, nonce: `${agent.id}:${groups.length}` });
+  const body = keptAdvertsMessage({ agent: current, groups, fresh, fee: Number(settings?.agent_fee?.monthly_ugx || 0), linkSent: Date.now() - linkSentAt < FORMER_AGENT_LINK_FRESH_MS, loose, freshLoose });
+  const delivery = await require('../services/leadHandoffService').deliverWhatsapp({ to: phone, body, kind: 'former_agent_kept', leadId: null, nonce: `${agent.id}:${groups.length}${loose.length ? `:${loose.length}` : ''}` });
   await db.query(
     `UPDATE agents SET removal_snapshot = COALESCE(removal_snapshot, '{}'::jsonb) || jsonb_build_object('kept_note_at', NOW()::text) WHERE id = $1::uuid AND removed_at IS NOT NULL`,
     [agent.id]
@@ -29732,13 +30251,17 @@ async function handleListingPhotosRequest({ phone, step = '', text = '' } = {}) 
  * just been sent nine houses for sale in Kyebando told us his name, and was
  * sent the menu. Someone who says who they are is greeted by that name.
  */
-const NOT_PART_OF_A_NAME = /\b(?:looking|searching|interested|in|at|from|on|here|fine|good|ok|okay|okey|well|ready|not|also|still|available|coming|going|waiting|sorry|happy|glad|an?|the|agent|broker|landlord|owner|tenant|student|buyer|seller|renter|selling|buying|renting|asking|done|back|new|very|so|just|really|sure|now|with|for|to|and|you|your|it|this|that|there|calling|writing|working|staying|living|based|thanks|thank|me|myself|interested|requesting|inquiring|enquiring|single|married|alive|well|great|nice|okay|hungry|tired|busy|free|available|outside|inside|abroad|home|house|room|land|plot|property|properties|rent|sale|buy|price|budget|number|phone|whatsapp|makaug)\b/i;
+const NOT_PART_OF_A_NAME = /\b(?:wrong|right|correct|incorrect|required|needed|missing|spelt|spelled|misspelt|misspelled|changed|looking|searching|interested|in|at|from|on|here|fine|good|ok|okay|okey|well|ready|not|also|still|available|coming|going|waiting|sorry|happy|glad|an?|the|agent|broker|landlord|owner|tenant|student|buyer|seller|renter|selling|buying|renting|asking|done|back|new|very|so|just|really|sure|now|with|for|to|and|you|your|it|this|that|there|calling|writing|working|staying|living|based|thanks|thank|me|myself|interested|requesting|inquiring|enquiring|single|married|alive|well|great|nice|okay|hungry|tired|busy|free|available|outside|inside|abroad|home|house|room|land|plot|property|properties|rent|sale|buy|price|budget|number|phone|whatsapp|makaug)\b/i;
 
 /** The name someone gave ("Am Tusiime Beb's Edwards", "My name is Grace"), or ''. */
 function nameTheyGave(text = '') {
-  const clean = normalizeInput(text).replace(/[.!]+$/, '').trim();
+  // "Name is Amos … / Contact is 07…" (31 Dec 2026): the number beside it is not the name.
+  const clean = normalizeInput(text)
+    .replace(/[\s,.;/-]*\b(?:(?:my\s+)?(?:contacts?|phone|tel(?:ephone)?|mobile|whatsapp|number|call(?:\s+me)?)(?:\s+(?:number|no|is|are|on))*\s*[:.-]?\s*)?(?:\+?\s*256|0)[\s.-]?7\d(?:[\s.-]?\d){7}\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[.!]+$/, '').trim();
   if (!clean || clean.length > 60 || /[?\d@]/.test(clean)) return '';
-  const m = clean.match(/^(?:(?:hi|hello|hey|good\s+(?:morning|afternoon|evening))[,!\s]+)?(?:i\s+am|i'?m|am|my\s+name\s+is|my\s+names?\s+are|names?\s*:?|this\s+is|it'?s)\s+([a-z][a-z'’.-]*(?:\s+[a-z][a-z'’.-]*){0,3})$/i);
+  const m = clean.match(/^(?:(?:hi|hello|hey|good\s+(?:morning|afternoon|evening))[,!\s]+)?(?:i\s+am|i'?m|am|my\s+name\s+is|my\s+names?\s+are|(?:full\s+)?names?(?:\s+(?:is|are))?\s*:?|this\s+is|it'?s)\s+([a-z][a-z'’.-]*(?:\s+[a-z][a-z'’.-]*){0,3})$/i);
   if (!m) return '';
   const name = m[1].trim();
   if (NOT_PART_OF_A_NAME.test(name)) return '';
@@ -30047,6 +30570,7 @@ async function queueWhatsappWebBridgeAutoReply({
   const onceNotice = await noticeSaidLately(phone, text).catch(() => null);
   if (onceNotice === 'skip') return null;
   if (onceNotice) text = onceNotice;
+  text = await withoutNoticeSaidLately(phone, text).catch(() => text);
 
   // The same words do not go again and again (sameWordsTooOften).
   if (await sameWordsTooOften({ phone, text, mediaUrl, inboundMessageId }).catch(() => false)) {
@@ -39950,6 +40474,9 @@ async function processInboundRuntimeUnlocked({
       describedInRun: typeof sendOrder.describedInSameRun === 'function'
         ? sendOrder.describedInSameRun(whatsappLineKey(phone), employeeSenderMs(inboundMetadata))
         : sendOrder.describedWaiting(whatsappLineKey(phone)),
+      // A voice note sent in the same run still waiting behind it (31 Dec 2026).
+      voiceInRun: typeof sendOrder.voiceInSameRun === 'function'
+        && sendOrder.voiceInSameRun(whatsappLineKey(phone), employeeSenderMs(inboundMetadata)),
       // Photos, videos and documents still waiting behind it (23 Nov 2026).
       mediaWaiting: typeof sendOrder.mediaWaiting === 'function' ? sendOrder.mediaWaiting(whatsappLineKey(phone)) : 0,
       contactName,
@@ -40448,6 +40975,26 @@ async function processInboundRuntimeUnlocked({
     return { message: callBackReply(activeLang), nextStep: sessionStep };
   }
 
+  // A phone number and nothing else (onlyAPhoneNumber, 31 Dec 2026): passed on,
+  // and the assistant stays with them.
+  const numberGiven = !transcriptRecord?.text && !isTeamNumber(phone)
+    && ASSISTANT_FREE_STEPS.has(String(sessionStep || '').trim().toLowerCase())
+    ? phoneNumberGiven(effectiveBody)
+    : null;
+  if (numberGiven) {
+    deferWhatsappWork('phone number alert', () => require('../services/leadDeskService').alertTeamConversationNeedsPerson(db, {
+      phone,
+      contactName: numberGiven.name || contactName,
+      summary: normalizeInput(effectiveBody).slice(0, 200),
+      reason: 'Sent a phone number to be reached on. The assistant has asked what they need',
+      language: languageDisplayName(activeLang),
+      extraRecipients: needsPersonRecipients(),
+      assistantStillAnswers: true
+    }));
+    await updateSession(phone, { current_step: sessionStep });
+    return { message: phoneNumberReply(activeLang, numberGiven.name), nextStep: sessionStep };
+  }
+
   if (!transcriptRecord?.text && customerGivingUp(effectiveBody) && ASSISTANT_FREE_STEPS.has(String(sessionStep || '').trim().toLowerCase())) {
     const brief = sessionForMessage?.session_data?.last_search_brief && typeof sessionForMessage.session_data.last_search_brief === 'object'
       ? sessionForMessage.session_data.last_search_brief
@@ -40712,6 +41259,8 @@ async function processInboundRuntimeUntracked(input = {}) {
       // Its words describe a property. A photo with no description handled
       // while this one waits is part of a batch of several adverts.
       describes: looksLikePropertyCaption(normalizeInput(input.body || '')),
+      // Photos sent in one run with a voice note are what it is about.
+      voice: Boolean(input.mediaUrl) && isVoiceMediaType(input.mediaType),
       // COMPLETE waits for a video sent before it that is slower to arrive
       // (14 Dec 2026, services/whatsappSendOrder.js).
       closes: !hasMedia && isEmployeeIntakeComplete(normalizeInput(input.body || ''))
@@ -42328,6 +42877,19 @@ module.exports.__test = {
   otherAgentsWithSameMedia,
   photoInTheRunOfItsWords,
   photoSentWithVoiceNote,
+  agentClientRequest,
+  passAgentClientRequest,
+  onlyAPhoneNumber,
+  phoneNumberGiven,
+  phoneNumberReply,
+  restingAgentIntroductionReply,
+  withoutNoticeSaidLately,
+  numberAndPlace,
+  loneBuildingItem,
+  newcomerVideoReadsLeft,
+  tidyHeardWords,
+  agentVoiceNoteLine,
+  waitingAdvertHadItsPhotos,
   takeMediaSentAfterWords,
   withoutLinks,
   mapLinkOnly,

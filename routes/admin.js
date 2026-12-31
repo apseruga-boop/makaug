@@ -11554,6 +11554,7 @@ router.patch('/agents/:id/profile', async (req, res, next) => {
     if (!updated.rows[0]) return res.status(404).json({ ok: false, error: 'Agent not found' });
     if (fullName && fullName !== existingRes.rows[0].full_name) {
       await require('../services/agentNameOnListings').carryAgentNameToListings({ agentId: req.params.id, from: existingRes.rows[0].full_name, to: fullName });
+      await require('../services/agentNameOnListings').carryAgentNameToGreeting({ agentId: req.params.id, from: existingRes.rows[0].full_name, to: fullName });
     }
     await writeAudit('admin_agent_profile_updated', { agent_id: req.params.id, fields: Object.keys(body).filter((key) => body[key] != null && body[key] !== '') }, adminActorId(req));
     return res.json({ ok: true, data: { ...updated.rows[0], ...mergeAgentSocialFields(updated.rows[0]) } });

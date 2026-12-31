@@ -138,12 +138,13 @@ async function pump(key, line, { now, sleep, settle }) {
  * `senderMs`: when WhatsApp delivered it (0 when not known). `media`: it
  * carries a photo, video or document. `seq`: its arrival number, from
  * nextArrivalSeq, when it was taken earlier on the way in. `describes`: its
- * words describe a property (see describedWaiting). `closes`: it closes a
+ * words describe a property (see describedWaiting). `voice`: it is a voice
+ * note (see voiceInSameRun). `closes`: it closes a
  * batch (COMPLETE); held for closeHoldMs when the phone sent media in the last
  * two minutes, so media still arriving goes first. Resolves or rejects with
  * what `task` resolves or rejects with.
  */
-function runInSendOrder(key, { senderMs = 0, media = false, seq = 0, describes = false, closes = false } = {}, task, options = {}) {
+function runInSendOrder(key, { senderMs = 0, media = false, seq = 0, describes = false, closes = false, voice = false } = {}, task, options = {}) {
   const now = options.now || Date.now;
   const sleep = options.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const settle = options.settleMs === undefined ? settleMs() : Math.max(0, Number(options.settleMs) || 0);
@@ -172,6 +173,7 @@ function runInSendOrder(key, { senderMs = 0, media = false, seq = 0, describes =
       settle: Boolean(media) || burst,
       media: Boolean(media),
       describes: Boolean(describes),
+      voice: Boolean(voice),
       closes: held,
       holdUntil: held ? arrivedAt + hold : 0,
       task,
@@ -248,7 +250,58 @@ function describedInSameRun(key, senderMs = 0, gapMs = SAME_RUN_GAP_MS) {
 function mediaWaiting(key) {
   const line = lines.get(String(key || 'unknown'));
   if (!line) return 0;
-  return line.waiting.filter((entry) => entry.media).length;
+  return line.waiting.filter((entry) => entry.media && !entry.voice).length;
+}
+
+/**
+ * How many photos or videos waiting in line were sent in the same run as the
+ * words sent at `senderMs`, after them: the words' own.
+ *
+ * 30 Dec 2026, 23:59 in Kampala. An agent typed a house's words, and its two
+ * photos and video came two seconds later. Two clips he had sent more than an
+ * hour before, with no words, were waiting; the words are not about them.
+ */
+function mediaInSameRun(key, senderMs = 0, gapMs = SAME_RUN_GAP_MS) {
+  const line = lines.get(String(key || 'unknown'));
+  const from = Number(senderMs) || 0;
+  if (!line || !(from > 0)) return 0;
+  let last = from;
+  let count = 0;
+  const after = line.waiting
+    .filter((entry) => entry.senderMs >= from)
+    .sort((a, b) => a.senderMs - b.senderMs || a.seq - b.seq);
+  for (const entry of after) {
+    if (entry.senderMs - last > gapMs || entry.describes) break;
+    last = entry.senderMs;
+    if (entry.media && !entry.voice) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Whether a voice note sent in the same run as the message sent at `senderMs`
+ * is still in line: each message no more than five seconds after the one
+ * before it.
+ *
+ * 30 Dec 2026, 21:59 in Kampala. A broker sent nine photos and a video of land
+ * with a voice note about them, all in four seconds. The first photo reached us
+ * just before the note, seventeen minutes after his last property, and went on
+ * it: nothing had said yet that a voice note was coming.
+ */
+function voiceInSameRun(key, senderMs = 0, gapMs = SAME_RUN_GAP_MS) {
+  const line = lines.get(String(key || 'unknown'));
+  const from = Number(senderMs) || 0;
+  if (!line || !(from > 0)) return false;
+  let last = from;
+  const after = line.waiting
+    .filter((entry) => entry.senderMs >= from)
+    .sort((a, b) => a.senderMs - b.senderMs || a.seq - b.seq);
+  for (const entry of after) {
+    if (entry.senderMs - last > gapMs) return false;
+    if (entry.voice) return true;
+    last = entry.senderMs;
+  }
+  return false;
 }
 
 function resetSendOrderForTests() {
@@ -268,6 +321,8 @@ module.exports = {
   SAME_RUN_GAP_MS,
   describedWaiting,
   describedInSameRun,
+  mediaInSameRun,
+  voiceInSameRun,
   mediaWaiting,
   resetSendOrderForTests
 };
