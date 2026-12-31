@@ -187,9 +187,39 @@ const corsOrigins = (process.env.CORS_ORIGINS || '')
 app.use(
   helmet({
     contentSecurityPolicy: false,
-    crossOriginEmbedderPolicy: false
+    crossOriginEmbedderPolicy: false,
+    // One year of HTTPS-only. No preload (preload is hard to undo).
+    strictTransportSecurity: { maxAge: 31536000, includeSubDomains: true, preload: false }
   })
 );
+
+// Content-Security-Policy in REPORT-ONLY mode: browsers report what a strict
+// policy would block, but nothing is blocked yet. The lists match what the
+// live pages load (Google Analytics/Ads, Meta pixel, maps, YouTube, TikTok,
+// X, media.makaug.com, fonts and the Leaflet/Font Awesome CDNs).
+const CSP_REPORT_ONLY = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://www.googleadservices.com https://connect.facebook.net https://unpkg.com https://cdnjs.cloudflare.com https://static.cloudflareinsights.com",
+  "script-src-elem 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://www.googleadservices.com https://connect.facebook.net https://unpkg.com https://cdnjs.cloudflare.com https://static.cloudflareinsights.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://unpkg.com",
+  "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://unpkg.com",
+  "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' data: blob: https://media.makaug.com https://*.tiktok.com https://*.tiktokcdn.com https://*.tiktokcdn-eu.com",
+  "connect-src 'self' https://media.makaug.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://*.googletagmanager.com https://*.g.doubleclick.net https://stats.g.doubleclick.net https://www.google.com https://*.google.com https://www.google.co.uk https://pagead2.googlesyndication.com https://www.googleadservices.com https://*.googleadservices.com https://www.facebook.com https://connect.facebook.net https://nominatim.openstreetmap.org https://api.open-elevation.com https://unpkg.com https://cloudflareinsights.com",
+  "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.tiktok.com https://platform.twitter.com https://www.google.com https://www.googletagmanager.com https://td.doubleclick.net https://www.facebook.com",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "form-action 'self'"
+].join('; ');
+app.use((req, res, next) => {
+  if (process.env.CSP_REPORT_ONLY !== 'off') {
+    res.setHeader('Content-Security-Policy-Report-Only', CSP_REPORT_ONLY);
+  }
+  next();
+});
 
 // Email clients load the logo from another origin, so this path only may be
 // embedded across origins. Every other path keeps helmet's default
