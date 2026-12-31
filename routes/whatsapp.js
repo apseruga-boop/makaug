@@ -13729,6 +13729,25 @@ function agentVoiceNoteLine(heard = '') {
   return words ? `${AGENT_VOICE_NOTE_LINE}. Heard as, and it may be wrong: ${words}` : AGENT_VOICE_NOTE_LINE;
 }
 
+// What was heard in somebody's last voice note, by number. 31 Dec 2026: a
+// renter's reached the team as 'They wrote: "Hello, I'm going to talk to you. I
+// was like I am a"', as if she had typed it. The note says it was a voice note.
+const voiceNotesHeard = new Map();
+const VOICE_NOTE_HEARD_MS = 10 * 60 * 1000;
+
+function rememberVoiceNoteHeard(phone = '', heard = '', now = Date.now()) {
+  const key = String(phone || '').replace(/\D/g, '');
+  const words = normalizeInput(heard);
+  if (key.length < 9 || !words) return;
+  if (voiceNotesHeard.size > 2000) voiceNotesHeard.clear();
+  voiceNotesHeard.set(key, { words, at: now });
+}
+
+function heardInAVoiceNote(phone = '', said = '', now = Date.now()) {
+  const heard = voiceNotesHeard.get(String(phone || '').replace(/\D/g, ''));
+  return Boolean(heard) && now - heard.at < VOICE_NOTE_HEARD_MS && heard.words === normalizeInput(said);
+}
+
 // What an agent has typed that is waiting to go to the team, by number: a few
 // lines sent together make one note, sent once the line has been quiet.
 const agentTalkNotes = new Map();
@@ -13765,7 +13784,7 @@ async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = n
  */
 function noteAgentTalkForTeam({ phone = '', agent = {}, said = '', typed = null, customer = false, answered = false, voice = false } = {}) {
   const key = String(phone || '').replace(/\D/g, '');
-  const line = normalizeInput(said);
+  const line = heardInAVoiceNote(key, said) ? agentVoiceNoteLine(said) : normalizeInput(said);
   if (key.length < 9 || !line) return;
   const waiting = agentTalkNotes.get(key) || { lines: [], agent: {}, typed: null, timer: null, customer: false, answered: false, voice: false };
   if (waiting.timer) clearTimeout(waiting.timer);
@@ -40004,6 +40023,7 @@ async function processInboundRuntimeUnlocked({
       );
     }
     if (transcriptRecord?.text) effectiveBody = transcriptRecord.text;
+    if (transcriptRecord?.text) rememberVoiceNoteHeard(phone, transcriptRecord.text);
   }
 
   // An agent's captionless video whose first frame shows a whole advert is
@@ -42889,6 +42909,7 @@ module.exports.__test = {
   newcomerVideoReadsLeft,
   tidyHeardWords,
   agentVoiceNoteLine,
+  rememberVoiceNoteHeard,
   waitingAdvertHadItsPhotos,
   takeMediaSentAfterWords,
   withoutLinks,

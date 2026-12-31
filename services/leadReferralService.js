@@ -161,9 +161,40 @@ function agentProfileUrl(agent = {}) {
 }
 
 /**
+ * How many live listings the page behind browseUrl shows, or null when that
+ * cannot be told. The search is the site's own, so the number is the page's.
+ */
+async function liveMatchCount(need = {}, person = {}, { search = null } = {}) {
+  const kinds = { rent: 'rent', sale: 'sale', buy: 'sale', land: 'land', commercial: 'commercial', student: 'student', students: 'student', short_term: 'short_term', any: 'sale' };
+  const query = { listing_type: kinds[text(need.type, 'any').toLowerCase()] || 'sale', limit: '1' };
+  if (text(need.area) && !/^anywhere$/i.test(need.area)) query.area = text(need.area);
+  if (Number(person.budget) > 0) query.max_price = String(Math.round(Number(person.budget)));
+  try {
+    const page = await (search || require('../routes/properties').searchPublicListings)(query);
+    const total = Number(page?.pagination?.total ?? page?.total);
+    return Number.isFinite(total) ? total : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+/** Each person with how many live listings their link opens on. */
+async function withLiveMatches(need = {}, options = {}) {
+  const people = Array.isArray(need.people) ? need.people : [];
+  const counted = [];
+  for (const [index, person] of people.entries()) {
+    counted.push(index < 10 ? { ...person, liveMatches: await liveMatchCount(need, person, options) } : person);
+  }
+  return { ...need, people: counted };
+}
+
+/**
  * The WhatsApp the person who asked receives when their request goes to an
  * agent: who has it, that they cover the area, the agent's profile, and the
- * live listings for what they want in the meantime.
+ * live listings for what they want in the meantime. 31 Dec 2026: a renter with
+ * 150,000 a month was told "everything live on makaug that matches your search
+ * is here", and the page was empty. The link goes only when it opens on
+ * something (`person.liveMatches`).
  */
 function buildClientReferralMessage({ agent = {}, need = {}, person = {} } = {}) {
   const first = text(person.name).split(/\s+/)[0];
@@ -178,9 +209,11 @@ function buildClientReferralMessage({ agent = {}, need = {}, person = {} } = {})
     `They will contact you on WhatsApp with properties that fit. You can see their profile here:`,
     agentProfileUrl(agent),
     '',
-    'While you wait, everything live on makaug that matches your search is here:',
-    browseUrl(need, person),
-    '',
+    ...(person.liveMatches === 0 || person.liveMatches === null ? [] : [
+      'While you wait, everything live on makaug that matches your search is here:',
+      browseUrl(need, person),
+      ''
+    ]),
     'makaug.com connects you with the agent; any viewing, payment or agreement is between you and them. Never pay before you have seen the property and its documents.'
   ].join('\n');
 }
@@ -190,7 +223,8 @@ function buildClientReferralMessage({ agent = {}, need = {}, person = {} } = {})
  * overrideText may contain {name}, filled per person. previewTo sends one
  * sample instead. Returns per-person results.
  */
-async function notifyClientsOfReferral(db, { agent, need, overrideText = '', previewTo = '', actor = 'admin' } = {}) {
+async function notifyClientsOfReferral(db, { agent, need: asked = {}, overrideText = '', previewTo = '', actor = 'admin' } = {}) {
+  const need = text(overrideText) ? asked : await withLiveMatches(asked);
   const people = (Array.isArray(need.people) ? need.people : []).filter((p) => p && p.phone).slice(0, 10);
   const results = [];
   const targets = previewTo ? people.slice(0, 1) : people;
@@ -543,6 +577,8 @@ module.exports = {
   agentProfileUrl,
   browseUrl,
   buildClientReferralMessage,
+  liveMatchCount,
+  withLiveMatches,
   notifyClientsOfReferral,
   buildAgentReferralMessage,
   cleanSaid,

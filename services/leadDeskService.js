@@ -32,6 +32,7 @@ const {
   loadReferralAgent,
   notifyClientsOfReferral,
   buildClientReferralMessage,
+  withLiveMatches,
   withAreaCoverage,
   wantPhrase
 } = require('./leadReferralService');
@@ -731,7 +732,7 @@ async function refreshMatches(db, { force = false } = {}) {
         FROM properties
        WHERE LOWER(COALESCE(status, '')) = 'approved'
        ORDER BY created_at DESC
-       LIMIT 5000
+       LIMIT 20000
     `)
   ]);
 
@@ -1103,7 +1104,7 @@ async function referLeads(db, {
   const agent = await withAreaCoverage(db, loadedAgent, need.area);
   const generated = buildAgentReferralMessage({ agent, need });
   if (dryRun) {
-    const sample = need.people[0] || {};
+    const sample = (await withLiveMatches({ ...need, people: need.people.slice(0, 1) })).people[0] || {};
     const clientSample = buildClientReferralMessage({ agent, need, person: sample });
     return {
       data: {
