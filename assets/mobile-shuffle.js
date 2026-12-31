@@ -1891,6 +1891,291 @@
     });
   }
 
+  // ---- Shuffle image guard (ported from Nyumba KE PRs #183-#185, #188) ----
+  // Property Shuffle only shows cards with a picture that really loads:
+  // cover, then the other photos, then a YouTube thumbnail. Cards whose
+  // picture is missing, broken, a placeholder or YouTube's 120x90 grey box
+  // are left out of the deck (they stay in the normal list). While a card's
+  // picture is being checked, a light skeleton is shown instead of a dark box.
+  const shuffleImageChecks = new Map();
+  const shuffleDetailChecks = new Map();
+  const SHUFFLE_IMAGE_TIMEOUT_MS = 8000;
+
+  function shuffleMediaValue(entry) {
+    if (typeof entry === "string") return entry;
+    if (!entry || typeof entry !== "object") return "";
+    if (entry.review_status && entry.review_status !== "approved") return "";
+    if (entry.media_kind === "video" || entry.kind === "video" || entry.type === "video") return "";
+    return entry.external_url || entry.url || entry.image_url || entry.src || "";
+  }
+
+  function shuffleSafeImage(value) {
+    const s = String(value || "").trim();
+    if (!s || s.startsWith("data:")) return "";
+    if (/^(javascript|blob):/i.test(s)) return "";
+    let pathname = s;
+    try {
+      const url = new URL(s, typeof window !== "undefined" ? window.location.origin : "https://makaug.com");
+      if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+      pathname = url.pathname;
+    } catch (_) {}
+    if (/photo-1560518883-ce09059eeffa/i.test(s) || /(^|\/\/|\/)([a-z0-9-]+\.)*unsplash\.com\b/i.test(s) || /home-hero-640|\/assets\/house-ads-v3\/home-hero/i.test(s)) return "";
+    if (/\.svgz?(?:$|[?#])/i.test(pathname)) return "";
+    if (/\.(?:mp4|webm|mov|m4v|m3u8)(?:$|[?#])/i.test(pathname)) return "";
+    if (/(^|[\/_-])(placeholder|no-image|no-photo|photo-coming-soon|photos-coming-soon)([._/?#-]|$)/i.test(pathname)) return "";
+    return normalizePhotoUrl(s);
+  }
+
+  function shuffleYouTubeId(value) {
+    const s = String(value || "").trim();
+    if (!s) return "";
+    const m = s.match(/(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/|(?:i\.ytimg|img\.youtube)\.com\/vi(?:_webp)?\/)([A-Za-z0-9_-]{11})/i);
+    return m ? m[1] : "";
+  }
+
+  function shuffleParseExtra(p) {
+    let extra = p && p.extra_fields;
+    if (typeof extra === "string") {
+      try { extra = JSON.parse(extra); } catch (_) { extra = null; }
+    }
+    return extra && typeof extra === "object" && !Array.isArray(extra) ? extra : {};
+  }
+
+  // Order: cover / main picture, other photos (media), YouTube thumbnail, extra covers.
+  function shuffleImageCandidates(p) {
+    if (!p || typeof p !== "object") return [];
+    const extra = shuffleParseExtra(p);
+    const out = [];
+    const add = (value) => {
+      const url = shuffleSafeImage(shuffleMediaValue(value));
+      if (url && !out.includes(url)) out.push(url);
+    };
+    const failed = p._shuffleGuardFailed;
+    add(propertyPhotoSrc(p));
+    [p.img, p.primary_image_url, p.image, p.cover_url, p.cover_image_url].forEach(add);
+    const media = [];
+    [p.images, p.photos, p.gallery, p.media, p.image_urls, extra.images, extra.photos, extra.gallery, extra.media].forEach((arr) => {
+      if (Array.isArray(arr)) arr.forEach((entry) => media.push(entry));
+    });
+    media.forEach(add);
+    const ytIds = [];
+    [p.youtube_video_id, p.youtube_media_video_id, extra.youtube_video_id].forEach((id) => {
+      if (typeof id === "string" && /^[A-Za-z0-9_-]{11}$/.test(id)) ytIds.push(id);
+    });
+    const video = extractPropertyVideo(p);
+    if (video && video.kind === "youtube" && video.id) ytIds.push(video.id);
+    [p.youtube_url, p.video_url, p.source_url, p.source_post_url, extra.youtube_url, extra.video_url, extra.source_url, extra.source_post_url]
+      .concat(Array.isArray(extra.video_urls) ? extra.video_urls : [])
+      .concat(media.map(shuffleMediaValue))
+      .forEach((value) => {
+        const id = shuffleYouTubeId(typeof value === "string" ? value : shuffleMediaValue(value));
+        if (id) ytIds.push(id);
+      });
+    ytIds.forEach((id) => add("https://i.ytimg.com/vi/" + encodeURIComponent(id) + "/hqdefault.jpg"));
+    [extra.cover_image_url, extra.thumbnail_url, extra.video_thumbnail_url, extra.tiktok_thumbnail_url, extra.source_thumbnail_url, extra.oembed_thumbnail_url,
+      p.thumbnail_url, p.video_thumbnail_url].forEach(add);
+    return failed && failed.size ? out.filter((url) => !failed.has(url)) : out;
+  }
+
+  function shuffleCheckImage(url, cors) {
+    return new Promise((resolve) => {
+      if (typeof Image === "undefined") { resolve(null); return; }
+      const image = new Image();
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        image.onload = null;
+        image.onerror = null;
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish("timeout"), SHUFFLE_IMAGE_TIMEOUT_MS);
+      if (cors) image.crossOrigin = "anonymous";
+      image.onload = () => finish(image.naturalWidth > 0 && image.naturalHeight > 0 ? image : null);
+      image.onerror = () => finish(null);
+      image.src = url;
+    });
+  }
+
+  function shuffleIsBlankImage(image) {
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 32;
+      canvas.height = 32;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(image, 0, 0, 32, 32);
+      const data = ctx.getImageData(0, 0, 32, 32).data;
+      let visible = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] > 20 && Math.max(data[i], data[i + 1], data[i + 2]) > 28) visible += 1;
+      }
+      return visible < 32 * 32 * 0.04;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Resolves "ok", "bad" or "unknown" (could not be checked, e.g. timed out).
+  function shuffleLoadImage(url) {
+    if (!url) return Promise.resolve("bad");
+    if (shuffleImageChecks.has(url)) return shuffleImageChecks.get(url);
+    const promise = (async () => {
+      if (typeof window === "undefined" || typeof Image === "undefined") return "ok";
+      let cors = url.startsWith("/");
+      try {
+        const parsed = new URL(url, window.location.origin);
+        cors = cors || parsed.origin === window.location.origin || ["i.ytimg.com", "img.youtube.com"].includes(parsed.hostname);
+      } catch (_) {}
+      let image = cors ? await shuffleCheckImage(url, true) : null;
+      const readable = Boolean(image);
+      if (!image) image = await shuffleCheckImage(url, false);
+      if (image === "timeout") return "unknown";
+      if (!image) return "bad";
+      if (/^https?:\/\/(?:i\.ytimg\.com|img\.youtube\.com)\//.test(url) && image.naturalWidth <= 120 && image.naturalHeight <= 90) return "bad";
+      if (readable && shuffleIsBlankImage(image)) return "bad";
+      return "ok";
+    })();
+    shuffleImageChecks.set(url, promise);
+    promise.then((result) => {
+      // A timeout is not proof the picture is broken: check again next time.
+      if (result !== "ok" && result !== "bad") shuffleImageChecks.delete(url);
+    });
+    return promise;
+  }
+
+  function shuffleFetchDetail(p) {
+    const id = String((p && (p.backend_id || p.id)) || "");
+    if (!id || typeof fetch !== "function" || (p && p._shuffleNoDetailFetch)) return Promise.resolve(null);
+    if (shuffleDetailChecks.has(id)) return shuffleDetailChecks.get(id);
+    const promise = fetch("/api/properties/" + encodeURIComponent(id), { headers: { Accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload) => (payload && (payload.data || payload)) || null)
+      .catch(() => null);
+    shuffleDetailChecks.set(id, promise);
+    return promise;
+  }
+
+  // Picks the first picture that loads and keeps the working ones for the gallery.
+  async function shuffleVerifyItem(p) {
+    if (!p) return false;
+    if (p._shuffleGuardOk && extractPropertyPhotos(p).length) return true;
+    let candidates = shuffleImageCandidates(p);
+    const working = [];
+    const tryAll = async (list) => {
+      for (const url of list) {
+        if (working.includes(url)) continue;
+        if ((await shuffleLoadImage(url)) === "ok") working.push(url);
+      }
+    };
+    await tryAll(candidates);
+    if (!working.length && !p._shuffleGuardDetailTried) {
+      // The list payload can leave photos out; the property record has them all.
+      p._shuffleGuardDetailTried = true;
+      const detail = await shuffleFetchDetail(p);
+      if (detail) {
+        const merged = { ...p, images: detail.images || p.images, photos: detail.photos || p.photos, extra_fields: detail.extra_fields || p.extra_fields };
+        candidates = shuffleImageCandidates(merged).concat(candidates.filter((u) => !shuffleImageCandidates(merged).includes(u)));
+        const failed = p._shuffleGuardFailed;
+        await tryAll(failed && failed.size ? candidates.filter((u) => !failed.has(u)) : candidates);
+      }
+    }
+    if (!working.length && candidates.length && (await Promise.all(candidates.map(shuffleLoadImage))).includes("unknown")) {
+      // Could not check (slow network): keep the card as it is today.
+      p._shuffleGuardOk = true;
+      return true;
+    }
+    if (!working.length) {
+      p._shuffleGuardOk = false;
+      return false;
+    }
+    p.img = working[0];
+    p.primary_image_url = working[0];
+    p.images = working;
+    p._shuffleGuardOk = true;
+    return true;
+  }
+
+  function shuffleGuardSkeletonHtml() {
+    return '<div class="mk-shuffle-image-guard-loading mk-shuffle-priority-loading" role="status" aria-busy="true" style="min-height:320px;border-radius:20px;background:linear-gradient(180deg,#eef2f0,#f8faf9)"></div>';
+  }
+
+  function shuffleGuardRemove(state, item) {
+    state.guardDropped = state.guardDropped || new Set();
+    state.guardDropped.add(item);
+    const index = state.items.indexOf(item);
+    if (index < 0) return;
+    state.items.splice(index, 1);
+    if (index < state.index) state.index -= 1;
+    if (state.index > state.items.length) state.index = state.items.length;
+  }
+
+  function shuffleGuardPrepare(box, state, item) {
+    box.classList.remove("hidden");
+    box.innerHTML = shuffleGuardSkeletonHtml();
+    const started = Date.now();
+    shuffleVerifyItem(item).then((ok) => {
+      if (state.items[state.index] !== item) return;
+      if (!box.isConnected) return;
+      if (!ok) shuffleGuardRemove(state, item);
+      // Never loop forever on a card that keeps failing.
+      if (Date.now() - started > 60000) item._shuffleGuardOk = true;
+      renderDeckBox(box, state);
+    }).catch(() => {
+      item._shuffleGuardOk = true;
+      if (state.items[state.index] === item) renderDeckBox(box, state);
+    });
+  }
+
+  function shuffleGuardWatchImage(box, state, item) {
+    const img = box.querySelector("img[data-shuffle-main-img]");
+    if (!img || !item) return;
+    const onFail = () => {
+      if (!img.isConnected || state.items[state.index] !== item) return;
+      const failed = img.getAttribute("src") || "";
+      let failedAbs = failed;
+      try { failedAbs = new URL(failed, window.location.origin).href; } catch (_) {}
+      item._shuffleGuardFailed = item._shuffleGuardFailed || new Set();
+      const photos = extractPropertyPhotos(item);
+      const remaining = photos.filter((url) => {
+        let abs = url;
+        try { abs = new URL(url, window.location.origin).href; } catch (_) {}
+        if (abs === failedAbs || url === failed) {
+          item._shuffleGuardFailed.add(url);
+          shuffleImageChecks.set(url, Promise.resolve("bad"));
+          return false;
+        }
+        return true;
+      });
+      detailMediaCache.delete(String(item.backend_id || item.id));
+      if (remaining.length) {
+        item.img = remaining[0];
+        item.primary_image_url = remaining[0];
+        item.images = remaining;
+      } else {
+        item._shuffleGuardOk = false;
+        shuffleGuardRemove(state, item);
+      }
+      renderDeckBox(box, state);
+    };
+    if (img.complete && img.naturalWidth === 0) { onFail(); return; }
+    img.addEventListener("error", onFail);
+    // Look ahead: check the next few cards so a bad one is gone before it is reached.
+    let ahead = state.index + 1;
+    let checked = 0;
+    const step = () => {
+      if (checked >= 3 || ahead >= state.items.length) return;
+      const next = state.items[ahead++];
+      checked += 1;
+      if (!next || next._shuffleGuardOk) { step(); return; }
+      shuffleVerifyItem(next).then((ok) => {
+        if (!ok && state.items.includes(next) && state.items[state.index] !== next) shuffleGuardRemove(state, next);
+        step();
+      }).catch(() => {});
+    };
+    step();
+  }
+
   function renderDeckBox(box, state) {
     if (!box) return;
     if (!state.items.length) {
@@ -1933,7 +2218,12 @@
     }
 
     const currentItem = state.items[state.index];
+    if (state.kind === "property" && currentItem && !currentItem._shuffleGuardOk && typeof Image !== "undefined") {
+      shuffleGuardPrepare(box, state, currentItem);
+      return;
+    }
     box.innerHTML = buildPropertyCardHtml(currentItem, state);
+    if (state.kind === "property") shuffleGuardWatchImage(box, state, currentItem);
 
     // Count this card coming into view as a real view!
     recordShufflePropertyView(currentItem, "mobile_shuffle_" + state.scope);
@@ -2024,6 +2314,9 @@
 
     const priorityLoading = Boolean(wantsShuffle && state.priority && state.priority.status === "pending"
       && !state.priority.items && state.options?.shufflePriorityKey === state.priority.key);
+    if (wantsShuffle && state.guardDropped && state.guardDropped.size) {
+      deckItems = deckItems.filter((item) => !state.guardDropped.has(item));
+    }
     const nextIds = deckItems.map((x) => String(x?.id || "")).join(",");
     const prevIds = state.items.map((x) => String(x?.id || "")).join(",");
     state.items = deckItems;
@@ -2294,6 +2587,8 @@
     getShuffleVariant,
     extractPropertyVideo,
     extractPropertyPhotos,
+    shuffleImageCandidates,
+    shuffleVerifyItem,
     prioritizePropertyListings,
     getViewMode,
     setViewMode,
