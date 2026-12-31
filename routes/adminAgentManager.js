@@ -9,7 +9,7 @@ const { approvedAgentListingsCountSql } = require('../services/agentListingCount
 const { pagination, paymentHistory, recordManagerPayment, publicListingUrl } = require('../services/adminManagerPaymentService');
 const { feeConfig, addDays } = require('../services/revenueService');
 const { hideFoundOnlineDuplicatesForPhones } = require('../services/socialSourceBlocklistService');
-const { carryAgentNameToListings } = require('../services/agentNameOnListings');
+const { carryAgentNameToGreeting, carryAgentNameToListings } = require('../services/agentNameOnListings');
 
 // King → Agents: one place to see an agent, everything on file about them and
 // every listing they have, and to correct it. Nothing here hard-deletes: a
@@ -971,6 +971,9 @@ function registerAgentManagerRoutes(router, deps) {
       const listings = changed.includes('full_name')
         ? await carryAgentNameToListings({ agentId: before.id, from: before.full_name, to: patch.full_name }, db)
         : 0;
+      // …and so do our messages to them (31 Dec 2026).
+      if (changed.includes('greeting_name')) require('../services/agentNameService').setCachedGreetingName(before.id, patch.greeting_name || '');
+      else if (changed.includes('full_name')) await carryAgentNameToGreeting({ agentId: before.id, from: before.full_name, to: patch.full_name }, db);
       // The public agent page and listing cards read the name live; drop the cached copies.
       if (changed.some((key) => PUBLIC_FIELDS.has(key))) onListingsChanged('agent_manager_details');
       return res.json({ ok: true, data: { id: before.id, changed, ...(listings ? { listings_renamed: listings } : {}) } });

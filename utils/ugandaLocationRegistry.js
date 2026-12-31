@@ -26,7 +26,8 @@ const DETAILED_LOCATIONS = [
   { name: 'Bukoto', district: 'Kampala', lat: 0.346, lng: 32.591, aliases: ['Bukoto', 'Bukotto'] },
   { name: 'Kisaasi', district: 'Kampala', lat: 0.364, lng: 32.589, aliases: ['Kisaasi', 'Kisasi'] },
   { name: 'Kyanja', district: 'Kampala', lat: 0.384, lng: 32.596, aliases: ['Kyanja', 'Komamboga Kyanja'] },
-  { name: 'Komamboga', district: 'Kampala', lat: 0.394, lng: 32.598 },
+  // "Plot for sale in komambaga", on a broker's video (31 Dec 2026).
+  { name: 'Komamboga', district: 'Kampala', lat: 0.394, lng: 32.598, aliases: ['Komamboga', 'Komambaga', 'Komambogo'] },
   { name: 'Kiwatule', district: 'Kampala', lat: 0.372, lng: 32.625 },
   { name: 'Bugolobi', district: 'Kampala', lat: 0.317, lng: 32.612 },
   { name: 'Makindye', district: 'Kampala', lat: 0.301, lng: 32.586 },
@@ -148,6 +149,10 @@ const DETAILED_LOCATIONS = [
   // asked for its area, and "For sale at Nansana kabulengwa" went live in
   // Nansana, then in Najjera). No pin until one is checked.
   { name: 'Kabulengwa', district: 'Wakiso', town: 'Nansana', level: 'area', aliases: ['Kabulengwa', 'Kabulengwa Nansana', 'Nansana Kabulengwa', 'Kabulengwa Wakiso'] },
+  // Kyebando in Nansana (31 Dec 2026: "Nansana kyebando, Kabaka land, school"
+  // went live in Kampala's Kyebando, near Kalerwe, which a bare "Kyebando"
+  // still finds). Other sellers call it "Nansana, Kyebando town". No pin.
+  { name: 'Kyebando Nansana', district: 'Wakiso', town: 'Nansana', level: 'area', aliases: ['Kyebando Nansana', 'Nansana Kyebando', 'Kyebando Town Nansana', 'Nansana Kyebando Town'] },
   { name: 'Nabweru', district: 'Wakiso', lat: 0.378, lng: 32.525 },
   { name: 'Wamala', district: 'Wakiso', lat: 0.373, lng: 32.506 },
   { name: 'Gganda', district: 'Wakiso', town: 'Nansana', lat: 0.352, lng: 32.536 },

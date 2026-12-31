@@ -366,6 +366,10 @@ function buildApprovedMessage({ agent = {}, listings = 0, in_review: inReviewCou
   const lines = [`✅ *You are approved${first ? `, ${first}` : ''}. Welcome to makaug.*`, ''];
   if (agent.makaug_agent_number) lines.push(`Your agent ID: *${agent.makaug_agent_number}*`);
   lines.push(`Your page: ${agentProfileUrl(agent)}`);
+  // The name we heard on a call or read on their WhatsApp is often not theirs:
+  // five agents called in December 2026 told us so, days later (31 Dec 2026).
+  const pageName = String(agent.full_name || '').replace(/[*_~]/g, '').trim();
+  if (pageName) lines.push(`It shows the name *${pageName}*. If that isn't right, reply *My name is …* with the right one.`);
   if (live) lines.push(`You already have ${nfmt(live)} ${live === 1 ? 'property' : 'properties'} live on it.`);
   if (inReview) lines.push(`${inReview === 1 ? 'The property you sent is' : `The ${nfmt(inReview)} properties you sent are`} with our team for review.`);
 
