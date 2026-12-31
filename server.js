@@ -129,6 +129,7 @@ const {
   stripTributeTakeoverTags,
   isCrawlerUA: isTributeCrawlerUA
 } = require('./utils/tributeTakeoverWindow');
+const { injectHreflangAlternates } = require('./services/hreflangAlternates');
 const { buildLandingCopy } = require('./services/publicLandingCopy');
 const {
   loadPublicSeoListings,
@@ -1303,6 +1304,7 @@ function sendTextResponse(req, res, html, options = {}) {
     search: req.originalUrl || req.url || '',
     env: process.env
   });
+  html = injectHreflangAlternates(html);
   let cacheControl = options.cacheControl;
   let edgeCacheable = false;
   if (cacheControl === PUBLIC_HTML_CACHE_CONTROL && isProduction && res.statusCode === 200 && !res.locals?.publicHtmlDegraded) {
