@@ -160,7 +160,7 @@ test('the same list is never sent twice: what would narrow it is asked instead',
   assert.strictEqual(route.sameListAgainReply({ reply: 'Which area are you looking in?', sessionData, now }), '');
   // Placed after the step back for the team, before anything is sent.
   const stepBack = source.indexOf('&& await customerTalkIsForAPerson({ phone, said: effectiveBody, reply: message, lang: activeLang, contactName })) {');
-  const guard = source.indexOf('const listAgain = message ? sameListAgainReply({ reply: message, sessionData: sessionForMessage?.session_data || {} }) : \'\';');
+  const guard = source.indexOf('const listAgain = message ? sameListAgainReply({ reply: message, sessionData: sessionForMessage?.session_data || {}, lang: cardsLang }) : \'\';');
   const ready = source.indexOf('const runtimeLatencyMs = Math.max(0, Date.now() - runtimeStartedAt);', stepBack);
   assert.ok(stepBack > 0 && guard > stepBack && ready > guard);
 });

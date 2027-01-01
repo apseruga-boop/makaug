@@ -63045,6 +63045,8 @@ function pageForPublicRoute(path) {
   if (exact) return exact;
   if (/^\/hostels\/[a-z0-9-]+$/i.test(normalized)) return "students";
   if (/^\/off-plan(?:\/[a-z0-9-]+){1,3}$/i.test(normalized)) return "off-plan";
+  // The cards of a WhatsApp search (assets/shuffle-deck-page.js).
+  if (/^\/s\/[a-z0-9]{4,12}$/i.test(normalized)) return "shuffle";
   const landing = normalized.match(/^\/(for-sale|to-rent|land|commercial|student-accommodation)(?:\/[a-z0-9-]+)+$/i);
   return landing ? normalizePageKey(landing[1]) : "";
 }
@@ -63329,6 +63331,7 @@ function showPage(page, options = {}) {
     if (options.scroll !== false) window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     lastPage = currentPage;
     currentPage = targetPage;
+    document.documentElement?.classList?.toggle("mk-on-deck", targetPage === "shuffle");
     ensureAboutAdvertiseTranslations(targetPage);
     if (targetPage === "mortgage") loadMortgageRates();
     if (targetPage !== previousPage) clearDashboardRefresh();
@@ -63356,6 +63359,7 @@ function showPage(page, options = {}) {
   if (targetPage === "finder-dashboard") renderFinderDashboard();
   if (targetPage === "student-dashboard") renderStudentDashboard();
   if (targetPage === "saved") renderSaved();
+  if (targetPage === "shuffle" && window.MakaugShuffleDeck) window.MakaugShuffleDeck.render();
   if (targetPage === "agent-dashboard") renderAgentDashboard();
   if (targetPage === "field-dashboard") renderFieldDashboard();
   if (targetPage === "staff-dashboard") {

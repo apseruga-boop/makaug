@@ -667,6 +667,60 @@ async function propertySvg(listing, lang) {
 </svg>`;
 }
 
+// The cards of a WhatsApp search (makaug.com/s/<code>, 1 Jan 2027): three of
+// them fanned out as they will be swiped, how many there are and where, and
+// that they are ready. Words in the language it was asked in.
+const DECK_CARD = { w: 300, h: 404, photo: 292 };
+
+async function deckSvg(deck = {}, lang) {
+  const family = fontFamily(lang);
+  const words = require('../assets/shuffle-deck-words.js');
+  const facts = deck.facts || {};
+  const w = words.wordsFor(lang);
+  const logo = await logoDataUri(96);
+  const category = CATEGORIES[categoryKey(facts.type === 'any' ? 'sale' : facts.type) || 'sale'] || CATEGORIES.sale;
+  const photos = [];
+  for (const buffer of Array.isArray(deck.photos) ? deck.photos.slice(0, 3) : []) {
+    try {
+      const jpeg = await sharp(buffer).rotate().resize(DECK_CARD.w, DECK_CARD.photo, { fit: 'cover', position: 'centre' }).jpeg({ quality: 76, mozjpeg: true }).toBuffer();
+      photos.push(`data:image/jpeg;base64,${jpeg.toString('base64')}`);
+    } catch (_error) { /* A photo that cannot be read leaves its place to the next one. */ }
+  }
+  const shown = Math.max(1, Math.min(3, Number(facts.cards) || 3));
+  while (photos.length < shown) photos.push(await photoDataUri(category.photos[photos.length % category.photos.length], DECK_CARD.w, DECK_CARD.photo));
+  // The last drawn is on top: the first card.
+  const turns = shown === 1 ? [0] : shown === 2 ? [9, -5] : [13, -12, 0];
+  const order = shown === 3 ? [2, 1, 0] : shown === 2 ? [1, 0] : [0];
+  const centre = { x: 300, y: 322 };
+  const fan = order.map((photo, index) => {
+    const x = centre.x - DECK_CARD.w / 2;
+    const y = centre.y - DECK_CARD.h / 2;
+    return `<g transform="rotate(${turns[index]} ${centre.x} ${centre.y + 260})">
+      <rect x="${x - 5}" y="${y - 5}" width="${DECK_CARD.w + 10}" height="${DECK_CARD.h + 10}" rx="32" fill="#052e16" fill-opacity="0.32"/>
+      <rect x="${x}" y="${y}" width="${DECK_CARD.w}" height="${DECK_CARD.h}" rx="28" fill="#ffffff"/>
+      <clipPath id="deck${index}"><path d="M${x} ${y + 28} a28 28 0 0 1 28 -28 h${DECK_CARD.w - 56} a28 28 0 0 1 28 28 v${DECK_CARD.photo - 28} h-${DECK_CARD.w} z"/></clipPath>
+      <image href="${photos[photo]}" x="${x}" y="${y}" width="${DECK_CARD.w}" height="${DECK_CARD.photo}" preserveAspectRatio="xMidYMid slice" clip-path="url(#deck${index})"/>
+      <rect x="${x + 24}" y="${y + DECK_CARD.photo + 26}" width="150" height="18" rx="9" fill="#15803d"/>
+      <rect x="${x + 24}" y="${y + DECK_CARD.photo + 60}" width="${DECK_CARD.w - 84}" height="14" rx="7" fill="#d1d5db"/>
+    </g>`;
+  }).join('\n');
+  const title = ellipsizeShareLines(words.heading(facts, lang), 21, 3);
+  const size = title.length > 2 ? 46 : 52;
+  const ready = ellipsizeShareLines(w.ready(facts.cards || 2), 34, 2);
+  const readyAt = 196 + title.length * (size + 12) + 34;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
+  <rect width="${WIDTH}" height="${HEIGHT}" fill="#14532d"/>
+  <circle cx="300" cy="330" r="290" fill="#166534"/>
+  ${fan}
+  <image href="${logo}" x="620" y="52" width="72" height="72"/>
+  ${textEl(708, 98, 'makaug.com', { size: 24, weight: 700, fill: '#f6bd38', family })}
+  ${title.map((line, index) => textEl(620, 196 + index * (size + 12), line, { size, weight: 700, family })).join('\n')}
+  ${ready.map((line, index) => textEl(620, readyAt + index * 38, line, { size: 29, weight: 700, fill: '#f6bd38', family })).join('\n')}
+  <rect x="620" y="552" width="160" height="6" fill="#f6bd38"/>
+</svg>`;
+}
+
 async function svgToJpeg(svg, lang) {
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: WIDTH },
@@ -701,6 +755,9 @@ async function renderShareCardNow(input = {}) {
   if (kind === 'property') {
     const listing = input.listing || input;
     return svgToJpeg(await propertySvg(listing, lang), lang);
+  }
+  if (kind === 'shuffle') {
+    return svgToJpeg(await deckSvg(input.deck || {}, lang), lang);
   }
   if (kind === 'category') {
     const key = categoryKey(input.category || input.key) || 'sale';

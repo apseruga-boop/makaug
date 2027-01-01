@@ -8,6 +8,7 @@ const { runImageWork, isImageQueueFull } = require('../utils/imageWorkQueue');
 const { agentIdOnFileSql, isVerifiedByMakaug, publicAgentProfileVisible } = require('../services/publicAgentEligibilityService');
 const { agentCardBio, loadAgentSummaryListings } = require('../services/agentPublicProfileService');
 const { loadPublicSeoListing } = require('../services/publicSeoRenderService');
+const shuffleDecks = require('../services/shuffleDeckService');
 const {
   SHARE_CACHE_CONTROL,
   categoryForListing,
@@ -24,6 +25,8 @@ const CARD_CACHE_MAX = 80;
 const PHOTO_CACHE_MAX = 40;
 const PHOTO_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const NO_PHOTO_CACHE_CONTROL = 'public, max-age=600, stale-while-revalidate=86400';
+// A deck's cards do not change; one taken off since is a smaller deck.
+const DECK_CACHE_CONTROL = 'public, max-age=86400, stale-while-revalidate=604800';
 const cardCache = new Map();
 const photoCache = new Map();
 
@@ -278,6 +281,7 @@ function createOgShareRouter(options = {}) {
   const router = express.Router();
   const loadAgent = options.loadAgent || ((id) => defaultLoadAgent(options.db, id));
   const loadProperty = options.loadProperty || ((id) => defaultLoadProperty(options.db, id, options.loadSharePhotos));
+  const loadDeck = options.loadDeck || ((code) => shuffleDecks.openDeck(options.db, code));
   const readPhoto = options.fetchPhoto || fetchPhoto;
   const limiter = options.limiter || rateLimit({
     windowMs: 60 * 1000,
@@ -360,6 +364,42 @@ function createOgShareRouter(options = {}) {
       if (isImageQueueFull(error)) return sendBusy(res);
       logger.warn('Share card agent render failed', { message: error.message });
       try { return sendCard(res, await homeCard(lang), 'home'); } catch (_fallback) { return res.status(200).end(); }
+    }
+  });
+
+  // The cards of a WhatsApp search (services/shuffleDeckService.js), for the
+  // preview of its link: always in the language the deck was made in.
+  router.get('/shuffle/:code.jpg', async (req, res) => {
+    const code = String(req.params.code || '').toLowerCase();
+    try {
+      const deck = shuffleDecks.isCode(code) ? await loadDeck(code) : null;
+      if (!deck || !deck.rows?.length) return sendCard(res, await homeCard('en'), 'home', NO_PHOTO_CACHE_CONTROL);
+      const cacheKey = `shuffle:${code}:${deck.rows.length}`;
+      const hit = cachedCard(cacheKey);
+      if (hit) return sendCard(res, hit, 'shuffle', DECK_CACHE_CONTROL);
+      const photos = [];
+      // Only photos sent to us: one found online is not put forward as ours (27 Nov 2026).
+      for (const row of deck.rows.filter((item) => item.listing_origin !== 'found_online' && item.third_party_discovery_result !== true).slice(0, 8)) {
+        if (photos.length >= 3) break;
+        const listing = await loadProperty(row.id).catch(() => null);
+        for (const photoUrl of (listing ? shareCardPhotoList(listing) : []).slice(0, 2)) {
+          try {
+            const photo = await readPhoto(photoUrl);
+            if (!photo) continue;
+            photos.push(photo);
+            break;
+          } catch (error) {
+            if (isImageQueueFull(error)) throw error;
+          }
+        }
+      }
+      const buffer = await renderShareCard({ kind: 'shuffle', lang: deck.lang, deck: { facts: deck.facts, photos } });
+      rememberCard(cacheKey, buffer, 24 * 60 * 60 * 1000);
+      return sendCard(res, buffer, 'shuffle', DECK_CACHE_CONTROL);
+    } catch (error) {
+      if (isImageQueueFull(error)) return sendBusy(res);
+      logger.warn('Share card shuffle render failed', { message: error.message });
+      try { return sendCard(res, await homeCard('en'), 'home', NO_PHOTO_CACHE_CONTROL); } catch (_fallback) { return res.status(200).end(); }
     }
   });
 

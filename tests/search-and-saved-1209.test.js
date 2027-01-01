@@ -131,5 +131,5 @@ test('rows that do not say the size asked are still put in order when the search
   // No size from the search and none on the rows: left as it was.
   assert.deepStrictEqual(t.sizeAskedFirst(plain).map((row) => row.id), plain.map((row) => row.id));
   // The answer to a search passes its own size on.
-  assert.match(source, /formatPropertySearchMessage\(lang, filled, location, searchType, \{ \.\.\.\(linkArea \? \{ linkArea \} : \{\}\), bedsAsked \}\)/);
+  assert.match(source, /formatPropertySearchMessage\(lang, filled, location, searchType, \{ \.\.\.\(linkArea \? \{ linkArea \} : \{\}\), bedsAsked, lead, filters, fxNote \}\)/);
 });

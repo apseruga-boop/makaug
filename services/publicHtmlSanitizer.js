@@ -120,7 +120,8 @@ const PUBLIC_PAGE_IDS = [
   'page-detail',
   'page-list-property',
   'page-about',
-  'page-saved'
+  'page-saved',
+  'page-shuffle'
 ];
 
 const PUBLIC_ROUTE_PAGE_MAP = {
@@ -444,7 +445,10 @@ function normalizePath(pathname = '/') {
 // Paths the public shell is allowed to serve. Anything else gets a real 404
 // (it used to get 200 + the homepage + canonical "/", i.e. a soft 404).
 const KNOWN_PUBLIC_EXTRA_ROUTES = ['/', '/index.html', '/about', '/off-plan', '/short-term', '/pay'];
+// makaug.com/s/<code>, the cards of a WhatsApp search (services/shuffleDeckService.js).
+const SHUFFLE_DECK_PATH = /^\/s\/[a-z0-9]{4,12}$/i;
 const KNOWN_PUBLIC_ROUTE_PATTERNS = [
+  SHUFFLE_DECK_PATH,
   /^\/property\/[a-z0-9-]+$/i,
   /^\/agents\/[a-z0-9-]+$/i,
   /^\/a\/[a-z0-9-]+$/i,
@@ -570,6 +574,7 @@ function getPublicPageIdsForRoute(pathname = '/') {
   if (pathName.startsWith('/property/')) return ['page-detail'];
   if (pathName.startsWith('/off-plan/')) return ['page-off-plan'];
   if (pathName.startsWith('/agents/') || pathName.startsWith('/broker/')) return ['page-broker-profile'];
+  if (SHUFFLE_DECK_PATH.test(pathName)) return ['page-shuffle'];
   const areaPage = Object.entries(PUBLIC_AREA_ROUTE_PAGE_MAP)
     .find(([prefix]) => pathName.startsWith(prefix))?.[1];
   if (areaPage) return [areaPage];

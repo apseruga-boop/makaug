@@ -13863,6 +13863,29 @@ router.post('/outlook-agent/actions/:id/send', async (req, res, next) => {
   }
 });
 
+// The cards a WhatsApp search is answered with (1 Jan 2027): how many links
+// went out in the last days, and how many were opened. Never who.
+router.get('/whatsapp/shuffle-cards', async (req, res, next) => {
+  try {
+    const data = await require('../services/shuffleDeckService').deckStats(db, { days: req.query.days });
+    return res.json({ ok: true, data });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// What somebody writing these words would be answered. Nothing is sent, no
+// lead is made and nobody is told.
+router.post('/whatsapp/search-preview', async (req, res, next) => {
+  try {
+    const text = String(req.body?.text || '').trim();
+    if (text.length < 3) return res.status(400).json({ ok: false, error: 'Type what somebody would write, for example "house to rent in Ntinda"' });
+    return res.json({ ok: true, data: await require('./whatsapp').previewSearchAnswer(text) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 // The WhatsApp watchdog (8 Dec 2026): what it sees now, the outage it is
 // tracking if any, and its last emails. Read-only.
 router.get('/whatsapp/watchdog', async (req, res, next) => {

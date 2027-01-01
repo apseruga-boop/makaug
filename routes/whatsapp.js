@@ -189,8 +189,13 @@ const {
   WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT,
   cleanWhatsappPropertyTitle,
   formatWhatsappPropertyPrice,
+  resultLabel,
+  whatsappPriceWords,
   propertyIdsFromWhatsappReply
 } = require('../services/whatsappPropertyCardService');
+const shuffleDecks = require('../services/shuffleDeckService');
+const { publicNotStaleFoundOnlineSql } = require('../utils/foundOnlineSql');
+const { publicHasPhotoOrVideoSql } = require('../utils/realListingPhoto');
 const {
   buildListingEnquiryReply,
   listingEnquiryNotFoundReply,
@@ -1085,9 +1090,28 @@ function welcomeMessage(lang, sessionData = {}) {
   return `${menuHeader()}\n${timeGreetingWithName(code, sessionData)} 👋 ${menuQuestion(code)}\n\n${menus[code] || menus.en}\n${menuLanguageLine(code)}`;
 }
 
+// What only one of the languages says, in a message asking for a home.
+const ONLY_IN_THIS_LANGUAGE = [
+  { code: 'am', re: /[\u1200-\u137F]{2,}/ },
+  { code: 'sm', re: /\b(?:nn?oonia|ndi\s?kunoonia|nhenda|enn?humba|kodheyo|mukodheyo)\b/ },
+  // Amito is a girl's name as well as "I want", and Ayenyo a surname.
+  { code: 'ac', re: /(?<!\b(?:am|is|name|miss|mrs?|i'm|im)\s)\bayenyo\b|\bamito\s+(?:ot|odi|ngom|nongo|yenyo|wilo|apanga|kabedo|gang)\b|\b(?:itye\s+nining|me\s+apanga|me\s+awila)\b/ },
+  { code: 'rn', re: /\b(?:ninshaka|ndikushaka)\b/ },
+  { code: 'ny', re: /\b(?:ninsherura|ninyenda|ninronda|ninkwenda|nitusherura|nitwenda|omuri)\b/ },
+  { code: 'lg', re: /\b(?:nn?oonya|nn?oonyeza|ndi\s?kunoonya|tunoonya|munnoonyeze|njagala|njagalayo|twagala|nfunira|nfunirayo|munfunire)\b/ }
+];
+
 function detectLanguageFromText(text) {
   const clean = normalizeInput(text).toLowerCase();
   if (!clean) return { code: '', confidence: 0 };
+
+  // Words only one of them uses come first (1 Jan 2027). "Ninsherura enju
+  // y'okupangisa" is Runyankole, and the Luganda words in it made it Luganda;
+  // "noonya nyumba" is Luganda, and "nyumba" made it Swahili. Amharic is known
+  // by its letters: a word boundary never stands beside one, so its words were never seen.
+  for (const own of ONLY_IN_THIS_LANGUAGE) {
+    if (own.re.test(clean)) return { code: own.code, confidence: 0.92 };
+  }
 
   const rules = [
     { code: 'sw', confidence: 0.92, re: /\b(habari|mambo|niaje|jambo|sasa|salama|natafuta|tafuta|nitafutie|nyumba|shamba|kiwanja|ardhi|kupangisha|kuuza|bei|asante|karibu)\b/ },
@@ -25179,6 +25203,10 @@ const NEAR_ME_PATTERNS = [
   /\bnearby\b/i,
   /\bmy\s+location\b/i,
   /\bclose\s+to\s+me\b/i,
+  /\b(?:near|around)\s+here\b/i,
+  // Kiswahili and Luganda: "karibu na mimi", "okumpi nange", "okumpi ne wano".
+  /\b(?:karibu|near)\s+(?:na\s+)?(?:mimi|hapa|nami|yangu|nze|wano)\b/i,
+  /\bo?kumpi\s+(?:nange|na\s+nze|ne\s+nze|ne\s+wano|na\s+wano|wano)\b/i,
   // "within 5 km" alone means near me; "within 5 km of Makerere" is a landmark search.
   /\bwithin\s+\d+(?:\.\d+)?\s*(?:km|kms|kilomet(?:er|re)s?|mi|mile|miles)\b(?!\s+(?:of|from)\s+(?!me\b|here\b)[a-z])/i
 ];
@@ -26216,9 +26244,29 @@ function placesInAreaPhrase(phrase = '') {
   return found;
 }
 
+// "near me", "karibu na mimi", "okumpi ne wano": where the person is.
+const NEAR_THEM_IN_WORDS = /^(?:me|us|here|my\s+(?:location|place|area)|where\s+(?:i|we)\s+(?:am|are)|mimi|hapa|hapa\s+nilipo|nilipo|wano|nze|nange)$/i;
+
 function resolveWhatsappSearchLocation(filters = {}, originalText = '') {
   if (filters?.proximity?.center) return filters;
   const resolved = canonicalizeWhatsappSearchFilters(filters, originalText);
+  // "A house to rent near me" (1 Jan 2027) was answered "I don't have *me* on
+  // my map yet", and the location sent next was searched as a place of that
+  // name. Where they are is their location, and it is asked for.
+  if (resolved?.location_blocked && NEAR_THEM_IN_WORDS.test(normalizeInput(resolved.location_resolution?.query || resolved.area || ''))) {
+    return {
+      ...resolved,
+      area: null,
+      district: null,
+      proximity: null,
+      useSharedLocation: true,
+      location_blocked: false,
+      location_resolution: null,
+      location_status: null,
+      canonical_location_id: null,
+      hasSignal: true
+    };
+  }
   // Two or more places in one phrase, any of them a letter out.
   if (resolved?.location_blocked && resolved.area && /\s(?:or|and|&|na|oba)\s|[,/&]/i.test(String(resolved.area))) {
     const places = placesInAreaPhrase(resolved.area);
@@ -26824,6 +26872,13 @@ function addWhatsappPublicListingFilter(values, alias = 'p') {
   filters.push(`COALESCE(${safeAlias}.extra_fields->>'soft_launch_test', '') !~* '^(true|1|yes)$'`);
   filters.push(`COALESCE(${safeAlias}.extra_fields->>'test_inventory', '') !~* '^(true|1|yes)$'`);
 
+  // Nothing the website would not open (1 Jan 2027): one with no photo or
+  // video, or a post found online more than 180 days ago, was counted and
+  // sent here while its link led somewhere else. The same two rules as the
+  // website's own list, from columns.
+  filters.push(publicHasPhotoOrVideoSql(safeAlias));
+  filters.push(publicNotStaleFoundOnlineSql(safeAlias));
+
   return filters.length ? ` AND ${filters.join(' AND ')}` : '';
 }
 
@@ -26937,6 +26992,41 @@ function findLegacyWebsitePublicListings(filters = {}, limit = 5) {
     .filter((row) => !budgetFloorOf(filters) || (Number(row.price) >= budgetFloorOf(filters)))
     .filter((row) => !Number.isFinite(bedsMin) || bedsMin <= 0 || Number(row.bedrooms || 0) >= bedsMin)
     .slice(0, limit);
+}
+
+/**
+ * What a search found beyond the ten it reads in full (1 Jan 2027). A list
+ * had room for ten; the cards of one link hold a hundred
+ * (services/shuffleDeckService.js). Only which ones they are is read, when the
+ * cards are made, and it travels with the ten so every step between, which
+ * counts and sorts ten, is as it was.
+ */
+const REST_OF_RESULTS = Symbol('the rest of what the search found');
+
+function withRestOfResults(rows, rest) {
+  if (Array.isArray(rows) && typeof rest === 'function') {
+    Object.defineProperty(rows, REST_OF_RESULTS, { value: rest, enumerable: false, configurable: true });
+  }
+  return rows;
+}
+
+/** The same results in another array: a copy does not lose what came with them. */
+function carryRestOfResults(from, to) {
+  return from && from !== to && typeof from[REST_OF_RESULTS] === 'function' && Array.isArray(to) && !to[REST_OF_RESULTS]
+    ? withRestOfResults(to, from[REST_OF_RESULTS])
+    : to;
+}
+
+/** Which properties a search finds, in its own order, up to what the cards hold. */
+function searchIdsReader({ where = '', orderBy = '', values = [] } = {}) {
+  return async () => (await db.query(
+    `SELECT p.id::text AS id, p.bedrooms
+       FROM properties p
+     ${where}
+     ORDER BY ${orderBy}
+     LIMIT ${shuffleDecks.MAX_CARDS}`,
+    values
+  )).rows;
 }
 
 function mergeSearchRows(primaryRows = [], websiteRows = [], limit = WHATSAPP_PROPERTY_RESULT_LIMIT) {
@@ -27100,7 +27190,7 @@ async function findAffordableWhatsappListings(filters = {}, { includeBudget = tr
     values
   );
 
-  return result.rows;
+  return withRestOfResults(result.rows, searchIdsReader({ where, values: values.slice(0, -1), orderBy: 'p.price ASC NULLS LAST, p.created_at DESC' }));
 }
 
 async function findAffordableWhatsappAreaStats(filters = {}, { includeBudget = true } = {}) {
@@ -27593,11 +27683,11 @@ async function findPropertiesNearLandmark(filters = {}) {
     }
     return out;
   });
-  if (!named.length) return rows;
+  if (!named.length) return carryRestOfResults(near.rows, rows);
   const shown = new Set(rows.map((row) => String(row.id)));
   const more = named.filter((row) => !shown.has(String(row.id)));
   const total = Math.max(rows.length, ...rows.map((row) => Number(row.total_count) || 0)) + more.length;
-  return [
+  const all = [
     ...rows,
     ...more.map((row) => ({
       ...row,
@@ -27605,6 +27695,11 @@ async function findPropertiesNearLandmark(filters = {}) {
       proximity_header: header
     }))
   ].slice(0, WHATSAPP_PROPERTY_RESULT_LIMIT).map((row) => ({ ...row, total_count: total }));
+  // Those near it by the map, then the ones that name it.
+  return withRestOfResults(all, async () => [
+    ...(typeof nearRows[REST_OF_RESULTS] === 'function' ? await nearRows[REST_OF_RESULTS]() : nearRows),
+    ...more
+  ].map((row) => ({ id: row.id, bedrooms: row.bedrooms })));
 }
 
 /**
@@ -27748,6 +27843,7 @@ async function findPropertiesByNaturalFilters(filters = {}) {
   // list's heading (sizeAskedFirst).
   const bedsAsked = Number(filters.bedsMin) > 0 ? Math.min(20, Math.round(Number(filters.bedsMin))) : 0;
   const sizeFirst = bedsAsked ? `ABS(COALESCE(p.bedrooms, ${bedsAsked}) - ${bedsAsked}), ` : '';
+  const orderBy = `${priceFirst ? 'p.price ASC NULLS LAST, ' : ''}${sizeFirst}${searchOrderBySql('p', 'created_at DESC')}`;
   const sizeCount = bedsAsked ? `COUNT(*) FILTER (WHERE p.bedrooms = ${bedsAsked}) OVER() AS size_count, ${bedsAsked} AS size_asked,` : '';
 
   const result = await db.query(
@@ -27764,13 +27860,16 @@ async function findPropertiesByNaturalFilters(filters = {}) {
        LIMIT 1
      ) img ON TRUE
      ${where}
-     ORDER BY ${priceFirst ? 'p.price ASC NULLS LAST, ' : ''}${sizeFirst}${searchOrderBySql('p', 'created_at DESC')}
+     ORDER BY ${orderBy}
      LIMIT $${limitIdx}`,
     values
   );
 
   const websiteRows = findWebsitePublicListings(filters, WHATSAPP_PROPERTY_RESULT_LIMIT);
-  return mergeSearchRows(result.rows, websiteRows, WHATSAPP_PROPERTY_RESULT_LIMIT);
+  return withRestOfResults(
+    mergeSearchRows(result.rows, websiteRows, WHATSAPP_PROPERTY_RESULT_LIMIT),
+    searchIdsReader({ where, orderBy, values: values.slice(0, -1) })
+  );
 }
 
 /**
@@ -30246,6 +30345,8 @@ function replyAsksSomething(text = '') {
  */
 function whatsappReplyKind(text = '') {
   const clean = String(text || '');
+  // One link to the cards of a search, whatever language it is in (1 Jan 2027).
+  if (shuffleDecks.deckCodesInText(clean, HOME_URL).length) return 'results';
   if (/Reply \*CONTACT\* (?:for the owner's number|for the agent's number|for their number|to see who posted it)/.test(clean)) return 'pick';
   // A list, by its last words. And by the old ones, for a list sent before 1 Dec 2026.
   if (clean.includes(RESULTS_FOOTER)) return 'results';
@@ -30282,15 +30383,185 @@ const RESULTS_KEPT = 12;
 // remembering where the reply goes out covers every search that makes a list.
 const RESULT_LISTS = new Map();
 
-function recordResultList(rows = []) {
-  const ids = (Array.isArray(rows) ? rows : [])
-    .map((row) => String(row?.id || ''))
-    .filter((id) => /^[0-9a-f-]{36}$/i.test(id))
-    .slice(0, RESULTS_KEPT);
+function recordResultList(rows = [], search = null) {
+  const list = (Array.isArray(rows) ? rows : []).filter((row) => /^[0-9a-f-]{36}$/i.test(String(row?.id || '')));
+  const ids = list.map((row) => String(row.id)).slice(0, RESULTS_KEPT);
   const shown = ids.slice(0, WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT).map((id) => id.slice(0, 8).toLowerCase());
+  if (search && shown.length) {
+    const key = shown.join(',');
+    // Two people can be asking for the same homes in the same second.
+    const now = Date.now();
+    const lately = (SEARCH_ANSWERS.get(key) || []).filter((answer) => now - answer.at < SEARCH_ANSWER_KEPT_MS && answer.text !== search.text);
+    SEARCH_ANSWERS.delete(key);
+    SEARCH_ANSWERS.set(key, [...lately.slice(-2), { ...search, rows: list, at: now }]);
+    for (const [old, answers] of SEARCH_ANSWERS) {
+      if (SEARCH_ANSWERS.size <= 100 && now - answers[answers.length - 1].at < SEARCH_ANSWER_KEPT_MS) break;
+      SEARCH_ANSWERS.delete(old);
+    }
+  }
   if (shown.length < 2) return;
   if (RESULT_LISTS.size >= 500) RESULT_LISTS.delete(RESULT_LISTS.keys().next().value);
   RESULT_LISTS.set(shown.join(','), ids);
+}
+
+// The searches just answered in this process, by the codes their answer
+// shows, for as long as it takes the answer to go out as cards.
+const SEARCH_ANSWERS = new Map();
+const SEARCH_ANSWER_KEPT_MS = 5 * 60 * 1000;
+
+/**
+ * A search's answer as one link (Arthur, 1 Jan 2027): "we share one link, and
+ * that link takes them to where those properties are … your shuffle cards are
+ * ready". The list of ten with ten links becomes how many we found and
+ * makaug.com/s/<code>, which opens those properties as the website's Shuffle
+ * cards, in the language of this chat. Whatever is said around the list stays.
+ *
+ * Done last, when everything that reads the list has read it. When the cards
+ * cannot be made, the list goes as it was written: a search is never left
+ * unanswered for the sake of its link.
+ */
+async function withShuffleCards({ message = '', lang = 'en' } = {}) {
+  const text = String(message || '');
+  if (!text || ACTIVE_COUNTRY_CODE !== 'UG' || !shuffleCardsOn()) return text;
+  const codes = shortCodesFromWhatsappReply(text, HOME_URL);
+  const answer = codes.length ? (SEARCH_ANSWERS.get(codes.join(',')) || []).findLast((kept) => kept.text && text.includes(kept.text)) : null;
+  if (!answer) return text;
+  try {
+    const code = shuffleDecks.words.langOf(lang);
+    const deck = await deckForSearch(answer, code);
+    if (!deck) return text;
+    const at = text.indexOf(answer.text);
+    const before = text.slice(0, at);
+    let after = text.slice(at + answer.text.length);
+    // "To rent or to buy?" under a list: asked in their language, and once.
+    const closing = RENT_OR_BUY_CLOSINGS.find((line) => after.includes(line));
+    if (closing && code !== 'en') after = after.replace(closing, () => shuffleDecks.words.wordsFor(code).rentOrBuy);
+    const only = deck.rows.length === 1 ? answer.rows.find((row) => String(row.id).toLowerCase() === deck.ids[0]) : null;
+    const cards = shuffleDecks.deckMessage(deck, {
+      homeUrl: HOME_URL,
+      lang: code,
+      note: answer.fxNote,
+      card: only ? `${resultLabel(only)} · *${whatsappPriceWords(only)}*` : '',
+      endsWithQuestion: /\?/.test(after)
+    });
+    return `${before}${cards}${after}`;
+  } catch (error) {
+    logger.warn('The cards of a search could not be made; its list goes instead', { error: error.message || String(error) });
+    return text;
+  }
+}
+
+/**
+ * The language of the cards, and of the page they open. The bot's own Rukiga
+ * waits for a speaker to read it over and goes out in English until then
+ * (config/languageRegistry.js). The website is in Rukiga, and so are its cards.
+ */
+function cardsLanguage({ activeLang = 'en', stored = '', text = '' } = {}) {
+  const code = resolveLangCode(activeLang);
+  if (code !== 'en') return code;
+  const said = detectLanguageFromText(text);
+  if (said.code === 'rn') return 'rn';
+  const chosen = shuffleDecks.words.langOf(stored) === 'rn' && !(said.code === 'en' && said.confidence >= 0.92);
+  return chosen ? 'rn' : code;
+}
+
+/**
+ * What somebody writing these words for the first time is answered, for King
+ * to try a search and open its cards (1 Jan 2027). Nothing is sent, no lead is
+ * made and nobody is told. Finds what is live in the place they name; what the
+ * chat does when there is nothing there is not part of it.
+ */
+async function previewSearchAnswer(text = '') {
+  const said = normalizeInput(text).slice(0, 300);
+  const detected = detectLanguageFromText(said);
+  const activeLang = detected.code && detected.confidence >= 0.9 ? resolveLangCode(detected.code) : 'en';
+  const lang = cardsLanguage({ activeLang, text: said });
+  let filters = sanitizeNaturalSearchFilters(extractNaturalSearchFilters(said, {}, 'any', {}), said);
+  filters = withNamedPlaces(resolveWhatsappSearchLocation(filters, said), said);
+  const searchType = normalizeListingType(filters.searchType || 'any');
+  const read = { lang, type: searchType, place: searchPlaceLabel(filters) || filters.area || '', beds: Number(filters.bedsMin) || 0, budget: Number(filters.maxBudgetUgx) || 0 };
+  const rows = said && filters.hasSignal ? await findPropertiesByNaturalFilters({ ...filters, searchType }) : [];
+  if (!rows.length) return { ...read, found: 0, message: '', link: '' };
+  const list = await searchResultsMessage({
+    lang: activeLang,
+    rows,
+    filters: { ...filters, searchType },
+    location: searchPlaceLabel(filters) || filters.area || 'any area',
+    searchType,
+    linkArea: searchLinkArea(filters)
+  });
+  const message = await withShuffleCards({ message: list, lang });
+  const [code] = shuffleDecks.deckCodesInText(message, HOME_URL);
+  return { ...read, found: Number(rows[0]?.total_count) || rows.length, message, link: code ? shuffleDecks.deckUrl(code, HOME_URL) : '' };
+}
+
+/** On unless switched off (WHATSAPP_SHUFFLE_CARDS=off): then searches are answered with the list. */
+function shuffleCardsOn() {
+  return !/^(?:off|0|false|no)$/i.test(String(process.env.WHATSAPP_SHUFFLE_CARDS || '').trim());
+}
+
+/** The cards for a search: the ten it chose, in their order, then the rest of what it found. */
+async function deckForSearch(answer = {}, lang = 'en') {
+  const filters = answer.filters && typeof answer.filters === 'object' ? answer.filters : {};
+  const rows = Array.isArray(answer.rows) ? answer.rows : [];
+  const close = {};
+  for (const row of rows) if (row.close_match) close[row.id] = { distance: cardDistance(row) };
+  const exact = rows.filter((row) => !row.close_match);
+  const beds = Number(answer.bedsAsked) > 0 ? Math.round(Number(answer.bedsAsked)) : 0;
+  // The rest, only when what they asked for filled the list. Of homes found
+  // for "2 bedrooms", those with two: the bigger ones are only close to it.
+  const rightSize = beds && exact.some((row) => Number(row.bedrooms) === beds);
+  const rest = !answer.closest && exact.length >= WHATSAPP_PROPERTY_SEARCH_PREVIEW_LIMIT && typeof answer.rest === 'function'
+    ? (await answer.rest()).filter((row) => !rightSize || Number(row.bedrooms) === beds)
+    : [];
+  const ids = shuffleDecks.uniqueIds([...rows, ...rest].map((row) => row.id));
+  const header = normalizeInput(rows[0]?.proximity_header || '');
+  const period = filters.budgetPeriod || (['rent', 'student'].includes(normalizeListingType(filters.searchType || 'any')) ? 'month' : '');
+  const top = Number(filters.maxBudgetUgx) || 0;
+  const floor = budgetFloorOf(filters);
+  // How many there are is said of a search whose page on the website has them
+  // all. Of what is only close by, no more than the cards hold.
+  const wholeCount = Math.max(exact.length, ...exact.map((row) => Number(row.total_count) || 0));
+  const countIsOnSite = !answer.closest && (!header || /^along\b/i.test(header));
+  const onCards = exact.length + rest.filter((row) => !rows.some((shown) => shown.id === row.id)).length;
+  return shuffleDecks.createDeck(db, {
+    ids,
+    close,
+    total: countIsOnSite ? wholeCount : onCards,
+    type: answer.searchType,
+    place: answer.closest ? '' : header || answer.location,
+    closest: answer.closest === true,
+    beds,
+    home: filters.propertyType || '',
+    budget: top > 0 || floor > 0 ? { text: formatPrice(top || floor), floor: !(top > 0), monthly: period === 'month' } : null,
+    browse: browseWithFilters(answer.searchResultsUrl, { beds, top, anywhere: answer.closest === true }),
+    ...browseEachKind(answer.searchResultsUrl, { beds, top, anywhere: answer.closest === true }),
+    lang: shuffleDecks.words.langOf(lang)
+  });
+}
+
+/** The website's own page for a search, opened with the bedrooms and the budget they gave. */
+function browseWithFilters(url = '', { beds = 0, top = 0, anywhere = false } = {}) {
+  try {
+    const page = new URL(String(url || ''), HOME_URL);
+    if (anywhere) page.searchParams.delete('area');
+    if (beds > 0) page.searchParams.set('bedrooms', String(beds));
+    if (top > 0) page.searchParams.set('max_price', String(Math.round(top)));
+    return `${page.pathname}${page.search}`;
+  } catch (_error) {
+    return '';
+  }
+}
+
+/** The same search on the website's to-rent page and on its for-sale page. */
+function browseEachKind(url = '', options = {}) {
+  const at = (page, type) => browseWithFilters(url, options).replace(/^\/[a-z-]+/i, page).replace(/([?&])listing_type=[a-z]+&?/i, '$1').replace(/^([^?]+)\??/, `$1?listing_type=${type}&`).replace(/[?&]$/, '');
+  return { browseRent: at('/to-rent', 'rent'), browseSale: at('/for-sale', 'sale') };
+}
+
+/** "2.3 km from Kyanja" as "2.3 km", for a card: the same in every language. */
+function cardDistance(row = {}) {
+  return (normalizeInput(row.distance_label || '').match(/\b\d+(?:\.\d+)?\s*(?:km|m)\b/i) || [])[0] || '';
 }
 
 /**
@@ -30299,6 +30570,26 @@ function recordResultList(rows = []) {
  * so the next number they send is still that list's.
  */
 async function rememberResultsShown(phone, text = '') {
+  const [deckCode] = shuffleDecks.deckCodesInText(text, HOME_URL);
+  if (deckCode) {
+    // The cards are numbered, and that is the number somebody answers with.
+    const deck = phone ? await shuffleDecks.readDeck(db, deckCode) : null;
+    if (!deck || !deck.ids.length) return;
+    const sentAt = new Date().toISOString();
+    const host = HOME_URL.replace(/^https?:\/\//i, '');
+    await patchSessionData(phone, {
+      last_results: deck.ids,
+      last_results_shown: deck.ids.length,
+      last_results_at: sentAt,
+      last_results_total: Number(deck.facts.total) > Number(deck.facts.exact) ? Number(deck.facts.total) : null,
+      last_results_url: deck.facts.browse ? `${host}${deck.facts.browse}` : null,
+      last_results_each_kind: deck.facts.browseRent ? { rent: `${host}${deck.facts.browseRent}`, sale: `${host}${deck.facts.browseSale}` } : null,
+      last_results_deck: deck.code,
+      last_results_deck_lang: deck.lang,
+      ...(deck.ids.length === 1 ? { listing_enquiry_property_id: deck.ids[0], listing_enquiry_at: sentAt } : {})
+    });
+    return;
+  }
   const kind = whatsappReplyKind(text);
   const codes = shortCodesFromWhatsappReply(text, HOME_URL);
   if (!phone || !codes.length) return;
@@ -30333,7 +30624,7 @@ async function rememberResultsShown(phone, text = '') {
       && Number.isFinite(listedAt) && Date.now() - listedAt <= RESULTS_ANSWERED_HOURS * 3600000;
     await patchSessionData(phone, fromTheirList
       ? { last_results_at: now, listing_enquiry_property_id: ids[0], listing_enquiry_at: now }
-      : { last_results: ids.slice(0, 1), last_results_shown: 1, last_results_at: now, last_results_total: null, last_results_url: null, listing_enquiry_property_id: ids[0], listing_enquiry_at: now });
+      : { last_results: ids.slice(0, 1), last_results_shown: 1, last_results_at: now, last_results_total: null, last_results_url: null, last_results_deck: null, listing_enquiry_property_id: ids[0], listing_enquiry_at: now });
     return;
   }
   // "See all 23: makaug.com/to-rent?area=Kyanja": where the rest are, for when they ask for more.
@@ -30343,7 +30634,8 @@ async function rememberResultsShown(phone, text = '') {
     last_results_shown: Math.min(codes.length, ids.length),
     last_results_at: now,
     last_results_total: all ? Number(all[1]) : null,
-    last_results_url: all ? all[2] : null
+    last_results_url: all ? all[2] : null,
+    last_results_deck: null
   });
 }
 
@@ -30380,11 +30672,13 @@ async function lastReplyKindFor(phone = '') {
   // And our "tell me what you are looking for" mid-search (6 Dec 2026): a
   // number after it is a home on their list, never "1 List a property".
   return whatsappReplyKind(text)
-    || (text.startsWith(WHICH_ONE_PROMPT) || isSearchingUnclearReply(text) ? 'which' : (isListingEnquiryReply(text) ? 'enquiry' : ''));
+    || (text.startsWith(WHICH_ONE_PROMPT) || text.startsWith(WHICH_CARD_PROMPT) || isSearchingUnclearReply(text) ? 'which' : (isListingEnquiryReply(text) ? 'enquiry' : ''));
 }
 
 // Asked when somebody wants to be put in touch straight after a list of several.
 const WHICH_ONE_PROMPT = 'Which one would you like? Tell me its number on the list';
+// After one link to the cards, each has its number on it ("3 of 12").
+const WHICH_CARD_PROMPT = 'Which one would you like? Tell me the number on its card';
 
 const LIST_ORDINALS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 };
 const LIST_NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
@@ -30480,10 +30774,19 @@ function listHeadingOf(reply = '') {
 }
 
 /** "Okk" under the list we just sent: a nudge, not the menu. */
-function listAcknowledgedReply(sessionData = {}, said = '') {
+function listAcknowledgedReply(sessionData = {}, said = '', lang = 'en') {
   const brief = recentSearchBrief(sessionData) || searchBriefKeptWithList(sessionData) || {};
   const thanks = /thank|webale|asante|thanx|thnx|tnx|🙏/i.test(String(said || ''));
   const { ask } = narrowingAsk(brief);
+  const cards = deckLinkKept(sessionData);
+  if (cards) {
+    const words = shuffleDecks.words.wordsFor(resolveLangCode(lang));
+    return [
+      `${thanks ? words.thanks : `👍 ${words.ready(Number(sessionData.last_results_shown) || 2)}:`} ${cards}`,
+      '',
+      resolveLangCode(lang) === 'en' ? `Or tell me ${ask}, and I will narrow it down.` : words.more
+    ].join('\n');
+  }
   return `${thanks ? 'You are welcome 🙂' : '👍'} Tap a link on the list for the photos and who to contact. Or tell me ${ask}, and I will narrow it down.`;
 }
 
@@ -30493,7 +30796,7 @@ function listAcknowledgedReply(sessionData = {}, said = '') {
  * of it. When a list would be the one we sent last, property for property,
  * what would narrow it down is asked instead. '' when it is not that list.
  */
-function sameListAgainReply({ reply = '', sessionData = {}, now = Date.now() } = {}) {
+function sameListAgainReply({ reply = '', sessionData = {}, now = Date.now(), lang = 'en' } = {}) {
   if (whatsappReplyKind(reply) !== 'results') return '';
   const codes = shortCodesFromWhatsappReply(reply, HOME_URL).map((code) => String(code).toLowerCase());
   const data = sessionData && typeof sessionData === 'object' ? sessionData : {};
@@ -30504,7 +30807,28 @@ function sameListAgainReply({ reply = '', sessionData = {}, now = Date.now() } =
   if (before.some((code, index) => code !== codes[index])) return '';
   const brief = recentSearchBrief(data, now) || searchBriefKeptWithList(data, now) || {};
   const { ask, example } = narrowingAsk(brief, listHeadingOf(reply));
+  const cards = deckLinkKept(data, now);
+  // The same homes asked for in another language: new cards, in that language.
+  if (cards && shuffleDecks.words.langOf(data.last_results_deck_lang) !== shuffleDecks.words.langOf(lang)) return '';
+  if (cards) {
+    const words = shuffleDecks.words.wordsFor(lang);
+    return [
+      words.again,
+      cards,
+      '',
+      shuffleDecks.words.langOf(lang) === 'en' ? `To narrow it down, tell me ${ask}. For example: _${example}_` : words.more
+    ].join('\n');
+  }
   return `That is the list I sent you just above 🙂 To narrow it down, tell me ${ask}. For example: _${example}_`;
+}
+
+/** The link to the cards they were last sent, while they are still what is talked about; '' after a list. */
+function deckLinkKept(sessionData = {}, now = Date.now()) {
+  const data = sessionData && typeof sessionData === 'object' ? sessionData : {};
+  const at = Date.parse(data.last_results_at || '');
+  return shuffleDecks.isCode(data.last_results_deck) && Number.isFinite(at) && now - at <= RESULTS_ANSWERED_HOURS * 3600000
+    ? shuffleDecks.deckUrl(data.last_results_deck, HOME_URL)
+    : '';
 }
 
 /**
@@ -30542,9 +30866,11 @@ async function sameListGoesToTeamReply({ phone = '', said = '' } = {}) {
     await patchSessionData(phone, { more_passed_to_team_for: brief.at || new Date().toISOString(), search_passed_to_team_at: new Date().toISOString() });
   }
   const near = where ? ` around ${where}` : '';
+  const cards = deckLinkKept(data);
+  const above = cards ? `The cards I sent you are all I have live${near}${atBudget} right now 🙏 (${cards})` : `The list above is all I have live${near}${atBudget} right now 🙏`;
   return passedBefore
-    ? `The list above is all I have live${near}${atBudget} right now 🙏 Our team already has your request and will send you what they find here.`
-    : `The list above is all I have live${near}${atBudget} right now 🙏 I have passed your request to our team. They will ask our agents${near} and send you what they find here.`;
+    ? `${above} Our team already has your request and will send you what they find here.`
+    : `${above} I have passed your request to our team. They will ask our agents${near} and send you what they find here.`;
 }
 
 /**
@@ -30581,7 +30907,7 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
   if (fresh && Number.isFinite(askedRentOrBuyAt) && Date.now() - askedRentOrBuyAt <= RESULTS_PICK_MINUTES * 60000
     && /^(?:both|either|any|anyone|any one|any of them|whichever|all|it doesn'?t matter|doesn'?t matter|does not matter|i don'?t mind|dont mind|no matter)$/.test(clean)) {
     return {
-      message: 'That list has both: each one says whether it is to rent or for sale. Tell me your budget, or how many bedrooms, and I will narrow it down.',
+      message: `${sessionData.last_results_deck ? 'Those cards have both' : 'That list has both'}: each one says whether it is to rent or for sale. Tell me your budget, or how many bedrooms, and I will narrow it down.`,
       nextStep: 'main_menu'
     };
   }
@@ -30596,7 +30922,7 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
   const kind = await lastReplyKindFor(phone);
   if (kind === 'menu') return null;
   // "Okk" straight under the list: read, and nothing asked (4 Dec 2026).
-  if (acknowledged) return kind === 'results' ? { message: listAcknowledgedReply(sessionData, clean), nextStep: 'main_menu' } : null;
+  if (acknowledged) return kind === 'results' ? { message: listAcknowledgedReply(sessionData, clean, lang), nextStep: 'main_menu' } : null;
   if (!fresh && !['results', 'pick', 'which', 'enquiry'].includes(kind)) return null;
   // A number and nothing else is the menu's, unless a list, a property from it
   // or our own question came just before. Said in words ("number 5", "the
@@ -30610,7 +30936,7 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
     if (['results', 'which'].includes(kind) && shown > 1) {
       return {
         // Not "for the owner's number": a listing found online may have none (25 Nov 2026).
-        message: `${WHICH_ONE_PROMPT} (for example *${Math.min(2, shown)}*) and I will put you in touch with whoever listed it.`,
+        message: `${sessionData.last_results_deck ? WHICH_CARD_PROMPT : WHICH_ONE_PROMPT} (for example *${Math.min(2, shown)}*) and I will put you in touch with whoever listed it.`,
         nextStep: 'main_menu'
       };
     }
@@ -30630,7 +30956,7 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
     const n = meant.n;
     if (n < 1 || n > shown) return null;
     const [row] = await loadResultRows([ids[n - 1]]);
-    if (!row) return { message: `Number ${n} has just been taken off makaug. Tell me another one on the list, or what you are looking for.`, nextStep: 'main_menu' };
+    if (!row) return { message: `Number ${n} has just been taken off makaug. Tell me another ${sessionData.last_results_deck ? 'card\'s number' : 'one on the list'}, or what you are looking for.`, nextStep: 'main_menu' };
     await patchSessionData(phone, {
       listing_enquiry_property_id: row.id,
       listing_enquiry_reference: null,
@@ -30651,6 +30977,10 @@ async function handleResultsReply({ phone, step = '', text = '', sessionData = {
   // "More", after a list that showed all it had room for: the rest are on the site.
   const totalLive = Number(sessionData.last_results_total) || 0;
   const allUrl = normalizeInput(sessionData.last_results_url || '');
+  const eachKind = sessionData.last_results_deck && sessionData.last_results_each_kind;
+  if (shown >= ids.length && totalLive > ids.length && eachKind && eachKind.rent && eachKind.sale) {
+    return { message: `There are ${totalLive} in all. The rest are here, with photos and the map:\n🏠 To rent: ${eachKind.rent}\n🔑 For sale: ${eachKind.sale}\n\nOr tell me *rent* or *buy*, and your budget, and I will narrow it down.`, nextStep: 'main_menu' };
+  }
   if (shown >= ids.length && totalLive > ids.length && allUrl) {
     return { message: `There are ${totalLive} in all. Every one of them is here, with photos and the map:\n${allUrl}\n\nOr tell me a budget, an area or the number of bedrooms and I will narrow it down.`, nextStep: 'main_menu' };
   }
@@ -30742,8 +31072,11 @@ function listingCodesInText(text = '') {
   return codes;
 }
 
-/** The live properties in the latest message we sent this person with property links, in the last two days. */
-async function recentlySentListings(phone = '') {
+// "The studio of 300k seems okay", about cards they were sent: looked for among this many of them.
+const DECK_CARDS_READ_BACK = 30;
+
+/** The live properties in the latest message we sent this person with property links, or a link to their cards, in the last two days. */
+async function recentlySentListings(phone = '', { withDeck = false } = {}) {
   const digits = String(phone || '').replace(/\D/g, '');
   if (digits.length < 9) return [];
   const result = await db.query(
@@ -30757,6 +31090,13 @@ async function recentlySentListings(phone = '') {
     [[...new Set([String(phone), digits, `+${digits}`])], String(SHOWN_LISTINGS_HOURS)]
   ).catch(() => ({ rows: [] }));
   for (const row of result.rows) {
+    const [deckCode] = shuffleDecks.deckCodesInText(row.text, HOME_URL);
+    if (deckCode) {
+      const deck = await shuffleDecks.readDeck(db, deckCode).catch(() => null);
+      if (!deck || !deck.ids.length) continue;
+      const shown = await loadResultRows(deck.ids.slice(0, DECK_CARDS_READ_BACK));
+      return withDeck ? Object.assign(shown, { deck }) : shown;
+    }
     const codes = listingCodesInText(row.text);
     if (!codes.length) continue;
     const found = await db.query(
@@ -31214,8 +31554,15 @@ function listingPhotosReply(rows = []) {
 async function handleListingPhotosRequest({ phone, step = '', text = '' } = {}) {
   if (!['main_menu', 'greeting', ''].includes(String(step || ''))) return null;
   if (!asksForListingPhotos(text)) return null;
-  const rows = await recentlySentListings(phone).catch(() => []);
+  const rows = await recentlySentListings(phone, { withDeck: true }).catch(() => []);
   if (!rows.length) return null;
+  // Every photo is on their cards: one link again, not a link to each page.
+  if (rows.deck && rows.length > 1) {
+    return {
+      message: `📸 The photos are on your shuffle cards. Tap the link, then swipe right on one for all its photos, the map and who to contact:\n${shuffleDecks.deckUrl(rows.deck.code, HOME_URL)}`,
+      nextStep: 'main_menu'
+    };
+  }
   const message = listingPhotosReply(rows);
   return message ? { message, nextStep: 'main_menu' } : null;
 }
@@ -32997,7 +33344,10 @@ async function findPropertiesForWhatsapp(searchType, location) {
     searchType,
     area: cleanLocation
   }, WHATSAPP_PROPERTY_RESULT_LIMIT);
-  return mergeSearchRows(result.rows, websiteRows, WHATSAPP_PROPERTY_RESULT_LIMIT);
+  return withRestOfResults(
+    mergeSearchRows(result.rows, websiteRows, WHATSAPP_PROPERTY_RESULT_LIMIT),
+    searchIdsReader({ where, orderBy: searchOrderBySql('p'), values: values.slice(0, -1) })
+  );
 }
 
 async function findPropertiesNearWhatsapp(searchType, sharedLocation, radiusMiles = DEFAULT_SEARCH_RADIUS_MILES) {
@@ -33055,7 +33405,10 @@ async function findPropertiesNearWhatsapp(searchType, sharedLocation, radiusMile
   const nearby = rowsWithDistance.filter((row) => row.distance_km <= radiusKm);
   const matchedRows = nearby.length ? nearby : rowsWithDistance;
   return {
-    rows: matchedRows.slice(0, WHATSAPP_PROPERTY_RESULT_LIMIT).map((row) => ({ ...row, total_count: matchedRows.length })),
+    rows: withRestOfResults(
+      matchedRows.slice(0, WHATSAPP_PROPERTY_RESULT_LIMIT).map((row) => ({ ...row, total_count: matchedRows.length })),
+      async () => matchedRows.slice(0, shuffleDecks.MAX_CARDS).map((row) => ({ id: row.id, bedrooms: row.bedrooms }))
+    ),
     usedNearestFallback: nearby.length === 0 && rowsWithDistance.length > 0,
     radiusMiles: normalizedRadiusMiles
   };
@@ -33200,7 +33553,10 @@ async function findPropertiesNearWhatsappWithFilters(baseSearchType, sharedLocat
     sizeStamp = { size_asked: bedsAsked, size_count: matchedRows.filter((row) => Number(row.bedrooms) === bedsAsked).length };
   }
   return {
-    rows: matchedRows.slice(0, WHATSAPP_PROPERTY_RESULT_LIMIT).map((row) => ({ ...row, total_count: matchedRows.length, ...sizeStamp })),
+    rows: withRestOfResults(
+      matchedRows.slice(0, WHATSAPP_PROPERTY_RESULT_LIMIT).map((row) => ({ ...row, total_count: matchedRows.length, ...sizeStamp })),
+      async () => matchedRows.slice(0, shuffleDecks.MAX_CARDS).map((row) => ({ id: row.id, bedrooms: row.bedrooms }))
+    ),
     usedNearestFallback: nearby.length === 0 && rowsWithDistance.length > 0,
     radiusMiles: normalizedRadiusMiles
   };
@@ -33633,8 +33989,13 @@ function continueFromLastSearch(filters = {}, sessionData = {}, { keepArea = tru
   // the same home without its size: the size and the budget go on.
   const sameWordNoSize = Boolean(newHome) && newBeds === 0
     && newHome === normalizeInput(brief.property_type || '').toLowerCase();
+  // "2 bedrooms" after "a house under 1m" says how big the house is: the
+  // budget stays (1 Jan 2027). Only a home whose size was said is another home.
+  const addsTheSize = newBeds > 0 && lastSize == null
+    && (!newHome || !normalizeInput(brief.property_type || '') || newHome === normalizeInput(brief.property_type || '').toLowerCase());
   const sameHome = !namesHome
     || sameWordNoSize
+    || addsTheSize
     || (newHome === normalizeInput(brief.property_type || '').toLowerCase() && newBeds === (Number(brief.beds_min) || 0))
     || (newSize != null && lastSize != null && newSize <= lastSize);
   if (sameWordNoSize && Number(brief.beds_min) > 0) {
@@ -34962,7 +35323,7 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
       if (!points.length) return [];
       for (const miles of NEARBY_FALLBACK_MILES) {
         const found = await nearPlacesAtRadius(points, searchType, { ...filters, searchType }, miles, deps);
-        if (found.length) return found.map((row) => ({ ...row, proximity_header: `within ${miles} miles of ${placesLabel || points[0].label}` }));
+        if (found.length) return carryRestOfResults(found, found.map((row) => ({ ...row, proximity_header: `within ${miles} miles of ${placesLabel || points[0].label}` })));
       }
       return [];
     });
@@ -34996,11 +35357,11 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
         );
         if (!near || near.usedNearestFallback || !near.rows?.length) continue;
         const header = `within ${miles} miles of ${point.label}`;
-        return near.rows.map((row) => ({
+        return carryRestOfResults(near.rows, near.rows.map((row) => ({
           ...row,
           distance_label: distanceLabelFor(row, row.distance_km, point.label),
           proximity_header: header
-        }));
+        })));
       }
       return [];
     });
@@ -35027,7 +35388,7 @@ async function findBroaderPropertyFallback(filters = {}, deps = {}) {
     for (const miles of NEARBY_FALLBACK_MILES) {
       const near = await nearFinder(searchType, { lat: point.lat, lng: point.lng }, { ...filters, searchType, area: null, district: null }, miles);
       if (!near || near.usedNearestFallback || !near.rows?.length) continue;
-      return near.rows.map((row) => ({ ...row, distance_label: distanceLabelFor(row, row.distance_km, point.label), proximity_header: `within ${miles} miles of ${point.label}` }));
+      return carryRestOfResults(near.rows, near.rows.map((row) => ({ ...row, distance_label: distanceLabelFor(row, row.distance_km, point.label), proximity_header: `within ${miles} miles of ${point.label}` })));
     }
     return [];
   };
@@ -35172,7 +35533,9 @@ async function formatNoMatchOrFallbackReply({
   // closest two-bedroom places, just above your budget" of USh 800,000 ran on
   // to a five-bedroom house at USh 4M. When anything is within reach of the
   // budget, that is what is shown, and nothing far above it.
-  const placeRows = withinReachOfBudget(fallback.rows, budgetUgx, fallback.relaxed);
+  const withinReach = withinReachOfBudget(fallback.rows, budgetUgx, fallback.relaxed);
+  // All of them go on the cards, unless the budget was let go to find them.
+  const placeRows = budgetUgx && fallback.relaxed.budget ? withinReach : carryRestOfResults(fallback.rows, withinReach);
   // The closest in the place they named are filled up to ten with what is
   // close by inside the budget. Rows that are already from somewhere else, or
   // another kind of place, are left as they are.
@@ -35185,9 +35548,6 @@ async function formatNoMatchOrFallbackReply({
   if (!fallbackRows.length) return formatNoMatchReply(lang, preferredArea === 'any' ? 'any area' : preferredArea);
 
   const code = resolveLangCode(lang);
-  const exactLabel = normalizedSearchType === 'any' && code === 'en'
-    ? 'matching'
-    : typeLabel(normalizedSearchType, lang);
   const locationLabel = preferredArea === 'any' ? 'any area' : preferredArea;
 
   // Name the thing that did not fit, and quote the nearest real price. "No
@@ -35231,39 +35591,13 @@ async function formatNoMatchOrFallbackReply({
             : fallback.relaxed.extras && (normalizeInput(filters.propertyType || '') || Number(filters.bedsMin) > 0)
               ? `Meanwhile, here is what else I have${({ rent: ' to rent', sale: ' for sale' })[normalizedSearchType] || ''} *${placeWords}*:`
               : `Meanwhile, here are the closest ${what} *${placeWords}*:`
-    ],
-    lg: [
-      `Sirina exact match ekakasiddwa ya *${exactLabel}* mu *${locationLabel}* kati.`,
-      'Nterese okusaba kuno makaug esobole okukugoberera nga listing ekwatagana evuddeyo.',
-      'Nga tunoonya, zino live listings za makaug eziyinza okukuyamba:'
-    ],
-    sw: [
-      `Sina match kamili iliyoidhinishwa ya *${exactLabel}* katika *${locationLabel}* kwa sasa.`,
-      'Nimehifadhi ombi hili ili makaug iweze kukufuatilia listing inayolingana ikipatikana.',
-      'Tukiendelea kutafuta, hizi ni live listings za makaug zinazoweza kusaidia:'
-    ],
-    ac: [
-      `Pe atye ki exact match ma kimoko pi *${exactLabel}* i *${locationLabel}* kombedi.`,
-      'Atyeko gwoko kwac man wek makaug orom lubo ka listing ma rwate onen.',
-      'Kadi watye ka yeny, man aye live listings pa makaug ma romo konyi:'
-    ],
-    ny: [
-      `Tinsangire exact match eyikirizibwe ya *${exactLabel}* omuri *${locationLabel}* hati.`,
-      'Nabika okusaba oku kugira ngu makaug ekugarukiremu listing erikwesimire yaaba ebonekire.',
-      'Tukishaka, ezi ni live listings za makaug ezirikubaasa kukuhwera:'
-    ],
-    rn: [
-      `Nta exact match yemejwe ya *${exactLabel}* muri *${locationLabel}* ubu.`,
-      'Nabitse iki gisabwa kugira makaug izobakurikirane listing ijanye ibonetse.',
-      'Tukiriko turarondera, izi ni live listings za makaug zishobora kubafasha:'
-    ],
-    sm: [
-      `Sirina exact match ekakasiddwa ya *${exactLabel}* mu *${locationLabel}* kati.`,
-      'Nterese okusaba kuno makaug esobole okukugoberera nga listing ekwatagana evuddeyo.',
-      'Nga tunoonya, zino live listings za makaug eziyinza okukuyamba:'
     ]
   };
-  const lines = copy[code] || copy.en;
+  // In the language of the chat, whole (1 Jan 2027): "Sirina exact match
+  // ekakasiddwa" was half in English, and Amharic and Arabic had none.
+  const lines = code === 'en' || IS_SOUTH_AFRICA
+    ? copy.en
+    : shuffleDecks.words.nothingThere(shuffleDecks.placeFromLabel(locationLabel), code);
   return [
     lines[0],
     lines[1],
@@ -35274,7 +35608,10 @@ async function formatNoMatchOrFallbackReply({
       lang,
       fallbackRows,
       fallbackLocationLabel(fallback, preferredArea),
-      fallback.effectiveSearchType
+      fallback.effectiveSearchType,
+      // With nothing in their place or near it, what is closest anywhere is
+      // not "what we found": only these are on the cards, and no place is named.
+      { closest: Boolean(fallback.relaxed?.area && !fallback.relaxed?.near) }
     )
   ].join('\n');
 }
@@ -35346,9 +35683,11 @@ async function nearPlacesAtRadius(points = [], searchType = 'any', filters = {},
   const nearFinder = deps.findPropertiesNearWhatsappWithFilters || findPropertiesNearWhatsappWithFilters;
   const placeLetGo = { ...filters, searchType, area: null, district: null, searchAreas: null, searchAreaLabel: null };
   const nearest = new Map();
+  const rests = [];
   for (const point of points) {
     const near = await nearFinder(searchType, { lat: point.lat, lng: point.lng }, placeLetGo, miles);
     if (!near || near.usedNearestFallback || !near.rows?.length) continue;
+    if (typeof near.rows[REST_OF_RESULTS] === 'function') rests.push(near.rows[REST_OF_RESULTS]);
     for (const row of near.rows) {
       const id = String(row?.id || '');
       const had = nearest.get(id);
@@ -35358,7 +35697,7 @@ async function nearPlacesAtRadius(points = [], searchType = 'any', filters = {},
   }
   const found = [...nearest.values()];
   if (points.length > 1) found.sort((a, b) => Number(a.distance_km) - Number(b.distance_km));
-  return found;
+  return rests.length ? withRestOfResults(found, async () => (await Promise.all(rests.map((rest) => rest()))).flat()) : found;
 }
 
 /**
@@ -35379,7 +35718,7 @@ function homeKindUnsaid(row = {}) {
 }
 
 async function withCloseMatches(rows = [], filters = {}, deps = {}) {
-  const exact = (Array.isArray(rows) ? rows : []).filter(Boolean);
+  const exact = carryRestOfResults(rows, (Array.isArray(rows) ? rows : []).filter(Boolean));
   const want = WHATSAPP_PROPERTY_RESULT_LIMIT;
   const beds = filters && Number(filters.bedsMin) > 0 ? Number(filters.bedsMin) : 0;
   // A home two or more bedrooms bigger than asked is found ("at least that
@@ -35478,7 +35817,7 @@ async function withCloseMatches(rows = [], filters = {}, deps = {}) {
   for (let fewer = 1; fewer <= 2 && beds - fewer >= 1; fewer += 1) {
     await look('smaller', async () => take(await byFilters({ ...filters, searchType, bedsMin: beds - fewer }), 'smaller'));
   }
-  return close.length ? [...exact, ...close] : exact;
+  return close.length ? carryRestOfResults(exact, [...exact, ...close]) : exact;
 }
 
 /**
@@ -35492,7 +35831,8 @@ async function searchResultsMessage({ lang = 'en', rows = [], filters = {}, loca
     return rows;
   });
   const bedsAsked = Number(filters && filters.bedsMin) > 0 ? Number(filters.bedsMin) : 0;
-  return `${filtersLeadLine(filters, lang, fxNote ? { fxNote } : {})}${formatPropertySearchMessage(lang, filled, location, searchType, { ...(linkArea ? { linkArea } : {}), bedsAsked })}`;
+  const lead = filtersLeadLine(filters, lang, fxNote ? { fxNote } : {});
+  return formatPropertySearchMessage(lang, filled, location, searchType, { ...(linkArea ? { linkArea } : {}), bedsAsked, lead, filters, fxNote });
 }
 
 /**
@@ -35509,23 +35849,27 @@ function searchResultsLinkType(searchType = 'any', rows = []) {
   return kinds.length === 1 ? kinds[0] : 'any';
 }
 
-function formatPropertySearchMessage(lang, rows, location, searchType, { linkArea = '', bedsAsked = 0 } = {}) {
+function formatPropertySearchMessage(lang, rows, location, searchType, { linkArea = '', bedsAsked = 0, lead = '', filters = null, fxNote = '', closest = false } = {}) {
   void lang;
+  const rest = Array.isArray(rows) ? rows[REST_OF_RESULTS] : null;
   // The order they are shown in (our agents' first, then listed with us, then
   // found online; in each, the size asked first) is the order their numbers go by.
   rows = orderRowsForList(sizeAskedFirst(rows, { bedsAsked }));
-  recordResultList(rows);
   // "24 homes to rent along Gayaza Road", not "in along Gayaza Road".
   const along = /^along\s/i.test(normalizeInput(location || ''));
   if (along && Array.isArray(rows) && rows.length && !rows[0]?.proximity_header) {
     rows = rows.map((row) => ({ ...row, proximity_header: normalizeInput(location) }));
   }
-  return buildWhatsappPropertySearchReply(rows, {
+  const searchResultsUrl = whatsappSearchResultsUrl(searchResultsLinkType(searchType, rows), linkArea || (along ? '' : location));
+  const text = `${lead}${buildWhatsappPropertySearchReply(rows, {
     homeUrl: HOME_URL,
     location: along ? '' : location,
     searchType,
-    searchResultsUrl: whatsappSearchResultsUrl(searchResultsLinkType(searchType, rows), linkArea || (along ? '' : location))
-  });
+    searchResultsUrl
+  })}`;
+  // What its cards are made from, when it goes out (withShuffleCards).
+  recordResultList(rows, { text, rest, closest, location, searchType, searchResultsUrl, bedsAsked, filters, fxNote });
+  return text;
 }
 
 /** Where "See all" on the website looks: the road, or the first place named. */
@@ -39085,6 +39429,8 @@ async function processMessage(phone, body, mediaUrl, sharedLocation = null, runt
     ['greeting', 'main_menu', 'search_type', 'search_area'].includes(step)
     && cleanBody.length > 3
     && isAffordabilityAdviceQuestion(cleanBody)
+    // "near me under 1m" needs their location before anything is found for them.
+    && !isNearMeQuery(cleanBody)
   ) {
     let affordabilityFilters = withNamedPlaces(await resolveNaturalSearchFilters({
       text: cleanBody,
@@ -42164,10 +42510,14 @@ async function processInboundRuntimeUnlocked({
   }
 
   // Never the same list twice: what would narrow it is asked instead (4 Dec 2026).
-  const listAgain = message ? sameListAgainReply({ reply: message, sessionData: sessionForMessage?.session_data || {} }) : '';
+  const cardsLang = cardsLanguage({ activeLang, stored: sessionForMessage?.language, text: effectiveBody });
+  const listAgain = message ? sameListAgainReply({ reply: message, sessionData: sessionForMessage?.session_data || {}, lang: cardsLang }) : '';
   if (listAgain) {
     const withTeam = await sameListGoesToTeamReply({ phone, said: effectiveBody }).catch(() => '');
     message = withTeam || listAgain;
+  } else if (message) {
+    // A search's answer is one link to its cards, in the language of the chat (1 Jan 2027).
+    message = await withShuffleCards({ message, lang: cardsLang });
   }
 
   // The first hello: the welcome film goes ahead of the menu that answers it.
@@ -43880,6 +44230,7 @@ async function dropWaitingMedia(phone = '', storedMedia = []) {
 
 module.exports.addChatMediaToListing = addChatMediaToListing;
 module.exports.isTeamNumber = isTeamNumber;
+module.exports.previewSearchAnswer = previewSearchAnswer;
 module.exports.groupForwardedAdverts = groupForwardedAdverts;
 module.exports.forwardedAdvertGroupFromText = forwardedAdvertGroupFromText;
 module.exports.settleAgentWaitingAdvertsForPhone = settleAgentWaitingAdvertsForPhone;
@@ -44247,6 +44598,16 @@ module.exports.__test = {
   EMPLOYEE_SEVERAL_TAKEN_NOTE,
   recordResultList,
   rememberResultsShown,
+  // One link to the cards of a search (1 Jan 2027).
+  withShuffleCards,
+  cardsLanguage,
+  deckForSearch,
+  deckLinkKept,
+  withRestOfResults,
+  carryRestOfResults,
+  REST_OF_RESULTS,
+  recentlySentListings,
+  addWhatsappPublicListingFilter,
   welcomeMessage,
   wantsToTalkToAPerson,
   talkToPersonMessage,
