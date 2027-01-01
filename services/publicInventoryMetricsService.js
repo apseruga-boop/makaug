@@ -7,6 +7,7 @@ const {
   SOLD_PUBLIC_WINDOW_DAYS,
   publicLivePropertyStatusSql
 } = require('../utils/publicInventoryStatus');
+const { publicNotStaleFoundOnlineSql } = require('../utils/foundOnlineSql');
 const { publicHasPhotoOrVideoSql } = require('../utils/realListingPhoto');
 const { shortTermEnabled } = require('../utils/shortTermFeatureFlags');
 
@@ -339,14 +340,18 @@ function logStaleInventoryCount(error) {
 const PUBLIC_STATUS_SQL = publicLivePropertyStatusSql('p');
 const PUBLIC_LIVE_ONLY_STATUS_SQL = `LOWER(COALESCE(p.status, '')) IN (${PUBLIC_LIVE_PROPERTY_STATUSES.map((status) => `'${sqlLiteral(status)}'`).join(', ')})`;
 const PUBLIC_SOLD_ONLY_STATUS_SQL = `(LOWER(COALESCE(p.status, '')) = 'sold' AND p.sold_at >= NOW() - INTERVAL '${SOLD_PUBLIC_WINDOW_DAYS} days')`;
+// The rest of the same rule, for both halves. Without it the site said 173
+// more properties than anybody could open: posts found online more than 180
+// days ago, which no page shows (1 Jan 2027).
+const PUBLIC_NOT_STALE_SQL = publicNotStaleFoundOnlineSql('p');
 
 function splitPublicStatusWhere(normalizedWhere = '') {
   const where = String(normalizedWhere || '');
   const at = where.indexOf(PUBLIC_STATUS_SQL);
   if (at < 0 || where.indexOf(PUBLIC_STATUS_SQL, at + PUBLIC_STATUS_SQL.length) >= 0) return null;
   return [
-    where.replace(PUBLIC_STATUS_SQL, PUBLIC_LIVE_ONLY_STATUS_SQL),
-    where.replace(PUBLIC_STATUS_SQL, PUBLIC_SOLD_ONLY_STATUS_SQL)
+    where.replace(PUBLIC_STATUS_SQL, () => `(${PUBLIC_LIVE_ONLY_STATUS_SQL} AND ${PUBLIC_NOT_STALE_SQL})`),
+    where.replace(PUBLIC_STATUS_SQL, () => `(${PUBLIC_SOLD_ONLY_STATUS_SQL} AND ${PUBLIC_NOT_STALE_SQL})`)
   ];
 }
 

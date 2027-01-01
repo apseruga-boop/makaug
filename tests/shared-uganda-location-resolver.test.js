@@ -100,14 +100,17 @@ test('messy free text and misspellings are ranked suggestions, never silent matc
 });
 
 test('genuinely comparable duplicate place names require an exact parent hint', () => {
-  ['Gobero', 'Nakasajja', 'Busika', 'Lugogo', 'Labongo'].forEach((query) => {
+  ['Gobero', 'Nakasajja', 'Lugogo', 'Labongo'].forEach((query) => {
     const result = resolveCanonicalUgandaLocation(query);
     assert.equal(result.status, 'ambiguous', query);
     assert.equal(result.confidence, 0, query);
   });
   assert.equal(resolveCanonicalUgandaLocation('Gobero', 'Wakiso').match.district, 'Wakiso');
   assert.equal(resolveCanonicalUgandaLocation('Nakasajja', 'Mukono').match.district, 'Mukono');
-  assert.equal(resolveCanonicalUgandaLocation('Busika', 'Luwero').match.district, 'Luwero');
+  // Busika is the town on the Gayaza-Zirobwe road (1 Jan 2027): every listing that
+  // says it is there, and none is in Kyankwanzi's parish of that name.
+  assert.equal(resolveCanonicalUgandaLocation('Busika').match.key, 'luwero:busiika');
+  assert.equal(resolveCanonicalUgandaLocation('Busika', 'Kyankwanzi').match.district, 'Kyankwanzi');
   assert.equal(resolveCanonicalUgandaLocation('Lugogo', 'Kampala').match.district, 'Kampala');
 });
 

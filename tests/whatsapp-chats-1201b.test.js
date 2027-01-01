@@ -390,9 +390,13 @@ test('"Busika town council" is the town council in Luwero, not a question', () =
   assert.strictEqual(facts.locationPatch.area, 'Busiika');
   assert.strictEqual(facts.locationPatch.district, 'Luwero');
   assert.deepStrictEqual(route.employeePropertyMissing(facts), []);
-  // Spelt with one i and no more, it is still a village in two districts: asked.
+  // Spelt with one i and no more, it was asked about until 1 Jan 2027. All ten
+  // listings that say Busika are on the Zirobwe road, in Luwero: it is that one.
   const village = route.employeePropertyFacts(PLOT.replace('Busika town council village koko', 'Busika village koko'), agentSession());
-  assert.match(route.employeePropertyMissing(village).join(' | '), /which district Busika is in — Luwero or Kyankwanzi/);
+  assert.deepStrictEqual([route.employeePropertyMissing(village), village.locationPatch.district], [[], 'Luwero']);
+  // A name that is in two districts and could be either is still asked about.
+  const either = route.employeePropertyFacts(PLOT.replace('Busika town council village koko', 'Gobero village koko'), agentSession());
+  assert.match(route.employeePropertyMissing(either).join(' | '), /which district Gobero is in — Wakiso or Mukono/);
 });
 
 test('a waiting advert is named by what it is, not by its greeting', () => {
@@ -403,13 +407,13 @@ test('a waiting advert is named by what it is, not by its greeting', () => {
 });
 
 test('a scan of the title is a document: it is not "your photos", and the property still needs one', () => {
-  const village = PLOT.replace('Busika town council village koko', 'Busika village koko');
+  const village = PLOT.replace('Busika town council village koko', 'Gobero village koko');
   const withPdf = route.agentPendingNotice(agentSession({ pending_property_caption: village, pending_property_media: [PDF] }));
   assert.strictEqual(withPdf, [
-    '📝 Got the details for your land for sale in Busika (UGX 9,000,000), and the document you sent with it.',
+    '📝 Got the details for your land for sale in Gobero (UGX 9,000,000), and the document you sent with it.',
     '',
     'I just need:',
-    '• which district *Busika* is in — *Luwero or Kyankwanzi*? Just the district name is enough, and say so if it is another one.',
+    '• which district *Gobero* is in — *Wakiso or Mukono*? Just the district name is enough, and say so if it is another one.',
     '• a few *photos or a short video* of the property itself — it cannot go live without one',
     '',
     'No need to send the document again.'
@@ -418,7 +422,7 @@ test('a scan of the title is a document: it is not "your photos", and the proper
 
   // With a photo it is as it was, by its name.
   const withPhoto = route.agentPendingNotice(agentSession({ pending_property_caption: village, pending_property_media: [PHOTO, PDF] }));
-  assert.match(withPhoto, /^📝 Got your 1 photo for the land for sale in Busika \(UGX 9,000,000\)\.\n\nI just need:\n• which district \*Busika\*/);
+  assert.match(withPhoto, /^📝 Got your 1 photo for the land for sale in Gobero \(UGX 9,000,000\)\.\n\nI just need:\n• which district \*Gobero\*/);
   assert.match(withPhoto, /Reply with just that — no need to send the photos again\.$/);
   assert.doesNotMatch(withPhoto, /cannot go live without one/);
 

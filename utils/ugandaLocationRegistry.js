@@ -116,7 +116,7 @@ const DETAILED_LOCATIONS = [
   // OpenStreetMap's Mabombwe (Nominatim osm:43213304), the pin King confirmed
   // for "a brand new house for sale in wakiso mabombwe" on 12 Dec 2026. Until
   // then the area was not one we knew, and the listing could not be edited.
-  { name: 'Mabombwe', district: 'Wakiso', level: 'neighborhood', lat: 0.376, lng: 32.456, aliases: ['Mabombwe', 'Wakiso Mabombwe', 'Mabombwe Wakiso', 'Mabombwe Town Council'] },
+  { name: 'Mabombwe', district: 'Wakiso', level: 'neighborhood', lat: 0.376, lng: 32.456, aliases: ['Mabombwe', 'Wakiso Mabombwe', 'Mabombwe Wakiso', 'Mabombwe Town Council', 'Mabombwe Sanda', 'Mabombwe Ssanda', 'Wakiso Sanda', 'Wakiso Ssanda'] },
   // Buyala trading centre on Mityana road, by OpenStreetMap's Buyala schools
   // (16 Dec 2026). "11 decimals in Buyala trading centre mityana road" was
   // filed under Bugiri, the census's only Buyala, at the other end of Uganda.
@@ -169,9 +169,12 @@ const DETAILED_LOCATIONS = [
   { name: 'Kiti', district: 'Wakiso', town: 'Kasangati', level: 'area', aliases: ['Kiti', 'Kiti Kasangati', 'Kasangati Kiti', 'Kira Kiti', 'Kiti Wakiso'] },
   // Kitetika on the Gayaza road (1 Jan 2027: "A plot for sale in Kitetika.
   // Gayaza road" was asked which district Kitetika is in). No pin.
-  { name: 'Kitetika', district: 'Wakiso', town: 'Kasangati', level: 'area', aliases: ['Kitetika', 'Kitetikka', 'Kiteetikka', 'Kitetika Gayaza Road', 'Kitetika Wakiso'] },
+  { name: 'Kitetika', district: 'Wakiso', town: 'Kasangati', level: 'area', aliases: ['Kitetika', 'Kitetikka', 'Kiteetikka', 'Kitetika Gayaza Road', 'Kitetika Wakiso', 'Kitetika Kumbuzi', 'Kumbuzi Kitetika', 'Kumbuzi Gayaza Road', 'Gayaza Road Kumbuzi'] },
   { name: 'Gayaza', district: 'Wakiso', level: 'city', lat: 0.452, lng: 32.606, aliases: ['Gayaza', 'Gayaza Town'] },
-  { name: 'Matugga', district: 'Wakiso', town: 'Gombe', lat: 0.463, lng: 32.525 },
+  // "Matuga" had an entry of its own from 24 Oct 2026, as if it were another
+  // place on the Entebbe road. All four listings under it say Bombo road or
+  // Semuto road, and a search for Matugga missed them (1 Jan 2027).
+  { name: 'Matugga', district: 'Wakiso', town: 'Gombe', lat: 0.463, lng: 32.525, aliases: ['Matugga', 'Matuga', 'Mattuga', 'Mattugga', 'Matugga Town', 'Matuga Town', 'Matuga Wakiso'] },
   { name: 'Maya', district: 'Wakiso', town: 'Nsangi', lat: 0.253, lng: 32.418 },
   // Written in Luganda as "GGALUUGA KUNYANJA": Garuga, by the lake (30 Dec 2026).
   { name: 'Garuga', district: 'Wakiso', lat: 0.09, lng: 32.543, aliases: ['Garuga', 'Ggaluuga', 'Galuuga', 'Ggaruga', 'Galuga', 'Garuga Kunyanja', 'Ggaluuga Kunyanja'] },
@@ -265,7 +268,7 @@ const DETAILED_LOCATIONS = [
   { name: 'Masaka', district: 'Masaka', level: 'district', lat: -0.333, lng: 31.733, aliases: ['Masaka', 'Masaka City', 'Masaka Central'] },
   { name: 'Nyendo', district: 'Masaka', lat: -0.343, lng: 31.725 },
   { name: 'Ssenyange', district: 'Masaka', lat: -0.326, lng: 31.737 },
-  { name: 'Kimaanya', district: 'Masaka', lat: -0.325, lng: 31.724 },
+  { name: 'Kimaanya', district: 'Masaka', lat: -0.325, lng: 31.724, aliases: ['Kimaanya', 'Kimanya', 'Kimanya A', 'Kimanya B', 'Kimaanya A', 'Kimaanya B', 'Kimanya Masaka'] },
 
   { name: 'Kabale', district: 'Kabale', level: 'district', lat: -1.249, lng: 29.989, aliases: ['Kabale', 'Kabale Town', 'Kabale Municipality', 'Kabale Central'] },
   { name: 'Rutooma', district: 'Kabale', lat: -1.257, lng: 29.996 },
@@ -386,6 +389,14 @@ function normalizeDistrict(value = '') {
     .trim();
   return canonicalDistrictByKey.get(key) || '';
 }
+
+// The census lists a town and the parish round it under one name, and only the
+// first of them is kept. Kakooge town in Nakasongola was kept as a sub-county,
+// so a bare "Kakooge" was Buyende's parish of that name; Bukomero (Kiboga) and
+// Kigumba (Kiryandongo) went the same way (1 Jan 2027).
+const CENSUS_TOWN_KEYS = new Set((administrativeGazetteer.locations || [])
+  .filter((entry) => entry.level === 'town' || entry.level === 'city')
+  .map((entry) => `${normalizeLocationKey(normalizeDistrict(entry.district) || entry.district)}:${normalizeLocationKey(entry.name)}`));
 
 const overrideAliasKeysByDistrict = new Map();
 CURATED_UGANDA_LOCATION_OVERRIDES.forEach((entry) => {
@@ -549,6 +560,8 @@ const LOCATION_LEVEL_PRIORITY = Object.freeze({
   region: 0
 });
 
+const CENSUS_TOWN_PRIORITY = 60;
+
 // Free-form source captions should prefer the most specific place mentioned
 // (for example Kigo over the broader Entebbe city wording). Exact duplicate
 // aliases are ranked separately by selectProminentCandidate below.
@@ -606,7 +619,13 @@ const KNOWN_MAJOR_LOCALITY_BY_ALIAS = new Map(Object.entries({
   // Kitemu (27 Dec 2026): the trading centre on the Masaka road, not the Mityana one.
   kitemu: 'wakiso:kitemu',
   // Kiti (1 Jan 2027): the one between Kira and Kasangati, not Kalungu's parish.
-  kiti: 'wakiso:kiti'
+  kiti: 'wakiso:kiti',
+  // 1 Jan 2027: the trading centre on the Masaka-Mbarara road, and the town on
+  // the Gayaza-Zirobwe road.
+  nkoni: 'lwengo:nkoni',
+  busika: 'luwero:busiika',
+  // Kibuye: the roundabout on the Entebbe road, Kampala.
+  kibuye: 'kampala:kibuye'
 }));
 
 
@@ -683,21 +702,38 @@ function candidateListingCount(entry, counts = new Map()) {
  * With nothing to choose between them the name is ambiguous, and intake asks
  * which district it is in rather than picking one.
  */
-function prominenceLevel(entry = {}) {
-  if (entry.level === 'neighborhood' && /^ubos_nphc/.test(String(entry.source || ''))) {
-    return LOCATION_LEVEL_PRIORITY.parish;
-  }
-  return LOCATION_LEVEL_PRIORITY[entry.level] || 0;
+function prominenceLevel(entry = {}, { censusTowns = true } = {}) {
+  const level = entry.level === 'neighborhood' && /^ubos_nphc/.test(String(entry.source || ''))
+    ? LOCATION_LEVEL_PRIORITY.parish
+    : (LOCATION_LEVEL_PRIORITY[entry.level] || 0);
+  // A town kept under its parish: above every parish and ward, below the
+  // places kept by hand.
+  return censusTowns && CENSUS_TOWN_KEYS.has(entry.key) ? Math.max(level, CENSUS_TOWN_PRIORITY) : level;
+}
+
+/** Put on the list by hand, from adverts, not read from the census. */
+function isKeptByHand(entry = {}) {
+  return !/^ubos_nphc/.test(String(entry.source || ''));
 }
 
 function selectProminentCandidate(candidates = [], aliasKey = '', counts = new Map()) {
   if (candidates.length <= 1) return candidates[0] || null;
-  const ranked = candidates.map((entry) => ({
-    entry,
-    level: prominenceLevel(entry),
-    listingCount: candidateListingCount(entry, counts),
-    knownMajor: KNOWN_MAJOR_LOCALITY_BY_ALIAS.get(aliasKey) === entry.key ? 1 : 0
-  })).sort((a, b) => (
+  // The census's word for a town decides between places only the census knows.
+  // "10 acres at watuba": people sell in the Wattuba beside Matugga, and the
+  // town of that name is in Kyankwanzi. Which one is still asked.
+  const censusTowns = !candidates.some((entry) => isKeptByHand(entry) && !CENSUS_TOWN_KEYS.has(entry.key));
+  const ranked = candidates.map((entry) => {
+    const level = prominenceLevel(entry, { censusTowns });
+    const knownMajor = KNOWN_MAJOR_LOCALITY_BY_ALIAS.get(aliasKey) === entry.key ? 1 : 0;
+    return {
+      entry,
+      // The place everybody means by a name is not passed over for a census
+      // town of that name: a bare "Buwaya" is the lakeside one in Wakiso.
+      level: knownMajor ? Math.max(level, CENSUS_TOWN_PRIORITY) : level,
+      listingCount: candidateListingCount(entry, counts),
+      knownMajor
+    };
+  }).sort((a, b) => (
     b.level - a.level
     || b.knownMajor - a.knownMajor
     || b.listingCount - a.listingCount
@@ -813,7 +849,7 @@ const TEXT_LOCATION_ALIAS_STOP_KEYS = new Set([
 
 // Single English words that are also a ward somewhere. "housing complex" was
 // filed as Napak, and "peace of mind" as Yumbe. They count only when the
-// caption also names that district (or Uganda). 13 Dec 2026: "1350 acres of
+// caption also names that district. 13 Dec 2026: "1350 acres of
 // cement rock (Pozolana) in Kapchorwa" went live as "Land for sale in Rock",
 // Mbale's Rock ward; "industrial land" and "near the railway" would have gone
 // the same way, to Mbale's Industrial division and Kasese's Railway ward.
@@ -824,10 +860,11 @@ const TEXT_LOCATION_ALIAS_STOP_KEYS = new Set([
 const WEAK_ENGLISH_PLACE_ALIASES = new Set(['complex', 'peace', 'rock', 'industrial', 'railway', 'top hill', 'were', 'kyapa']);
 
 function weakEnglishPlaceCorroborated(valueKey, entry) {
+  // "Uganda" used to be enough. Every found-online post is titled "Kira, Uganda
+  // - ...", so a flat in Kira was filed in Peace, Yumbe, and plots at "wakiso
+  // bulondo, kyapa mu ngalo" in Kyapa, Kasese (1 Jan 2027).
   const districtKey = normalizeLocationKey(entry?.district || '');
-  if (districtKey && aliasAppearsInValue(districtKey, valueKey)) return true;
-  if (aliasAppearsInValue('uganda', valueKey)) return true;
-  return false;
+  return Boolean(districtKey && aliasAppearsInValue(districtKey, valueKey));
 }
 
 function resolveCanonicalUgandaLocationFromText(value = '', suppliedDistrict = '') {
@@ -837,7 +874,7 @@ function resolveCanonicalUgandaLocationFromText(value = '', suppliedDistrict = '
     return { status: 'unmatched', match: null, candidates: [], confidence: 0, match_type: 'unmatched' };
   }
 
-  const found = aliasRows
+  let found = aliasRows
     .filter((row) => row.aliasKey.length >= 4)
     .filter((row) => !TEXT_LOCATION_ALIAS_STOP_KEYS.has(row.aliasKey))
     .filter((row) => aliasAppearsInValue(row.aliasKey, valueKey))
@@ -858,6 +895,34 @@ function resolveCanonicalUgandaLocationFromText(value = '', suppliedDistrict = '
   if (!found.length) {
     return { status: 'unmatched', match: null, candidates: [], confidence: 0, match_type: 'unmatched' };
   }
+
+  // "10 acres in Nakasongola, Kalungi" went live in Kalungi, Rakai, and
+  // "Mukono Kisoga, along Katosi Rd" in Kisoga, Gomba: both names are in
+  // several districts, and the words say which (1 Jan 2027). Where a name is
+  // in a district the words give, the same name elsewhere is not meant. The
+  // name of a road ("Masaka Road") gives no district.
+  const districtsSaid = new Set(found
+    .filter((row) => row.entry.level === 'district' && aliasNamesPlaceNotRoad(row.aliasKey, valueKey))
+    .map((row) => row.entry.district));
+  const settledNames = new Set(found
+    .filter((row) => row.entry.level !== 'district' && districtsSaid.has(row.entry.district))
+    .map((row) => row.aliasKey));
+  found = found.filter((row) => !settledNames.has(row.aliasKey) || districtsSaid.has(row.entry.district));
+
+  // The most specific place in a caption comes first ("Kigo", not "Entebbe"),
+  // but between places of one name the town is not dropped for a parish.
+  const byHand = new Set(found
+    .filter((row) => row.entry.level === 'area' || (isKeptByHand(row.entry) && !CENSUS_TOWN_KEYS.has(row.entry.key)))
+    .map((row) => row.aliasKey));
+  const parishOf = new Set(found
+    .filter((row) => row.levelPriority === TEXT_LOCATION_LEVEL_PRIORITY.parish)
+    .map((row) => row.aliasKey));
+  found = found.map((row) => (
+    !byHand.has(row.aliasKey) && parishOf.has(row.aliasKey)
+      && (['town', 'city'].includes(row.entry.level) || CENSUS_TOWN_KEYS.has(row.entry.key))
+      ? { ...row, levelPriority: TEXT_LOCATION_LEVEL_PRIORITY.parish }
+      : row
+  ));
 
   // "50 acres on sale wakyaato in nakaseke district" (23 Dec 2026): the
   // district's two-word name outranked the one-word place inside it, and the
@@ -1089,8 +1154,21 @@ function canonicalLocationOptions() {
 // Rows saved before the Bujuuko spelling correction store the old key.
 // Lookups follow the new entry; nothing rewrites those rows.
 const LEGACY_CANONICAL_LOCATION_KEYS = new Map([
-  ['wakiso:bujjuko', 'wakiso:bujuuko']
+  ['wakiso:bujjuko', 'wakiso:bujuuko'],
+  // 1 Jan 2027: one town under two spellings each.
+  ['wakiso:matuga', 'wakiso:matugga'],
+  ['luwero:busika', 'luwero:busiika'],
+  ['mpigi:muduma', 'mpigi:muduuma']
 ]);
+
+// The codes listings may still carry for a place that was renamed or merged.
+// 1 Jan 2027: 31 live listings had the old "wakiso:bujjuko" and no search for
+// Bujuuko found one of them.
+const LEGACY_KEYS_BY_KEY = new Map();
+LEGACY_CANONICAL_LOCATION_KEYS.forEach((key, legacy) => {
+  if (!LEGACY_KEYS_BY_KEY.has(key)) LEGACY_KEYS_BY_KEY.set(key, []);
+  LEGACY_KEYS_BY_KEY.get(key).push(legacy);
+});
 
 function canonicalLocationByKey(value = '') {
   const key = String(value || '').trim().toLowerCase();
@@ -1664,6 +1742,12 @@ function canonicalLocationSearchScope(keys = [], nearbyKm = 0) {
         }
       });
   });
+  // A listing saved before a place was renamed or merged keeps its old code.
+  for (const found of [exact, nearby]) {
+    Array.from(found.values()).forEach((location) => {
+      (LEGACY_KEYS_BY_KEY.get(location.key) || []).forEach((key) => found.set(key, { ...location, key }));
+    });
+  }
   return {
     selected,
     exact: Array.from(exact.values()),

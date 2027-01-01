@@ -47,10 +47,14 @@ test('staff can answer the question a caption leaves open, the way the agent wou
   assert(/group\.answer \? `\$\{group\.caption\}\\n\$\{group\.answer\}` : group\.caption/.test(importer));
   assert(/employeePropertyFacts\(caption, sessionData\)/.test(importer) && /createEmployeeReviewProperty\(\{ phone, inboundMessageId, caption, facts/.test(importer));
   const { employeePropertyFacts, employeePropertyMissing } = require('../routes/whatsapp').__test;
-  const lutembe = 'Plots for sale located at lutembe next to ebony shores with clear lake view all plots are 23decimals at 220m';
-  assert.deepStrictEqual(employeePropertyMissing(employeePropertyFacts(lutembe, {})), ['which district Lutembe is in']);
-  const answered = employeePropertyFacts(`${lutembe}\nWakiso`, {});
+  // There is a Gobero in Wakiso and one in Mukono.
+  const gobero = 'Plots for sale located at gobero with a clear view all plots are 23decimals at 220m';
+  assert.deepStrictEqual(employeePropertyMissing(employeePropertyFacts(gobero, {})), ['which district Gobero is in — Wakiso or Mukono']);
+  const answered = employeePropertyFacts(`${gobero}\nWakiso`, {});
   assert.deepStrictEqual(employeePropertyMissing(answered), []);
-  assert.strictEqual(answered.locationPatch.area, 'Lutembe');
+  assert.strictEqual(answered.locationPatch.area, 'Gobero');
   assert.strictEqual(answered.locationPatch.district, 'Wakiso');
+  // Lutembe is on the place list since 1 Jan 2027, under its own name.
+  const lutembe = employeePropertyFacts('Plots for sale located at lutembe next to ebony shores with clear lake view all plots are 23decimals at 220m', {});
+  assert.deepStrictEqual([employeePropertyMissing(lutembe), lutembe.locationPatch.area, lutembe.locationPatch.district], [[], 'Lutembe', 'Wakiso']);
 });
