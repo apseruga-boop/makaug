@@ -130,6 +130,7 @@ const {
   isCrawlerUA: isTributeCrawlerUA
 } = require('./utils/tributeTakeoverWindow');
 const { injectHreflangAlternates } = require('./services/hreflangAlternates');
+const { injectCompanyIdentityFooter } = require('./services/companyIdentity');
 const { buildLandingCopy } = require('./services/publicLandingCopy');
 const {
   loadPublicSeoListings,
@@ -202,8 +203,8 @@ const CSP_REPORT_ONLY = [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
-  "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://www.googleadservices.com https://connect.facebook.net https://unpkg.com https://cdnjs.cloudflare.com https://static.cloudflareinsights.com",
-  "script-src-elem 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://www.googleadservices.com https://connect.facebook.net https://unpkg.com https://cdnjs.cloudflare.com https://static.cloudflareinsights.com",
+  "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com https://googleads.g.doubleclick.net https://connect.facebook.net https://unpkg.com https://cdnjs.cloudflare.com https://static.cloudflareinsights.com",
+  "script-src-elem 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com https://googleads.g.doubleclick.net https://connect.facebook.net https://unpkg.com https://cdnjs.cloudflare.com https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://unpkg.com",
   "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://unpkg.com",
   "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com",
@@ -1305,6 +1306,9 @@ function sendTextResponse(req, res, html, options = {}) {
     env: process.env
   });
   html = injectHreflangAlternates(html);
+  // Company name, registration number and registered office as visible footer
+  // text on every page that carries the site footer (Google Ads appeal, 1 Jan 2027).
+  html = injectCompanyIdentityFooter(html);
   let cacheControl = options.cacheControl;
   let edgeCacheable = false;
   if (cacheControl === PUBLIC_HTML_CACHE_CONTROL && isProduction && res.statusCode === 200 && !res.locals?.publicHtmlDegraded) {
@@ -1488,10 +1492,26 @@ function ga4HeadSnippet(measurementId) {
 }
 
 function injectGa4HeadTag(html, basePath = '/') {
+  if (/^\/(?:admin|staff-dashboard|staff|king)(?:\/|$)/.test(String(basePath || '/'))) return html;
+  if (String(html).includes('data-ga-ssr="1"') || String(html).includes('data-google-ads-id=')) return html;
+  // Google Ads tag slot (Google Ads appeal, 1 Jan 2027). The AW- conversion ID
+  // comes from GOOGLE_ADS_ID. Empty or invalid: nothing is rendered. When GA4 is
+  // on the page, the Ads ID is configured on the same gtag loader (no second
+  // gtag.js download); only if GA4 is off does the slot load gtag.js itself.
+  const adsRaw = String(process.env.GOOGLE_ADS_ID || '').trim().toUpperCase();
+  const adsId = /^AW-[0-9]{6,20}$/.test(adsRaw) ? adsRaw : '';
   const snippet = ga4HeadSnippet(process.env.GA4_MEASUREMENT_ID);
-  if (!snippet || /^\/(?:admin|staff-dashboard|staff|king)(?:\/|$)/.test(String(basePath || '/'))) return html;
-  if (String(html).includes('data-ga-ssr="1"')) return html;
-  return String(html).replace(/<\/head>/i, `${snippet}</head>`);
+  let tags = snippet;
+  if (adsId && snippet) {
+    tags = snippet.replace(/<\/script>$/, `gtag('config',${JSON.stringify(adsId)});</script>`)
+      .replace('data-ga-ssr="1">', `data-ga-ssr="1" data-google-ads-id="${adsId}">`);
+  } else if (adsId) {
+    tags = `<script async src="https://www.googletagmanager.com/gtag/js?id=${adsId}" data-google-ads-id="${adsId}"></script>`
+      + `<script data-google-ads-loader="1">window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=window.gtag||gtag;`
+      + `gtag('js',new Date());gtag('config',${JSON.stringify(adsId)});</script>`;
+  }
+  if (!tags) return html;
+  return String(html).replace(/<\/head>/i, `${tags}</head>`);
 }
 
 // Travelpayouts Drive loader. Off unless TRAVELPAYOUTS_DRIVE_ENABLED is on.

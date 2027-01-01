@@ -56,7 +56,6 @@ test('common property paths redirect to the SPA view that already owns them', ()
     ['/offplan', '/off-plan'],
     ['/to-let', '/to-rent'],
     ['/rentals', '/to-rent'],
-    ['/contact?x=1&x=2', '/help?x=1&x=2'],
     ['/faq', '/help'],
     ['/privacy', '/privacy-policy'],
     ['/legal/terms', '/terms'],
@@ -222,7 +221,7 @@ test('the running server redirects alias paths and answers unknown paths with HT
       ['/hostels', 301, '/student-accommodation'],
       ['/offplan', 301, '/off-plan'],
       ['/blog', 404, ''],
-      ['/contact?from=nav', 301, '/help?from=nav']
+      ['/contact?from=nav', 200, '']
     ];
     for (const [requestPath, status, location] of checks) {
       const res = await request(port, requestPath, { Host: 'makaug.com' });

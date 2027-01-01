@@ -6,7 +6,6 @@ const { isKnownPublicRoute } = require('./publicHtmlSanitizer');
 // already owns that search. /rent, /sale and /for-rent stay on their existing
 // handlers (/rent and /sale are in-app pages; /for-rent is its own redirect).
 const PRESERVE_EXACT = Object.freeze({
-  '/contact': '/help',
   '/faq': '/help',
   '/privacy': '/privacy-policy',
   '/legal/terms': '/terms',

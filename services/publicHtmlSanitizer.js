@@ -1,5 +1,27 @@
 'use strict';
 
+const { COMPANY_IDENTITY, escapeHtml } = require('./companyIdentity');
+
+// /contact page body (Google Ads appeal, 1 Jan 2027). Company details come
+// from services/companyIdentity.js only.
+function contactPageDetailsHtml() {
+  const c = COMPANY_IDENTITY;
+  const row = (label, valueHtml) => `<div class="grid sm:grid-cols-3 gap-1 sm:gap-3 py-3 border-b border-green-50"><dt class="text-sm font-bold text-gray-900">${label}</dt><dd class="sm:col-span-2 text-sm text-gray-700">${valueHtml}</dd></div>`;
+  const fixed = (value) => `<span translate="no" data-no-translate>${escapeHtml(value)}</span>`;
+  const label = (value) => escapeHtml(String(value || '').replace(/:$/, ''));
+  return `
+      <p id="contact-company-identity" class="mt-6 text-sm font-semibold text-gray-900" translate="no" data-no-translate>${escapeHtml(c.displayLine)}</p>
+      <dl id="contact-company-details" class="mt-6">
+        ${row('Company', fixed(c.legalName))}
+        ${row(label(c.registrationLabel), fixed(c.registrationNumber))}
+        ${row('Address', fixed(`${c.address}. ${c.postalAddress}.`))}
+        ${row('Email', `<a class="text-green-700 font-semibold underline" href="mailto:${escapeHtml(c.contactEmail)}">${fixed(c.contactEmail)}</a>`)}
+        ${row('WhatsApp', `<a class="text-green-700 font-semibold underline" href="${escapeHtml(c.whatsappUrl)}" target="_blank" rel="noopener noreferrer" data-public-whatsapp-link data-whatsapp-context="help">${fixed(c.whatsappDisplay)}</a>`)}
+      </dl>
+      <p class="mt-5 text-sm text-gray-600">Send us an email and we will reply as soon as we can. For quick help with searching, listing or your account, open the <a class="text-green-700 font-semibold underline" href="/help">Help Centre</a>.</p>
+    `;
+}
+
 const PROTECTED_ROUTE_PREFIXES = [
   '/account',
   '/dashboard',
@@ -158,6 +180,14 @@ const AUTH_ROUTE_PREFIXES = [
 ];
 
 const SYNTHETIC_PUBLIC_ROUTE_CONTENT = {
+  '/contact': {
+    title: 'Contact makaug',
+    eyebrow: 'Contact us',
+    body: 'Get in touch with the company that runs makaug.com by email or WhatsApp.',
+    extraHtml: contactPageDetailsHtml(),
+    ctas: ['Email us', 'WhatsApp', 'Help Centre'],
+    links: ['mailto:info@makaug.com', 'https://wa.me/256780863394', '/help']
+  },
   '/how-it-works': {
     title: 'How makaug Works',
     eyebrow: 'Step-by-step property journeys',
