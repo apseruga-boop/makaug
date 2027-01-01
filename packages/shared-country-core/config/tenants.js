@@ -27,7 +27,6 @@ const TENANTS = Object.freeze({
       alternateName: Object.freeze(["MakaUG", "makaug"]),
       logoPath: "/assets/icons/makaug-mark.svg",
       areaServed: Object.freeze(["Kampala", "Wakiso", "Entebbe", "Mukono", "Uganda"]),
-      parentOrganization: "WHISPERS GLOBAL LTD",
       sameAs: Object.freeze([
         "https://x.com/makauganda",
         "https://www.instagram.com/makaugcom",
