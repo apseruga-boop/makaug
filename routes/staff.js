@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { refuseNonKing, scrubIdentityForNonKing } = require('../utils/identityPrivacy');
 const { wordsFollowPlace } = require('../utils/wordsFollowPlace');
+const { pinFollowsPlace } = require('../services/listingCoordinateRepairService');
 
 const db = require('../config/database');
 const reviewQueueSplit = require('../utils/reviewQueueSplit');
@@ -3254,6 +3255,9 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
   // Our own title and first line follow a place that is put right. What was
   // found online is titled from its facts already (services/publicListingCopy.js).
   if (!rowIsFoundOnlineReview(existing)) Object.assign(patch, wordsFollowPlace(existing, patch));
+  // So does the pin, unless it was set by hand in this save.
+  const pinMove = pinFollowsPlace(existing, patch, hierarchy.canonical || canonicalizeUgandaLocation(patch.area, patch.district));
+  if (pinMove) Object.assign(patch, { latitude: pinMove.latitude, longitude: pinMove.longitude });
 
   const setParts = [];
   const values = [propertyId];
@@ -3520,7 +3524,8 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
       longitude
     };
     if (locationFieldsTouched) extraPatch.resolved_location_label = resolvedLocationLabel;
-    if (latitude != null && longitude != null) {
+    if (pinMove) Object.assign(extraPatch, pinMove.extra);
+    else if (latitude != null && longitude != null) {
       extraPatch.map_pin_confirmed = true;
       extraPatch.map_pin_source = cleanText(extraPatch.map_pin_source) || 'staff_review';
       extraPatch.map_pin_confirmed_at = new Date().toISOString();

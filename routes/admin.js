@@ -36,6 +36,9 @@ const {
   districtForKnownLocationText
 } = require('../utils/ugandaLocationHierarchy');
 const { canonicalLocationByKey, canonicalizeUgandaLocation, PROVINCES: SOUTH_AFRICA_PROVINCES = [] } = require('../utils/locationRegistry');
+const { pinFollowsPlace } = require('../services/listingCoordinateRepairService');
+const { wordsFollowPlace } = require('../utils/wordsFollowPlace');
+const { rowIsFoundOnline } = require('../utils/reviewQueueSplit');
 const { normalizeEmail, normalizeUgPhone } = require('../utils/adminOtpOverride');
 const { tenantFor } = require('../packages/shared-country-core');
 const {
@@ -3407,6 +3410,25 @@ async function updatePropertyEditableFields({ propertyId, patch = {} }) {
     }
   }
 
+  // A place that is put right takes its pin along, unless the pin was set by
+  // hand in this save, and our own title and first line (1 Jan 2027).
+  let pinMove = null;
+  if (extraPatch.canonical_location_id && !IS_SOUTH_AFRICA) {
+    const was = (await db.query(
+      'SELECT title, description, area, district, latitude, longitude, source, listed_via, extra_fields FROM properties WHERE id = $1',
+      [propertyId]
+    ))?.rows?.[0];
+    if (was) {
+      pinMove = pinFollowsPlace(was, normalizedPatch, canonicalLocationByKey(extraPatch.canonical_location_id));
+      if (pinMove) Object.assign(normalizedPatch, { latitude: pinMove.latitude, longitude: pinMove.longitude });
+      const words = rowIsFoundOnline(was) ? {} : wordsFollowPlace(was, normalizedPatch);
+      Object.entries(words).forEach(([key, value]) => {
+        normalizedPatch[key] = value;
+        fieldMap[key].value = value;
+      });
+    }
+  }
+
   Object.entries(fieldMap).forEach(([bodyKey, spec]) => {
     if (!Object.prototype.hasOwnProperty.call(normalizedPatch, bodyKey)) return;
     if (spec.required && !spec.value) errors.push(`${bodyKey} cannot be empty`);
@@ -3626,7 +3648,8 @@ async function updatePropertyEditableFields({ propertyId, patch = {} }) {
       street_name: cleanText(normalizedPatch.street_name)
     },
     ...(resolvedLocationLabel ? { resolved_location_label: resolvedLocationLabel } : {}),
-    ...(hasExactCoordinates ? {
+    ...(pinMove ? pinMove.extra : {}),
+    ...(hasExactCoordinates && !pinMove ? {
       map_pin_confirmed: true,
       map_pin_source: cleanText(normalizedPatch.map_pin_source) || 'king_review',
       map_pin_confirmed_at: new Date().toISOString()
