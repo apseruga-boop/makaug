@@ -70,5 +70,5 @@ test('screen queue uses the capped list and the label the done-today count looks
   // 17 Dec 2026: a yes to listing is done by their first property (tests/send-properties-1217.test.js).
   assert.match(sd, /Said yes and came back to us \(' \+ n\(r\.counts\.sent\) \+ '\)/);
   assert.match(sd, /Ask to send properties tab of your calling screen, oldest yes first/);
-  assert.match(read('index.html'), /staff-desk\.js\?v=2026\d{4}-[a-z0-9]+/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=20\d{6}-[a-z0-9]+/);
 });

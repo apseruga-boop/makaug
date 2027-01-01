@@ -202,7 +202,7 @@ test('staff Leads page is the new page: no old sections, no wa.me, no bridge wor
   const hs = app.slice(app.indexOf('function staffHomeSeekersShell('), app.indexOf('async function saveStaffInPersonConsent('));
   assert.match(hs, /\$\{king \? `<button type="button" onclick="runStaffWhatsappDigestPreview\(\)"/);
   assert.match(hs, /\$\{!king \? `<span class="text-gray-600">/);
-  assert.match(read('index.html'), /staff-desk\.js\?v=2026\d{4}-[a-z0-9]+/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=20\d{6}-[a-z0-9]+/);
 });
 
 test('King keeps consent: Leads & WhatsApp has a Home seekers & consent chip', () => {

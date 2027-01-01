@@ -26,5 +26,5 @@ test('the desk still shows Agents & owners only on its own page, for callers too
 });
 
 test('the calling screen script version is bumped so browsers load the fix', () => {
-  assert.match(read('index.html'), /calling-screen\.js\?v=20261222-calleragents/);
+  assert.match(read('index.html'), /calling-screen\.js\?v=20270101-voicenotes/);
 });

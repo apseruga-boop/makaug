@@ -35088,6 +35088,62 @@ function renderAdminWhatsappConversationList(conversations = []) {
   }).join("");
 }
 
+// The photo, video or voice note that came with a message, opened here (1 Jan
+// 2027: the team was asked to listen to voice notes no screen could play).
+function adminWhatsappFileHtml(message = {}) {
+  const file = message.file;
+  if (!file) return "";
+  const words = { voice: "▶ Play voice note", image: "📷 Open photo", video: "🎬 Open video", document: "📄 Open document" };
+  if (!file.can_open) return `<div class="mt-2 text-xs text-gray-500">WhatsApp no longer has this ${file.kind === "voice" ? "voice note" : file.kind === "image" ? "photo" : adminEscape(file.kind)}.</div>`;
+  return `<div class="mt-2"><button type="button" data-wa-file="${adminEscape(message.id)}" data-wa-kind="${adminEscape(file.kind)}" onclick="adminWhatsappOpenFile(this)" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-bold text-gray-800 hover:bg-gray-50">${words[file.kind] || words.document}</button></div>`;
+}
+
+async function adminWhatsappOpenFile(button) {
+  const id = button?.dataset?.waFile || "";
+  const kind = button?.dataset?.waKind || "document";
+  if (!id) return;
+  const words = button.textContent;
+  button.disabled = true;
+  button.textContent = "Opening...";
+  try {
+    // An older iPhone cannot play WhatsApp's own sound: it gets an MP3.
+    const mp3 = kind === "voice" && !document.createElement("audio").canPlayType("audio/ogg; codecs=opus") ? "?sound=mp3" : "";
+    const response = await fetch(apiUrl(`/api/admin/whatsapp/messages/${encodeURIComponent(id)}/file${mp3}`), { headers: adminAuthHeaders(), credentials: "same-origin", cache: "no-store" });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.error || "Could not open this file.");
+    }
+    const url = URL.createObjectURL(await response.blob());
+    let shown;
+    if (kind === "voice" || kind === "video") {
+      shown = document.createElement(kind === "voice" ? "audio" : "video");
+      shown.controls = true;
+      shown.playsInline = true;
+      shown.className = kind === "voice" ? "block max-w-full" : "block max-h-96 max-w-full rounded-xl";
+      if (kind === "voice") shown.style.width = "280px";
+      shown.src = url;
+    } else if (kind === "image") {
+      shown = document.createElement("img");
+      shown.alt = "Photo sent on WhatsApp";
+      shown.className = "block max-h-96 max-w-full rounded-xl";
+      shown.src = url;
+    } else {
+      shown = document.createElement("a");
+      shown.href = url;
+      shown.target = "_blank";
+      shown.rel = "noopener";
+      shown.className = "text-sm font-bold text-green-700 underline";
+      shown.textContent = "Open the document";
+    }
+    button.replaceWith(shown);
+    if (typeof shown.play === "function") shown.play().catch(() => {});
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = words;
+    toast(error?.message || "Could not open this file.");
+  }
+}
+
 function renderAdminWhatsappDetail(detail = null) {
   const wrap = document.getElementById("admin-whatsapp-detail");
   if (!wrap) return;
@@ -35165,6 +35221,7 @@ function renderAdminWhatsappDetail(detail = null) {
                       <span>${adminEscape(adminWhatsappTimeText(message.created_at))}</span>
                     </div>
                     <div class="text-sm leading-relaxed whitespace-pre-wrap">${adminEscape(body)}</div>
+                    ${adminWhatsappFileHtml(message)}
                   </div>
                 </div>
               `;

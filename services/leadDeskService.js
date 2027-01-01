@@ -2346,7 +2346,7 @@ async function alertTeamUnclearVoiceNote(db, { phone = '', contactName = '', hea
     '🎙️ *A voice note the assistant could not make out*',
     `${text(contactName, 'Unknown')}${digits ? ` · +${digits}` : ''}${language ? ` · ${language}` : ''}`,
     heard ? `What it heard: "${String(heard).replace(/\s+/g, ' ').trim().slice(0, 300)}"` : '',
-    'We asked them to type it. Please listen to it in the WhatsApp inbox and reply to them there.',
+    'We asked them to type it. Please listen to it: press ▶ Play beside it in King\'s WhatsApp inbox, or on the calling screen under WhatsApp. Then reply to them.',
     digits ? `Reply: https://wa.me/${digits} · ${siteUrl()}/admin (WhatsApp inbox)` : `${siteUrl()}/admin (WhatsApp inbox)`
   ].filter(Boolean).join('\n');
   return holdOrSendToTeam(db, { conversationPhone: digits, body, type: 'whatsapp_unclear_voice', kind: 'needs_person', extraRecipients });

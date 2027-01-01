@@ -227,8 +227,16 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     'Nakulabye', 'Kavule', 'Namungoona', 'Kitebi', 'Lubya', 'Nabulagala',
     'Wankulukuku', 'Gangu', 'Kulambiro', 'Kisugu', 'Namuwongo',
     'Wabigalo', 'Kagugube', 'Bakuli', 'Lusaze', 'Kabusu', 'Katanga', 'Kivulu',
-    'Kisenyi', 'Nakivubo', 'Kinawataka', 'Butabika', 'Kalinabiri', 'Kikaya'
+    'Kisenyi', 'Nakivubo', 'Kinawataka', 'Butabika', 'Kalinabiri'
   ], 'Kampala', 'Kampala'),
+  {
+    // The Baha'i temple is on Kikaya hill, off Gayaza road, and people say
+    // "Bahai road" or "near the temple" for where they are (1 Jan 2027: "House
+    // for sale in bahia road" was asked twice which district Bahia is in).
+    name: 'Kikaya', district: 'Kampala', town: 'Kampala', level: 'area',
+    aliases: ['Kikaya', 'Kikaaya', 'Kikaya Hill', 'Kikaaya Hill', 'Kikaya Bahai', 'Bahai Road', 'Bahia Road', "Baha'i Road", 'Bahai Temple', 'Bahia Temple', "Baha'i Temple", 'Bahai', 'Bahia'],
+    source: 'makaug_verified_location_override'
+  },
 
   ...rows([
     'Ssabagabo', 'Maganjo', 'Kawanda', 'Namulonge', 'Bunamwaya', 'Kiwenda',

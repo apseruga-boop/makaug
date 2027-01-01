@@ -358,6 +358,49 @@ async function deleteStoredS3Object(value, { fetchImpl = fetch } = {}) {
   return { deleted: true, bucket: parsed.bucket, key: parsed.key };
 }
 
+/**
+ * The names of stored files that start with `prefix`, in order, after
+ * `startAfter` (1 Jan 2027: to find the copies of a chat's photos, whose names
+ * begin with the moment they were stored and carry the message's id).
+ */
+async function listStoredObjects({ prefix = '', startAfter = '', maxKeys = 1000, fetchImpl = fetch } = {}) {
+  assertCloudMediaStorageConfigured();
+  const endpoint = new URL(process.env.S3_ENDPOINT);
+  const bucket = String(process.env.S3_BUCKET || '').trim();
+  const region = String(process.env.S3_REGION || 'auto').trim() || 'auto';
+  const accessKey = String(process.env.S3_ACCESS_KEY_ID || '').trim();
+  const secret = String(process.env.S3_SECRET_ACCESS_KEY || '').trim();
+  const payloadHash = sha256Hex('');
+  const { dateStamp, amzDate } = dateParts();
+  const canonicalUri = canonicalUriFor(endpoint, bucket, '').replace(/\/$/, '');
+  const query = canonicalQueryString({
+    'list-type': '2',
+    'max-keys': String(Math.min(1000, Math.max(1, Number(maxKeys) || 1000))),
+    prefix: normalizeObjectKey(prefix),
+    ...(startAfter ? { 'start-after': normalizeObjectKey(startAfter) } : {})
+  });
+  const headers = { host: endpoint.host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
+  const { canonicalHeaders, signedHeaderNames } = signedHeaders(headers);
+  const canonicalRequest = ['GET', canonicalUri, query, canonicalHeaders, signedHeaderNames, payloadHash].join('\n');
+  const credentialScope = `${dateStamp}/${region}/${SERVICE}/aws4_request`;
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, sha256Hex(canonicalRequest)].join('\n');
+  const signature = crypto.createHmac('sha256', signingKey(secret, dateStamp, region)).update(stringToSign).digest('hex');
+  const response = await fetchImpl(`${endpoint.origin}${canonicalUri}?${query}`, {
+    headers: {
+      'X-Amz-Content-Sha256': payloadHash,
+      'X-Amz-Date': amzDate,
+      Authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${credentialScope}, SignedHeaders=${signedHeaderNames}, Signature=${signature}`
+    }
+  });
+  const xml = await response.text();
+  if (!response.ok) throw storageError(`Cloud media list failed: ${response.status}`, 502);
+  const unescape = (value) => value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  return {
+    keys: [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)].map((found) => unescape(found[1])),
+    more: /<IsTruncated>true<\/IsTruncated>/.test(xml)
+  };
+}
+
 function createSignedS3GetUrl(internalRef, { expiresSeconds = 300, now = new Date() } = {}) {
   assertCloudMediaStorageConfigured();
   const parsed = parseS3InternalRef(internalRef);
@@ -526,6 +569,8 @@ module.exports = {
   parseS3InternalRef,
   parseStoredS3ObjectRef,
   createSignedS3GetUrl,
+  listStoredObjects,
+  publicUrlFor,
   deleteStoredS3Object,
   uploadBufferToS3,
   uploadFileToS3,

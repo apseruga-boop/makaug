@@ -125,7 +125,9 @@ function teamNote({ name = '', company = '', phone = '', lines = [], typed = nul
       ...said.map((line) => `"${line}"`),
       '',
       'The assistant does not act on an agent\'s voice note. It told them a person will listen to it and reply here. It may be a property to post.',
-      `Listen and reply from the WhatsApp inbox: ${inbox}`
+      // Where it can be played (1 Jan 2027: no screen could).
+      `Press ▶ Play beside it in King's WhatsApp inbox, and reply from there: ${inbox}`,
+      'Callers: it plays on the calling screen too, under WhatsApp.'
     ].join('\n');
   }
   return [

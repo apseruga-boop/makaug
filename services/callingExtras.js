@@ -21,6 +21,7 @@ const db = require('../config/database');
 const calling = require('./callingScreen');
 const scripts = require('./callingScripts');
 const perf = require('./staffPerformance');
+const chatFiles = require('./chatFileService');
 const { maskPhoneLast3 } = require('./outreachSenderName');
 const { phoneKey9, canonicalUgPhone } = require('../utils/ugPhone');
 const { isoDay } = require('./revenueService');
@@ -180,20 +181,52 @@ async function whatsappFeed({ limit = 30, days = 14 } = {}) {
   });
 }
 
+/** The voice notes among these messages that can still be played: message id, and '' for one that is gone. */
+async function voiceNotesIn(msgs = []) {
+  const voices = msgs.filter((m) => m.direction === 'inbound' && chatFiles.kindOf(m.payload && m.payload.mediaType, m.message_type) === 'voice');
+  const kept = await chatFiles.filesForMessages(db, voices.map((m) => m.wa_message_id));
+  const out = new Map();
+  for (const m of voices) {
+    const file = chatFiles.describeForInbox(m, kept.get(String(m.wa_message_id || '').trim()) || null);
+    if (file) out.set(m.id, { id: file.can_open ? m.id : '', gone: !file.can_open });
+  }
+  return out;
+}
+
+/**
+ * One voice note, to play in the read-only chat (1 Jan 2027: the team was asked
+ * to listen to voice notes that no screen could play). Only a voice note: a
+ * photo or a document in a chat can be somebody's ID, and those are King's.
+ */
+async function whatsappVoice(messageId) {
+  const message = (await safeRows(
+    `SELECT id::text AS id, wa_message_id, user_phone, direction, message_type, payload, created_at
+       FROM whatsapp_messages WHERE id::text = $1 AND direction = 'inbound'`, [String(messageId || '')]))[0];
+  if (!message || chatFiles.kindOf(message.payload && message.payload.mediaType, message.message_type) !== 'voice') throw httpError(404, 'That voice note was not found.');
+  const opened = await chatFiles.openForMessage(db, message);
+  if (!opened || opened.kind !== 'voice') throw httpError(410, chatFiles.GONE_MESSAGE);
+  return { message, opened };
+}
+
 async function whatsappThread(ref, { caller = '' } = {}) {
   const head = (await safeRows('SELECT user_phone FROM whatsapp_messages WHERE id::text = $1', [String(ref || '')]))[0];
   if (!head) throw httpError(404, 'Conversation not found.');
   const msgs = await rows(
-    `SELECT direction, payload, created_at FROM whatsapp_messages WHERE user_phone = $1 ORDER BY created_at DESC LIMIT 60`,
+    `SELECT id::text AS id, wa_message_id, direction, message_type, payload, created_at FROM whatsapp_messages WHERE user_phone = $1 ORDER BY created_at DESC LIMIT 60`,
     [head.user_phone]
   );
+  const voices = await voiceNotesIn(msgs);
   const key = phoneKey9(head.user_phone);
   const name = (await namesFor([key])).get(key) || '';
   const lastIn = msgs.find((m) => m.direction === 'inbound');
   const vars = { caller: caller || 'the makaug team', name };
   return {
     ref, phone: maskPhoneLast3(head.user_phone), name,
-    messages: msgs.reverse().map((m) => ({ direction: m.direction, at: m.created_at, text: textOf(m.payload) || (m.payload && m.payload.mediaType ? `[${m.payload.mediaType}]` : '[message]') })),
+    messages: msgs.reverse().map((m) => ({
+      direction: m.direction, at: m.created_at,
+      text: textOf(m.payload) || (m.payload && m.payload.mediaType ? `[${m.payload.mediaType}]` : '[message]'),
+      ...(voices.has(m.id) ? { voice: voices.get(m.id) } : {})
+    })),
     suggestions: scripts.suggestReplies(lastIn ? textOf(lastIn.payload) : '').map((t) => scripts.fill(t, vars)),
     read_only: true
   };
@@ -532,6 +565,7 @@ module.exports = {
   completeSetup,
   whatsappFeed,
   whatsappThread,
+  whatsappVoice,
   leadFeed,
   claimContact,
   pipeline,

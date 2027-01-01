@@ -125,6 +125,7 @@ const {
   enqueueWhatsappMediaWork,
   deferForSenderBurst
 } = require('../services/whatsappMediaQueue');
+const chatFiles = require('../services/chatFileService');
 const {
   EMPLOYEE_INTAKE_STEPS,
   EMPLOYEE_INTAKE_TRIGGER,
@@ -6319,7 +6320,7 @@ function employeeMediaCandidates(runtime = {}, mediaUrl = '') {
     const mediaFile = normalizeInput(candidate.media_file || candidate.mediaFile || '');
     const remoteUrl = normalizeInput(candidate.url || candidate.media_url || candidate.mediaUrl || '');
     const mimeType = employeeMediaMimeType(candidate, fallbackMime);
-    if (!dataUrl && !mediaFile && !/^https:\/\//i.test(remoteUrl)) return;
+    if (!dataUrl && !mediaFile && !/^https:\/\//i.test(remoteUrl) && !chatFiles.isRef(remoteUrl)) return;
     collected.push({
       dataUrl,
       mediaFile: normalizeInput(candidate.media_file || candidate.mediaFile || ''),
@@ -6779,6 +6780,16 @@ async function storeEmployeeMediaCandidate(candidate, {
   };
 }
 
+/** A file we kept when it came (chatFileService), opened from our own copy and stored like any other. */
+async function storeKeptChatFile(candidate, options = {}) {
+  const file = await chatFiles.toTempFile(db, candidate.remoteUrl);
+  try {
+    return await storeEmployeeMediaCandidate({ ...candidate, remoteUrl: '', mediaFile: file.filePath, mimeType: file.mimeType || candidate.mimeType, sha256: file.sha256 || candidate.sha256 || '' }, options);
+  } finally {
+    await removeSpillFile(file.filePath);
+  }
+}
+
 /**
  * Keep what stored. One failure used to discard the rest.
  *
@@ -6798,7 +6809,13 @@ async function storeEmployeeMedia(candidates = [], options = {}) {
   let vehicles = 0;
   for (let index = 0; index < candidates.length; index += 1) {
     try {
-      stored.push(await enqueueWhatsappMediaWork(() => storeEmployeeMediaCandidate(candidates[index], { ...options, index })));
+      const item = await enqueueWhatsappMediaWork(() => (chatFiles.isRef(candidates[index]?.remoteUrl)
+        ? storeKeptChatFile(candidates[index], { ...options, index })
+        : storeEmployeeMediaCandidate(candidates[index], { ...options, index })));
+      stored.push(item);
+      // So that the chat can still show it once WhatsApp has let go of its copy.
+      chatFiles.rememberStored(db, { phone: options.phone, sourceUrl: candidates[index]?.remoteUrl, url: item.url, mimeType: item.mimeType, sha256: item.sha256 })
+        .catch((error) => logger.warn('Where a chat file was stored could not be written down', { error: error.message || String(error) }));
     } catch (error) {
       if (error?.message === VEHICLE_MEDIA_REJECTED) {
         vehicles += 1;
@@ -18840,6 +18857,94 @@ function tellTeamNewcomerSentNoWords({ phone = '', media = 0, askedAt = '' } = {
   });
 }
 
+/*
+ * "Reply 1 to list it", and no 1 (1 Jan 2027, 16:55 in Kampala). Somebody new
+ * sent a house in Kawanda with its video and five photos, was asked, and
+ * answered with two voice notes in Luganda. He was told to say what he was
+ * looking for, "for example a double room in Kisaasi"; his house was saved
+ * nowhere, and only an unclear voice note reached the team. Now what to press
+ * is said again, and the team is asked to call: at once after a voice note, or
+ * when half an hour passes with no answer and no other words from them.
+ */
+const ADVERT_WAITS_FOR_YES_MS = 12 * 60 * 60 * 1000;
+const ADVERT_NOT_ANSWERED_AFTER_MS = 30 * 60 * 1000;
+const ADVERT_NOT_ANSWERED_UNTIL_MS = 7 * 60 * 60 * 1000;
+const VOICE_WHILE_ASKED_TOLD_EVERY_MS = 6 * 60 * 60 * 1000;
+
+function advertWaitsForItsYes(state = null, now = Date.now()) {
+  if (!state || state.confirmed_at || state.declined_at || !state.prompted_at) return false;
+  const asked = Date.parse(state.prompted_at);
+  return Number.isFinite(asked) && now - asked < ADVERT_WAITS_FOR_YES_MS;
+}
+
+/** Half an hour after the question, still no answer, and the team not told yet. */
+function advertNotAnsweredDue(state = null, now = Date.now()) {
+  if (!advertWaitsForItsYes(state, now) || state.unanswered_told_at) return false;
+  const since = now - Math.max(Date.parse(state.prompted_at) || 0, Date.parse(state.burst_at || '') || 0);
+  return since >= ADVERT_NOT_ANSWERED_AFTER_MS && since < ADVERT_NOT_ANSWERED_UNTIL_MS;
+}
+
+function voiceWhileAskedToListReply(lang = 'en') {
+  const messages = {
+    en: [
+      "🎙️ Thank you. I couldn't make out your voice note, sorry, so I've asked our team to listen to it.",
+      '',
+      'To put the property you sent on makaug, just reply *1*. If you are looking to buy or rent instead, reply *2*.',
+      '(Luganda: ddamu *1* okukiteeka ku makaug.)'
+    ].join('\n'),
+    lg: [
+      "🎙️ Nsonyiwa, sisobodde kutegeera bubaka bwo obw'eddoboozi. Mbuweerezza omuntu wa makaug, ajja kubuwuliriza.",
+      '',
+      "Ddamu *1* okukiteeka ku makaug. Ddamu *2* bw'oba onoonya okugula oba okupangisa."
+    ].join('\n'),
+    sw: [
+      '🎙️ Samahani, sijaweza kuelewa ujumbe wako wa sauti. Nimeutuma kwa mtu wa makaug atakayeusikiliza.',
+      '',
+      'Jibu *1* kuiweka kwenye makaug. Jibu *2* kama unatafuta kununua au kupanga.'
+    ].join('\n')
+  };
+  return messages[resolveLangCode(lang)] || messages.en;
+}
+
+function advertWaitsNote({ phone = '', state = {}, name = '', voice = false, heard = '' } = {}) {
+  const ending = String(phone || '').replace(/\D+/g, '').slice(-3);
+  const files = Number(state?.media || 0);
+  const said = tidyHeardWords(heard);
+  return [
+    voice
+      ? `🎙️ *Somebody new sent a property, then a voice note* · ${name ? `${name} · ` : ''}number ending ${ending}`
+      : `📥 *Somebody new sent a property and has not said yes to listing it* · ${name ? `${name} · ` : ''}number ending ${ending}`,
+    [state?.summary ? `*${state.summary}*` : 'One advert', files ? `${files} ${files === 1 ? 'photo or video' : 'photos and videos'}` : ''].filter(Boolean).join(', with '),
+    voice
+      ? 'They were asked to reply 1 to list it, and answered with a voice note the assistant cannot make out. It is not saved yet.'
+      : 'They were asked to reply 1 to list it, and have not answered. It is not saved yet.',
+    voice && said ? `What it heard (it may be wrong): "${said}"` : '',
+    voice ? "To listen, press ▶ Play beside it in King's WhatsApp inbox, or on the calling screen under WhatsApp." : '',
+    `Please call them. When they say yes, ask them to reply *1* in the chat and it is saved for review: ${HOME_URL}/admin (WhatsApp inbox)`
+  ].filter(Boolean).join('\n');
+}
+
+function tellTeamAdvertWaitsForItsYes({ phone = '', state = {}, name = '', voice = false, heard = '' } = {}) {
+  return require('../services/leadDeskService').holdOrSendToTeam(db, {
+    conversationPhone: phone,
+    type: voice ? 'newcomer_advert_voice_note' : 'newcomer_advert_not_answered',
+    kind: 'needs_person',
+    body: advertWaitsNote({ phone, state, name, voice, heard }),
+    extraRecipients: needsPersonRecipients()
+  });
+}
+
+/** Whether they have typed anything since the question: then they are talking to the assistant, and nobody need call. */
+async function typedSinceAsked(phone = '', state = {}) {
+  const rows = (await db.query(
+    `SELECT 1 FROM whatsapp_messages
+      WHERE user_phone = $1 AND direction = 'inbound' AND message_type = 'text' AND created_at > $2::timestamptz
+      LIMIT 1`,
+    [phone, state.prompted_at]
+  )).rows || [];
+  return rows.length > 0;
+}
+
 /** A picture known not to be a property's (their ID) is left out of every advert. */
 function withoutNotPropertyMedia(grouped = {}, data = {}) {
   const left = new Set((Array.isArray(data.not_property_message_ids) ? data.not_property_message_ids : []).map((id) => String(id)));
@@ -19246,6 +19351,17 @@ async function handleUnknownForwardedAdvert({ phone = '', session = {}, cleanBod
       return null;
     }
   }
+  // A voice note while "Reply 1 to list it" waits for its answer, and nothing
+  // to be made out in it: what to press is said again, and a person listens.
+  if (isVoiceMediaType(runtime.mediaType) && advertWaitsForItsYes(state, now)
+    && (text.split(/\s+/).filter(Boolean).length <= 4 || transcriptLooksUnclear(text, { isPlace: isExactUgandaPlaceWord }))) {
+    const lastTold = Date.parse(state.voice_told_at || '') || 0;
+    if (now - lastTold > VOICE_WHILE_ASKED_TOLD_EVERY_MS) {
+      await patchSessionData(phone, { forwarded_adverts: { ...state, voice_told_at: new Date(now).toISOString(), unanswered_told_at: new Date(now).toISOString() } });
+      deferWhatsappWork('voice note while asked to list', () => tellTeamAdvertWaitsForItsYes({ phone, state, name: forwarderPageName(data, runtime.contactName), voice: true, heard: text }));
+    }
+    return { handled: true, nextStep: currentStep, message: voiceWhileAskedToListReply(lang) };
+  }
   // A developer's project (newcomerSendsAProject, 29 Dec 2026).
   if (text && !isCaption && newcomerSendsAProject(text, { photosInBurst: Boolean(photosInBurst) })) {
     const photos = Number(state?.media || 0);
@@ -19276,6 +19392,7 @@ async function handleUnknownForwardedAdvert({ phone = '', session = {}, cleanBod
             ...state,
             captions: Number(state.captions || 0) + 1,
             prompted_at: new Date(now).toISOString(),
+            summary: forwardedAdvertSummary(read),
             awaiting_name: false,
             answer: text.slice(0, 800),
             answer_at: new Date(now).toISOString(),
@@ -19319,8 +19436,9 @@ async function handleUnknownForwardedAdvert({ phone = '', session = {}, cleanBod
     }
     const due = !next.prompted_at || now - new Date(next.prompted_at).getTime() > FORWARDED_ADVERT_PROMPT_EVERY_MS;
     if (due) next.prompted_at = new Date(now).toISOString();
+    next.summary = forwardedAdvertSummary(facts);
     await patchSessionData(phone, { forwarded_adverts: next });
-    return { handled: true, nextStep: currentStep, message: due ? forwardedAdvertPrompt(lang, forwardedAdvertSummary(facts)) : '' };
+    return { handled: true, nextStep: currentStep, message: due ? forwardedAdvertPrompt(lang, next.summary) : '' };
   }
   // Words on one of their photos that are part of an advert, kept for when
   // the rest is said.
@@ -29466,6 +29584,37 @@ function newcomerNoWordsDue(state = {}, now = Date.now()) {
   return asked > 0 && now - asked >= NEWCOMER_NO_WORDS_AFTER_MS && now - asked < NEWCOMER_NO_WORDS_UNTIL_MS;
 }
 
+/** Adverts from somebody new that nobody said yes to (advertNotAnsweredDue): the team is asked to call, once. */
+async function sweepAdvertsNotAnswered({ now = Date.now() } = {}) {
+  const told = [];
+  try {
+    const rows = (await db.query(
+      `SELECT phone, session_data->>'contact_name' AS contact_name, session_data->>'business_name' AS business_name,
+              session_data->'forwarded_adverts' AS state
+         FROM whatsapp_sessions
+        WHERE last_message_at > NOW() - INTERVAL '8 hours'
+          AND session_data->'forwarded_adverts'->>'prompted_at' IS NOT NULL
+          AND session_data->'forwarded_adverts'->>'unanswered_told_at' IS NULL
+          AND session_data->'forwarded_adverts'->>'confirmed_at' IS NULL
+          AND session_data->'forwarded_adverts'->>'declined_at' IS NULL
+        LIMIT 30`
+    )).rows || [];
+    for (const row of rows) {
+      const state = row.state && typeof row.state === 'object' ? row.state : null;
+      if (!advertNotAnsweredDue(state, now)) continue;
+      const phone = String(row.phone || '');
+      await patchSessionData(phone, { forwarded_adverts: { ...state, unanswered_told_at: new Date(now).toISOString() } });
+      if (await typedSinceAsked(phone, state)) continue;
+      await tellTeamAdvertWaitsForItsYes({ phone, state, name: forwarderPageName({ business_name: row.business_name || '' }, row.contact_name || '') })
+        .catch((error) => logger.warn('Team note about an unanswered advert not sent', { error: error.message || String(error) }));
+      told.push(phone);
+    }
+  } catch (error) {
+    logger.warn('Unanswered adverts sweep skipped:', error.message || String(error));
+  }
+  return told;
+}
+
 async function sweepNewcomersWithNoWords({ now = Date.now() } = {}) {
   if (newcomerNoWordsSweepRunning) return [];
   newcomerNoWordsSweepRunning = true;
@@ -29501,6 +29650,7 @@ function startEmployeeBatchSummarySweeper() {
   if (process.env.NODE_ENV === 'test' || employeeSummarySweepTimer) return null;
   const sweep = () => withTrackedWork('job agent007_batch_summary', () => sweepEmployeeBatchSummaries())
     .then(() => withTrackedWork('job newcomer_no_words', () => sweepNewcomersWithNoWords()))
+    .then(() => withTrackedWork('job newcomer_not_answered', () => sweepAdvertsNotAnswered()))
     .catch(() => {});
   const first = setTimeout(sweep, 20_000);
   first.unref?.();
@@ -29764,6 +29914,27 @@ async function keepFormerAgentMedia({ phone = '', inboundMessageId = '', provide
     [inboundMessageId, item.url, normalizeInput(item.mimeType || '')]
   );
   return item;
+}
+
+/**
+ * The file that came with a message, copied while WhatsApp still has it
+ * (chatFileService): a voice note from anyone, and the photos, videos and
+ * documents no posting session copies. An approved agent's and a colleague's
+ * are copied by theirs, and a former agent's by keepFormerAgentMedia, unless a
+ * person on our team has the chat.
+ */
+function keepTheFileThatCame({ phone = '', inboundMessageId = '', mediaUrl = '', mediaType = '', messageType = '', conversationControl = null } = {}) {
+  if (!inboundMessageId || !/^https:\/\//i.test(String(mediaUrl || ''))) return false;
+  const aPersonHasIt = ['off', 'copilot'].includes(String(conversationControl?.ai_mode || '').toLowerCase())
+    || ['needs_human', 'escalated'].includes(String(conversationControl?.status || '').toLowerCase());
+  deferWhatsappWork('keep a chat file', async () => {
+    if (messageType !== 'voice' && !aPersonHasIt) {
+      if (isTeamNumber(phone)) return null;
+      if (await findApprovedAgentByPhone(phone) || await findRemovedAgentByPhone(phone)) return null;
+    }
+    return chatFiles.inTurn(() => chatFiles.keepChatFile(db, { waMessageId: inboundMessageId, phone, url: mediaUrl, mimeType: mediaType, messageType }));
+  });
+  return true;
 }
 
 /** Something a person should answer: not a greeting, a thank-you or an "ok". */
@@ -31075,23 +31246,32 @@ function nameTheyGave(text = '') {
 
 // What a business's name ends in when it deals in property.
 const PROPERTY_BUSINESS_KIND = /\b(?:property|properties|real\s*estate|realtors?|realty|estates?|homes|housing|agency|agencies|brokers?|investments?|developers?|land\s+(?:dealers?|agents?))\b/i;
-const NOT_A_BUSINESS_NAME_WORD = /^(?:the|and|&|of|ltd|limited|co|company|uganda|ug|smc|u)$/i;
+const NOT_A_BUSINESS_NAME_WORD = /^(?:the|and|&|of|ltd|limited|co|company|uganda|ug|smc|u|services?|solutions?)$/i;
+// "Nze nsamba property services Uganda" (1 Jan 2027, 16:53 in Kampala): "I am"
+// in Luganda and a name typed small, taken for a search for property. After
+// those words a name may be in small letters, when a firm's trade follows it.
+const FIRMS_TRADE = /\b(?:property|properties|real\s*estates?|land|housing)\s+(?:services?|solutions?|consult\w*|agents?|agency|agencies|brokers?|dealers?|manag\w+|company|investments?|developers?)\b|\b(?:realtors?|realty|real\s*estates?|agency|agencies|properties)\b/i;
+// "Nze nnoonya …" (I am looking for), "nze nkola mu …" (I work in): not a name.
+const NOT_A_NAME_IN_LUGANDA_OR_SWAHILI = /\b(?:n{0,2}oonya|n{0,2}onya|njagala|twagala|n{1,2}ee?taaga|ntunda|tutunda|mpangisa|tupangisa|nfuna|nkola|tukola|ndi|tuli|mu|ku|nga|era|natafuta|nataka|nauza|tunauza|ninafanya|kwenye|katika)\b/i;
 
 /** The business someone says they are ("This is Testa bay property"), or ''. */
 function businessTheyIntroduced(text = '') {
   const clean = normalizeInput(text).replace(/[.!]+$/, '').replace(/\s+/g, ' ').trim();
   if (!clean || clean.length > 70 || /[?@]/.test(clean) || /\d{5,}/.test(clean)) return '';
-  const m = clean.match(/^(?:(?:hi|hello|hallo|hey|good\s+(?:morning|afternoon|evening))[,!\s]+)?(?:this\s+is|we\s+are|we'?re|i\s+am\s+from|i'?m\s+from|am\s+from|i\s+am|i'?m|am|it'?s|my\s+company\s+is|our\s+company\s+is)\s+(.{3,50})$/i);
+  const m = clean.match(/^(?:(?:hi|hello|hallo|hey|good\s+(?:morning|afternoon|evening)|gyebale(?:\s+ko)?)[,!\s]+)?(?:this\s+is|we\s+are|we'?re|i\s+am\s+from|i'?m\s+from|am\s+from|i\s+am|i'?m|am|it'?s|my\s+company\s+is|our\s+company\s+is|(nze|ffe|mimi\s+ni|sisi\s+ni))\s+(.{3,50})$/i);
   if (!m) return '';
-  const name = m[1].trim();
+  const local = Boolean(m[1]);
+  const name = m[2].trim();
   if (!PROPERTY_BUSINESS_KIND.test(name)) return '';
+  if (local && (!FIRMS_TRADE.test(name) || NOT_A_NAME_IN_LUGANDA_OR_SWAHILI.test(name))) return '';
   // A name as people type one: "Testa bay property", not "a nice property" or "my property".
-  if (!/^[A-Z]/.test(name) || /^(?:a|an|the|my|our|your|his|her|their|this|that|these|those|nice|good|big|new|some|any|one)\b/i.test(name)) return '';
+  if ((!/^[A-Z]/.test(name) && !local) || /^(?:a|an|the|my|our|your|his|her|their|this|that|these|those|nice|good|big|new|some|any|one)\b/i.test(name)) return '';
   // "I am looking for property", "this is for sale": a want, not a name.
   if (/\b(?:looking|searching|interested|need|want|selling|buying|renting|for\s+(?:sale|rent)|to\s+(?:buy|rent|sell|let)|an?\s+agent|a\s+broker)\b/i.test(name)) return '';
   const words = name.split(' ');
   // A word of its own besides what it does: "Properties" alone is no name.
-  if (!words.some((word) => !PROPERTY_BUSINESS_KIND.test(word) && !NOT_A_BUSINESS_NAME_WORD.test(word))) return '';
+  const own = name.replace(new RegExp(PROPERTY_BUSINESS_KIND.source, 'gi'), ' ').split(/\s+/).filter(Boolean);
+  if (!own.some((word) => !NOT_A_BUSINESS_NAME_WORD.test(word))) return '';
   return words.map((word) => (word === word.toUpperCase() || word === word.toLowerCase()
     ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
     : word)).join(' ');
@@ -40890,6 +41070,9 @@ async function processInboundRuntimeUnlocked({
     }
   });
 
+  // WhatsApp lets go of a file within hours (1 Jan 2027).
+  if (!fileNeverCame) keepTheFileThatCame({ phone, inboundMessageId, mediaUrl: effectiveMediaUrl, mediaType: normalizedMediaType, messageType, conversationControl });
+
   // A photo, video or voice note whose file never reached us: the sender is
   // asked for it again, and nothing else is read from it (missingMediaReply).
   if (fileNeverCame) {
@@ -43428,6 +43611,20 @@ function isVoiceNoteRow(row = {}, payload = {}) {
   return mime.startsWith('audio/') || mime === 'ptt' || mime === 'voice';
 }
 
+/**
+ * Where a message's photo or video is read from: a former agent's stored copy
+ * (keepFormerAgentMedia), our own copy (chatFileService), and only then
+ * WhatsApp's, which is gone within hours.
+ */
+function chatFileAddress(payload = {}, own = null) {
+  const former = /^https:\/\//i.test(String(payload.keptMediaUrl || '')) ? normalizeInput(payload.keptMediaUrl) : '';
+  if (former) return { url: former, mimeType: payload.keptMediaType ? normalizeInput(payload.keptMediaType) : forwardedAdvertMimeType(payload, former) };
+  const ours = chatFiles.addressOf(own);
+  if (ours) return { url: ours, mimeType: normalizeInput(own.mime_type) || forwardedAdvertMimeType(payload, '') };
+  const url = normalizeInput(payload.mediaUrl || payload.media_url || '');
+  return { url, mimeType: forwardedAdvertMimeType(payload, url) };
+}
+
 async function groupForwardedAdverts(phone, { since = null, until = null } = {}) {
   const rows = (await db.query(
     `SELECT id, wa_message_id, created_at, message_type, payload
@@ -43441,6 +43638,7 @@ async function groupForwardedAdverts(phone, { since = null, until = null } = {})
   )).rows;
   const captions = [];
   const media = [];
+  const ownCopies = await chatFiles.filesForMessages(db, rows.map((row) => row.wa_message_id));
   for (const row of rows) {
     const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
     // A voice note is neither a picture of the place nor its description (4 Dec
@@ -43452,12 +43650,8 @@ async function groupForwardedAdverts(phone, { since = null, until = null } = {})
     // come again with it when it is sent again (missingMediaReply, 5 Dec 2026).
     if (row.message_type === 'media_missing' || (payload.metadata && payload.metadata.media_missing === true)) continue;
     const body = normalizeInput(foldAdvertText(payload.body || payload.effectiveBody || ''));
-    // A former agent's photo kept when it arrived (keepFormerAgentMedia) is
-    // used before the bridge's copy.
-    const kept = /^https:\/\//i.test(String(payload.keptMediaUrl || ''));
-    const mediaUrl = normalizeInput((kept ? payload.keptMediaUrl : '') || payload.mediaUrl || payload.media_url || '');
-    const mediaType = kept && payload.keptMediaType ? normalizeInput(payload.keptMediaType) : forwardedAdvertMimeType(payload, mediaUrl);
-    const isMedia = /^https:\/\//i.test(mediaUrl);
+    const { url: mediaUrl, mimeType: mediaType } = chatFileAddress(payload, ownCopies.get(normalizeInput(row.wa_message_id)));
+    const isMedia = /^https:\/\//i.test(mediaUrl) || chatFiles.isRef(mediaUrl);
     // When the phone sent it, not when we got round to it: on 26 Oct 2026 the
     // nine morning adverts were sent in eight minutes and processed over
     // forty-seven, photo downloads in between, so processing times put a
@@ -43592,14 +43786,14 @@ async function addChatMediaToListing({
     [last9, ids]
   )).rows;
   const media = [];
+  const ownCopies = await chatFiles.filesForMessages(db, rows.map((row) => row.wa_message_id));
   for (const row of rows) {
     const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
     if (isVoiceNoteRow(row, payload)) continue;
-    const kept = /^https:\/\//i.test(String(payload.keptMediaUrl || ''));
-    const url = normalizeInput((kept ? payload.keptMediaUrl : '') || payload.mediaUrl || payload.media_url || '');
-    if (!/^https:\/\//i.test(url)) continue;
-    const mimeType = kept && payload.keptMediaType ? normalizeInput(payload.keptMediaType) : (forwardedAdvertMimeType(payload, url) || 'image/jpeg');
-    media.push({ message_id: row.wa_message_id || row.id, at: row.created_at, url, mimeType, kind: employeeMediaKind(mimeType) });
+    const from = chatFileAddress(payload, ownCopies.get(normalizeInput(row.wa_message_id)));
+    if (!/^https:\/\//i.test(from.url) && !chatFiles.isRef(from.url)) continue;
+    const mimeType = from.mimeType || 'image/jpeg';
+    media.push({ message_id: row.wa_message_id || row.id, at: row.created_at, url: from.url, mimeType, kind: employeeMediaKind(mimeType) });
   }
   const found = media.map((item) => ({ message_id: item.message_id, at: item.at, kind: item.kind }));
   const summary = { listing: { id: listing.id, title: normalizeInput(listing.title), status: listing.status }, found, asked: ids.length };
@@ -43685,6 +43879,7 @@ async function dropWaitingMedia(phone = '', storedMedia = []) {
 }
 
 module.exports.addChatMediaToListing = addChatMediaToListing;
+module.exports.isTeamNumber = isTeamNumber;
 module.exports.groupForwardedAdverts = groupForwardedAdverts;
 module.exports.forwardedAdvertGroupFromText = forwardedAdvertGroupFromText;
 module.exports.settleAgentWaitingAdvertsForPhone = settleAgentWaitingAdvertsForPhone;
@@ -44508,6 +44703,13 @@ module.exports.__test = {
   sameWordsLimitReached,
   sameWordsKey,
   sameWordsTooOften,
+  advertNotAnsweredDue,
+  advertWaitsForItsYes,
+  advertWaitsNote,
+  sweepAdvertsNotAnswered,
+  voiceWhileAskedToListReply,
+  keepTheFileThatCame,
+  chatFileAddress,
   forwardedAdvertQuestionOpen,
   agentPaymentHowReply,
   employeeCaptionLongWaiting,
