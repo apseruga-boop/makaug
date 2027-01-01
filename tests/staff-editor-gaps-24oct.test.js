@@ -72,11 +72,12 @@ test('plot size and per-unit price compute a total without rewriting the stored 
   assert.match(staff, /price_unit: \(value\) => normalizePriceUnit\(value\) \|\| null/);
 });
 
-test('a saved town outside the dropdown is kept, and Matuga is a Wakiso town', () => {
+test('a saved town outside the dropdown is kept, and Matuga is Matugga on the Bombo road', () => {
+  // One town under two spellings until 1 Jan 2027: a search for either missed the other's.
   const matuga = canonicalizeUgandaLocation('Matuga', 'Wakiso');
   assert.equal(matuga?.district, 'Wakiso');
-  assert.equal(matuga?.town, 'Matuga');
-  assert.equal(matuga?.level, 'town');
+  assert.equal(matuga?.key, 'wakiso:matugga');
+  assert.deepEqual(canonicalizeUgandaLocation('Matugga', 'Wakiso'), matuga);
   const kept = normalizeReviewLocationHierarchy({
     district: 'Wakiso',
     region: 'Central',

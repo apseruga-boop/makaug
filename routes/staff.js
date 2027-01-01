@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const { refuseNonKing, scrubIdentityForNonKing } = require('../utils/identityPrivacy');
+const { wordsFollowPlace } = require('../utils/wordsFollowPlace');
 
 const db = require('../config/database');
 const reviewQueueSplit = require('../utils/reviewQueueSplit');
@@ -3249,6 +3250,10 @@ async function updateStaffEditableListing(req, propertyId, listingPatch = {}, re
     error.saved_fields = savedFields;
     throw error;
   }
+
+  // Our own title and first line follow a place that is put right. What was
+  // found online is titled from its facts already (services/publicListingCopy.js).
+  if (!rowIsFoundOnlineReview(existing)) Object.assign(patch, wordsFollowPlace(existing, patch));
 
   const setParts = [];
   const values = [propertyId];

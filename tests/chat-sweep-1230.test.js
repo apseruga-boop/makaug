@@ -3,7 +3,7 @@
 /**
  * 30 Dec 2026: what the WhatsApp chats of 29–30 Dec taught.
  *
- * - Somebody new sent a video captioned "Buyela town WAKISO road", a photo and
+ * - Somebody new sent a video captioned "Zobera town WAKISO road", a photo and
  *   another video. The words were searched: "3089 properties in Wakiso".
  * - Four videos of plots with no words were asked "Is this a property you
  *   would like to list?". Eight more that night and a voice note in the
@@ -230,12 +230,12 @@ test.after(() => { global.Date = RealDate; global.fetch = realFetch; });
 test('a video with only a place written on it is asked for the rest, and the rest saves it with its photos', async () => {
   const phone = '256700000490';
   at('2026-12-29T16:13:50Z');
-  const first = await say(phone, { video: true, body: 'Buyela town WAKISO road' });
+  const first = await say(phone, { video: true, body: 'Zobera town WAKISO road' });
   assert.equal(first.via, 'posting', 'not searched');
   assert.match(first.message, /^🎬 Thank you for the video! Is this a property you would like to list on makaug\?/);
   assert.match(first.message, /tell me the rest in one message: what it is \(a house, a plot, a shop…\) and whether it is for \*rent\* or \*sale\*, the \*area and district\*, and the \*price\*\./);
   assert.doesNotMatch(first.message, /properties in Wakiso/);
-  assert.equal(adverts(phone).partial, 'Buyela town WAKISO road');
+  assert.equal(adverts(phone).partial, 'Zobera town WAKISO road');
   tick(12000);
   assert.equal((await say(phone, { image: true })).message || '', '', 'the rest of the album is taken quietly');
   tick(3000);
@@ -276,7 +276,7 @@ test('somebody who says what they want, asks, or sends a search with a photo is 
   for (const words of ['I need a house in Kira under 500k', 'Is this house still available', 'How much is this one?', 'Hello']) {
     assert.equal(route.newcomerPartialAdvert(words), false, words);
   }
-  for (const words of ['Buyela town WAKISO road', 'Kira', '50 by 100', '25m', 'plot near the main road']) {
+  for (const words of ['Zobera town WAKISO road', 'Kira', '50 by 100', '25m', 'plot near the main road']) {
     assert.equal(route.newcomerPartialAdvert(words), true, words);
   }
   const phone = '256700000491';
@@ -328,7 +328,7 @@ test('ten minutes after the question, with photos and still no words, the team i
   assert.equal(due(5), false, 'they may still be typing');
   assert.equal(due(11), true);
   assert.equal(due(11, { media: 1 }), false, 'one photo is not several');
-  assert.equal(due(11, { partial: 'Buyela town' }), false, 'they said something');
+  assert.equal(due(11, { partial: 'Zobera town' }), false, 'they said something');
   assert.equal(due(11, { yes_at: 'x' }), false);
   assert.equal(due(11, { team_told_at: 'x' }), false, 'told already');
   assert.equal(due(11, { prompted_at: 'x' }), false);
@@ -528,8 +528,9 @@ test('the review screen looks a name up in the district already on the form firs
   assert.match(helper, /getElementById\("admin-review-district-edit"\)/);
   assert.match(helper, /resolveUgandaLocationFromSharedRegistry\(query, district\)/);
   assert.match(helper, /inDistrict\.status === "matched" \? inDistrict : null/);
-  assert.match(source, /const registryFirst = await adminReviewPlaceInFormDistrict\(query\) \|\| await resolveUgandaLocationFromSharedRegistry\(query\);/);
-  assert.equal((source.match(/await adminReviewPlaceInFormDistrict\(query\) \|\| /g) || []).length, 3, 'all three lookups of the review screen');
+  // And before it, the district the advert itself names (1 Jan 2027).
+  assert.match(source, /const registryFirst = inAdvertDistrict \|\| inFormDistrict \|\| await resolveUgandaLocationFromSharedRegistry\(query\);/);
+  assert.equal((source.match(/await adminReviewPlaceInFormDistrict\(query\)(?: \|\| |;)/g) || []).length, 3, 'all three lookups of the review screen');
   const built = fs.readFileSync(path.join(__dirname, '..', 'assets', 'build', 'makaug-admin.min.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', 'assets', 'build', 'makaug-app.min.js'), 'utf8');
   assert.ok(built.includes('adminReviewPlaceInFormDistrict'), 'the built script has it');
 });

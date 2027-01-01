@@ -44,7 +44,7 @@ test('Kololo is Kololo hill, not Ntinda', () => {
   assert.ok(registry.haversineKm(kololo, ntinda) > 2.5, 'about three and a half kilometres apart');
   const near = landmarks.resolveProximityCenter('Kololo');
   assert.deepStrictEqual([near.lat, near.lng], [0.33, 32.595], '"near Kololo" is measured from Kololo');
-  assert.match(read('utils/ugandaLocationOverrides.js'), /aliases: \['Kololo'\], lat: 0\.33, lng: 32\.595,/);
+  assert.match(read('utils/ugandaLocationOverrides.js'), /aliases: \['Kololo', [^\]]*\], lat: 0\.33, lng: 32\.595,/);
 });
 
 test("a pin on another place's centre is not taken as where the listing is", () => {

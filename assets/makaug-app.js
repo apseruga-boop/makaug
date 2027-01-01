@@ -36748,6 +36748,29 @@ async function adminReviewPlaceInFormDistrict(query = "") {
   return inDistrict.status === "matched" ? inDistrict : null;
 }
 
+// The districts the advert's own words name, but for the one already on the
+// form. The name of a road is no district: "Masaka road" runs through Mpigi.
+function adminReviewDistrictsSaid(text = "", onForm = "") {
+  const said = " " + String(text || "").toLowerCase().replace(/[^a-z0-9']+/g, " ") + " ";
+  return DISTRICTS.filter((district) => district !== onForm
+    && new RegExp(" " + district.toLowerCase() + " (?!(?:road|rd|highway|expressway|bypass|street) )").test(said));
+}
+
+// 1 Jan 2027: "Mukono Kisoga, along Katosi Rd" was live in Kisoga, Gomba, and
+// "10 acres in Nakasongola, Kalungi" in Kalungi, Rakai. Find offers the place of
+// that name in the district the form has, and the form had been filled in
+// wrongly: the advert says which, and that one is offered first, and said.
+async function adminReviewPlaceInAdvertDistrict(query = "") {
+  const name = String(query || "").trim();
+  const review = typeof adminActiveReview === "object" ? adminActiveReview : null;
+  if (!review || !name || name.includes(",")) return null;
+  const onForm = String(document.getElementById("admin-review-district-edit")?.value || "").trim();
+  const said = adminReviewDistrictsSaid(adminReviewSourceText(review), onForm);
+  if (said.length !== 1 || said[0].toLowerCase() === name.toLowerCase()) return null;
+  const found = await resolveUgandaLocationFromSharedRegistry(name, said[0]);
+  return found.status === "matched" && found.location?.district === said[0] ? { ...found, advertDistrict: said[0] } : null;
+}
+
 async function resolveUgandaLocationWithLabelFallback(query = "", label = "") {
   const primary = await resolveUgandaLocationFromSharedRegistry(query);
   if (primary.status === "matched" || !String(label || "").trim() || String(label).trim() === String(query).trim()) return primary;
@@ -37292,7 +37315,7 @@ async function adminReviewNominatimHits(query) {
   }
 }
 
-function adminReviewAddressSuggestionList({ registryLocation = null, googleHits = [], nominatimHits = [] } = {}) {
+function adminReviewAddressSuggestionList({ registryLocation = null, otherRegistryLocation = null, googleHits = [], nominatimHits = [] } = {}) {
   const items = [];
   const seen = new Set();
   const push = (item) => {
@@ -37305,19 +37328,21 @@ function adminReviewAddressSuggestionList({ registryLocation = null, googleHits 
     seen.add(key);
     items.push({ ...item, lat, lng, label });
   };
-  const registryLat = Number(registryLocation?.latitude ?? registryLocation?.lat);
-  const registryLng = Number(registryLocation?.longitude ?? registryLocation?.lng);
-  if (registryLocation && Number.isFinite(registryLat) && Number.isFinite(registryLng)) {
+  // The place found, then the one of the same name in the form's own district.
+  [registryLocation, otherRegistryLocation].forEach((place) => {
+    const registryLat = Number(place?.latitude ?? place?.lat);
+    const registryLng = Number(place?.longitude ?? place?.lng);
+    if (!place || !Number.isFinite(registryLat) || !Number.isFinite(registryLng)) return;
     push({
       lat: registryLat,
       lng: registryLng,
-      label: [registryLocation.name, registryLocation.town, registryLocation.district].filter(Boolean).join(", "),
+      label: [place.name, place.town, place.district].filter(Boolean).join(", "),
       provider: "makaug_registry",
       confidence: 0.9,
       kind: "Registry place",
-      registryLocation
+      registryLocation: place
     });
-  }
+  });
   googleHits.forEach((hit) => push(hit));
   nominatimHits.forEach((hit) => push(hit));
   return items.slice(0, 6);
@@ -37404,7 +37429,9 @@ async function adminReviewFindAddressOrPlaceSearch(options = {}) {
   // The makaug registry decides the place; external geocoders only add street
   // detail and are ignored when they land more than 15 km from that place
   // ("Lubowa" used to land in central Kampala via Nominatim).
-  const registryFirst = await adminReviewPlaceInFormDistrict(query) || await resolveUgandaLocationFromSharedRegistry(query);
+  const inAdvertDistrict = await adminReviewPlaceInAdvertDistrict(query);
+  const inFormDistrict = await adminReviewPlaceInFormDistrict(query);
+  const registryFirst = inAdvertDistrict || inFormDistrict || await resolveUgandaLocationFromSharedRegistry(query);
   const registryLocation = registryFirst.status === "matched" ? registryFirst.location : null;
   const googleQuery = uniqueTextParts([query, ACTIVE_LOCATION_COUNTRY.countryName]).join(", ");
   let externalPoint = null;
@@ -37428,6 +37455,7 @@ async function adminReviewFindAddressOrPlaceSearch(options = {}) {
   }
   const suggestions = adminReviewAddressSuggestionList({
     registryLocation,
+    otherRegistryLocation: inAdvertDistrict && inFormDistrict ? inFormDistrict.location : null,
     googleHits: googleHits.length ? googleHits : (externalPoint && externalPoint.provider === "google" ? [externalPoint] : []),
     nominatimHits: nominatimHits.length ? nominatimHits : (externalPoint && externalPoint.provider === "nominatim" ? [externalPoint] : [])
   });
@@ -37458,7 +37486,13 @@ async function adminReviewFindAddressOrPlaceSearch(options = {}) {
     if (!canonicalLocation) adminReviewRenderCanonicalSuggestions(registryFirst.candidates || []);
     return false;
   }
-  adminReviewSetAddressSearchStatus("Choose a match below. Searching does not replace or shorten the address note.", "blue");
+  adminReviewSetAddressSearchStatus(inAdvertDistrict
+    ? `The advert says ${inAdvertDistrict.advertDistrict}, so the one there comes first. Choose a match below; the address note stays as you typed it.`
+    : "Choose a match below. Searching does not replace or shorten the address note.", inAdvertDistrict ? "amber" : "blue");
+  // A place with no point of its own is not among the matches: it is offered by name.
+  if (inAdvertDistrict && !suggestions.some((item) => item.registryLocation?.canonical_location_id === registryLocation?.canonical_location_id)) {
+    adminReviewRenderCanonicalSuggestions([registryLocation, inFormDistrict?.location].filter(Boolean));
+  }
   if (!registryLocation && registryFirst.candidates?.length) adminReviewRenderCanonicalSuggestions(registryFirst.candidates);
   return false;
 }

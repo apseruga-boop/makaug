@@ -119,7 +119,7 @@ test('a stranger\'s first advert gets one question; the photos are taken quietly
   await fakeDb(async (calls) => {
     const first = await route.handleUnknownForwardedAdvert({ phone: PHONE, session: session(), cleanBody: SEKIWUNGA, runtime: { contactName: 'brandpro properties' }, currentStep: 'main_menu' });
     assert.strictEqual(first.handled, true);
-    assert.match(first.message, /^📥 That looks like a property you are selling: \*Land · Akright City, Wakiso · USh 145M\*/);
+    assert.match(first.message, /^📥 That looks like a property you are selling: \*Land · Sekiwunga, Wakiso · USh 145M\*/);
     assert.match(first.message, /Reply \*1\* to list it on makaug/);
     const patched = JSON.parse(calls.find((c) => /UPDATE whatsapp_sessions/.test(c.sql)).params[0]);
     assert.strictEqual(patched.forwarded_adverts.captions, 1);
@@ -150,7 +150,7 @@ test('"1" opens a pending agent profile named after the sender, imports what was
     const reply = await route.handleUnknownForwardedAdvert({ phone: PHONE, session: session({ forwarded_adverts: state }), cleanBody: '1', runtime: { contactName: 'brandpro properties' }, currentStep: 'main_menu' });
     assert.strictEqual(reply.handled, true);
     assert.strictEqual(reply.nextStep, 'employee_property_media');
-    assert.match(reply.message, /^✅ Saved 2 properties for our team to review:\n1\. Land · Akright City, Wakiso · USh 145M\n2\. For sale · 3-bed · Kitende, Wakiso · USh 370M/);
+    assert.match(reply.message, /^✅ Saved 2 properties for our team to review:\n1\. Land · Sekiwunga, Wakiso · USh 145M\n2\. For sale · 3-bed · Kitende, Wakiso · USh 370M/);
     assert.match(reply.message, /agent profile under \*brandpro properties\*/);
     const agentInsert = calls.find((c) => /INSERT INTO agents/.test(c.sql));
     assert.ok(agentInsert, 'a pending profile is opened');

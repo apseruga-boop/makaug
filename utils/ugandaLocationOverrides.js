@@ -48,7 +48,7 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
   {
     name: 'Kololo', district: 'Kampala', town: 'Kampala', level: 'area',
     // Kololo hill, not Ntinda's centre (0.356, 32.612 until 8 Dec 2026).
-    aliases: ['Kololo'], lat: 0.33, lng: 32.595,
+    aliases: ['Kololo', 'Kisementi', 'Kisementi Kololo', 'Acacia Mall', 'Acacia Place'], lat: 0.33, lng: 32.595,
     source: 'makaug_verified_location_override'
   },
   {
@@ -192,7 +192,14 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     // "Luwero or Kyankwanzi?". Spelt with one i it is a village in each; the
     // town council is this one.
     name: 'Busiika', district: 'Luwero', town: 'Busiika', level: 'area',
-    aliases: ['Busiika', 'Busiika Town', 'Busiika Town Council', 'Busiika TC', 'Busika Town', 'Busika Town Council', 'Busika TC'],
+    // 1 Jan 2027: "Busika" had a second entry of its own in Luwero, so a search
+    // for one spelling missed the listings under the other (6 and 10). Every
+    // one of the 16 is this town: Kalagala, Vumba, the Gayaza-Zirobwe road.
+    // Vumba is beside it ("Busiika Vvumba", 0.5997, 32.6951 in an advert).
+    aliases: [
+      'Busiika', 'Busiika Town', 'Busiika Town Council', 'Busiika TC', 'Busika', 'Busika Town', 'Busika Town Council', 'Busika TC',
+      'Busiika Kalagala', 'Busika Kalagala', 'Vumba', 'Vvumba', 'Busiika Vumba', 'Busika Vumba', 'Vumba Gayaza Road'
+    ],
     source: 'ubos_nphc_2024_census_dashboard_subcounty_104102'
   },
   {
@@ -242,7 +249,7 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     'Ssabagabo', 'Maganjo', 'Kawanda', 'Namulonge', 'Bunamwaya', 'Kiwenda',
     'Sentema', 'Kirinya', 'Katalemwa',
     'Kabojja', 'Nkumba', 'Nyanama', 'Wampewo', 'Kitala', 'Bulenga',
-    'Buwambo', 'Kabubbu', 'Busabala', 'Namulanda', 'Busukuma',
+    'Buwambo', 'Kabubbu', 'Busabala', 'Busukuma',
     'Kigungu', 'Nakawuka', 'Bwerenga', 'Nsamizi'
   ], 'Wakiso', 'Wakiso'),
 
@@ -330,14 +337,6 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     source: 'makaug_verified_location_override_20261020'
   },
   {
-    // Matuga, Wakiso (Entebbe Road side). Distinct from Matugga on Bombo Road,
-    // which stays under Gombe. Captions such as "10 acres in Matuga" had no
-    // town to select.
-    name: 'Matuga', district: 'Wakiso', town: 'Matuga', level: 'town',
-    aliases: ['Matuga', 'Matuga Town', 'Matuga Wakiso'],
-    source: 'makaug_verified_location_override_20261024'
-  },
-  {
     // Housing estate in Kira, not a parish. No coordinates until a cited point.
     name: 'Shimoni Estate', district: 'Wakiso', town: 'Kira', level: 'area',
     aliases: ['Shimoni Estate', 'Shimoni', 'Kira Shimoni'],
@@ -399,7 +398,6 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
   ...rows(['Gobero'], 'Mukono', 'Mukono'),
   ...rows(['Nakasajja'], 'Wakiso', 'Wakiso'),
   ...rows(['Nakasajja'], 'Mukono', 'Mukono'),
-  ...rows(['Busika'], 'Luwero', 'Luwero'),
   ...rows(['Busika'], 'Kyankwanzi', 'Kyankwanzi'),
   ...rows(['Lugogo'], 'Kampala', 'Kampala'),
   ...rows(['Lugogo'], 'Nakasongola', 'Nakasongola'),
@@ -654,7 +652,7 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
   // municipality on the same road.
   {
     name: 'Kawuku', district: 'Wakiso', town: 'Wakiso', level: 'area',
-    aliases: ['Kawuku', 'Kawuku Entebbe', 'Entebbe Kawuku'],
+    aliases: ['Kawuku', 'Kawuku Entebbe', 'Entebbe Kawuku', 'Kawuku Bugiri', 'Bugiri Entebbe Road'],
     source: 'makaug_verified_spelling_alias'
   },
   {
@@ -998,7 +996,247 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
       'Mile 1 Mbarara', 'Mbarara Mile 1', 'Mile 1 Mbarara City', 'Mile One Mbarara'
     ],
     source: 'makaug_verified_location_override'
-  }
+  },
+
+  // ---------------------------------------------------------------------
+  // 1 Jan 2027: places our own adverts name and the site did not know. King
+  // refuses an area that is not on this list, so those listings stayed on
+  // "Wakiso" or "Jinja", or went to a village of the same name in another
+  // district: "Wakiso Bulondo, kyapa mu ngalo" was live in Kyapa, Kasese.
+  // Each is in the district its adverts give. No point where nobody gave one.
+  // ---------------------------------------------------------------------
+  {
+    name: 'Namulanda', district: 'Wakiso', town: 'Kajjansi', level: 'area',
+    aliases: ['Namulanda', 'Namulanda Lutembe', 'Lutembe Namulanda'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    // By the lake below Namulanda, and written on its own: "plots at Lutembe next
+    // to Ebony Shores". It keeps its own name.
+    name: 'Lutembe', district: 'Wakiso', town: 'Kajjansi', level: 'area',
+    aliases: ['Lutembe', 'Lutembe Estate', 'Lutembe Beach', 'Lutembe Bay', 'Lutembe Wakiso'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    // The Banda off Hoima Road beside Wakiso town ("Wakiso Banda estate, 1.5km
+    // from the main Hoima road", "Bbanda Katubwe"): Bbanda parish, Mende. Ten
+    // adverts for it were live in Banda, Kampala. A bare "Banda" stays Kampala's.
+    name: 'Bbanda', district: 'Wakiso', town: 'Mende', level: 'area',
+    aliases: [
+      'Bbanda', 'Wakiso Bbanda', 'Bbanda Wakiso', 'Wakiso Banda', 'Banda Wakiso', 'Banda Katubwe', 'Bbanda Katubwe',
+      'Wakiso Town Banda', 'Banda Bugga', 'Banda Namusera Estate'
+    ],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Baka', district: 'Wakiso', town: 'Mende', level: 'area',
+    aliases: ['Baka', 'Bakka', 'Baaka', 'Wakiso Baka', 'Wakiso Bakka', 'Baka Wakiso', 'Bakka Wakiso'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    // Bukasa on Ssentema Road, beside Temangalo. A bare "Bukasa" stays the one
+    // in Makindye, Kampala (six of these were live there).
+    name: 'Bukasa', district: 'Wakiso', town: 'Wakiso', level: 'parish',
+    aliases: [
+      'Bukasa', 'Bukasa Wakiso', 'Wakiso Bukasa', 'Bukasa Sentema Road', 'Bukasa Ssentema Road', 'Bukasa Ssentema',
+      'Bukasa Sentema', 'Bukasa Temangalo', 'Bukasa Temangalo Estate', 'Temangalo', 'Temangalo Bukasa'
+    ],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Lukwanga', district: 'Wakiso', town: 'Wakiso', level: 'parish',
+    aliases: ['Lukwanga', 'Lukwanga Gimbo', 'Gimbo', 'Gimbo Estate', 'Wakiso Gimbo'],
+    source: 'makaug_verified_location_override'
+  },
+  ...rows(['Bulondo', 'Namasanga', 'Mubango', 'Kikokiro', 'Kasaje'], 'Wakiso', 'Wakiso'),
+  {
+    // "Kona" alone is also Luganda for a corner ("kona plot"), so the name is
+    // only read together with Wakiso.
+    name: 'Wakiso Kona', district: 'Wakiso', town: 'Wakiso', level: 'area',
+    aliases: ['Wakiso Kona', 'Kona Wakiso', 'Wakiso Koona', 'Koona Wakiso', 'Kona Hoima Road'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Buyera', district: 'Wakiso', town: 'Wakiso', level: 'area',
+    aliases: ['Buyera', 'Wakiso Buyera', 'Buyera Temangalo'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    // Four other districts have a Kakunyu, so the bare name is still asked about.
+    name: 'Kakunyu', district: 'Wakiso', town: 'Wakiso', level: 'parish',
+    aliases: ['Kakunyu', 'Wakiso Kakunyu', 'Kakunyu Wakiso', 'Namusera Kakunyu', 'Kakunyu Namusera', 'Kakunyu Musisi'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Nakuwadde', district: 'Wakiso', town: 'Wakiso', level: 'area',
+    aliases: [
+      'Nakuwadde', 'Nankuwadde', 'Nakuwade', 'Nnakuwadde', 'Bulenga Nakuwadde', 'Nakuwadde Bulenga',
+      'Nakuwadde Ssentema Road', 'Nankuwadde Ssentema Road'
+    ],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    // On the Masaka road after Nsangi. An agent's flat there could not be
+    // found by its place, and two houses were live in Kampala and Masaka.
+    name: 'Namagoma', district: 'Wakiso', town: 'Kyengera', level: 'area',
+    aliases: ['Namagoma', 'Namagoma Town', 'Namagoma Masaka Road', 'Namagoma Nsangi', 'Nsangi Namagoma'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    // "40 decimals, Kasangati road, Namavundu" was live in Namavundu, Namutumba.
+    name: 'Namavundu', district: 'Wakiso', town: 'Kasangati', level: 'area',
+    aliases: ['Namavundu', 'Kasangati Namavundu', 'Namavundu Kasangati', 'Namavundu Gayaza'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    // Off Entebbe road between Kitende and Akright City, not the parish of
+    // that name in Kiringente, Mpigi, where all four adverts for it were.
+    name: 'Sekiwunga', district: 'Wakiso', town: 'Kajjansi', level: 'area',
+    aliases: [
+      'Sekiwunga', 'Ssekiwunga', 'Kitende Sekiwunga', 'Bwebajja Sekiwunga', 'Sekiwunga Bwebajja',
+      'Sekiwunga Entebbe Road', 'Sekiwunga Akright'
+    ],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Katooke', district: 'Wakiso', town: 'Nansana', level: 'area',
+    aliases: ['Katooke', 'Nansana Katooke', 'Katooke Nansana', 'Katooke Nabweru', 'Kisimu Katooke', 'Katooke Wakiso'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Kitovu', district: 'Wakiso', town: 'Kajjansi', level: 'parish',
+    aliases: [
+      'Kitovu', 'Kitovu Entebbe Road', 'Kitovu Nalubudde', 'Kitovu Nalubude', 'Nalubudde', 'Nalubude',
+      'Entebbe Road Kitovu', 'Entebbe Road Nalubude'
+    ],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Ziru', district: 'Wakiso', town: 'Kajjansi', level: 'area',
+    aliases: ['Ziru', 'Ziiru', 'Ziru Bukasa', 'Ziiru Bukasa', 'Ziiru Bukasa Estate'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Kibuye', district: 'Kampala', town: 'Makindye', level: 'area',
+    aliases: ['Kibuye', 'Kibuye Kampala', 'Kibuye Ndeeba', 'Kibuye Ndeba', 'Kibuye Roundabout'],
+    lat: 0.2936, lng: 32.5757,
+    source: 'makaug_verified_location_override'
+  },
+  {
+    // In Busabala parish, off the Salaama and Busabala roads: the Monitor's page on
+    // renting there puts it in Wakiso, 13 km from the centre of Kampala.
+    name: 'Kabuuma', district: 'Wakiso', town: 'Makindye Ssabagabo', level: 'area',
+    aliases: ['Kabuuma', 'Kabuuma Busabala', 'Kabuuma Zone', 'Kabuuma Wakiso'],
+    source: 'makaug_verified_location_override'
+  },
+
+  // Mukono
+  {
+    // The town on the Katosi road. Three adverts that said "Mukono Kisoga,
+    // along Katosi Rd" were live in Kisoga, Gomba.
+    name: 'Kisoga', district: 'Mukono', town: 'Ntenjeru-Kisoga', level: 'town',
+    aliases: ['Kisoga', 'KISOGA WARD', 'Kisoga Town', 'Mukono Kisoga', 'Kisoga Mukono', 'Kisoga Katosi Road', 'Kisoga Kalagala', 'Kisoga Ntanzi'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Kyetume', district: 'Mukono', town: 'Nakisunga', level: 'area',
+    aliases: ['Kyetume', 'Kyetume Town', 'Mukono Kyetume', 'Kyetume Mukono', 'Kyetume Katosi Road'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Nsambwe', district: 'Mukono', town: 'Mukono', level: 'area',
+    aliases: ['Nsambwe', 'Nsambwe Estate', 'Mukono Nsambwe', 'Mukono Nsambye', 'Nsambye Mukono'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Ndeese', district: 'Mukono', town: 'Mukono', level: 'area',
+    aliases: ['Ndeese', 'Ndese', 'Ndeese Town', 'Ndese Town', 'Mukono Ndeese'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Kyungu', district: 'Mukono', town: 'Mukono', level: 'area',
+    aliases: ['Kyungu', 'Mukono Kyungu', 'Kyungu Mukono', 'Kyungu Estate'],
+    source: 'makaug_verified_location_override'
+  },
+  ...rows(['Wantoni', 'Ngandu'], 'Mukono', 'Mukono'),
+
+  // Luwero
+  {
+    // Kalagala on the Gayaza-Zirobwe road, beside Busiika. A bare "Kalagala"
+    // stays the one in Mukono.
+    name: 'Kalagala', district: 'Luwero', town: 'Busiika', level: 'parish',
+    aliases: ['Kalagala', 'Kalagala Luwero', 'Kalagala Luweero', 'Kalagala Gayaza Road', 'Kalagala Zirobwe Road', 'Kalagala Zirobwe'],
+    source: 'makaug_verified_location_override'
+  },
+  ...rows(['Nambeere', 'Buzibwera', 'Bukalasa', 'Kalukoma'], 'Luwero', 'Luwero'),
+
+  // Jinja
+  {
+    // Budondo is in Jinja City's northern division ("Budondo Sub County,
+    // Mafubira Sub County and Bugembe Town Council formed the Northern
+    // Division", Jinja district plan III). A Nile-side advert for it was live
+    // in the Budondo parish in Luuka.
+    name: 'Budondo', district: 'Jinja', town: 'Jinja North', level: 'area',
+    aliases: ['Budondo', 'Budondo Jinja', 'Jinja Budondo', 'Budondo Jinja City'],
+    source: 'makaug_verified_location_override'
+  },
+  ...rows(['Wakalenge', 'Nakabango', 'Kyamagwa', 'Kivubuka', 'Wabulenga', 'Muguluka', 'Nsenga'], 'Jinja', 'Jinja North'),
+
+  // Mbarara. "Nkokonjeru" alone stays the town in Buikwe.
+  {
+    name: 'Nkokonjeru', district: 'Mbarara', town: 'Mbarara', level: 'neighborhood',
+    aliases: ['Nkokonjeru', 'Nkokonjeru Mbarara', 'Mbarara Nkokonjeru', 'Nkokonjeru Mbarara City', 'Nkokojeru Estate', 'Mbarara Nkokojeru'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Kijungu', district: 'Mbarara', town: 'Mbarara', level: 'neighborhood',
+    aliases: ['Kijungu', 'Omukijungu', 'Kijungu Mbarara', 'Kijungu Calvary', 'Omukijungu Calvary'],
+    source: 'makaug_verified_location_override'
+  },
+  ...rows(['Nyakisharara', 'Rwobuyenje'], 'Mbarara', 'Mbarara'),
+
+  // Hoima and Kikuube
+  {
+    name: 'Kijungu', district: 'Hoima', town: 'Hoima Town', level: 'neighborhood',
+    aliases: ['Kijungu', 'Kijungu Hoima', 'Hoima Kijungu'],
+    source: 'makaug_verified_location_override'
+  },
+  ...rows(['Hohwa'], 'Hoima', 'Hoima Town'),
+  {
+    name: 'Kizinga', district: 'Kikuube', town: 'Kikuube', level: 'neighborhood',
+    aliases: ['Kizinga', 'Kizinga Cell', 'Kizinga Kikuube', 'Kikuube Kizinga'],
+    source: 'makaug_verified_location_override'
+  },
+
+  // Mpigi and Mityana
+  {
+    // One place with two spellings and two entries: the census writes Muduma,
+    // the road signs and the adverts Muduuma. On the Mityana road before Jjeza.
+    name: 'Muduuma', district: 'Mpigi', town: 'Mpigi Town', level: 'area',
+    aliases: ['Muduuma', 'Muduma', 'Muduma Town', 'Muduuma Town', 'Muduma Mityana Road', 'Muduuma Mityana Road', 'Mpigi Muduma'],
+    lat: 0.346, lng: 32.305,
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Kampiringisa', district: 'Mpigi', town: 'Kammengo', level: 'area',
+    aliases: ['Kampiringisa', 'Kampilingisa', 'Kammengo Kampiringisa', 'Kamengo Kampilingisa', 'Mpigi Kampiringisa'],
+    source: 'makaug_verified_location_override'
+  },
+  ...rows(['Bubuule'], 'Mpigi', 'Mpigi Town'),
+  ...rows(['Buwalula'], 'Mityana', 'Mityana'),
+
+  // Further out
+  {
+    name: 'Busajjabwankuba', district: 'Mbale', town: 'Mbale', level: 'area',
+    aliases: ['Busajjabwankuba', 'Busajabwankuba', 'Busajjabwankuba Mbale'],
+    source: 'makaug_verified_location_override'
+  },
+  {
+    name: 'Musita', district: 'Mayuge', town: 'Mayuge', level: 'area',
+    aliases: ['Musita', 'Musita Lugolole', 'Musita Mayuge', 'Musita Trading Centre'],
+    source: 'makaug_verified_location_override'
+  },
+  ...rows(['Pajengo'], 'Nwoya', 'Nwoya')
 ];
 
 module.exports = {
