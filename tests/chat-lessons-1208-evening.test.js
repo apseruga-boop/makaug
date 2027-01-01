@@ -138,7 +138,9 @@ test('"Hlo hw a u" is a hello, and the how-are-you is answered', () => {
   assert.match(route.agentWelcomeArrivingReply(AGENT), /Hello Vincent, and welcome to makaug!/);
 });
 
-test('an approved agent\'s hello right after his welcome went: pointed at it, never the customer menu', async () => {
+test('an approved agent\'s hello right after his welcome went: pointed at it, never the customer menu', async (t) => {
+  // By day: after 22:00 in Kampala a welcome waits for the morning, and the reply says so.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-08T15:00:00Z') });
   const res = await say('Hlo hw a u', { phone: '256700003908', agent: { ...AGENT, phone: '+256700003908', whatsapp: '+256700003908' }, queue: () => [{ '?column?': 1 }] });
   assert.match(res.message, /I'm well, thank you, and welcome to makaug! Your welcome is in the messages here/);
   assert.doesNotMatch(res.message, /List my property|Search for a property|Good afternoon/);

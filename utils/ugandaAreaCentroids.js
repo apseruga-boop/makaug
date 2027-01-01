@@ -18,6 +18,9 @@
  * district, or where the only live listing's title named a different place,
  * were left out rather than guessed. Kampala Bukasa is now included from
  * the Makindye suburb node.
+ * A third batch on 1 Jan 2027: eleven busy areas with no point (140 live
+ * listings, 50 of them on no map at all), from Wikipedia, GeoNames or
+ * OpenStreetMap, each in the district the catalogue has it in.
  */
 const UGANDA_AREA_CENTROIDS = Object.freeze([
   { district: 'Buikwe', name: 'Zitwe', lat: 0.1189, lng: 32.9588 }, // node/4027565984 Zitwe Primary School, 10 Nov 2026
@@ -53,6 +56,7 @@ const UGANDA_AREA_CENTROIDS = Object.freeze([
   { district: 'Kampala', name: 'Mutungo', lat: 0.3159, lng: 32.6426 }, // node/582809402
   { district: 'Kampala', name: 'Nabulagala', lat: 0.3245, lng: 32.551 }, // node/9635392865
   { district: 'Kampala', name: 'Naguru I', lat: 0.3309, lng: 32.6099 }, // node/9635290163
+  { district: 'Kampala', name: 'Najjanankumbi', lat: 0.2722, lng: 32.575 }, // Wikipedia, 1 Jan 2027
   { district: 'Kampala', name: 'Nakivubo', lat: 0.3114, lng: 32.5749 }, // node/2320948710
   { district: 'Kampala', name: 'Nakulabye', lat: 0.3281, lng: 32.5635 }, // node/294017597
   { district: 'Kampala', name: 'Namungoona', lat: 0.3329, lng: 32.5407 }, // node/2317915140
@@ -70,6 +74,7 @@ const UGANDA_AREA_CENTROIDS = Object.freeze([
   { district: 'Mukono', name: 'Ddundu', lat: 0.4836, lng: 32.7128 }, // node/9413114634 village, 10 Nov 2026
   { district: 'Mukono', name: 'Kasawo', lat: 0.6792, lng: 32.8269 }, // node/13316968017
   { district: 'Mukono', name: 'Kigunga', lat: 0.3692, lng: 32.7263 }, // node/9427419839
+  { district: 'Mukono', name: 'Kisoga', lat: 0.2442, lng: 32.8121 }, // GeoNames, Katosi road, 1 Jan 2027
   { district: 'Mukono', name: 'Kyampisi', lat: 0.5017, lng: 32.7189 }, // node/2229117785
   { district: 'Mukono', name: 'Mayangayanga', lat: 0.4293, lng: 32.8926 }, // node/9395191496 village, 10 Nov 2026
   { district: 'Mukono', name: 'Nakifuma', lat: 0.5436, lng: 32.79 }, // node/2229120592
@@ -89,22 +94,29 @@ const UGANDA_AREA_CENTROIDS = Object.freeze([
   { district: 'Wakiso', name: 'Busukuma', lat: 0.5074, lng: 32.6085 }, // node/9635363657
   { district: 'Wakiso', name: 'Buwaate', lat: 0.4062, lng: 32.6216 }, // node/9645561471
   { district: 'Wakiso', name: 'Buwambo', lat: 0.5028, lng: 32.548 }, // node/2229104169
+  { district: 'Wakiso', name: 'Gobero', lat: 0.4782, lng: 32.3115 }, // GeoNames, Kakiri, 1 Jan 2027
+  { district: 'Wakiso', name: 'Gombe', lat: 0.4886, lng: 32.4806 }, // Wikipedia, past Matugga on the Kapeeka road, 1 Jan 2027
   { district: 'Wakiso', name: 'Kabojja', lat: 0.2935, lng: 32.5067 }, // node/9645572810
   { district: 'Wakiso', name: 'Kamuli', lat: 0.4669, lng: 32.3776 }, // node/9635990341
   { district: 'Wakiso', name: 'Kasenge', lat: 0.259, lng: 32.5073 }, // node/3998327649
   { district: 'Wakiso', name: 'Katalemwa', lat: 0.4445, lng: 32.5235 }, // node/9635585025
   { district: 'Wakiso', name: 'Katereke', lat: 0.2878, lng: 32.4392 }, // node/2229112634
   { district: 'Wakiso', name: 'Kawanda', lat: 0.4173, lng: 32.5355 }, // node/3632456748
+  { district: 'Wakiso', name: 'Kawuku', lat: 0.1374, lng: 32.5369 }, // GeoNames, Entebbe road, Katabi, 1 Jan 2027
+  { district: 'Wakiso', name: 'Kijjabijo', lat: 0.4761, lng: 32.6669 }, // Wikipedia, 1 Jan 2027
   { district: 'Wakiso', name: 'Kikajjo', lat: 0.2576, lng: 32.5175 }, // node/5513729060
   { district: 'Wakiso', name: 'Kikandwa', lat: 0.4437, lng: 32.3524 }, // node/9635990332
   { district: 'Wakiso', name: 'Kikubampanga', lat: 0.4188, lng: 32.4102 }, // node/9636088432
   { district: 'Wakiso', name: 'Kimwanyi', lat: 0.4489, lng: 32.6376 }, // node/9645561469
   { district: 'Wakiso', name: 'Kisozi', lat: 0.2486, lng: 32.486 }, // node/3998327651
   { district: 'Wakiso', name: 'Kiteezi', lat: 0.4176, lng: 32.5715 }, // node/2229117174
+  { district: 'Wakiso', name: 'Kitetika', lat: 0.41, lng: 32.5854 }, // GeoNames, Gayaza road, 1 Jan 2027
   { district: 'Wakiso', name: 'Kitukutwe', lat: 0.4427, lng: 32.6574 }, // node/9645561473
   { district: 'Wakiso', name: 'Kiwenda', lat: 0.5511, lng: 32.6249 }, // node/9635363639
   { district: 'Wakiso', name: 'Kiwologoma', lat: 0.4374, lng: 32.6458 }, // node/9645561478
+  { district: 'Wakiso', name: 'Kungu', lat: 0.3954, lng: 32.6134 }, // GeoNames, Kira, 1 Jan 2027
   { district: 'Wakiso', name: 'Lugeye', lat: 0.4421, lng: 32.4004 }, // node/9636088425
+  { district: 'Wakiso', name: 'Lukwanga', lat: 0.3615, lng: 32.4282 }, // GeoNames, 1 Jan 2027
   { district: 'Wakiso', name: 'Luwunga', lat: 0.4, lng: 32.4 }, // node/2229118210
   { district: 'Wakiso', name: 'Lweza', lat: 0.2246, lng: 32.5475 }, // node/292850772
   { district: 'Wakiso', name: 'Magoggo', lat: 0.4374, lng: 32.3155 }, // node/9635990343
@@ -113,6 +125,7 @@ const UGANDA_AREA_CENTROIDS = Object.freeze([
   { district: 'Wakiso', name: 'Masooli', lat: 0.4167, lng: 32.5833 }, // node/2229119175
   { district: 'Wakiso', name: 'Mbalwa', lat: 0.3643, lng: 32.6496 }, // node/2321082818
   { district: 'Wakiso', name: 'Mutungo', lat: 0.2097, lng: 32.5778 }, // node/9651787410 village, Kigo Road, 10 Nov 2026
+  { district: 'Wakiso', name: 'Nakawuka', lat: 0.1907, lng: 32.4618 }, // GeoNames, and OpenStreetMap's Nakawuka A beside it, 1 Jan 2027
   { district: 'Wakiso', name: 'Nakwero', lat: 0.4667, lng: 32.65 }, // node/2229120652
   { district: 'Wakiso', name: 'Nalumunye', lat: 0.2617, lng: 32.527 }, // node/2194033578
   { district: 'Wakiso', name: 'Namayumba', lat: 0.5289, lng: 32.2486 }, // node/2229120806
@@ -125,6 +138,7 @@ const UGANDA_AREA_CENTROIDS = Object.freeze([
   { district: 'Wakiso', name: 'Nkumba', lat: 0.0948, lng: 32.507 }, // way/798396777 Nkumba University; OSM files this under Entebbe City, 10 Nov 2026
   { district: 'Wakiso', name: 'Nyanama', lat: 0.2709, lng: 32.5537 }, // node/2321506573
   { district: 'Wakiso', name: 'Sentema', lat: 0.3683, lng: 32.4056 }, // node/2229127520
+  { district: 'Wakiso', name: 'Ssisa', lat: 0.174, lng: 32.479 }, // OpenStreetMap, as geocoded on six live listings, 1 Jan 2027
 ].map((item) => Object.freeze(item)));
 
 module.exports = { UGANDA_AREA_CENTROIDS };

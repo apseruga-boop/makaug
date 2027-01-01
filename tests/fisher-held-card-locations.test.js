@@ -72,7 +72,7 @@ const PLACES = {
   },
   sonde: {
     name: 'Sonde', district: 'Wakiso', town: 'Wakiso', level: 'area',
-    key: 'wakiso:sonde', lat: 0.378, lng: 32.698
+    key: 'wakiso:sonde', lat: 0.395, lng: 32.6867
   },
   kigumbya: {
     name: 'Kigumbya', district: 'Mukono', town: 'Mukono', level: 'area',

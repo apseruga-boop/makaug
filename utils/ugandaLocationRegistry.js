@@ -10,6 +10,11 @@ const {
   normalizeLocationQueryCandidates: sharedNormalizeLocationQueryCandidates
 } = require('./locationQueryNormalization');
 
+// A hand-typed centre that turns out to be wrong is corrected here, and its
+// old point goes into utils/formerAreaCentres.js, so that listings pinned on
+// it are moved and a new one is not put back there. 1 Jan 2027: fourteen were
+// 1.5 to 5 km out (Namugongo on Naalya, Muyenga and Buziga towards Makindye,
+// Najjera on Kungu, Nsangi and Bujuuko off their roads).
 const DETAILED_LOCATIONS = [
   { name: 'Kampala', district: 'Kampala', level: 'district', lat: 0.3476, lng: 32.5825, aliases: ['Kampala', 'Kampala City', 'Central Kampala'] },
   { name: 'Nakasero', district: 'Kampala', lat: 0.318, lng: 32.582 },
@@ -30,20 +35,20 @@ const DETAILED_LOCATIONS = [
   { name: 'Komamboga', district: 'Kampala', lat: 0.394, lng: 32.598, aliases: ['Komamboga', 'Komambaga', 'Komambogo'] },
   { name: 'Kiwatule', district: 'Kampala', lat: 0.372, lng: 32.625 },
   { name: 'Bugolobi', district: 'Kampala', lat: 0.317, lng: 32.612 },
-  { name: 'Makindye', district: 'Kampala', lat: 0.301, lng: 32.586 },
+  { name: 'Makindye', district: 'Kampala', lat: 0.2792, lng: 32.5864 },
   // Approximate area pin at Kizungu Secondary School (Makindye, Kampala).
   { name: 'Kizungu', district: 'Kampala', town: 'Makindye', level: 'neighborhood', lat: 0.276, lng: 32.590, aliases: ['Kizungu', 'Makindye Kizungu', 'Kizungu Makindye'] },
-  { name: 'Muyenga', district: 'Kampala', lat: 0.285, lng: 32.594 },
-  { name: 'Ggaba', district: 'Kampala', lat: 0.274, lng: 32.619, aliases: ['Ggaba', 'Gaba'] },
+  { name: 'Muyenga', district: 'Kampala', lat: 0.2939, lng: 32.6114 },
+  { name: 'Ggaba', district: 'Kampala', lat: 0.2564, lng: 32.6361, aliases: ['Ggaba', 'Gaba'] },
   // "Muyenga, kasanga, Nsambya and Makindye" (23 Dec 2026): Kansanga, as it is often typed.
   { name: 'Kansanga', district: 'Kampala', lat: 0.289, lng: 32.607, aliases: ['Kansanga', 'Kasanga'] },
-  { name: 'Buziga', district: 'Kampala', lat: 0.277, lng: 32.596 },
+  { name: 'Buziga', district: 'Kampala', lat: 0.2551, lng: 32.6149 },
   { name: 'Bunga', district: 'Kampala', lat: 0.262, lng: 32.623 },
   { name: 'Kabalagala', district: 'Kampala', lat: 0.298, lng: 32.603 },
   // "This one in Munyoyo 7 bedrooms" (10 Dec 2026) was asked which district Munyoyo is in.
   { name: 'Munyonyo', district: 'Kampala', lat: 0.236, lng: 32.623, aliases: ['Munyonyo', 'Munyonjo', 'Munyoyo'] },
   { name: 'Rubaga', district: 'Kampala', lat: 0.298, lng: 32.545, aliases: ['Rubaga', 'Lubaga'] },
-  { name: 'Nateete', district: 'Kampala', lat: 0.318, lng: 32.536 },
+  { name: 'Nateete', district: 'Kampala', lat: 0.2983, lng: 32.535 },
   // Approximate area pin at Masanafu Senior School (Rubaga, Kampala). 9 Dec
   // 2026: "Plot for sale masanafu 40m" was not placed, the agent was asked for
   // the area twice, and the plot went live as "Land for sale in Rubaga".
@@ -57,14 +62,14 @@ const DETAILED_LOCATIONS = [
   { name: 'Lungujja', district: 'Kampala', lat: 0.302, lng: 32.548 },
   { name: 'Kasubi', district: 'Kampala', lat: 0.333, lng: 32.555 },
   { name: 'Kikoni', district: 'Kampala', lat: 0.333, lng: 32.565 },
-  { name: 'Ndeeba', district: 'Kampala', lat: 0.301, lng: 32.548 },
+  { name: 'Ndeeba', district: 'Kampala', lat: 0.29, lng: 32.565 },
   { name: 'Kikuubo', district: 'Kampala', lat: 0.314, lng: 32.576 },
   { name: 'Kawempe', district: 'Kampala', level: 'city', lat: 0.379, lng: 32.557, aliases: ['Kawempe', 'Kawempe Division'] },
   { name: 'Bwaise', district: 'Kampala', lat: 0.36, lng: 32.557 },
-  { name: 'Kalerwe', district: 'Kampala', lat: 0.371, lng: 32.57 },
+  { name: 'Kalerwe', district: 'Kampala', lat: 0.352, lng: 32.572 },
   { name: 'Mulago', district: 'Kampala', lat: 0.34, lng: 32.577 },
   { name: 'Kanyanya', district: 'Kampala', lat: 0.389, lng: 32.578 },
-  { name: 'Mpererwe', district: 'Kampala', lat: 0.411, lng: 32.585 },
+  { name: 'Mpererwe', district: 'Kampala', lat: 0.3819, lng: 32.5753 },
   { name: 'Kyebando', district: 'Kampala', lat: 0.365, lng: 32.574 },
   { name: 'Kamwokya', district: 'Kampala', lat: 0.349, lng: 32.598 },
   { name: 'Nsambya', district: 'Kampala', lat: 0.303, lng: 32.589 },
@@ -99,15 +104,15 @@ const DETAILED_LOCATIONS = [
   // Katale, the trading centre, written as one word.
   { name: 'Seguku', district: 'Wakiso', lat: 0.247, lng: 32.555, aliases: ['Seguku', 'Sseguku', 'Seguku Katale', 'Sseguku Katale', 'Segukukatale', 'Ssegukukatale'] },
   { name: 'Kira', district: 'Wakiso', level: 'city', lat: 0.3978, lng: 32.6414, aliases: ['Kira', 'Kiira', 'Kira Town', 'Kiira Town', 'Kira Municipality'] },
-  { name: 'Namugongo', district: 'Wakiso', lat: 0.363, lng: 32.636 },
+  { name: 'Namugongo', district: 'Wakiso', lat: 0.3853, lng: 32.6514 },
   { name: 'Kireka', district: 'Wakiso', lat: 0.347, lng: 32.649 },
   { name: 'Bweyogerere', district: 'Wakiso', lat: 0.351, lng: 32.676 },
   { name: 'Kyaliwajjala', district: 'Wakiso', town: 'Kira', lat: 0.377, lng: 32.639 },
   { name: 'Naalya', district: 'Wakiso', lat: 0.366, lng: 32.636, aliases: ['Naalya', 'Naalya Estate'] },
-  { name: 'Najjera', district: 'Wakiso', town: 'Kira', lat: 0.396, lng: 32.615, aliases: ['Najjera', 'Najjeera', 'Najeera'] },
+  { name: 'Najjera', district: 'Wakiso', town: 'Kira', lat: 0.385, lng: 32.6255, aliases: ['Najjera', 'Najjeera', 'Najeera'] },
   { name: 'Bulindo', district: 'Wakiso', lat: 0.418, lng: 32.633 },
   // "Kira, Namugongo, Ssonde, Seeta" (26 Dec 2026): Sonde, as it is also spelled.
-  { name: 'Sonde', district: 'Wakiso', lat: 0.378, lng: 32.698, aliases: ['Sonde', 'Ssonde'] },
+  { name: 'Sonde', district: 'Wakiso', lat: 0.395, lng: 32.6867, aliases: ['Sonde', 'Ssonde'] },
   { name: 'Kira-Mulawa', district: 'Wakiso', town: 'Kira', lat: 0.412, lng: 32.65, aliases: ['Kira-Mulawa', 'Kira Mulawa', 'Mulawa'] },
   { name: 'Kira-Nsasa', district: 'Wakiso', town: 'Kira', lat: 0.428, lng: 32.665, aliases: ['Kira-Nsasa', 'Kira Nsasa', 'Nsasa'] },
   // "Nansna" (12 Dec 2026, an agent's 3-bedroom) was not placed, and staff
@@ -158,7 +163,7 @@ const DETAILED_LOCATIONS = [
   { name: 'Gganda', district: 'Wakiso', town: 'Nansana', lat: 0.352, lng: 32.536 },
   { name: 'Wakiso Central', district: 'Wakiso', lat: 0.404, lng: 32.459 },
   { name: 'Kakiri', district: 'Wakiso', lat: 0.409, lng: 32.38 },
-  { name: 'Bujuuko', district: 'Wakiso', town: 'Wakiso', lat: 0.374, lng: 32.389, aliases: ['Bujuuko', 'Bujjuko', 'Bujuko', 'Bujuuko Akright', 'Bujjuko Akright'] },
+  { name: 'Bujuuko', district: 'Wakiso', town: 'Wakiso', lat: 0.332, lng: 32.374, aliases: ['Bujuuko', 'Bujjuko', 'Bujuko', 'Bujuuko Akright', 'Bujjuko Akright'] },
   { name: 'Masulita', district: 'Wakiso', lat: 0.51, lng: 32.46 },
   { name: 'Kasanje', district: 'Wakiso', lat: 0.217, lng: 32.383 },
   { name: 'Kasangati', district: 'Wakiso', town: 'Kasangati', level: 'town', lat: 0.434, lng: 32.61, aliases: ['Kasangati', 'Kasagati', 'Kasangati Town', 'Kasangati Town Council'] },
@@ -179,7 +184,7 @@ const DETAILED_LOCATIONS = [
   // Written in Luganda as "GGALUUGA KUNYANJA": Garuga, by the lake (30 Dec 2026).
   { name: 'Garuga', district: 'Wakiso', lat: 0.09, lng: 32.543, aliases: ['Garuga', 'Ggaluuga', 'Galuuga', 'Ggaruga', 'Galuga', 'Garuga Kunyanja', 'Ggaluuga Kunyanja'] },
   { name: 'Buloba', district: 'Wakiso', level: 'city', lat: 0.328, lng: 32.444, aliases: ['Buloba', 'Buloba Town'] },
-  { name: 'Nsangi', district: 'Wakiso', town: 'Nsangi', level: 'town', lat: 0.24, lng: 32.456 },
+  { name: 'Nsangi', district: 'Wakiso', town: 'Nsangi', level: 'town', lat: 0.2842, lng: 32.455 },
   { name: 'Zana', district: 'Wakiso', lat: 0.251, lng: 32.56 },
   { name: 'Kisubi', district: 'Wakiso', lat: 0.119, lng: 32.533 },
   { name: 'Nabbingo', district: 'Wakiso', lat: 0.295, lng: 32.477, aliases: ['Nabbingo', 'Nabingo'] },
@@ -199,7 +204,7 @@ const DETAILED_LOCATIONS = [
   // "2 acres of land for sale in Namanve industrial area" went to Mbale's Industrial Area.
   { name: 'Namanve', district: 'Mukono', lat: 0.348, lng: 32.697, aliases: ['Namanve', 'Namanve Industrial Area', 'Namanve Industrial Park'] },
   { name: 'Bajjo', district: 'Mukono', lat: 0.333, lng: 32.741 },
-  { name: 'Katosi', district: 'Mukono', lat: 0.181, lng: 32.797, aliases: ['Katosi', 'Mpunge', 'Mpungwe', 'Katosi Mpunge'] },
+  { name: 'Katosi', district: 'Mukono', lat: 0.152, lng: 32.8001, aliases: ['Katosi', 'Mpunge', 'Mpungwe', 'Katosi Mpunge'] },
 
   { name: 'Jinja', district: 'Jinja', level: 'district', lat: 0.424, lng: 33.204, aliases: ['Jinja', 'Jinja Central'] },
   // Jinja City is the city inside Jinja, not a second copy of the district.

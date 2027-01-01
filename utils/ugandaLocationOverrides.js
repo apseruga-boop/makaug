@@ -19,7 +19,9 @@ const CURATED_UGANDA_LOCATION_OVERRIDES = [
     // resolve. Bare "Akright" stays on the Akright City node.
     name: 'Bujuuko', district: 'Wakiso', town: 'Wakiso', level: 'area',
     aliases: ['Bujuuko', 'Bujjuko', 'Bujuko', 'Bujuuko Akright', 'Bujjuko Akright'],
-    lat: 0.374, lng: 32.389,
+    // On Mityana road, between Buloba and Muduuma (OpenStreetMap). It was 5 km
+    // north of the road until 1 Jan 2027 (utils/formerAreaCentres.js).
+    lat: 0.332, lng: 32.374,
     source: 'makaug_verified_location_override'
   },
   {

@@ -68,8 +68,8 @@ test('a pin in the middle of the district goes to the place, and somebody\'s own
   // A pin somewhere else in the district may be the lister's own.
   assert.equal(pinFor({ district: 'Wakiso', latitude: 0.31, longitude: 32.55 }, naalya), null);
   assert.equal(pinFor({ district: 'Wakiso', latitude: null, longitude: null }, naalya), null);
-  // Kungu has no centre on our list: the pin stays.
-  assert.equal(pinFor({ district: 'Wakiso', latitude: 0.4044, longitude: 32.4594 }, canonicalizeUgandaLocation('Kungu', 'Wakiso')), null);
+  // Bbanda has no centre on our list: the pin stays.
+  assert.equal(pinFor({ district: 'Wakiso', latitude: 0.4044, longitude: 32.4594 }, canonicalizeUgandaLocation('Bbanda', 'Wakiso')), null);
   const bwebajja = canonicalizeUgandaLocation('Bwebajja', 'Wakiso');
   assert.ok(pinFor({ district: 'Mbarara', latitude: -0.4, longitude: 30.5 }, bwebajja, { moves: true }), 'the pin moves with the listing');
 });

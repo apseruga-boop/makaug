@@ -75,7 +75,8 @@ test('a pin on the listing own district centre is not used for a named area that
 });
 
 test('a named area with no known centre is not parked on the district centre: the centre pin is cleared', () => {
-  const row = { title: 'Land for sale in Nakawuka', area: 'Nakawuka', district: 'Wakiso', ...WAKISO_CENTRE };
+  // Nakawuka was the one here until it got a centre (1 Jan 2027).
+  const row = { title: 'Land for sale in Bbanda', area: 'Bbanda', district: 'Wakiso', ...WAKISO_CENTRE };
   const decision = classifyListingLocation(row);
   assert.equal(decision.action, 'clear');
   assert.equal(decision.reason, 'district_centre_pin_for_specific_area_without_centre');
@@ -98,7 +99,7 @@ test('a missing pin is filled from the area centre only when the area is known',
   const known = correctedPinForNewListing({ title: 'House in Kyaliwajjala', area: 'Kyaliwajjala', district: 'Wakiso' });
   assert.ok(known && Number.isFinite(known.latitude));
   assert.equal(known.coords_fix.reason, 'missing_pin');
-  assert.equal(correctedPinForNewListing({ title: 'Land in Nakawuka', area: 'Nakawuka', district: 'Wakiso' }), null);
+  assert.equal(correctedPinForNewListing({ title: 'Land in Bbanda', area: 'Bbanda', district: 'Wakiso' }), null);
   assert.equal(correctedPinForNewListing({ title: 'Land in Wakiso', area: 'Wakiso', district: 'Wakiso' }), null);
 });
 

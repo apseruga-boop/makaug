@@ -20,11 +20,13 @@ const {
   canonicalLocationPinPoint,
   normalizeLocationKey,
   normalizeDistrict,
+  pinIsAnotherPlacesCentre,
   resolveCanonicalUgandaLocation,
   resolveCanonicalUgandaLocationFromText
 } = require('../utils/ugandaLocationRegistry');
 const { isOnUgandaLand } = require('../utils/ugandaLand');
 const { districtAtPoint, normalizeDistrictName } = require('../utils/ugandaDistricts');
+const { isFormerAreaCentre } = require('../utils/formerAreaCentres');
 
 const AREA_LIMIT_KM = 8;
 const GREATER_KAMPALA_AREA_LIMIT_KM = 5;
@@ -267,6 +269,19 @@ function classifyListingLocation(row = {}) {
       return { action: 'clear', reason: 'off_uganda_land_area_centre_unknown', km: null, from: `${row.area || areaEntry?.name}, ${row.district || ''}` };
     }
     return { action: 'review', reason: 'off_uganda_land_no_reference' };
+  }
+
+  // Pinned on the centre the catalogue had for this place before it was put
+  // right: nobody chose that point, so it goes to the centre it has now.
+  if (areaPoint && isFormerAreaCentre(areaEntry.key, pin)) {
+    return {
+      action: 'repin',
+      reason: 'former_area_centre',
+      km: km(pin, areaPoint),
+      from: `${areaEntry.name}, ${areaEntry.district}`,
+      to_point: areaPoint,
+      to_level: 'area'
+    };
   }
 
   const placeholder = PLACEHOLDER_POINTS.some((p) => km(p, pin) < 0.3);
@@ -766,12 +781,73 @@ function correctedPinForNewListing({ title = '', area = '', district = '', latit
   };
 }
 
+/**
+ * The pin of a listing whose place a reviewer puts right.
+ *
+ * 1 Jan 2027: some 300 listings were given the place their advert names, and
+ * stayed where the old place was on the map, and in "near me", until somebody
+ * ran the repair. The pin now goes along. `place` is the catalogue's entry the
+ * reviewer chose. Returns null when nothing moves: the place is the same, the
+ * reviewer set the pin himself in this save, or the pin is in the new place
+ * already. latitude and longitude are null when the new place has no centre
+ * and the old pin is plainly not in it.
+ */
+function pinFollowsPlace(existing = {}, patch = {}, place = null, { by = 'review', at = new Date().toISOString() } = {}) {
+  // The land and the places checked here are Uganda's.
+  if (String(process.env.COUNTRY_CODE || 'UG').trim().toUpperCase() !== 'UG') return null;
+  if (!place || !place.key || NOT_AN_AREA.has(place.level)) return null;
+  const number = (value) => (value === null || value === undefined || value === '' ? NaN : Number(value));
+  const point = (row) => {
+    const lat = number(row.latitude);
+    const lng = number(row.longitude);
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  };
+  const extra = existing.extra_fields && typeof existing.extra_fields === 'object' ? existing.extra_fields : {};
+  const was = canonicalLocationForRow(existing);
+  if (was && was.key === place.key && sameText(existing.area, place.name)) return null;
+  const oldPin = point(existing);
+  const sentPin = point(patch);
+  if (sentPin && !(oldPin && km(sentPin, oldPin) < 0.02)) return null;
+  const moved = (to, action, reason) => ({
+    latitude: to ? to.lat : null,
+    longitude: to ? to.lng : null,
+    extra: {
+      location_precision: to ? 'area' : 'none',
+      location_confidence: to ? '0.4' : null,
+      geocoding_provider: to ? 'area_centre_fix' : null,
+      map_pin_confirmed: false,
+      map_pin_source: 'place_corrected',
+      coords_fix: {
+        action,
+        reason,
+        at,
+        by,
+        previous: { latitude: oldPin ? oldPin.lat : null, longitude: oldPin ? oldPin.lng : null, location_precision: extra.location_precision ?? null },
+        to: to ? `${place.name}, ${place.district}` : null
+      }
+    }
+  });
+  const centre = areaPinPoint(canonicalLocationByKey(place.key) || place);
+  if (!oldPin) return centre && inUganda(centre) ? moved(centre, 'auto_pin', 'missing_pin') : null;
+  const decision = classifyListingLocation({
+    title: '', area: place.name, district: place.district, latitude: oldPin.lat, longitude: oldPin.lng,
+    extra_fields: { canonical_location_id: place.key, canonical_location_level: place.level }
+  });
+  // The reviewer says which place it is, so what the repair would ask about or
+  // relabel goes to that place too.
+  if (decision.action !== 'ok') return centre ? moved(centre, 'repin', 'place_corrected') : moved(null, 'clear', 'place_corrected_centre_unknown');
+  // Close enough to pass, but on the old place's own centre: nobody chose it.
+  if (centre && pinIsAnotherPlacesCentre({ lat: oldPin.lat, lng: oldPin.lng, area: place.name })) return moved(centre, 'repin', 'old_place_centre');
+  return null;
+}
+
 module.exports = {
   AUTO_PIN_NOTE,
   areaCentreForUnpinnedListing,
   autoPinForApproval,
   classifyListingLocation,
   correctedPinForNewListing,
+  pinFollowsPlace,
   pinUnpinnedListings,
   rollbackAutoPinnedListings,
   repairListingCoordinates,

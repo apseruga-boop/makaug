@@ -5064,8 +5064,9 @@ function correctsWaitingType(text = '', waitingCaption = '', data = {}) {
 // [1] a school, hotel or the like (commercial); [2] homes.
 // "A SCHOOL ON QUICK SALE" went live as land, and "CLASSIC HOME FOR SALE IN
 // AKRIGHT CITY … OFFICE, JIM, LAUNDRY" as a commercial property (17 Dec 2026):
-// "a" and the words agents put before a building are part of the opening.
-const BUILDING_SUBJECT = /^(?:(?:the\s+above|those|these|this|that|a|an)\s+)?(?:\d+\s+)?(?:(?:unfinished|finished|complete|completed|new|brand\s+new|bland\s+new|newly\s+built|beautiful|lovely|nice|executive|modern|storeyed|self[-\s]?contained|classic|classy|smart|hot|functioning|functional|running|operating|operational|country|family|luxury|luxurious|spacious|big|posh|cozy|cosy)\s+)*(?:((?:nursery|primary|day|boarding|secondary)(?:\s*(?:\/|&|\+|and)\s*(?:nursery|primary|day|boarding|secondary))+\s+school|senior\s+secondary\s+school|secondary\s+school|primary\s+school|nursery\s+school|school|hotel|lodge|hospital|clinic|factory|warehouse)|(houses|homes|bungalows|units|farm\s*houses?|homesteads?|cottages?|town\s*houses?|house|home|bungalow|villa|mansion|duplex))\b/i;
+// "a" and the words agents put before a building are part of the opening. So
+// are a hotel's: "A Nature/ Tourist hotel for sale" (1 Jan 2027).
+const BUILDING_SUBJECT = /^(?:(?:the\s+above|those|these|this|that|a|an)\s+)?(?:\d+\s+)?(?:(?:unfinished|finished|complete|completed|new|brand\s+new|bland\s+new|newly\s+built|beautiful|lovely|nice|executive|modern|storeyed|self[-\s]?contained|classic|classy|smart|hot|functioning|functional|running|operating|operational|country|family|luxury|luxurious|spacious|big|posh|cozy|cosy|nature|tourist|tourism|safari|eco|boutique|beach|lakeside)(?:\s*\/\s*|\s+))*(?:((?:nursery|primary|day|boarding|secondary)(?:\s*(?:\/|&|\+|and)\s*(?:nursery|primary|day|boarding|secondary))+\s+school|senior\s+secondary\s+school|secondary\s+school|primary\s+school|nursery\s+school|school|hotel|lodge|resort|hospital|clinic|factory|warehouse)|(houses|homes|bungalows|units|farm\s*houses?|homesteads?|cottages?|town\s*houses?|house|home|bungalow|villa|mansion|duplex))\b/i;
 
 // "Wamala, 3roomed house, sold at 28m" (Ronald, 13 Nov 2026) and Gilbert's
 // "... found in Kibwa, Nabweru, Nansana wakiso sold at 140M" the same evening:
@@ -5270,7 +5271,7 @@ function loneBuildingItem(caption = '', price = 0) {
   return found.length === 1 ? found[0] : '';
 }
 
-const BUILDING_KIND_TYPE = Object.freeze({ school: 'other', hospital: 'other', clinic: 'other', hotel: 'hospitality', lodge: 'hospitality', factory: 'warehouse_industrial', warehouse: 'warehouse_industrial' });
+const BUILDING_KIND_TYPE = Object.freeze({ school: 'other', hospital: 'other', clinic: 'other', hotel: 'hospitality', lodge: 'hospitality', resort: 'hospitality', factory: 'warehouse_industrial', warehouse: 'warehouse_industrial' });
 
 function advertCommercialBuilding(caption = '', price = 0) {
   const clean = normalizeInput(caption).toLowerCase().replace(/#(?=[a-z0-9])/g, '')
@@ -16442,8 +16443,10 @@ function agentSelfIntakeSavedReply({ data = {}, facts = {}, storedMedia = [], op
   // made from, not documents kept private, and they are counted as plans.
   const floorPlans = facts.offPlan ? offPlanWalkthroughs.collectFloorPlans(storedMedia, { caption, offPlan: true }) : [];
   const planUrls = new Set(floorPlans.map((item) => item.url));
-  const privateDocs = storedMedia.filter((item) => isPrivateDocumentMedia(item) && !planUrls.has(item.url)).length;
+  const heldBack = storedMedia.filter((item) => isPrivateDocumentMedia(item) && !planUrls.has(item.url));
+  const privateDocs = heldBack.length;
   const photos = storedMedia.filter((item) => item.kind === 'image' && !isPrivateDocumentMedia(item) && !planUrls.has(item.url)).length;
+  const drawings = storedMedia.filter((item) => isRenderedPicture(item) && !planUrls.has(item.url)).length;
   const videos = storedMedia.filter((item) => item.kind === 'video').length;
   // A file, not a picture (1 Dec 2026): the scan of a title sent as a PDF. It
   // is kept for the team, and was counted as nothing, so the one file sent
@@ -16492,7 +16495,7 @@ function agentSelfIntakeSavedReply({ data = {}, facts = {}, storedMedia = [], op
   const moreToCome = Number(albumCount) > photos + videos + privateDocs + floorPlans.length + files;
   if (moreToCome) lines.push(`📸 Your ${Number(albumCount)} photos are being added to this property`);
   else if (bits.length) lines.push(`📸 ${bits.join(' · ')} saved${photos + videos === 1 ? ' — send more and I will add them to this one' : ''}`);
-  if (privateDocs) lines.push(privateDocumentLine(privateDocs));
+  lines.push(...heldPictureLines(heldBack));
   if (files) lines.push(keptFileLine(files));
   // A video of it that was too big to take (agentTooLargeLine).
   (Array.isArray(notes) ? notes : []).filter(Boolean).forEach((note) => lines.push(String(note)));
@@ -16500,6 +16503,8 @@ function agentSelfIntakeSavedReply({ data = {}, facts = {}, storedMedia = [], op
     lines.push(facts.offPlan
       ? '📸 *Still needed:* renders or site photos of the project — the page cannot go live without one.'
       : '📸 *Still needed:* a few photos or a short video of the property itself — it cannot go live without one.');
+  } else if (!moreToCome && !facts.offPlan && drawings && drawings === photos && !videos) {
+    lines.push(renderedPictureLine(drawings));
   }
   if (walkthroughLine) lines.push('', walkthroughLine);
   lines.push('');
@@ -16522,6 +16527,35 @@ function isPrivateDocumentMedia(item = {}) {
   return item?.kind === 'image' && (item.evidenceOnly === true || item.publicEligible === false);
 }
 
+/** An architect's 3D picture of the place, not a photo of it (1 Jan 2027). */
+function isRenderedPicture(item = {}) {
+  return item?.kind === 'image' && item.mediaValidation?.render === true && !isPrivateDocumentMedia(item);
+}
+
+function renderedPictureLine(count = 1) {
+  return `🖼️ ${count === 1 ? 'Your picture is' : 'Your pictures are'} a 3D drawing of how it will look, I think. Please send a few real photos too, or a short video, so that buyers can see it as it is today.`;
+}
+
+/**
+ * What an agent is told about the pictures kept off his property: a document
+ * is called one only when it is. 1 Jan 2027: a hotel's 3D picture was "the
+ * photo of a document (a title, say)". One kept before the reason was
+ * recorded counts as a document, as it always has.
+ */
+function heldPictureLines(items = []) {
+  const verdict = (item) => normalizeInput(item?.mediaValidation?.verdict || '');
+  const unclear = items.filter((item) => ['non_property', 'wrong_property_scene'].includes(verdict(item))).length;
+  const documents = items.length - unclear;
+  const lines = [];
+  if (documents) lines.push(privateDocumentLine(documents));
+  if (unclear) {
+    lines.push(unclear === 1
+      ? "🔎 I could not see the property in one of your pictures, so it is not on the page. Our team will have a look at it."
+      : `🔎 I could not see the property in ${unclear} of your pictures, so they are not on the page. Our team will have a look at them.`);
+  }
+  return lines;
+}
+
 /** "🔒 The photo of a document is kept private — titles and IDs are never shown on the site." */
 function privateDocumentLine(count = 1) {
   return count === 1
@@ -16539,8 +16573,8 @@ function keptFileLine(count = 1) {
 /** A second property saved by the same message: the short confirmation. */
 function agentAlsoSavedReply({ facts = {}, storedMedia = [], caption = '' } = {}) {
   const what = normalizeInput(facts.locationPatch?.area || facts.locationPatch?.district || '');
-  const privateDocs = storedMedia.filter(isPrivateDocumentMedia).length;
   const photos = storedMedia.filter((item) => item.kind === 'image' && !isPrivateDocumentMedia(item)).length;
+  const drawings = storedMedia.filter(isRenderedPicture).length;
   const videos = storedMedia.filter((item) => item.kind === 'video').length;
   const bits = [];
   if (photos) bits.push(`${photos} ${photos === 1 ? 'photo' : 'photos'}`);
@@ -16551,8 +16585,9 @@ function agentAlsoSavedReply({ facts = {}, storedMedia = [], caption = '' } = {}
     ...agentPropertyDetailLines(facts, caption || facts.cleanCaption || '')
   ];
   if (bits.length) lines.push(`📸 ${bits.join(' · ')} saved`);
-  if (privateDocs) lines.push(privateDocumentLine(privateDocs));
+  lines.push(...heldPictureLines(storedMedia.filter(isPrivateDocumentMedia)));
   if (!photos && !videos) lines.push('📸 *Still needed:* a few photos or a short video of the property itself — it cannot go live without one.');
+  else if (!videos && !facts.offPlan && drawings && drawings === photos) lines.push(renderedPictureLine(drawings));
   return lines.join('\n');
 }
 
@@ -16570,7 +16605,9 @@ function holdAgentSavedReply(data = {}, { propertyId = '', caption = '', storedM
     property_id: String(propertyId || ''),
     caption: String(caption || '').slice(0, 2000),
     photos: storedMedia.filter((item) => item.kind === 'image' && !isPrivateDocumentMedia(item)).length,
+    drawings: storedMedia.filter(isRenderedPicture).length,
     documents: storedMedia.filter(isPrivateDocumentMedia).length,
+    unclear: storedMedia.filter((item) => isPrivateDocumentMedia(item) && ['non_property', 'wrong_property_scene'].includes(normalizeInput(item.mediaValidation?.verdict || ''))).length,
     videos: storedMedia.filter((item) => item.kind === 'video').length,
     opened: Boolean(openedAgentSelfIntake),
     ...(Array.isArray(notes) && notes.filter(Boolean).length ? { notes: notes.filter(Boolean).map(String) } : {}),
@@ -16875,8 +16912,8 @@ function releaseAgentSavedReply(data = {}, { force = false, mediaWaiting = 0 } =
   if (!force && Number(mediaWaiting || 0) > 0) return '';
   delete data.agent_saved_reply_waiting;
   const storedMedia = [
-    ...Array.from({ length: Number(waiting.photos || 0) }, () => ({ kind: 'image' })),
-    ...Array.from({ length: Number(waiting.documents || 0) }, () => ({ kind: 'image', evidenceOnly: true, publicEligible: false })),
+    ...Array.from({ length: Number(waiting.photos || 0) }, (_item, index) => ({ kind: 'image', ...(index < Number(waiting.drawings || 0) ? { mediaValidation: { render: true } } : {}) })),
+    ...Array.from({ length: Number(waiting.documents || 0) }, (_item, index) => ({ kind: 'image', evidenceOnly: true, publicEligible: false, ...(index < Number(waiting.unclear || 0) ? { mediaValidation: { verdict: 'non_property' } } : {}) })),
     ...Array.from({ length: Number(waiting.videos || 0) }, () => ({ kind: 'video' }))
   ];
   const facts = employeePropertyFacts(waiting.caption || '', data);
