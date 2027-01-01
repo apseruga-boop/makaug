@@ -106,7 +106,7 @@ function kampalaWhen(date) {
  * The number is shown by its last three digits; the reply goes from the
  * inbox, where the conversation is.
  */
-function teamNote({ name = '', company = '', phone = '', lines = [], typed = null, answered = false, voice = false, siteUrl = 'https://makaug.com' } = {}) {
+function teamNote({ name = '', company = '', phone = '', lines = [], typed = null, answered = false, voice = false, waiting = false, siteUrl = 'https://makaug.com' } = {}) {
   const digits = String(phone || '').replace(/\D/g, '');
   const who = oneLine(name, 80) || 'An agent';
   const firm = oneLine(company, 80);
@@ -129,7 +129,9 @@ function teamNote({ name = '', company = '', phone = '', lines = [], typed = nul
     ].join('\n');
   }
   return [
-    typed ? `💬 *${who} wrote back on WhatsApp*` : `💬 *A message from ${who} the assistant could not place*`,
+    waiting
+      ? `💬 *${who} wrote on WhatsApp and is waiting for a person*`
+      : typed ? `💬 *${who} wrote back on WhatsApp*` : `💬 *A message from ${who} the assistant could not place*`,
     `${who}${firm && firm.toLowerCase() !== who.toLowerCase() ? ` (${firm})` : ''}${digits.length >= 3 ? ` · number ending ${digits.slice(-3)}` : ''}`,
     '',
     said.length === 1 ? 'They wrote:' : `They wrote (${said.length} messages):`,
@@ -138,13 +140,61 @@ function teamNote({ name = '', company = '', phone = '', lines = [], typed = nul
     typedAt && !Number.isNaN(typedAt.getTime())
       ? `Our team last wrote to them ${kampalaWhen(typedAt)}, Kampala time${typedText ? `: "${typedText}"` : '.'}`
       : '',
-    typed && answered
+    waiting
+      ? 'The assistant is off in this chat: it told them a person will reply here. This reply is yours.'
+      : typed && answered
       ? 'This answers a question our team asked them. The assistant has replied to it as well; anything more is yours.'
       : typed
       ? 'The assistant has not answered: a person on our team is talking to them, so this reply is yours.'
       : 'The assistant thanked them and said it had passed this to the team. It is not a property, and not something it has an answer to.',
-    typed ? `Answer from the WhatsApp inbox: ${inbox}` : `If it needs an answer, reply from the WhatsApp inbox: ${inbox}`
+    typed || waiting ? `Answer from the WhatsApp inbox: ${inbox}` : `If it needs an answer, reply from the WhatsApp inbox: ${inbox}`
   ].filter((line, index, all) => line || (index > 0 && all[index - 1])).join('\n');
+}
+
+// "Ok", "ok thank you sir", "🙏": nothing left to answer.
+const THANKS_WORDS = new Set('ok okay okey alright noted sure yes thanks thank you thankyou a lot so very much webale nnyo asante sana sir boss madam ssebo sebo nnyabo nyabo dear friend good great fine well phillip philip team makaug'.split(' '));
+
+function onlyThanks(text = '') {
+  // A photo with no words is something to look at.
+  if (!String(text || '').trim()) return false;
+  const words = String(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  return words.length <= 8 && words.every((word) => THANKS_WORDS.has(word));
+}
+
+/**
+ * A chat a person on our team had goes back to the assistant.
+ *
+ * 31 Dec 2026, 15:08 in Kampala: a seller was approved as an agent and told
+ * "Send your next property, in this chat". His chat was still with a person,
+ * from before he was an agent, so the assistant was off, and his next words,
+ * the right price for the land he had just put up, got "your message is now in
+ * the makaug support inbox". It is given back with the welcome, unless what he
+ * last wrote is still waiting for our answer, or the assistant was switched
+ * off in that chat on purpose.
+ */
+async function handBackToAssistant(db, phone, { by = 'agent_approved' } = {}) {
+  const conversations = require('./whatsappConversationService');
+  const control = await conversations.getWhatsappConversationControl(phone);
+  if (!control || !['needs_human', 'escalated'].includes(String(control.status || ''))) return false;
+  if (['off', 'copilot'].includes(String(control.ai_mode || '').toLowerCase())) return false;
+  const typed = await lastTypedByTeam(db, phone, { hours: MAX_HOURS });
+  if (!typed) return false;
+  const digits = String(phone || '').replace(/\D/g, '');
+  const last = (await db.query(
+    `SELECT created_at, COALESCE(NULLIF(TRIM(payload->>'body'), ''), payload->>'text', '') AS text
+       FROM whatsapp_messages
+      WHERE user_phone = ANY($1::text[])
+        AND direction = 'inbound'
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [[digits, `+${digits}`]]
+  )).rows[0];
+  if (last && new Date(last.created_at).getTime() > typed.at.getTime() && !onlyThanks(last.text)) return false;
+  await conversations.updateWhatsappConversationControl(phone, {
+    status: 'awaiting_customer',
+    metadata: { needs_person_reason: null, handed_back_at: new Date().toISOString(), handed_back_by: by }
+  }, by);
+  return true;
 }
 
 module.exports = {
@@ -152,6 +202,7 @@ module.exports = {
   SENT_FROM_THE_INBOX,
   threadHours,
   noteQuietMs,
+  handBackToAssistant,
   lastTypedByTeam,
   teamNote
 };

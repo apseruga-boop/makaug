@@ -16821,6 +16821,11 @@ async function queueAgentWelcomePack({ agentId, previewTo: previewToRaw = '', pr
     return { to, preview, format: 'three_messages', held_until: schedule.held_until, language: lang || 'en', queued, fee_link: fee ? { sent: false, reason: fee.send ? 'welcome_not_queued' : fee.reason } : null };
   }
   if (!preview) await db.query('UPDATE agents SET welcome_sent_at = NOW() WHERE id = $1', [pack.agent.id]).catch(() => {});
+  // It says "Send your next property, in this chat": the assistant has to be there for it.
+  if (!preview) {
+    await require('../services/whatsappPersonThreadService').handBackToAssistant(db, to)
+      .catch((error) => console.warn('[agent-welcome] the chat could not be given back to the assistant:', error.message));
+  }
 
   // The film is marked with the broadcast key so the all-agents broadcast never sends it to them twice.
   try {

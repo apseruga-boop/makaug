@@ -13870,7 +13870,7 @@ const agentTalkNotes = new Map();
 const agentUnplacedNotedAt = new Map();
 
 /** The note itself: now, or at 7am when it is night in Kampala. */
-async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = null, customer = false, answered = false, voice = false } = {}) {
+async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = null, customer = false, answered = false, voice = false, waiting = false } = {}) {
   const body = personThread.teamNote({
     name: agent.full_name || (customer ? 'A customer' : ''),
     company: agent.company_name || '',
@@ -13879,6 +13879,7 @@ async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = n
     typed,
     answered,
     voice,
+    waiting,
     siteUrl: HOME_URL
   });
   return require('../services/leadDeskService').holdOrSendToTeam(db, {
@@ -13892,18 +13893,30 @@ async function sendAgentTalkNote({ phone = '', agent = {}, lines = [], typed = n
   });
 }
 
+// A photo, a video or a file in a note: "(3 photos)".
+const SENT_MEDIA_LINE = /^\((\d+) (photo|video|voice note|file)s?\)$/;
+const sentMediaLine = (kind, count = 1) => `(${count} ${kind}${count === 1 ? '' : 's'})`;
+// A chat a person on our team has: one note in ten minutes, however often they write.
+const PERSONS_CHAT_NOTE_EVERY_MS = 10 * 60 * 1000;
+const personsChatNotedAt = new Map();
+
 /**
  * Keep an agent's line for the team's note. `typed` is the message somebody
  * on our team last typed to them, when the line is an answer to a person;
  * absent, the line is one the assistant could not place.
  */
-function noteAgentTalkForTeam({ phone = '', agent = {}, said = '', typed = null, customer = false, answered = false, voice = false } = {}) {
+function noteAgentTalkForTeam({ phone = '', agent = {}, said = '', typed = null, customer = false, answered = false, voice = false, inPersonsChat = false } = {}) {
   const key = String(phone || '').replace(/\D/g, '');
   const line = heardInAVoiceNote(key, said) ? agentVoiceNoteLine(said) : normalizeInput(said);
   if (key.length < 9 || !line) return;
-  const waiting = agentTalkNotes.get(key) || { lines: [], agent: {}, typed: null, timer: null, customer: false, answered: false, voice: false };
+  const waiting = agentTalkNotes.get(key) || { lines: [], agent: {}, typed: null, timer: null, customer: false, answered: false, voice: false, inPersonsChat: false };
   if (waiting.timer) clearTimeout(waiting.timer);
-  if (waiting.lines.length < 12) waiting.lines.push(line.slice(0, 300));
+  // Seven photos are one line, not seven.
+  const [, more, kind] = line.match(SENT_MEDIA_LINE) || [];
+  const [, before, sameKind] = (waiting.lines[waiting.lines.length - 1] || '').match(SENT_MEDIA_LINE) || [];
+  if (kind && kind === sameKind) waiting.lines[waiting.lines.length - 1] = sentMediaLine(kind, Number(before) + Number(more));
+  else if (waiting.lines.length < 12) waiting.lines.push(line.slice(0, 300));
+  if (inPersonsChat) waiting.inPersonsChat = true;
   if (agent && (agent.full_name || agent.id)) waiting.agent = agent;
   if (typed) waiting.typed = typed;
   if (customer) waiting.customer = true;
@@ -13911,12 +13924,17 @@ function noteAgentTalkForTeam({ phone = '', agent = {}, said = '', typed = null,
   if (voice) waiting.voice = true;
   waiting.timer = setTimeout(() => {
     agentTalkNotes.delete(key);
-    if (!waiting.typed) {
+    if (waiting.inPersonsChat) {
+      if (personsChatNotedAt.size > 2000) personsChatNotedAt.clear();
+      personsChatNotedAt.set(key, Date.now());
+    } else if (!waiting.typed) {
       if (agentUnplacedNotedAt.size > 2000) agentUnplacedNotedAt.clear();
       agentUnplacedNotedAt.set(key, Date.now());
     }
-    deferWhatsappWork('agent talk note to the team', () => sendAgentTalkNote({ phone: key, agent: waiting.agent, lines: waiting.lines, typed: waiting.typed, customer: waiting.customer, answered: waiting.answered, voice: waiting.voice }));
-  }, agentTalkNoteDelayMs({ answerToAPerson: Boolean(waiting.typed) || waiting.voice, lastNotedAt: agentUnplacedNotedAt.get(key) || 0 }));
+    deferWhatsappWork('agent talk note to the team', () => sendAgentTalkNote({ phone: key, agent: waiting.agent, lines: waiting.lines, typed: waiting.typed, customer: waiting.customer, answered: waiting.answered, voice: waiting.voice, waiting: waiting.inPersonsChat }));
+  }, waiting.inPersonsChat
+    ? Math.max(personThread.noteQuietMs(), PERSONS_CHAT_NOTE_EVERY_MS - (Date.now() - (personsChatNotedAt.get(key) || 0)))
+    : agentTalkNoteDelayMs({ answerToAPerson: Boolean(waiting.typed) || waiting.voice, lastNotedAt: agentUnplacedNotedAt.get(key) || 0 }));
   if (typeof waiting.timer.unref === 'function') waiting.timer.unref();
   agentTalkNotes.set(key, waiting);
 }
@@ -13956,6 +13974,29 @@ async function agentTalkIsForAPerson({ phone = '', agent = {}, said = '', note =
   // a note of it). Left unanswered, and nobody is told.
   if (courtesyNeedsNobody(said, typed)) return true;
   noteAgentTalkForTeam({ phone, agent, said: note || said, typed });
+  return true;
+}
+
+/**
+ * Somebody writes in a chat that is with a person on our team, where the
+ * assistant is off. 1 Jan 2027, 15:49 in Kampala: a seller answered our
+ * question with the right price for his land, which was live at less than half
+ * of it. He was told "a team member will reply here shortly", and no team
+ * member was told. One note, a minute after his last line, with what we last
+ * wrote to him. An "ok" or a "thank you" that asks for nothing is left.
+ */
+async function noteForThePersonInTheChat({ phone = '', contactName = '', said = '', media = '' } = {}) {
+  if (isTeamNumber(phone) || staffNameForNumber(phone)) return false;
+  const words = normalizeInput(said);
+  const kind = /^image/i.test(media) ? 'photo' : /^video/i.test(media) ? 'video' : isVoiceMediaType(media) ? 'voice note' : /^(?:document|application|file)/i.test(media) ? 'file' : '';
+  if (!words && !kind) return false;
+  const typed = await personThread.lastTypedByTeam(db, phone, { hours: 14 * 24 }).catch(() => null);
+  if (!kind && isCourtesyOnly(words) && (!typed || courtesyNeedsNobody(words, typed))) return false;
+  const agent = await agentForReply(phone).catch(() => null);
+  const from = agent && !agent.removed_at && agent.full_name ? agent : { full_name: normalizeInput(contactName) };
+  for (const line of [kind ? sentMediaLine(kind) : '', words].filter(Boolean)) {
+    noteAgentTalkForTeam({ phone, agent: from, said: line, typed, customer: true, inPersonsChat: true });
+  }
   return true;
 }
 
@@ -41694,6 +41735,13 @@ async function processInboundRuntimeUnlocked({
         return { message: callRequestReply(activeLang), nextStep: sessionStep };
       }
     }
+    // "A team member will reply here shortly": they are told (noteForThePersonInTheChat).
+    await noteForThePersonInTheChat({
+      phone,
+      contactName,
+      said: transcriptRecord?.text || (/^\s*\[(?:image|video|document|audio|voice|media)\]\s*$/i.test(effectiveBody) ? '' : effectiveBody),
+      media: normalizedMediaType || (inboundPhotoCandidates.length ? 'image' : inboundMediaCandidates.length ? 'video' : '')
+    }).catch((error) => logger.warn('The team could not be told of a message in a chat of theirs', { error: error.message || String(error) }));
     if (handoffAckIsQuiet({ conversationControl, said: transcriptRecord?.text ? '' : effectiveBody })) {
       return { message: '', nextStep: sessionStep };
     }
@@ -44050,6 +44098,8 @@ module.exports.__test = {
   agentTalkNoteDelayMs,
   agentUnplacedThankedAt,
   agentUnplacedNotedAt,
+  noteForThePersonInTheChat,
+  personsChatNotedAt,
   noteAgentTalkForTeam,
   sendAgentTalkNote,
   agentPayLinkAside,
