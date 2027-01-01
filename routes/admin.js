@@ -8,7 +8,7 @@ const db = require('../config/database');
 const logger = require('../config/logger');
 const { requireAdminApiKey, requireStaffOrAdminAccess, loadActiveUserFromToken } = require('../middleware/auth');
 const { isStaffSharedKingTool, isCallerAgentsTool } = require('../utils/staffSharedKingTools');
-const { isIdentityDocumentPath, KING_ONLY_ID_ERROR, scrubIdentityForNonKing, refuseNonKing } = require('../utils/identityPrivacy');
+const { isIdentityDocumentPath, isKingRequest, KING_ONLY_ID_ERROR, scrubIdentityForNonKing, refuseNonKing } = require('../utils/identityPrivacy');
 const { registerOutreachTrackerRoutes } = require('./outreachTracker');
 const { registerStaffPerformanceRoutes } = require('./staffPerformance');
 const { registerCallingRoutes } = require('./calling');
@@ -3045,11 +3045,17 @@ async function loadWhatsappConversationDetail(phone) {
     )
   ]);
 
+  // The photo, video or voice note that came with a message, to open in the
+  // chat (1 Jan 2027: "a person will listen to it" was said of voice notes
+  // nobody could play).
+  const chatFiles = require('../services/chatFileService');
+  const kept = await chatFiles.filesForMessages(db, messagesResult.rows.map((row) => row.wa_message_id));
   return {
     conversation,
     messages: messagesResult.rows.map((row) => ({
       ...row,
-      preview: whatsappPayloadPreview(row.payload, row.message_type)
+      preview: whatsappPayloadPreview(row.payload, row.message_type),
+      file: chatFiles.describeForInbox(row, kept.get(String(row.wa_message_id || '').trim()) || null)
     })),
     intents: intentsResult.rows,
     related: relatedResult.rows[0] || {}
@@ -12407,6 +12413,47 @@ router.patch('/whatsapp/conversations/:phone', async (req, res, next) => {
     }, adminActorId(req));
 
     return res.json({ ok: true, data: updated });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// The file that came with a WhatsApp message: our own copy, or WhatsApp's while
+// it still has one (services/chatFileService.js). King only, because a photo
+// in a chat can be somebody's ID; each opening is written to the audit log.
+router.get('/whatsapp/messages/:id/file', async (req, res, next) => {
+  try {
+    if (!isKingRequest(req)) return res.status(403).json({ ok: false, error: 'Only King (Arthur and Sharon) can open the files in a chat.', king_only: true });
+    const message = (await db.query(
+      `SELECT id::text AS id, wa_message_id, user_phone, direction, message_type, payload, created_at
+         FROM whatsapp_messages WHERE id::text = $1 AND direction = 'inbound' LIMIT 1`,
+      [cleanText(req.params.id)]
+    )).rows[0];
+    if (!message) return res.status(404).json({ ok: false, error: 'Message not found' });
+    const chatFiles = require('../services/chatFileService');
+    const opened = await chatFiles.openForMessage(db, message);
+    if (!opened) return res.status(410).json({ ok: false, gone: true, error: chatFiles.GONE_MESSAGE });
+    await writeAudit('admin_whatsapp_file_opened', { message_id: message.id, kind: opened.kind, phone_suffix: String(message.user_phone || '').slice(-3) }, adminActorId(req));
+    return await chatFiles.sendFile(res, opened, { message, mp3: cleanText(req.query.sound) === 'mp3' });
+  } catch (error) {
+    if (res.headersSent) return res.destroy();
+    return next(error);
+  }
+});
+
+/**
+ * The stored copies of an agent's photos and videos, found again and written
+ * down beside their messages (chatFileService.findStoredCopies). Body: since,
+ * until. They can then be opened in the chat, and put on a listing with
+ * add-media-to-listing. Nothing is sent to anyone.
+ */
+router.post('/whatsapp/conversations/:phone/find-stored-files', async (req, res, next) => {
+  try {
+    const phone = String(req.params.phone || '').replace(/\D/g, '');
+    const result = await require('../services/chatFileService').findStoredCopies(db, { phone, since: cleanText(req.body?.since), until: cleanText(req.body?.until) || null });
+    if (!result.ok) return res.status(400).json({ ok: false, error: result.error });
+    await writeAudit('admin_whatsapp_stored_files_found', { phone_suffix: phone.slice(-3), messages: result.messages, found: result.found }, adminActorId(req));
+    return res.json({ ok: true, data: result });
   } catch (error) {
     return next(error);
   }

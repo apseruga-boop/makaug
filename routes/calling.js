@@ -134,6 +134,17 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
   }));
   router.get('/calling/summary', wrap(async (req, res) => res.json({ ok: true, data: await extras.dailySummary(req.query?.person_key, req.query?.day || undefined) })));
   router.get('/calling/whatsapp', wrap(async (req, res) => res.json({ ok: true, data: { read_only: true, items: await extras.whatsappFeed({}) } })));
+  // A voice note in that chat, played. Who listened is on record.
+  router.get('/calling/whatsapp/voice/:id', wrap(async (req, res) => {
+    const { message, opened } = await extras.whatsappVoice(req.params.id);
+    await audit(req, 'calling_voice_note_played', { message_id: message.id, phone_suffix: String(message.user_phone || '').slice(-3) });
+    try {
+      return await require('../services/chatFileService').sendFile(res, opened, { message, mp3: req.query?.sound === 'mp3' });
+    } catch (error) {
+      if (res.headersSent) return res.destroy();
+      throw error;
+    }
+  }));
   router.get('/calling/whatsapp/:ref', wrap(async (req, res) => res.json({ ok: true, data: await extras.whatsappThread(req.params.ref, { caller: req.query?.caller || '' }) })));
   router.get('/calling/leads', wrap(async (req, res) => res.json({ ok: true, data: { items: await extras.leadFeed({}) } })));
   router.get('/calling/timeline', wrap(async (req, res) => {

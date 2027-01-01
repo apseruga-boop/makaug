@@ -2335,9 +2335,32 @@
       var o = q('#mkc-overlay'); if (o) o.scrollTo(0, 0);
     }, function (e) { toast(e.message, 'bad'); });
   }
+  // A voice note needs the staff sign-in, so it is fetched and played from the page, never by a plain link.
+  function playVoice(button) {
+    var headers = {};
+    if (window.adminApiKey) headers['x-api-key'] = window.adminApiKey;
+    button.disabled = true; button.textContent = 'Loading…';
+    // An older iPhone cannot play WhatsApp's own sound: it gets an MP3.
+    var mp3 = document.createElement('audio').canPlayType('audio/ogg; codecs=opus') ? '' : '?sound=mp3';
+    fetch(API + '/whatsapp/voice/' + encodeURIComponent(button.getAttribute('data-voice')) + mp3, { credentials: 'same-origin', headers: headers, cache: 'no-store' }).then(function (res) {
+      if (res.ok) return res.blob();
+      return res.json().catch(function () { return {}; }).then(function (p) { throw new Error(p.error || 'Could not play it. Try again.'); });
+    }).then(function (blob) {
+      var player = document.createElement('audio');
+      player.controls = true; player.src = URL.createObjectURL(blob); player.style.cssText = 'display:block;width:280px;max-width:100%;margin-top:6px';
+      button.replaceWith(player);
+      var started = player.play(); if (started && started.catch) started.catch(function () { /* they press play */ });
+    }).catch(function (e) { button.disabled = false; button.textContent = '▶ Play'; toast(e.message, 'bad'); });
+  }
   function openWhatsApp(ref) {
     api('/whatsapp/' + encodeURIComponent(ref) + '?caller=' + encodeURIComponent(personName(S ? S.person : pick.person))).then(function (t) {
-      var msgs = t.messages.map(function (m) { return '<div class="mkc-bub ' + (m.direction === 'inbound' ? 'in' : 'out') + '">' + esc(m.text) + '<div class="mkc-muted" style="font-size:10px">' + esc(kDayTime(m.at)) + '</div></div>'; }).join('');
+      // A voice note is played here (1 Jan 2027); what was heard in it is a hint, and can be wrong.
+      var voice = function (m) {
+        if (!m.voice) return esc(m.text);
+        var heard = m.text && m.text.charAt(0) !== '[' ? '<div class="mkc-muted">Heard, and it may be wrong: ' + esc(m.text) + '</div>' : '';
+        return '🎙️ <b>Voice note</b>' + (m.voice.id ? ' <button type="button" class="mkc-btn sm" data-voice="' + esc(m.voice.id) + '">▶ Play</button>' : ' <span class="mkc-muted">(WhatsApp no longer has it)</span>') + heard;
+      };
+      var msgs = t.messages.map(function (m) { return '<div class="mkc-bub ' + (m.direction === 'inbound' ? 'in' : 'out') + '">' + voice(m) + '<div class="mkc-muted" style="font-size:10px">' + esc(kDayTime(m.at)) + '</div></div>'; }).join('');
       var sug = t.suggestions.map(function (x, i) { return '<div class="mkc-tpl"><div>' + esc(x) + '</div><button type="button" class="mkc-btn sm" data-sug="' + i + '" style="margin-top:6px">Copy</button></div>'; }).join('');
       modal('<div class="mkc-row" style="justify-content:space-between"><h3 style="margin:0;font-weight:900">' + esc(t.name || t.phone) + ' <span class="mkc-muted">' + esc(t.phone) + '</span></h3><button class="mkc-btn sm" data-x>Close</button></div>'
         + '<p class="mkc-muted">Read only: nothing is sent from here. Reply from the company phone.</p><div style="max-height:45vh;overflow:auto;border:1px solid #e2e8f0;border-radius:12px;padding:8px" data-thread>' + msgs + '</div>'
@@ -2346,6 +2369,7 @@
         q('[data-x]', m).onclick = close;
         var th = q('[data-thread]', m); th.scrollTop = th.scrollHeight;
         qa('[data-sug]', m).forEach(function (b) { b.onclick = function () { copy(t.suggestions[Number(b.getAttribute('data-sug'))]); }; });
+        qa('[data-voice]', m).forEach(function (b) { b.onclick = function () { playVoice(b); }; });
         var cw = q('[data-callwa]', m); if (cw) cw.onclick = function () { cbCallBack({ wa_ref: ref }, cw, q('[data-callwa-err]', m), close); };
       });
     }, function (e) { toast(e.message, 'bad'); });

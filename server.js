@@ -3082,6 +3082,12 @@ async function start() {
     startGreetingNameCache(db);
     // Emails Arthur and Ronald when WhatsApp cannot answer for 10 minutes, and when it is back (8 Dec 2026).
     require('./services/whatsappWatchdogService').startWhatsappWatchdog(db);
+    // WhatsApp keeps a file for hours only: what nobody has copied yet is copied
+    // after a start and every hour, and our copies go after 90 days (1 Jan 2027).
+    require('./services/chatFileService').startChatFileKeeper(db, {
+      isTeamNumber: whatsappRoutes.isTeamNumber,
+      bootDelayMs: staggeredBootDelay('whatsapp_chat_files')
+    });
     startBillingScheduler(db);
     require('./services/payLinkService').startPayLinkScheduler(db);
     // Every morning, the callers' "Names to fix" as a message from King on their dashboard (24 Nov 2026).

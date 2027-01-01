@@ -93,8 +93,8 @@ test('no "King sees" wording is left in what callers read', () => {
   }
   assert.match(sd, /short\)\. You can do it: start with the next call\./);
   // Browsers load the current screens (each later change bumps the version, so any date will do).
-  assert.match(read('index.html'), /calling-screen\.js\?v=2026\d{4}-[a-z0-9-]+/);
-  assert.match(read('index.html'), /staff-desk\.js\?v=2026\d{4}-[a-z0-9-]+/);
+  assert.match(read('index.html'), /calling-screen\.js\?v=20\d{6}-[a-z0-9-]+/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=20\d{6}-[a-z0-9-]+/);
 });
 
 test('migration 280: backup table, rollback script, no phone numbers, unique number', () => {

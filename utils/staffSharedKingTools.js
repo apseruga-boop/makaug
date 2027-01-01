@@ -95,6 +95,8 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (['/calling/stats', '/calling/counts', '/calling/say-hi', '/calling/callback/search', '/calling/callback/recent', '/calling/feed', '/calling/report', '/calling/summary', '/calling/whatsapp', '/calling/leads', '/calling/timeline'].includes(p) && m === 'GET') return true;
   // Read-only WhatsApp conversation view (no sending anywhere on the calling screen).
   if (/^\/calling\/whatsapp\/[^/]+$/.test(p) && m === 'GET') return true;
+  // A voice note in that chat, played (1 Jan 2027). Photos and videos in a chat are King's: one can be an ID.
+  if (/^\/calling\/whatsapp\/voice\/[0-9a-f-]{36}$/i.test(p) && m === 'GET') return true;
   // Free days are a billing decision, King's alone (4 Dec 2026).
   if (/^\/agent-manager\/agents\/[^/]+\/free-days$/.test(p)) return false;
   if (p.startsWith('/agent-manager/')) return true;
