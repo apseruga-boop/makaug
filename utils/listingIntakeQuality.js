@@ -198,15 +198,50 @@ function captionLandDecimals(caption = '') {
   return value;
 }
 
-/** The bedrooms a caption states ("5 bedrooms", "4bedroom", "3 bed"), or 0. */
+/** The bedrooms a caption states ("5 bedrooms", "4bedroom", "4 bedroomes", "3 bed"), or 0. */
 function captionBedrooms(caption = '') {
-  const match = String(caption || '').toLowerCase().match(/\b(\d{1,2})\s*-?\s*(?:bed(?:room)?s?|bdrms?|br)\b/);
+  const match = String(caption || '').toLowerCase().match(/\b(\d{1,2})\s*-?\s*(?:bed\s?ro+ms?|bedro+m\w*|bedrom\w*|beds?|bdrms?|br)\b/);
   return match ? Number(match[1]) : 0;
 }
 
+/*
+ * What a caption sells, by its own words: one home, places let out (rentals,
+ * studios, apartments), or bare land. Shops, schools and "commercial" are left
+ * out, because the same shops are sent as "commercial land" the next day
+ * (10 Dec 2026). Empty when the words do not say.
+ *
+ * 1 Jan 2027: a house in Seguku on 12 decimals at 480M, then ten studio rooms
+ * in Seguku on 12 decimals at 290M, seconds apart. Same agent, same place, same
+ * land, so the studios were taken for the house at a lower price: the house
+ * went live at 290M with their video, and the studios were never saved.
+ */
+const SELLS_LET_PLACES = /\b(?:rentals?|studios?|apartments?|flats?|condos?|condominiums?|hostels?|(?:single|double|rental|self[\s-]*contained)\s+(?:rooms?|units?)|singles|doubles|mizigo|muzigo)\b/;
+const SELLS_A_HOME = /\b(?:houses?|bungalows?|mansions?|maisonettes?|villas?|duplex(?:es)?|town\s*houses?|residences?)\b/;
+const SELLS_ANOTHER_BUILDING = /\b(?:shops?|arcade|mall|offices?|ware\s*houses?|godown|factory|school|hotel|lodge|hospital|clinic|petrol|fuel\s+station|building|commercial|plaza|church)\b/;
+const SELLS_LAND = /\b(?:plots?|land|acres?|decimals?|hectares?|kibanja|bibanja)\b/;
+
+function captionKinds(caption = '') {
+  const clean = String(caption || '').toLowerCase().replace(/[*_~]+/g, ' ');
+  const kinds = new Set();
+  if (SELLS_LET_PLACES.test(clean)) kinds.add('let');
+  if (SELLS_A_HOME.test(clean) || (!kinds.size && captionBedrooms(clean) > 0)) kinds.add('home');
+  if (!kinds.size && !SELLS_ANOTHER_BUILDING.test(clean) && SELLS_LAND.test(clean)) kinds.add('land');
+  return kinds;
+}
+
+/** How many places a caption says it sells ("10 studio rooms", "6 units of 2 bedrooms"), or 0. */
+function captionUnits(caption = '') {
+  const clean = String(caption || '').toLowerCase().replace(/[*_~]+/g, ' ');
+  const counts = [...clean.matchAll(/\b(\d{1,3})\s+(?:(?:self[\s-]*contained|rental|double|single|studio|executive|modern|new|nice)\s+)*(?:units?|apartments?|flats?|rentals?|rooms?|studios?|singles|doubles)\b/g)]
+    .map((match) => Number(match[1]))
+    .filter((count) => count >= 2 && count <= 400);
+  return counts.length ? Math.max(...counts) : 0;
+}
+
 /**
- * Two captions that state different facts: a different amount of land, or a
- * different number of bedrooms. 22 Nov 2026: "50 decimals Commercial plot
+ * Two captions that state different facts: a different amount of land, a
+ * different number of bedrooms or units, or another kind of place
+ * (captionKinds). 22 Nov 2026: "50 decimals Commercial plot
  * Mbalwa namugongo road UGX 600 million" was skipped as a repeat of the same
  * agent's "Mbalwa Kyaliwajjala road 5 bedrooms, staff quarters 14 decimals plot
  * UGX 600 million": same agent, same area, same price, and enough words in
@@ -219,7 +254,14 @@ function captionsStateDifferentFacts(left = '', right = '') {
   if (leftLand > 0 && rightLand > 0 && Math.abs(leftLand - rightLand) > 0.1 * Math.max(leftLand, rightLand)) return true;
   const leftBeds = captionBedrooms(left);
   const rightBeds = captionBedrooms(right);
-  return leftBeds > 0 && rightBeds > 0 && leftBeds !== rightBeds;
+  if (leftBeds > 0 && rightBeds > 0 && leftBeds !== rightBeds) return true;
+  // A house is not ten studio rooms, and ten of them are not six (1 Jan 2027).
+  const leftUnits = captionUnits(left);
+  const rightUnits = captionUnits(right);
+  if (leftUnits > 0 && rightUnits > 0 && leftUnits !== rightUnits) return true;
+  const leftKinds = captionKinds(left);
+  const rightKinds = captionKinds(right);
+  return leftKinds.size > 0 && rightKinds.size > 0 && ![...leftKinds].some((kind) => rightKinds.has(kind));
 }
 
 function modestPriceDrop(nextPrice, currentPrice) {
@@ -297,9 +339,11 @@ function decideIntakeRepeat(incoming = {}, rows = []) {
     const sameLand = incomingLand > 0 && rowLand > 0
       && Math.abs(incomingLand - rowLand) <= 0.02 * Math.max(incomingLand, rowLand)
       && rowAgeMs >= 0 && rowAgeMs <= 31 * 24 * 60 * 60 * 1000;
+    // In other words, and for less than seven tenths of the price (1 Jan 2027:
+    // 480M and 290M), it is another property: our team sees both.
     const samePlot = samePhone && sameArea && sameLand
       && !captionsStateDifferentFacts(incoming.caption || '', row.source_caption || '')
-      && (samePrice || modestPriceDrop(incomingPrice, rowPrice));
+      && (samePrice || (modestPriceDrop(incomingPrice, rowPrice) && incomingPrice >= rowPrice * 0.7));
     const sameListing = sameVideo
       || sameHash
       || (samePhone && sameArea && samePrice && !differentDescription)
@@ -318,7 +362,9 @@ function decideIntakeRepeat(incoming = {}, rows = []) {
 module.exports = {
   slashedRatesSpelled,
   captionBedrooms,
+  captionKinds,
   captionLandDecimals,
+  captionUnits,
   captionsDescribeDifferentListings,
   captionsStateDifferentFacts,
   decideIntakeRepeat,

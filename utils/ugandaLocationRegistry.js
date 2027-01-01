@@ -161,7 +161,15 @@ const DETAILED_LOCATIONS = [
   { name: 'Bujuuko', district: 'Wakiso', town: 'Wakiso', lat: 0.374, lng: 32.389, aliases: ['Bujuuko', 'Bujjuko', 'Bujuko', 'Bujuuko Akright', 'Bujjuko Akright'] },
   { name: 'Masulita', district: 'Wakiso', lat: 0.51, lng: 32.46 },
   { name: 'Kasanje', district: 'Wakiso', lat: 0.217, lng: 32.383 },
-  { name: 'Kasangati', district: 'Wakiso', town: 'Kasangati', level: 'town', lat: 0.434, lng: 32.61, aliases: ['Kasangati', 'Kasangati Town', 'Kasangati Town Council'] },
+  { name: 'Kasangati', district: 'Wakiso', town: 'Kasangati', level: 'town', lat: 0.434, lng: 32.61, aliases: ['Kasangati', 'Kasagati', 'Kasangati Town', 'Kasangati Town Council'] },
+  // Kiti, on the road between Kira and Kasangati (1 Jan 2027: "THIS SCHOOL IN
+  // KASAGATI KITI ... Just few km from kasangati" went live in Kalungu, the
+  // census's only Kiti, 110 km away; another agent writes "Kira Kasangati
+  // kiti"). "Kiti, Kalungu" still finds that one. No pin until one is checked.
+  { name: 'Kiti', district: 'Wakiso', town: 'Kasangati', level: 'area', aliases: ['Kiti', 'Kiti Kasangati', 'Kasangati Kiti', 'Kira Kiti', 'Kiti Wakiso'] },
+  // Kitetika on the Gayaza road (1 Jan 2027: "A plot for sale in Kitetika.
+  // Gayaza road" was asked which district Kitetika is in). No pin.
+  { name: 'Kitetika', district: 'Wakiso', town: 'Kasangati', level: 'area', aliases: ['Kitetika', 'Kitetikka', 'Kiteetikka', 'Kitetika Gayaza Road', 'Kitetika Wakiso'] },
   { name: 'Gayaza', district: 'Wakiso', level: 'city', lat: 0.452, lng: 32.606, aliases: ['Gayaza', 'Gayaza Town'] },
   { name: 'Matugga', district: 'Wakiso', town: 'Gombe', lat: 0.463, lng: 32.525 },
   { name: 'Maya', district: 'Wakiso', town: 'Nsangi', lat: 0.253, lng: 32.418 },
@@ -185,7 +193,8 @@ const DETAILED_LOCATIONS = [
   { name: 'Mukono Town', district: 'Mukono', town: 'Mukono', level: 'town', lat: 0.3533, lng: 32.7553, aliases: ['Mukono Town', 'Mukono Town Council'] },
   { name: 'Seeta', district: 'Mukono', lat: 0.361, lng: 32.705 },
   { name: 'Goma', district: 'Mukono', lat: 0.383, lng: 32.742 },
-  { name: 'Namanve', district: 'Mukono', lat: 0.348, lng: 32.697 },
+  // "2 acres of land for sale in Namanve industrial area" went to Mbale's Industrial Area.
+  { name: 'Namanve', district: 'Mukono', lat: 0.348, lng: 32.697, aliases: ['Namanve', 'Namanve Industrial Area', 'Namanve Industrial Park'] },
   { name: 'Bajjo', district: 'Mukono', lat: 0.333, lng: 32.741 },
   { name: 'Katosi', district: 'Mukono', lat: 0.181, lng: 32.797, aliases: ['Katosi', 'Mpunge', 'Mpungwe', 'Katosi Mpunge'] },
 
@@ -595,7 +604,9 @@ const KNOWN_MAJOR_LOCALITY_BY_ALIAS = new Map(Object.entries({
   semuto: 'nakaseke:semuto',
   katende: 'mpigi:katende',
   // Kitemu (27 Dec 2026): the trading centre on the Masaka road, not the Mityana one.
-  kitemu: 'wakiso:kitemu'
+  kitemu: 'wakiso:kitemu',
+  // Kiti (1 Jan 2027): the one between Kira and Kasangati, not Kalungu's parish.
+  kiti: 'wakiso:kiti'
 }));
 
 
@@ -1827,6 +1838,119 @@ function nearestCanonicalArea(point, districtHint = '', maxKm = NEAR_AREA_KM) {
   return best;
 }
 
+/*
+ * One name, several districts, and the places beside it say which.
+ *
+ * 1 Jan 2027: "20 acres on sale. Location; Kalongo after Bamugolode, about
+ * 25kms from Kikyusa town" went live in Kalongo, Agago, in the north: the town
+ * outranks the sub-county of that name in Nakasongola, where Bamugolodde is,
+ * and the two places beside it were not looked at. The same hour "THIS SCHOOL
+ * IN KASAGATI KITI ... few km from kasangati" went live in Kalungu.
+ *
+ * Only places the words say are near count: so many km from one, after it,
+ * near it, or written right beside the name. One of them near the place chosen
+ * keeps it. When they are all far from it, the place of the same name near
+ * them is the one meant; when there is none, the agent is asked.
+ */
+const NEIGHBOUR_FAR_KM = 90;
+const NEIGHBOUR_NEAR_KM = 60;
+const NEIGHBOUR_NAME = "([A-Za-z][A-Za-z'\u2019]{3,}(?:[ -]+[A-Za-z][A-Za-z'\u2019]{3,})?)";
+const NEIGHBOUR_AT_A_DISTANCE = new RegExp(`(?:\\b(\\d+(?:[.,]\\d+)?)|\\b(?:just\\s+)?(?:a\\s+)?few)\\s*(?:km|kms|kilomet(?:er|re)s?|miles?|mins?|minutes?)\\b\\s*(?:away\\s+|drive\\s+)?(?:from|off|after|before|past|to)\\s+(?:the\\s+)?${NEIGHBOUR_NAME}`, 'gi');
+const NEIGHBOUR_BESIDE = new RegExp(`\\b(?:near|next\\s+to|close\\s+to|after|past|beyond|before)\\s+(?:the\\s+)?${NEIGHBOUR_NAME}`, 'gi');
+
+function placesNamed(words = '') {
+  const tries = [words, String(words).split(/[ -]+/)[0]];
+  for (const name of [...new Set(tries.map((item) => String(item || '').trim()).filter(Boolean))]) {
+    if (TEXT_LOCATION_ALIAS_STOP_KEYS.has(normalizeLocationKey(name)) || WEAK_ENGLISH_PLACE_ALIASES.has(normalizeLocationKey(name))) continue;
+    const exact = exactAliasCandidates(name);
+    const entries = exact.length ? exact : looseAliasEntries(name);
+    if (!entries.length) continue;
+    const major = KNOWN_MAJOR_LOCALITY_BY_ALIAS.get(normalizeLocationKey(name));
+    const known = major ? entries.filter((entry) => entry.key === major) : [];
+    return known.length ? known : entries;
+  }
+  return [];
+}
+
+function placePoint(entry = {}) {
+  // The district shapes are read only when a place has no pin of its own.
+  return entryPinPoint(entry) || require('./ugandaDistricts').districtCentre(entry.district || '');
+}
+
+function placesApartKm(a, b) {
+  const from = placePoint(a);
+  const to = placePoint(b);
+  return from && to ? haversineKm(from, to) : null;
+}
+
+/** The places a text says are near the one it is about, each with every place of that name. */
+function neighboursInText(text = '', area = '') {
+  const own = looseLocationKey(area);
+  const said = [];
+  const add = (words, { km = null, said: nearSaid = true } = {}) => {
+    // "off Gayaza road", "from the Kampala highway": a road is not a place.
+    if (!words || /\b(?:road|rd|highway|street|avenue|bypass|expressway)\b/i.test(words)) return;
+    const entries = placesNamed(words);
+    if (!entries.length || entries.some((entry) => looseLocationKey(entry.name) === own)) return;
+    // Enough to ask about: a distance in km, or a place we wrote down ourselves
+    // ("near Market" is a parish somewhere).
+    const sure = nearSaid && (km != null || entries.some((entry) => !/^ubos/.test(String(entry.source || ''))));
+    said.push({ words, km, entries, sure });
+  };
+  const clean = String(text || '').replace(/[*_~]+/g, ' ').replace(/[ \t]+/g, ' ');
+  const followedByRoad = (match) => /^\s*(?:road|rd|highway|street|avenue)\b/i.test(clean.slice(match.index + match[0].length));
+  for (const match of clean.matchAll(NEIGHBOUR_AT_A_DISTANCE)) if (!followedByRoad(match)) add(match[2], { km: match[1] ? Number(String(match[1]).replace(',', '.')) : 5 });
+  for (const match of clean.matchAll(NEIGHBOUR_BESIDE)) if (!followedByRoad(match)) add(match[1]);
+  const name = String(area || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (name) {
+    const before = clean.match(new RegExp(`\\b([A-Za-z'\u2019]{4,})[ ,/(-]{1,3}${name}\\b`, 'i'));
+    const after = clean.match(new RegExp(`\\b${name}[ ,/(-]{1,3}([A-Za-z'\u2019]{4,})\\b(?!\\s*(?:road|rd|highway|street|avenue)\\b)`, 'i'));
+    // "Seguku Katale" names one place with a word that is another somewhere
+    // else: beside the name it can settle which one is meant, never ask.
+    if (before) add(before[1], { said: false });
+    if (after) add(after[1], { said: false });
+  }
+  return said.filter((item) => !item.entries.every((entry) => entry.key === 'kampala:kampala') || (item.km != null && item.km <= 60));
+}
+
+/**
+ * Whether the places a text puts beside `area` agree with the district it was
+ * given: { verdict: 'keep' }, { verdict: 'move', entry } to the place of that
+ * name near them, or { verdict: 'ask', districts } when there is none we know.
+ */
+function placeByItsNeighbours(text = '', { area = '', district = '', key = '' } = {}) {
+  const keep = { verdict: 'keep' };
+  const districtName = normalizeDistrict(district);
+  const areaKey = normalizeLocationKey(area);
+  if (!areaKey || !districtName) return keep;
+  if (aliasAppearsInValue(normalizeLocationKey(districtName), normalizeLocationKey(text)) && normalizeLocationKey(districtName) !== areaKey) return keep;
+  const named = [...new Map([...exactAliasCandidates(area), ...looseAliasEntries(area)].map((entry) => [entry.key, entry])).values()]
+    .filter((entry) => entry.level !== 'district');
+  const current = named.find((entry) => key && entry.key === key) || named.find((entry) => entry.district === districtName);
+  if (!current) return keep;
+  const neighbours = neighboursInText(text, area);
+  if (!neighbours.length) return keep;
+  const nearest = (entry, neighbour) => {
+    const all = neighbour.entries.map((other) => (other.district === entry.district ? 0 : placesApartKm(entry, other))).filter((km) => km != null);
+    return all.length ? Math.min(...all) : null;
+  };
+  const far = (neighbour) => {
+    const km = nearest(current, neighbour);
+    // So many km, and it is that far: nothing to settle.
+    return km != null && km > Math.max(NEIGHBOUR_FAR_KM, neighbour.km ? neighbour.km * 1.7 + 30 : 0);
+  };
+  if (!neighbours.every(far)) return keep;
+  const near = named.filter((entry) => entry.district !== current.district)
+    .filter((entry) => neighbours.some((neighbour) => { const km = nearest(entry, neighbour); return km != null && km <= NEIGHBOUR_NEAR_KM; }));
+  const districts = [...new Set(near.map((entry) => entry.district))];
+  if (districts.length === 1) {
+    const [best] = near.sort((a, b) => (LOCATION_LEVEL_PRIORITY[b.level] || 0) - (LOCATION_LEVEL_PRIORITY[a.level] || 0));
+    return { verdict: 'move', entry: { ...best }, beside: neighbours[0].words };
+  }
+  if (!neighbours.some((neighbour) => neighbour.sure)) return keep;
+  return { verdict: 'ask', districts: districts.length ? districts : [...new Set(named.map((entry) => entry.district))], beside: neighbours[0].words };
+}
+
 function resolveCanonicalUgandaLocationFromAddress({ specific = [], broad = [], lat, lng } = {}) {
   const specificParts = cleanAddressParts(specific);
   const broadParts = cleanAddressParts(broad);
@@ -2122,6 +2246,7 @@ module.exports = {
   resolveCanonicalUgandaLocationFromAddress,
   canonicalLocationPinPoint: entryPinPoint,
   pinIsAnotherPlacesCentre,
+  placeByItsNeighbours,
   canonicalUgandaDistrictsMentionedInText,
   canonicalizeLocationRows,
   canonicalLocationOptions,

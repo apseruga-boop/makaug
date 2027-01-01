@@ -67,4 +67,38 @@ function districtAtPoint(lat, lng) {
   return '';
 }
 
-module.exports = { districtAtPoint, normalizeDistrictName };
+let centres = null;
+
+/**
+ * The middle of a district, for telling places that are near each other from
+ * places at two ends of the country. Its own boundary comes before a city's
+ * inside it. Null for a name with no boundary.
+ */
+function districtCentre(name = '') {
+  if (!centres) {
+    centres = new Map();
+    for (const feature of features) {
+      const own = String(feature.properties.name || '').trim().toLowerCase();
+      const key = normalizeDistrictName(own);
+      if (centres.has(key) && own !== key) continue;
+      const polygons = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates] : feature.geometry.coordinates;
+      let best = null;
+      for (const [ring] of polygons) {
+        let area = 0;
+        let lng = 0;
+        let lat = 0;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const cross = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+          area += cross;
+          lng += (ring[j][0] + ring[i][0]) * cross;
+          lat += (ring[j][1] + ring[i][1]) * cross;
+        }
+        if (area && (!best || Math.abs(area) > best.size)) best = { size: Math.abs(area), lat: lat / (3 * area), lng: lng / (3 * area) };
+      }
+      if (best) centres.set(key, { lat: best.lat, lng: best.lng });
+    }
+  }
+  return centres.get(normalizeDistrictName(name)) || null;
+}
+
+module.exports = { districtAtPoint, districtCentre, normalizeDistrictName };

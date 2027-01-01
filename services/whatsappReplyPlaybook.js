@@ -122,6 +122,44 @@ const OPT_OUT = /\b(?:STOP|UNSUBSCRIBE|NOT INTERESTED|NO LONGER INTERESTED|DON T
 const SOCIAL_LINK = /https?:\/\/\S*(?:youtube\.com|youtu\.be|tiktok\.com|facebook\.com|fb\.watch|fb\.com|instagram\.com|twitter\.com|x\.com)\b/i;
 const SOCIAL_ASK = /\b(?:SUBSCRIBE TO MY|FOLLOW MY|LIKE MY|CHECK OUT MY|VISIT MY|WATCH MY)\b.{0,20}\b(?:CHANNEL|PAGE|YOUTUBE|TIKTOK|FACEBOOK|INSTAGRAM|ACCOUNT|VIDEOS?)\b/;
 
+/*
+ * A wish and nothing else. 1 Jan 2027, 00:21 in Kampala: "Happy New Year 🎉🎉",
+ * from an agent whose eighteen properties had gone live the day before, got no
+ * answer and went to the team as somebody waiting for a person. Each is the
+ * words we say back. "Happy new year, I need a house in Kira" is not one: the
+ * rest of the bot reads it.
+ */
+const WISHES = [
+  ['Happy New Year', '🎉', '(?:(?:VERY )?(?:HAP+Y|PROSPEROUS|BLESSED) (?:AND (?:PROSPEROUS|BLESSED) )?(?:NEW ?(?:YEAR|YR|YEARS|YEA)|20\\d\\d)|HNY|(?:MU)?KULIKE (?:OKUYITA MU )?(?:OMWAKA|MWAKA)(?: OMU(?:GG|PY)YA)?|(?:O)?MWAKA (?:(?:OMUGGYA|MUGGYA|OMUPYA|MUPYA) )?(?:OMULUNGI|MULUNGI)|HERI (?:YA|ZA) MWAKA MPYA|MWAKA MPYA MWEMA)'],
+  ['Merry Christmas', '🎄', '(?:(?:MERRY|MERY|HAP+Y|BLESSED) (?:CHRISTMAS|CHRISTMASS|XMAS|X MAS|XMASS|NOEL)|SSEKUKKULU ENNUNGI|HERI YA (?:KRISMASI|NOELI)|KRISMASI NJEMA)'],
+  ['Happy Easter', '🐣', '(?:HAP+Y|BLESSED) EASTER'],
+  ['Eid Mubarak', '🌙', '(?:HAP+Y |BLESSED )?(?:EID|IDD|IDI)(?: MUBARAK| ADHUHA| AL ADHA| EL FITR)?'],
+  ['Happy holidays', '🎉', '(?:HAP+Y HOLIDAYS?|SEASON S GREETINGS|COMPLIMENTS OF THE SEASON|HAP+Y FESTIVE SEASON)'],
+  ['Happy new month', '🎉', '(?:HAP+Y|BLESSED) NEW MONTH']
+];
+const WISH_WORDS = '(?:HI|HELLO|HEY|DEAR|GOOD|MORNING|AFTERNOON|EVENING|DAY|THANKS?|THANK|AMEN|WOW|AND|ALSO|I|WE|WISH|WISHING|YOU|U|ALL|MAY|HAVE|A|AN|THE|VERY|MAKAUG|COM|TEAM|SIR|MADAM|BOSS|PHILLIP|RONALD|ZAM|ZAMU|SHARON|ARTHUR|MY|OUR|YOUR|FRIENDS?|BROTHER|SISTER|BRO|GUYS|EVERYONE|EVERYBODY|FAMILY|TO|TOO|OF|FULL|BLESSINGS?|PROSPEROUS|PROSPERITY|PEACE|JOY|LOVE|GOD|BLESS|BLESSED|IN|ADVANCE|GREAT|NICE|WITH|HEALTH|WEALTH|SUCCESS|SUCCESSFUL|FROM|US|ME|AGAIN|SO|MUCH|AT|WORK|MORE|WONDERFUL|FRUITFUL|AHEAD|20\\d\\d|FOR|AS|WELL|SSEBO|NNYABO|MUKWANO|NAAWE|GYEBALE|KO)';
+const WISH_LINES = WISHES.map(([words, mark, said]) => ({
+  words,
+  mark,
+  re: new RegExp(`^(?:${WISH_WORDS} )*(?:${WISHES.map(([, , other]) => other).join('|')} )*${said}(?: (?:${WISH_WORDS}|${WISHES.map(([, , other]) => other).join('|')}))*$`)
+}));
+
+/** The wish a message is, and nothing else: { words: 'Happy New Year', mark: '🎉' }, or null. */
+function wishIn(text = '') {
+  const t = normalise(text);
+  if (!t || t.length > 200) return null;
+  const found = WISH_LINES.find((line) => line.re.test(t));
+  return found ? { words: found.words, mark: found.mark } : null;
+}
+
+/** The same wish back, by name when it is an agent. */
+function wishReply(wish = {}, { first = '', role = '' } = {}) {
+  const back = `${wish.mark || '🎉'} ${wish.words || 'The same'} to you too${hi(first)}!`;
+  return role === 'agent'
+    ? `${back} Thank you for being with makaug.`
+    : `${back} If you are looking for a place, or have one to list, just tell me here.`;
+}
+
 /**
  * What a short reply is, in the words above. '' for anything else, which the
  * rest of the bot answers as before.
@@ -347,6 +385,8 @@ module.exports = {
   looksLikeAwayMessage,
   AWAY_MESSAGE_WINDOW_SECONDS,
   replyKind,
+  wishIn,
+  wishReply,
   asksSomething,
   makaugLinkIn,
   propertyIdIn,

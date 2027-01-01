@@ -225,7 +225,7 @@ test('the welcome\'s payment message goes, and a payment link waiting beside it 
   assert.match(closedCall.s, /one_payment_message/);
   const told = calls.find(({ s }) => /tell_when_sent/.test(s) && /UPDATE/.test(s));
   assert.deepStrictEqual(JSON.parse(told.params[1]).sort(), ['256700000189', '447000000202']);
-  assert.match(read('services/whatsappWebBridgeService.js'), /await combineWaitingLiveNotices\(\);\n  await oneWaitingPaymentMessage\(\);/, 'swept before every claim');
+  assert.match(read('services/whatsappWebBridgeService.js'), /await combineWaitingLiveNotices\(\);\n(?:  await [^\n]+\n)?  await oneWaitingPaymentMessage\(\);/, 'swept before every claim');
 });
 
 // ------------------------------------------------------------- the student abroad

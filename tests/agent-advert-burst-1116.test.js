@@ -219,7 +219,8 @@ test('in a burst the "Saved" and "added to" replies wait for the one summary', (
   assert.match(summary, /session_data - 'agent_held_saved_ids'/);
   assert.match(summary, /session_data - 'agent_held_notes'/);
   assert.match(summary, /retireStaleAgentSubmissions\(data\)/);
-  assert.match(summary, /!agentHeldSomething\) return ''/);
+  // Nothing to sum up: only what was put on a listing we had turned down, if anything (1 Jan 2027).
+  assert.match(summary, /!agentHeldSomething\) return fixedNow;/);
 });
 
 test('a property sent again with a video is thanked for a video, and says which property', () => {

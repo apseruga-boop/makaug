@@ -131,16 +131,25 @@ test('location evidence uses whole words and a staff confirmation overrides a we
   });
   assert.equal(kiteezi.some((warning) => /Kalungu/.test(warning)), false, kiteezi.join(' | '));
 
+  // Kiti is by Kasangati too (1 Jan 2027): a plot there says nothing about Kalungu.
   const kiti = staffLocationWarnings({
     title: 'Plot at Kiti',
     district: 'Wakiso',
     area: 'Kasangati',
     extra_fields: {}
   });
-  assert.equal(kiti.some((warning) => /Kalungu/.test(warning)), true, kiti.join(' | '));
+  assert.equal(kiti.some((warning) => /Kalungu/.test(warning)), false, kiti.join(' | '));
+
+  const lukaya = staffLocationWarnings({
+    title: 'Plot at Lukaya',
+    district: 'Wakiso',
+    area: 'Kasangati',
+    extra_fields: {}
+  });
+  assert.equal(lukaya.some((warning) => /Kalungu/.test(warning)), true, lukaya.join(' | '));
 
   const confirmed = staffLocationWarnings({
-    title: 'Plot at Kiti',
+    title: 'Plot at Lukaya',
     district: 'Wakiso',
     area: 'Kasangati',
     extra_fields: { staff_location_confirmed: true }

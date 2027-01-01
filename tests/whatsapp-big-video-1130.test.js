@@ -245,7 +245,7 @@ test('an old note is dropped rather than said late', async (t) => {
 });
 
 test('the runtime asks after every agent turn, once the batch rules have had their say', () => {
-  const at = source.indexOf('employeeIntake.message = await withAgentHeldReplies(phone, employeeIntake.message);');
+  const at = source.indexOf('employeeIntake.message = await withAgentHeldReplies(phone, employeeIntake.message, {');
   assert.ok(at > 0);
   assert.ok(at > source.indexOf('const held = await holdAgentSavedConfirmations('), 'after the burst rules');
   assert.ok(at < source.indexOf("detectedIntent: 'employee_property_intake'"), 'before the reply is logged and sent');
