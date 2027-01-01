@@ -163,7 +163,7 @@ function openView(d, { error = '', claimed = false, cardCancelled = false } = {}
   <div class="marks"><span>Visa</span><span>Mastercard</span><span>Apple Pay</span><span>Google Pay</span></div>
   <form method="post" action="/pay/${esc(d.code)}/card"><button class="btn btn-card" type="submit">Pay ${esc(d.card_text)} by card</button></form>
   ${cardCancelled ? '<div class="warn">The card payment was not completed. You can try again, or pay by mobile money below.</div>' : ''}
-  <p class="note">Processed securely by Revolut. Your card statement will show <strong>WHISPERS GLOBAL</strong>, the company that runs makaug's card payments.</p>
+  <p class="note">Processed securely by Revolut.</p>
 </div>` : '';
   const momo = d.momo || momoPayCopy();
   const merchantCode = momo.code;

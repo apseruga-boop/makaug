@@ -18,7 +18,6 @@ function publicOrganizationNode() {
     logo: new URL(config.logoPath, home).href,
     telephone: ACTIVE_TENANT.phoneE164,
     areaServed: [...config.areaServed],
-    parentOrganization: { '@type': 'Organization', name: config.parentOrganization },
     sameAs: [...config.sameAs],
     contactPoint: {
       '@type': 'ContactPoint',

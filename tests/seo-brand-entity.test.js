@@ -43,7 +43,9 @@ test('Organization has the brand entity: name, alternate names, logo, sameAs, co
   assert.ok(fs.existsSync(path.join(root, 'assets/icons/makaug-mark.svg')), 'the logo file exists');
   assert.strictEqual(org.telephone, '+256780863394');
   assert.deepStrictEqual(org.areaServed, ['Kampala', 'Wakiso', 'Entebbe', 'Mukono', 'Uganda']);
-  assert.deepStrictEqual(org.parentOrganization, { '@type': 'Organization', name: 'WHISPERS GLOBAL LTD' });
+  assert.strictEqual(org.parentOrganization, undefined);
+  assert.strictEqual(org.legalName, 'MAKAUG ONLINE REAL ESTATE LTD');
+  assert.doesNotMatch(JSON.stringify(org), /whispers|17410586/i);
   assert.deepStrictEqual(org.sameAs, SAME_AS);
   assert.deepStrictEqual(org.contactPoint, {
     '@type': 'ContactPoint',
