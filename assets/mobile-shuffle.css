@@ -227,6 +227,12 @@
   z-index: 2;
 }
 
+/* The price and whose it is sit on the photo's shade, not under it: z-[4] is not
+   in the site's built stylesheet, so they were read through 72% black. */
+.mk-shuffle-media .z-\[4\] {
+  z-index: 4;
+}
+
 .mk-shuffle-media.is-video-playing .mk-shuffle-media-scrim {
   display: none;
 }
@@ -719,6 +725,11 @@
   color: #6b7280;
 }
 
+/* gap-2.5 is not in the site's built stylesheet: the buttons touched. */
+.mk-shuffle-end-card .gap-2\.5 {
+  gap: 10px;
+}
+
 .mk-shuffle-end-card {
   background: #ffffff;
   border-radius: 22px;
@@ -873,5 +884,215 @@ body.mk-shuffle-active[data-shuffle-variant="b"] #floating-whatsapp-link::after 
 @media (max-width: 768px) {
   .mk-shuffle-shell {
     overflow-x: clip;
+  }
+}
+
+/* A word on a card from the page it is on: "Close to what you asked for". */
+.mk-shuffle-note-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background: rgba(255, 251, 235, 0.96);
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  max-width: 100%;
+}
+
+/* A search opened from WhatsApp is its cards: on a phone the first one is seen
+   whole. The language stays one tap away in the strip above the logo. */
+@media (max-width: 767px) {
+  .mk-on-deck #language-spotlight,
+  .mk-on-deck .mk-top-strip .topbar-left,
+  .mk-on-deck #top-language-label {
+    display: none;
+  }
+
+  .mk-on-deck .mk-top-strip .topbar-actions {
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+
+  .mk-on-deck .mk-top-strip #top-signin-link,
+  .mk-on-deck .mk-top-strip #top-dashboard-link,
+  .mk-on-deck .mk-top-strip #top-signout-link {
+    margin-inline-start: auto;
+    white-space: nowrap;
+  }
+}
+
+/* makaug.com/s/<code>: the cards of a WhatsApp search (1 Jan 2027). */
+.mk-deck-wrap {
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+.mk-deck-head {
+  background: #166534;
+  color: #ffffff;
+  padding: 0.85rem 0;
+}
+
+.mk-deck-head h1 {
+  font-size: 1.25rem;
+  line-height: 1.25;
+  font-weight: 900;
+  margin: 0;
+  text-wrap: balance;
+}
+
+.mk-deck-head p {
+  margin: 0.2rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: #dcfce7;
+}
+
+.mk-deck-head p:empty {
+  display: none;
+}
+
+.mk-deck-body {
+  padding-top: 0.75rem;
+  padding-bottom: 2rem;
+}
+
+.mk-deck-first {
+  max-width: 440px;
+  margin: 0 auto;
+}
+
+.mk-deck-first-card {
+  display: block;
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  border-radius: 20px;
+  background: #ffffff;
+  color: #111827;
+  text-decoration: none;
+}
+
+.mk-deck-first-photo {
+  display: block;
+  aspect-ratio: 4 / 3;
+  background: #eef2f0;
+}
+
+.mk-deck-first-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mk-deck-first-words {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.75rem 0.9rem 0.9rem;
+}
+
+.mk-deck-first-words strong {
+  font-size: 1rem;
+  font-weight: 900;
+  color: #14532d;
+}
+
+.mk-deck-first-words span {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.mk-deck-first-words small {
+  font-size: 0.75rem;
+  color: #4b5563;
+}
+
+.mk-deck-loading {
+  margin: 0.75rem 0 0;
+  text-align: center;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: #166534;
+}
+
+.mk-deck-item {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.mk-deck-number {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #166534;
+}
+
+.mk-deck-foot {
+  max-width: 440px;
+  margin: 1rem auto 0;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: #374151;
+}
+
+.mk-deck-foot p {
+  margin: 0;
+}
+
+.mk-deck-foot p a {
+  color: #166534;
+  font-weight: 800;
+  text-decoration: underline;
+}
+
+.mk-deck-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.mk-deck-links a {
+  flex: 1 1 auto;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid #bbf7d0;
+  border-radius: 0.75rem;
+  background: #f0fdf4;
+  color: #14532d;
+  font-weight: 800;
+  text-align: center;
+  text-decoration: none;
+}
+
+.mk-deck-plain {
+  margin: 1rem 0;
+  padding-inline-start: 1.25rem;
+  list-style: decimal;
+}
+
+@media (min-width: 769px) {
+  .mk-deck-head {
+    padding: 1.75rem 0;
+  }
+
+  .mk-deck-head h1 {
+    font-size: 1.875rem;
+  }
+
+  .mk-deck-foot {
+    max-width: none;
+    margin-top: 1.5rem;
+  }
+
+  .mk-deck-links a {
+    flex: 0 0 auto;
   }
 }

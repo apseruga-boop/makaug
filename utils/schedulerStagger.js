@@ -23,6 +23,8 @@ const BOOT_DELAY_MS = Object.freeze({
   whatsapp_watchdog: 440_000,
   // Copies the photos, videos and voice notes a restart missed (1 Jan 2027).
   whatsapp_chat_files: 470_000,
+  // Deletes the links of WhatsApp searches nobody was sent for half a year.
+  whatsapp_shuffle_decks: 500_000,
   video_stills: 600_000,
   // After the harvest ticks. Startup repairs and the WhatsApp sweepers used
   // to fire in the first minute, on top of a deploy's migrations and the

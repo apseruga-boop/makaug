@@ -831,18 +831,27 @@ const MULTILINGUAL_SEARCH_REPLACEMENTS = [
   [/\b(?:comercial|commerical)\b/gi, 'commercial'],
   [/\b(?:hostle|hostal)\b/gi, 'hostel'],
   // Luganda / Lusoga / Runyankole / Rukiga
-  [/\b(?:ey'?okupangisa|y'?okupangisa|okupangisa|okupangisibwa|okukodisa|y'?okukodisa|ey'?okukodisa|okukodisha|kupangisa|pangisa)\b/gi, 'for rent'],
-  [/\b(?:okugula|okuguula|okugura|kugura|okugulibwa|okutunda|ey'?okutunda)\b/gi, 'to buy'],
-  [/\b(?:ennyumba|enyumba|ennyumba|amayumba|enju|inzu|ennju)\b/gi, 'house'],
-  [/\b(?:ekisenge|ebisenge|akasenge)\b/gi, 'room'],
-  [/\b(?:ttaka|itaka|ettaka|ekibanja|ekyalo)\b/gi, 'land'],
+  [/\b(?:ey'?okupangisa|y'?okupangisa|okupangisa|okupangisibwa|okukodisa|y'?okukodisa|ey'?okukodisa|okukodisha|okukodesa|y'?okukodesa|ey'?okukodesa|kukodesa|kukodisa|kupangisa|pangisa)\b/gi, 'for rent'],
+  [/\b(?:okugula|okuguula|okugura|kugula|kugura|okugulibwa|okutunda|ey'?okutunda)\b/gi, 'to buy'],
+  [/\b(?:ennyumba|enyumba|ennyumba|amayumba|enju|inzu|ennju|enn?humba|amanhumba)\b/gi, 'house'],
+  // "ebisenge bibiri" is two rooms; "omuzigo" is the one or two rooms people rent.
+  [/\b(?:ebisenge|ebishenge)\s+(?:bi)?biri\b/gi, '2 bedroom'],
+  [/\b(?:ebisenge|ebishenge)\s+(?:bi)?s(?:s)?atu\b/gi, '3 bedroom'],
+  [/\b(?:ebisenge|ebishenge)\s+bina\b/gi, '4 bedroom'],
+  [/\b(?:ebisenge|ebishenge)\s+bitaano\b/gi, '5 bedroom'],
+  [/\b(?:omuzigo|emizigo|muzigo|mizigo)\b(?!\s+(?:for\s+)?rent)/gi, 'room for rent'],
+  [/\b(?:ekisenge|ebisenge|akasenge|ekishenge|ebishenge)\b/gi, 'room'],
+  [/\b(?:ttaka|itaka|ettaka|eitaka|ekibanja|ekyalo)\b/gi, 'land'],
+  // "omuri Rubaga" is "in Rubaga" in Runyankole and Rukiga.
+  [/\bomuri\s+/gi, 'in '],
   [/\bbedroom\s+(?:emu)\b/gi, '1 bedroom'],
   [/\b(?:bedroom|bedrooms|ebisenge)\s+(?:bbiri|ibiri)\b/gi, '2 bedroom'],
   [/\b(?:bedroom|bedrooms|ebisenge)\s+(?:ssatu|isatu)\b/gi, '3 bedroom'],
   [/\b(?:bedroom|bedrooms|ebisenge)\s+(?:nnya|ina)\b/gi, '4 bedroom'],
   [/\b(?:bedroom|bedrooms|ebisenge)\s+(?:ttaano|itaano)\b/gi, '5 bedroom'],
   // Kiswahili
-  [/\b(?:ya\s+)?kupangisha\b|\bya\s+kukodi\b|\bkukodisha\b|\bkukodi\b|\bupangaji\b/gi, 'for rent'],
+  // "Nyumba ya kupanga" is a home to rent: it was asked "to rent or to buy?" (1 Jan 2027).
+  [/\b(?:(?:ya|za|cha|vya|la|wa)\s+)?kupanga(?:sha)?\b|\b(?:(?:ya|za|cha|vya)\s+)?kukodi(?:sha)?\b|\bupangaji\b/gi, 'for rent'],
   [/\b(?:kununua|kuuza|ya\s+kuuza)\b/gi, 'to buy'],
   [/\bnyumba\b/gi, 'house'],
   [/\b(?:chumba|vyumba\s+vya\s+kulala)\b/gi, 'room'],
@@ -854,7 +863,10 @@ const MULTILINGUAL_SEARCH_REPLACEMENTS = [
   [/\bduka\b/gi, 'shop'],
   [/\bofisi\b/gi, 'office'],
   // Acholi
-  [/\bme\s+rent\b/gi, 'for rent'],
+  [/\b(?:ot|odi)\s+(?=me\s+(?:apanga|awila|wilo|acata|cat|rent|sale)\b)/gi, 'house '],
+  [/\b(ayenyo|yenyo|amito)\s+(?:ot|odi)\b/gi, '$1 house'],
+  [/\bme\s+(?:rent|apanga)\b|\bapanga\b/gi, 'for rent'],
+  [/\bme\s+(?:awila|wilo|acata|cat)\b|\b(?:awila|wilo)\b/gi, 'for sale'],
   [/\b(?:ngom)\b/gi, 'land'],
   // French
   [/(^|\s)(?:à|a)\s+louer\b|\ben\s+location\b/gi, '$1for rent'],
@@ -865,24 +877,27 @@ const MULTILINGUAL_SEARCH_REPLACEMENTS = [
   [/\bterrain\b/gi, 'land'],
   [/\bchambres?\b/gi, 'bedroom'],
   // Arabic
-  [/للإيجار|للايجار|إيجار|ايجار/g, ' for rent '],
+  [/للإيجار|للايجار|إيجار|ايجار|للاستئجار|لاستئجار|استئجار|أستأجر/g, ' for rent '],
   [/للبيع|شراء|أشتري|اشتري/g, ' for sale '],
+  [/(\d+)\s*غرف(?:\s*نوم)?/g, ' $1 bedroom '],
+  [/غرفتين|غرفتي\s*نوم|بغرفتين/g, ' 2 bedroom '],
   [/شقة|شقه/g, ' apartment '],
   [/منزل|بيت|فيلا/g, ' house '],
   [/أرض|ارض/g, ' land '],
   [/مكتب/g, ' office '],
   [/ في /g, ' in '],
-  [/كمبالا/g, ' Kampala '], [/كولولو/g, ' Kololo '], [/واكيسو/g, ' Wakiso '], [/عنتيبي/g, ' Entebbe '],
+  [/كمبالا/g, ' Kampala '], [/كولولو/g, ' Kololo '], [/روباغا|روباجا/g, ' Rubaga '], [/كابالاغالا|كابالاجالا/g, ' Kabalagala '], [/واكيسو/g, ' Wakiso '], [/عنتيبي/g, ' Entebbe '],
   [/جينجا/g, ' Jinja '], [/موكونو/g, ' Mukono '], [/نتيندا/g, ' Ntinda '], [/موينغا|مويينغا/g, ' Muyenga '],
   [/ناكاسيرو/g, ' Nakasero '], [/بوغولوبي/g, ' Bugolobi '], [/كيرا/g, ' Kira '], [/مولاغو|مولاجو/g, ' Mulago '],
   // Amharic
-  [/የሚከራይ|ለኪራይ|ኪራይ/g, ' for rent '],
-  [/የሚሸጥ|ለሽያጭ|ሽያጭ/g, ' for sale '],
+  [/የሚከራይ|የሚከራዩ|ለመከራየት|መከራየት|ለኪራይ|ኪራይ/g, ' for rent '],
+  [/የሚሸጥ|የሚሸጡ|ለመግዛት|መግዛት|ለሽያጭ|ሽያጭ/g, ' for sale '],
+  [/(\d+)\s*መኝታ(?:\s*ቤት|\s*ክፍል)?/g, ' $1 bedroom '],
   [/አፓርትመንት/g, ' apartment '],
   [/ቤት/g, ' house '],
   [/መሬት/g, ' land '],
   [/ቢሮ/g, ' office '],
-  [/ካምፓላ/g, ' Kampala '], [/ኢንቴቤ|እንቴቤ/g, ' Entebbe '], [/ዋኪሶ/g, ' Wakiso '], [/ጂንጃ/g, ' Jinja ']
+  [/ካምፓላ/g, ' Kampala '], [/ኮሎሎ/g, ' Kololo '], [/ሩባጋ/g, ' Rubaga '], [/ንቲንዳ/g, ' Ntinda '], [/ካባላጋላ/g, ' Kabalagala '], [/ኢንቴቤ|እንቴቤ/g, ' Entebbe '], [/ዋኪሶ/g, ' Wakiso '], [/ጂንጃ/g, ' Jinja ']
 ];
 
 // "e Ntinda", "omu Mbarara", "mu Kampala", "i Gulu" → "in Ntinda" (only before a capitalised or known word).

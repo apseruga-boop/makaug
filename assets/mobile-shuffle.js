@@ -218,85 +218,87 @@
       needMakaugHelp: "Noyenda obuyambi bwa MakaUG? Handiika WhatsApp",
       videoBadge: "Vidiyo"
     },
+    // Rukiga, as in the site's menu (it was Kinyarwanda until 1 Jan 2027).
     rn: {
       shuffle: "Shuffle",
-      list: "Urutonde",
-      skip: "Simbuka",
-      details: "Ibisobanuro",
-      swipeHint: "Kurura ibumoso usimbuke · iburyo urebe ibisobanuro",
-      stampSkip: "SIMBUKA",
-      stampDetails: "IBISOBANURO",
-      cardOf: "{current} muri {total}",
-      foundOnline: "Byabonetse kuri Interineti",
-      registeredAgent: "Umuhuza Wanditse kuri MakaUG",
-      directOwner: "Nyir'umutungo",
-      bookOrProfile: "Gufata gahunda / Umwirondoro",
-      viewsOne: "kurebwa 1",
-      viewsMany: "kurebwa {n}",
-      engagementsOne: "igikorwa 1",
-      engagementsMany: "ibikorwa {n}",
-      backToShuffle: "Subira kuri Shuffle",
-      backToShuffleProgress: "Subira kuri Shuffle ({current}/{total})",
-      backToShufflePrompt: "Urangije kureba uyu mutungo? Subira kuri Shuffle aho ugeze.",
-      endTitleProperties: "Warebye imitungo yose {total} hano",
-      endSubtitleProperties: "Gerageza akandi gace kari hafi, hindura muyunguruzi, cyangwa usubire kuri Shuffle.",
-      recommendedAreas: "Uduce twiza two gushakishamo",
-      shuffleAgain: "Ongera ukore Shuffle",
-      adjustFilters: "Hindura muyunguruzi",
-      viewAsList: "Reba nk'urutonde",
-      undo: "Ibanziriza",
-      openDetails: "Reba ibisobanuro byose",
-      playVideo: "Reba videwo",
-      fullscreen: "Ekrani yose",
-      closeFullscreen: "Funga",
+      list: "Orukarara",
+      skip: "Raba",
+      details: "Ebirikukiraho",
+      swipeHint: "Kurura bumosho okuraba · buryo okureeba ebirikukiraho",
+      stampSkip: "RABA",
+      stampDetails: "EBIRIKUKIRAHO",
+      cardOf: "{current} aha {total}",
+      foundOnline: "Kizoirwe aha mutimbagano",
+      registeredAgent: "Agenti Owaandikisiibwe aha MakaUG",
+      directOwner: "Mukama waakyo butunu",
+      bookOrProfile: "Teekaho eshaaha / Ebirikumukwataho",
+      viewsOne: "okureebwa 1",
+      viewsMany: "okureebwa {n}",
+      engagementsOne: "enkoragana 1",
+      engagementsMany: "enkoragana {n}",
+      backToShuffle: "Garuka aha Shuffle",
+      backToShuffleProgress: "Garuka aha Shuffle ({current}/{total})",
+      backToShufflePrompt: "Waaheza kureeba ekintu eki? Garuka aha Shuffle.",
+      endTitleProperties: "Waareeba ebintu byona {total} hanu",
+      endSubtitleProperties: "Gezaho ahandi hantu hari haihi, hindura ebi orikushaka, nari ogarukye oshuffle.",
+      recommendedAreas: "Ahandi harungi okushaka",
+      shuffleAgain: "Garuka oshuffle",
+      adjustFilters: "Hindura ebi orikushaka",
+      viewAsList: "Reeba nk'orukarara",
+      undo: "Ekyabanza",
+      openDetails: "Reeba ebirikukiraho byona",
+      playVideo: "Reeba vidiyo",
+      fullscreen: "Esikiriini yoona",
+      closeFullscreen: "Kinga",
       photoOf: "{current} / {total}",
-      makaugHelp: "Ubufasha bwa MakaUG",
-      whatsappListing: "WhatsApp iyi nzu",
-      swipeLeftShort: "Simbuka",
-      swipeRightShort: "Ibisobanuro",
+      makaugHelp: "Obuhwezi bwa MakaUG",
+      whatsappListing: "WhatsApp enju egi",
+      swipeLeftShort: "Raba",
+      swipeRightShort: "Ebirikukiraho",
       backChip: "Shuffle {current}/{total}",
-      needMakaugHelp: "Ukeneye ubufasha bwa MakaUG? Andika kuri WhatsApp",
-      videoBadge: "Videwo"
+      needMakaugHelp: "Noyenda obuhwezi bwa MakaUG? Handiika aha WhatsApp",
+      videoBadge: "Vidiyo"
     },
+    // Lusoga, as in the site's menu (it was Somali until 1 Jan 2027).
     sm: {
       shuffle: "Shuffle",
-      list: "Liiska",
-      skip: "Ka bood",
-      details: "Faahfaahin",
-      swipeHint: "Bidix u jiid si aad uga booddo · midig si aad u aragto faahfaahin",
-      stampSkip: "KA BOOD",
-      stampDetails: "FAAHFAAHIN",
-      cardOf: "{current} ka mid ah {total}",
-      foundOnline: "Laga Helay Internetka",
-      registeredAgent: "Wakiilka Diiwaangashan ee MakaUG",
-      directOwner: "Milkiilaha Tooska ah",
-      bookOrProfile: "Ballanso / Xogta",
-      viewsOne: "1 aragti",
-      viewsMany: "{n} aragti",
-      engagementsOne: "1 falcelin",
-      engagementsMany: "{n} falcelin",
-      backToShuffle: "Ku noqo Shuffle",
-      backToShuffleProgress: "Ku noqo Shuffle ({current}/{total})",
-      backToShufflePrompt: "Ma dhammaysay eegista hantidan? Si toos ah ugu noqo Shuffle.",
-      endTitleProperties: "Waxaad aragtay dhammaan {total} hanti ee halkan",
-      endSubtitleProperties: "Isku day aag kale oo dhow, beddel shaandhaynta, ama dib u bilow Shuffle.",
-      recommendedAreas: "Aagagga lagu taliyay",
-      shuffleAgain: "Dib u bilow Shuffle",
-      adjustFilters: "Beddel shaandhaynta",
-      viewAsList: "U arag liis ahaan",
-      undo: "Kii hore",
-      openDetails: "Arag faahfaahinta buuxda",
-      playVideo: "Daawo muuqaal",
-      fullscreen: "Shaashad buuxda",
-      closeFullscreen: "Xir",
+      list: "Olukalala",
+      skip: "Buuka",
+      details: "Ebisingawo",
+      swipeHint: "Sika ku kkono okubuuka · ku ddyo okulaba ebisingawo",
+      stampSkip: "BUUKA",
+      stampDetails: "EBISINGAWO",
+      cardOf: "{current} ku {total}",
+      foundOnline: "Kizuuliddwa ku mutimbagano",
+      registeredAgent: "Agenti Omuwandiike ku MakaUG",
+      directOwner: "Mukama waakyo butereevu",
+      bookOrProfile: "Tegeka okukyala / Ebimukwataku",
+      viewsOne: "okulabibwa 1",
+      viewsMany: "okulabibwa {n}",
+      engagementsOne: "enkolagana 1",
+      engagementsMany: "enkolagana {n}",
+      backToShuffle: "Irayo ku Shuffle",
+      backToShuffleProgress: "Irayo ku Shuffle ({current}/{total})",
+      backToShufflePrompt: "Omalire okulaba ekintu kino? Irayo ku Shuffle.",
+      endTitleProperties: "Omalire okulaba ebintu byonna {total} wano",
+      endSubtitleProperties: "Gezaaku ekitundu ekindi ekiri okumpi, kyusa by'onoonia, oba iramu oshuffle.",
+      recommendedAreas: "Ebitundu ebindi ebisa okunoonia",
+      shuffleAgain: "Iramu oshuffle",
+      adjustFilters: "Kyusa by'onoonia",
+      viewAsList: "Laba ng'olukalala",
+      undo: "Ekyayitire",
+      openDetails: "Laba ebisingawo byonna",
+      playVideo: "Laba vidiyo",
+      fullscreen: "Sikulini yonna",
+      closeFullscreen: "Ggalawo",
       photoOf: "{current} / {total}",
-      makaugHelp: "Caawimaadda MakaUG",
-      whatsappListing: "WhatsApp gurigan",
-      swipeLeftShort: "Ka bood",
-      swipeRightShort: "Faahfaahin",
+      makaugHelp: "Obuyambi bwa MakaUG",
+      whatsappListing: "WhatsApp enhumba eno",
+      swipeLeftShort: "Buuka",
+      swipeRightShort: "Ebisingawo",
       backChip: "Shuffle {current}/{total}",
-      needMakaugHelp: "Ma u baahan tahay caawimaadda MakaUG? WhatsApp",
-      videoBadge: "Muuqaal"
+      needMakaugHelp: "Weetaaga obuyambi bwa MakaUG? Wandiika ku WhatsApp",
+      videoBadge: "Vidiyo"
     },
     am: {
       shuffle: "Shuffle",
@@ -1107,6 +1109,7 @@
     if (typeof window !== "undefined" && typeof window.listingPriceHtml === "function") {
       return window.listingPriceHtml(p, category === "students" ? (p.period || "sem") : p.period);
     }
+    if (p?._shufflePrice) return escapeHtml(p._shufflePrice);
     const price = Number(p?.price || 0);
     if (!price) return "Price on application";
     return "UGX " + price.toLocaleString("en-US");
@@ -1173,6 +1176,13 @@
       gridEl.parentElement.insertBefore(box, gridEl);
     }
     return box;
+  }
+
+  // A word about this one, from the page that asked for the cards: on a WhatsApp
+  // search's cards, that it is only close to what was asked for (1 Jan 2027).
+  function cardNoteHtml(p, state) {
+    const note = typeof state.options?.cardNote === "function" ? String(state.options.cardNote(p) || "") : "";
+    return note ? '<span class="mk-shuffle-note-badge" data-shuffle-note="1">' + escapeHtml(note) + "</span>" : "";
   }
 
   function buildPropertyCardHtml(p, state) {
@@ -1266,6 +1276,7 @@
                 '<div class="flex items-center gap-1.5 flex-wrap">' +
                   propertyOriginStickerHtml(p, broker) +
                   (video ? '<span class="mk-shuffle-video-badge"><i class="fas fa-video" aria-hidden="true"></i> ' + escapeHtml(t("videoBadge")) + "</span>" : "") +
+                  cardNoteHtml(p, state) +
                 "</div>" +
                 '<div class="flex items-center gap-1.5 shrink-0">' +
                   '<span class="mk-shuffle-views-pill"><i class="fas fa-eye" aria-hidden="true"></i> <span data-prop-views-count="' + escapeHtml(p.id) + '">' + escapeHtml(formatViewsLabel(views)) + "</span></span>" +
@@ -1313,7 +1324,40 @@
     return "";
   }
 
+  // The last card of a deck with a page of its own (makaug.com/s/…): where the
+  // rest are, a new search, and a person to ask. Links only, said by the page.
+  function customEndLinksHtml(end) {
+    return (Array.isArray(end?.links) ? end.links : [])
+      .filter((link) => link && link.href && link.label)
+      .map((link) => '<a href="' + escapeHtml(link.href) + '"' + (link.external ? ' target="_blank" rel="noopener noreferrer"' : "") + ' data-shuffle-end-link="' + escapeHtml(link.key || "") + '" class="block w-full py-2.5 rounded-xl border ' + (link.primary ? "border-green-700 bg-green-700 text-white" : "border-green-200 bg-green-50 text-green-900") + ' font-bold text-sm text-center">' + escapeHtml(link.label) + "</a>")
+      .join("");
+  }
+
+  function buildCustomEndHtml(state, end) {
+    const dir = isRtlLang() ? "rtl" : "ltr";
+    return (
+      '<div class="mk-shuffle-end-card" dir="' + dir + '" data-shuffle-end-of-deck="' + escapeHtml(state.scope) + '">' +
+        '<div class="w-12 h-12 mx-auto rounded-full bg-green-100 text-green-700 flex items-center justify-center text-xl mb-3"><i class="fas fa-check" aria-hidden="true"></i></div>' +
+        '<h3 class="text-lg font-black text-gray-900">' + escapeHtml(t("endTitleProperties", { total: state.items.length })) + "</h3>" +
+        (end.text ? '<p class="text-sm text-gray-600 mt-1.5">' + escapeHtml(end.text) + "</p>" : "") +
+        '<div class="mt-5 flex flex-col gap-2.5">' +
+          customEndLinksHtml(end) +
+          '<div class="grid grid-cols-2 gap-2">' +
+            '<button type="button" class="py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 font-bold text-xs" data-shuffle-end-action="restart">' +
+              '<i class="fas fa-rotate-right mr-1" aria-hidden="true"></i> ' + escapeHtml(t("shuffleAgain")) +
+            "</button>" +
+            '<button type="button" class="py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 font-bold text-xs" data-shuffle-end-action="list">' +
+              '<i class="fas fa-list mr-1" aria-hidden="true"></i> ' + escapeHtml(t("viewAsList")) +
+            "</button>" +
+          "</div>" +
+        "</div>" +
+      "</div>"
+    );
+  }
+
   function buildEndOfDeckHtml(state) {
+    const customEnd = typeof state.options?.end === "function" ? state.options.end() : null;
+    if (customEnd) return buildCustomEndHtml(state, customEnd);
     const dir = isRtlLang() ? "rtl" : "ltr";
     const total = state.items.length;
     const title = t("endTitleProperties", { total });
@@ -2100,7 +2144,27 @@
     return '<div class="mk-shuffle-image-guard-loading mk-shuffle-priority-loading" role="status" aria-busy="true" style="min-height:320px;border-radius:20px;background:linear-gradient(180deg,#eef2f0,#f8faf9)"></div>';
   }
 
+  // A card whose pictures cannot be shown stays when the page says every card
+  // does (options.keepAll): with the picture the page gives it, else our name.
+  function shuffleGuardKeep(state, item) {
+    if (!state.options?.keepAll) return false;
+    const instead = typeof state.options.pictureFor === "function" && !item._shufflePictureTried ? String(state.options.pictureFor(item) || "") : "";
+    item._shufflePictureTried = true;
+    item.img = instead;
+    item.primary_image_url = instead;
+    item.image = instead;
+    item.images = instead ? [instead] : [];
+    item.photos = [];
+    item.gallery = [];
+    const extra = shuffleParseExtra(item);
+    item.extra_fields = { ...extra, images: [], photos: [], gallery: [], cover_image_url: "", thumbnail_url: "", video_thumbnail_url: "", tiktok_thumbnail_url: "", source_thumbnail_url: "", oembed_thumbnail_url: "" };
+    item._shuffleGuardOk = true;
+    item._shuffleNoDetailFetch = true;
+    return true;
+  }
+
   function shuffleGuardRemove(state, item) {
+    if (shuffleGuardKeep(state, item)) return;
     state.guardDropped = state.guardDropped || new Set();
     state.guardDropped.add(item);
     const index = state.items.indexOf(item);
@@ -2269,7 +2333,11 @@
     const wantsShuffle = isMobileViewport() && getViewMode(category) === "shuffle" && sourceItems.length > 0;
     let deckItems = sourceItems.slice();
 
-    if (wantsShuffle) {
+    // The page's own order stays (options.keepOrder): the cards of a WhatsApp
+    // search are numbered, and "the second one" is answered by that number.
+    if (wantsShuffle && state.options.keepOrder) {
+      state.priority = null;
+    } else if (wantsShuffle) {
       deckItems = prioritizePropertyListings(sourceItems);
       const opts = state.options;
       if (typeof opts.shufflePriorityLocal === "function") {

@@ -76,7 +76,11 @@ test('every WhatsApp search path ranks, and none is left on newest-first', () =>
   // from 1 Dec 2026, and before the tier from 2 Dec 2026 ("size before
   // agents"); among the same size, the ranking below decides.
   const ranked = (source.match(/ORDER BY \$\{(?:(?:floor > 0|priceFirst) \? 'p\.price ASC NULLS LAST, ' : ''\}\$\{)?(?:sizeFirst\}\$\{)?searchOrderBySql\('p'(?:, 'created_at DESC')?\)\}/g) || []).length;
-  assert.strictEqual(ranked, 5, 'two result queries, two nearby candidate pools, and the rooms that name a university');
+  assert.strictEqual(ranked, 4, 'the type-and-area query, two nearby candidate pools, and the rooms that name a university');
+  // The natural-language finder's order is written once (1 Jan 2027): the ten it
+  // shows and the rest of them, for the cards of the link, go by the same one.
+  assert.match(source, /const orderBy = `\$\{priceFirst \? 'p\.price ASC NULLS LAST, ' : ''\}\$\{sizeFirst\}\$\{searchOrderBySql\('p', 'created_at DESC'\)\}`;/);
+  assert.match(source, /ORDER BY \$\{orderBy\}/);
 
   // Nothing in a property search may still sort purely by recency. The one
   // remaining use is findPendingOwnerForwardMediaTarget, which is matching a

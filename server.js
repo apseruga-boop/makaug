@@ -1670,6 +1670,8 @@ const AGENT_SHARE_PREVIEW_VERSION = 'preview-v2';
 const AGENT_SHARE_PREMIUM_PREVIEW_VERSION = 'preview-v3';
 const AGENT_SHARE_BRAND_PREVIEW_VERSION = 'preview-v4';
 
+const shuffleDecks = require('./services/shuffleDeckService');
+const { renderDeckPage, deckMeta } = require('./services/shuffleDeckPage');
 const agentPublicProfile = require('./services/agentPublicProfileService');
 const { agentIdOnFileSql, publicAgentProfileVisible } = require('./services/publicAgentEligibilityService');
 const { basicAgentProfileVisible } = require('./services/agentBasicProfile');
@@ -2170,6 +2172,41 @@ app.get('/p/:code', async (req, res, next) => {
     res.set('Cache-Control', 'public, max-age=300');
     if (!id) return res.redirect(302, '/');
     return res.redirect(301, `/property/${encodeURIComponent(id)}`);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// makaug.com/s/k7m2xqp: the cards of a WhatsApp search, in the language it was
+// asked in (1 Jan 2027, services/shuffleDeckService.js). A link that is no
+// longer known, or whose properties have all gone, opens the search itself.
+app.get('/s/:code', async (req, res, next) => {
+  const code = String(req.params.code || '').trim().toLowerCase();
+  if (ACTIVE_COUNTRY_CODE !== 'UG' || !shuffleDecks.isCode(code)) return next();
+  if (code !== req.params.code) return res.redirect(301, `/s/${code}`);
+  try {
+    const deck = await shuffleDecks.openDeck(db, code);
+    res.set('X-Robots-Tag', 'noindex, nofollow');
+    res.set('Cache-Control', 'private, no-store');
+    if (!deck || !deck.rows.length) return res.redirect(302, deck?.facts?.browse || '/');
+    res.set('X-makaug-Public-Sanitized', '1');
+    const meta = deckMeta(deck);
+    let html = renderDeckPage(renderPublicHtml('/s/cards'), deck);
+    html = patchPublicPageSeoMeta(html, {
+      title: meta.title,
+      description: meta.description,
+      canonical: absolutePublicUrl(`/s/${code}`),
+      image: absolutePublicUrl(`/og/shuffle/${code}.jpg`),
+      imageAlt: meta.heading
+    });
+    html = patchMetaTag(html, 'robots', 'noindex,nofollow');
+    // A preview being made in a chat is not somebody opening their cards: a
+    // browser says Mozilla, what makes previews says its own name.
+    const visitor = String(req.headers['user-agent'] || '');
+    if (/^Mozilla\//.test(visitor) && !/bot|crawl|spider|facebookexternalhit|whatsapp|telegram|preview|embedly|headless/i.test(visitor)) {
+      shuffleDecks.noteDeckOpened(db, code).catch((error) => logger.warn('A deck could not be counted as opened', { message: error.message }));
+    }
+    return sendTextResponse(req, res, versionLocalAssetUrls(html), { cacheControl: 'private, no-store' });
   } catch (error) {
     return next(error);
   }
@@ -3088,6 +3125,8 @@ async function start() {
       isTeamNumber: whatsappRoutes.isTeamNumber,
       bootDelayMs: staggeredBootDelay('whatsapp_chat_files')
     });
+    // The links of WhatsApp searches, makaug.com/s/…, are kept half a year.
+    require('./services/shuffleDeckService').startDeckCleaner(db, { bootDelayMs: staggeredBootDelay('whatsapp_shuffle_decks') });
     startBillingScheduler(db);
     require('./services/payLinkService').startPayLinkScheduler(db);
     // Every morning, the callers' "Names to fix" as a message from King on their dashboard (24 Nov 2026).

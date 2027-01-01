@@ -3023,7 +3023,8 @@ function isSiteWidePublicInventoryQuery({
   landTitleAvailable,
   transactionType,
   commercialType,
-  hasRadiusSearch
+  hasRadiusSearch,
+  listIds = null
 } = {}) {
   return !studentPortal
     && !listingType
@@ -3043,7 +3044,19 @@ function isSiteWidePublicInventoryQuery({
     && !studentCampus
     && !landTitleType && !landTitleAvailable
     && !transactionType && !commercialType
-    && !hasRadiusSearch;
+    && !hasRadiusSearch
+    && !listIds;
+}
+
+// ?ids=<uuid>,<uuid>: these properties and no others, by the same rules as any
+// list (what is taken off, sold or hidden is not in the answer). The cards of a
+// WhatsApp search are read this way (services/shuffleDeckService.js).
+const LIST_IDS_MAX = 100;
+function requestedListIds(query = {}) {
+  if (query.ids === undefined || query.ids === null) return null;
+  return [...new Set((Array.isArray(query.ids) ? query.ids : String(query.ids).split(','))
+    .map((id) => String(id || '').trim().toLowerCase())
+    .filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)))].slice(0, LIST_IDS_MAX);
 }
 
 async function listPropertiesHandler(req, res, next) {
@@ -3051,6 +3064,8 @@ async function listPropertiesHandler(req, res, next) {
     const { page, limit, offset } = parsePagination(req.query);
     const filters = [];
     const values = [];
+    const listIds = requestedListIds(req.query);
+    if (listIds) addFilter(filters, values, 'p.id = ANY(?::uuid[])', listIds);
 
     const rawListingCategory = cleanText(req.query.listing_type || req.query.type || req.query.category);
     const categoryToken = rawListingCategory.toLowerCase().replace(/[\s/.-]+/g, '_');
@@ -3159,6 +3174,8 @@ async function listPropertiesHandler(req, res, next) {
       && !adminAccess
       && !hasAdminCredentialHint(req)
       && !hasRadiusSearch
+      // One person's cards: nobody else asks for the same ones.
+      && !listIds
       && (publicOnly || status === 'approved' || !status);
     const forcePublicCacheRefresh = canUsePublicResponseCache && isPublicCacheRefreshRequest(req);
     const publicCache = canUsePublicResponseCache ? getPublicPropertiesCache(req) : { key: '', payload: null };
@@ -3422,7 +3439,8 @@ async function listPropertiesHandler(req, res, next) {
             landTitleAvailable,
             transactionType,
             commercialType,
-            hasRadiusSearch
+            hasRadiusSearch,
+            listIds
           })
         });
         opportunitySummary = summaryResult.summary;

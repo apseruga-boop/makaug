@@ -251,7 +251,9 @@ test('the size asked still decides what is close: a two-bedroom search shows our
   assert.ok(list.indexOf(ONLINE) < list.indexOf('makaug.com/p/d2000001'));
   assert.ok(list.trimEnd().endsWith(TERMS));
   // The order shown is the order sent back: the search keeps it.
-  assert.match(routeSource, /rows = orderRowsForList\(sizeAskedFirst\(rows, \{ bedsAsked \}\)\);\n  recordResultList\(rows\);/);
+  const ordered = routeSource.indexOf('  rows = orderRowsForList(sizeAskedFirst(rows, { bedsAsked }));');
+  const kept = routeSource.indexOf('  recordResultList(rows, {', ordered);
+  assert.ok(ordered > 0 && kept > ordered && !/\n {2}rows = /.test(routeSource.slice(ordered + 20, kept)), 'nothing sorts them again in between');
 });
 
 test('one found online on its own, or picked from a list, carries the terms; ours does not need them', () => {
