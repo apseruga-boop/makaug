@@ -491,7 +491,8 @@ test('a listing turned down for having no pictures is offered the photos already
     const listing = { id: '00000000-0000-4000-8000-0000000000b2', agent_id: agent.id, lister_phone: `+${phone}`, title: 'Land for sale in Kikandwa', inquiry_reference: 'MK-TEST-B2' };
     const waiting = await moderation.offerWaitingPhotos(listing, 'please provide pictures of the property');
     assert.equal(waiting, '6 photos');
-    assert.deepEqual(state.sessions.get(phone).data.turned_down_photo_offer.items, [{ id: listing.id, title: listing.title, reference: 'MK-TEST-B2' }], 'his YES knows which one');
+    const offered = state.sessions.get(phone).data.turned_down_photo_offer.items;
+    assert.deepEqual(offered.map(({ id, title, reference }) => ({ id, title, reference })), [{ id: listing.id, title: listing.title, reference: 'MK-TEST-B2' }], 'his YES knows which one');
     const { whatsapp } = moderation.buildOwnerStatusMessage({ listing, status: 'rejected', reason: 'please provide pictures of the property', waitingPhotos: waiting });
     assert.match(whatsapp, /📸 I have 6 photos of yours that came with no words\. Are they of this property\? Reply \*YES\* and I will add them and send it back to our team for review\./);
     // For another reason, or with nothing waiting, the notice is as before.

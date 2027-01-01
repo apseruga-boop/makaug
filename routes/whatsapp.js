@@ -1266,6 +1266,8 @@ const GREETING_ADDRESS = /[\s,]+(?:sir|madam|madame|ma'?am|boss|dear|team|makaug
 
 function isGreetingText(text) {
   if (detectGreetingLanguage(text).code) return true;
+  // "Happy New Year", to somebody we have never written to, is a hello (1 Jan 2027).
+  if (replyPlaybook.wishIn(text)) return true;
   const said = normalizeInput(text);
   const bare = said.replace(GREETING_ADDRESS, '').trim();
   return bare.length >= 2 && bare !== said && !!detectGreetingLanguage(bare).code;
@@ -5227,8 +5229,15 @@ const LONE_BUILDING = /^(?:(?:a|an|the|one|running|functional|operating|function
 const AROUND_THE_PLACE = /\b(?:near|nearby|next\s+to|close\s+to|opposite|behind|beside|adjacent|around|surround\w*|neighbou?r\w*|walking\s+distance|minutes?|metres?|meters?|km|kms|good\s+for|best\s+for|suitable|ideal|can\s+(?:do|be)|amenit\w*|market|church|mosque|police|stage|bank|supermarket|electricity|power|water|tarmac)\b/i;
 const LONE_BUILDING_FLOOR = 300000000;
 
+// "150 MILLION FOR THIS SCHOOL IN KASAGATI KITI ... Seated on 100 by 100 ft of
+// land, with 120 pupils" (1 Jan 2027, a new agent) went live as land. A price
+// "for this school" is the school's.
+const PRICE_FOR_A_BUILDING = /^(?:(?:only|quick\s+sale|price|asking|going\s+(?:for|at))\s*[:;,-]?\s*)?(?:ugx|ush|shs?|usd|\$)?\s*\d[\d,.]*\s*(?:m|mn|million|millions|bn|b|billion|k)?\s*(?:ugx|ush|shs?|usd)?\s*(?:only\s+)?for\s+(?:this|the|a|an|our|my)\s+(?:(?:running|functional|operating|functioning|complete|private|beautiful|nice|big|modern)\s+)*((?:nursery|primary|secondary|boarding|day)(?:\s+(?:and\s+)?(?:nursery|primary|secondary|boarding|day))*\s+school|school|hotel|lodge|hospital|clinic|factory|warehouse)\b/;
+
 function loneBuildingItem(caption = '', price = 0) {
   const clean = normalizeInput(caption).toLowerCase();
+  const priced = clean.replace(/^[^a-z0-9$]+/, '').match(PRICE_FOR_A_BUILDING);
+  if (priced && Number(price) > 0) return priced[1];
   if (clean.length > 260 || !(Number(price) >= LONE_BUILDING_FLOOR) || AROUND_THE_PLACE.test(clean)) return '';
   if (/\b(?:bed(?:room)?s?|house|houses|bungalow|apartments?|flats?|rentals?|units?|rooms?)\b/.test(clean)) return '';
   const items = clean.split(/[,;\n|•*]+/).map((item) => item.trim()).filter(Boolean);
@@ -6276,18 +6285,21 @@ function agentCaptionStillWaitingForMedia(data = {}, caption = '') {
  * And a too-big note still held (holdAgentTooLargeNote) is said, if its
  * description is still waiting for photos.
  */
-async function withAgentHeldReplies(phone = '', message = '', { mediaWaiting = 0 } = {}) {
+async function withAgentHeldReplies(phone = '', message = '', { mediaWaiting = 0, typed = false } = {}) {
   const key = whatsappLineKey(phone);
   if (Math.max(Number(mediaWaiting || 0), Number(sendOrder.mediaWaiting(key) || 0)) > 0) return message;
   const note = liveAgentTooLargeNote(phone);
   if (note) heldAgentTooLargeNotes.delete(key);
   const row = await db.query(
     `SELECT session_data FROM whatsapp_sessions
-      WHERE phone = $1 AND ($2::boolean OR session_data ? 'agent_saved_reply_waiting')`,
-    [phone, Boolean(note)]
+      WHERE phone = $1 AND ($2::boolean OR session_data ? 'agent_saved_reply_waiting' OR ($3::boolean AND session_data ? 'turned_down_placed'))`,
+    [phone, Boolean(note), typed]
   ).then((result) => result.rows[0] || null).catch(() => null);
   if (!row) return message;
   const data = row.session_data || {};
+  // New pictures put on a listing we turned down are said when the burst is
+  // quiet; something typed before then is answered now, with them (1 Jan 2027).
+  const fixed = typed ? await sayTurnedDownPlaced(phone, data) : '';
   let saved = '';
   if (data.agent_saved_reply_waiting) {
     saved = releaseAgentSavedReply(data, { force: true });
@@ -6297,7 +6309,7 @@ async function withAgentHeldReplies(phone = '', message = '', { mediaWaiting = 0
   const notSaved = note && agentCaptionStillWaitingForMedia(data, note.caption)
     ? employeeMediaTooLargeKeptMessage(note.caption, note)
     : '';
-  return [saved, message, notSaved].filter(Boolean).join('\n\n');
+  return [fixed, saved, message, notSaved].filter(Boolean).join('\n\n');
 }
 
 function employeeMediaCandidates(runtime = {}, mediaUrl = '') {
@@ -7973,6 +7985,9 @@ function captionForFacts(text = '') {
     // "Found in sumbwe wakisi District" (26 Dec 2026): there is no Wakisi
     // district (Wakisi is a parish in Buikwe). It is Wakiso, misspelt.
     .replace(/\bwakis[iy]e?\s+(?=dist(?:rict|ric|r)?\b)/gi, 'Wakiso ')
+    // "4 bedroomes, self contained" (1 Jan 2027) went live with no bedrooms.
+    .replace(/\bbed\s?ro+m(?:es|e|z|x)\b/gi, 'bedrooms')
+    .replace(/\bbedrom(s?)\b/gi, 'bedroom$1')
     .replace(/[ \t]{2,}/g, ' ');
 }
 
@@ -8897,6 +8912,30 @@ function employeePropertyFacts(caption = '', sessionData = {}) {
       Object.keys(locationPatch).forEach((key) => {
         if (locationPatch[key] === undefined) delete locationPatch[key];
       });
+    }
+  }
+
+  // "20 acres on sale. Location; Kalongo after Bamugolode, about 25kms from
+  // Kikyusa town" (1 Jan 2027) went live in the Kalongo in Agago, 200 km from
+  // both. The places an advert puts beside its own say which one it is; when
+  // none of that name is near them, he is asked (placeByItsNeighbours).
+  if (!offPlan && !statedDistrict?.match && locationPatch?.area && locationPatch?.district) {
+    const settled = require('../utils/ugandaLocationRegistry').placeByItsNeighbours(cleanCaption, {
+      area: locationPatch.area, district: locationPatch.district, key: locationPatch.canonical_location_id || ''
+    });
+    if (settled.verdict === 'move') {
+      const near = resolveWhatsappLocation(`${settled.entry.name}, ${settled.entry.district}`, { allowText: true });
+      if (near?.status === 'matched' && normalizeInput(near.match?.district || '') === settled.entry.district) {
+        locationResolution = near;
+        locationPatch = canonicalWhatsappLocationPatch(near);
+      }
+    } else if (settled.verdict === 'ask') {
+      locationPatch = {
+        area: locationPatch.area,
+        canonical_location_match: 'area_stated_district_unknown',
+        canonical_location_confidence: 0.4,
+        canonical_location_source: 'whatsapp_caption'
+      };
     }
   }
 
@@ -10204,7 +10243,11 @@ function albumBeforeItsWords({
     && !employeePhotosSentApart(data, mediaSenderMs)
     && !employeeInForwardedBurst(data)
     && Number(describedWaiting || 0) === 0
-    && !employeePendingSubmissionQueue(data).length;
+    // An advert that has waited since long before is no part of this burst (1 Jan 2027).
+    && !employeePendingSubmissionQueue(data).some((entry) => {
+      const sent = Number(entry.senderMs || 0) || Date.parse(entry.storedAt || '') || 0;
+      return !(sent > 0) || Number(mediaSenderMs || 0) - sent <= EMPLOYEE_STALE_CURRENT_PROPERTY_MS;
+    });
 }
 
 /** Photos waiting on their own for their words since long before this message. */
@@ -10279,6 +10322,77 @@ function setAsideWaitingPhotos(data = {}) {
     senderMs: Number(data.pending_orphan_sender_ms || 0) || Date.parse(data.pending_property_media_stored_at || '') || 0
   });
   clearEmployeePendingMedia(data);
+  return true;
+}
+
+/**
+ * Photos with no words, minutes after an advert their agent typed that waits
+ * in line for its photos behind an older one: that advert comes to the front
+ * for them (1 Jan 2027). He had said what they were of, and was asked.
+ */
+function typedAdvertForward(data = {}, senderMs = 0) {
+  const at = Number(senderMs) || 0;
+  if (data.whatsapp_agent_self_intake !== true || !(at > 0)) return false;
+  const queue = employeePendingSubmissionQueue(data);
+  const waiting = queue.filter((entry) => entry.caption && !entry.media.length);
+  if (waiting.length !== 1) return false;
+  const typed = Number(waiting[0].senderMs || 0);
+  if (!(typed > 0) || at < typed || at - typed > WAITING_ADVERT_PHOTOS_GAP_MS) return false;
+  const since = [...(Array.isArray(data.recent_advert_ms) ? data.recent_advert_ms : []), data.agent_voice_note_ms, data.turned_down_run?.sender_ms].map(Number);
+  if (since.some((sent) => sent > typed && sent <= at)) return false;
+  const front = normalizeInput(data.pending_property_caption || '');
+  const media = employeePendingStoredMedia(data);
+  // The older one at the front has its photos, or there is nothing there.
+  if (front ? (!media.length || Number(data.pending_caption_sender_ms || 0) >= typed) : media.length) return false;
+  data.pending_property_queue = queue.filter((entry) => entry !== waiting[0]);
+  const inLine = data.pending_property_queue.length;
+  if (front) setAsideWaitingCaption(data);
+  if ((data.pending_property_queue || []).length > inLine) data.pending_property_queue.unshift(data.pending_property_queue.pop());
+  if (!data.pending_property_queue.length) delete data.pending_property_queue;
+  data.pending_property_caption = waiting[0].caption;
+  data.pending_caption_sender_ms = typed;
+  data.current_property_id = null;
+  return true;
+}
+
+// How long after its words the photos of a property are still on their way.
+const JUST_DESCRIBED_MS = 3 * 60 * 1000;
+
+/**
+ * Photos with no words, moments after an agent typed a whole advert that was
+ * saved: they are its own (1 Jan 2027). With nothing else of his waiting they
+ * always went on it; with an older advert waiting for its area, that one had
+ * come to the front since, and he was asked which property they were of.
+ */
+function backToThePropertyJustDescribed(data = {}, senderMs = 0) {
+  const at = Number(senderMs) || 0;
+  if (data.whatsapp_agent_self_intake !== true || data.current_property_id || !(at > 0)) return false;
+  const described = Object.entries(data.property_media_meta && typeof data.property_media_meta === 'object' ? data.property_media_meta : {})
+    .map(([id, meta]) => ({ id, words: Number(meta?.words_ms || 0) || Number(meta?.sender_ms || 0), last: Number(meta?.last_ms || 0) }))
+    .filter((entry) => entry.words > 0)
+    .sort((a, b) => b.words - a.words)[0];
+  if (!described || at < described.words || at - Math.max(described.words, described.last) > JUST_DESCRIBED_MS) return false;
+  // Another advert, a voice note or a listing we turned down was spoken of since.
+  const since = [
+    ...(Array.isArray(data.recent_advert_ms) ? data.recent_advert_ms : []),
+    data.agent_voice_note_ms,
+    data.turned_down_run?.sender_ms
+  ].map(Number);
+  if (since.some((sent) => sent > described.words && sent <= at)) return false;
+  const waiting = normalizeInput(data.pending_property_caption || '');
+  const media = employeePendingStoredMedia(data);
+  if (waiting || media.length) {
+    const sent = waiting
+      ? Number(data.pending_caption_sender_ms || 0)
+      : Number(data.pending_orphan_sender_ms || 0) || Date.parse(data.pending_property_media_stored_at || '') || 0;
+    // What waits at the front has its photos, and came before.
+    if (!media.length || !(sent > 0) || sent >= described.words) return false;
+    const inLine = employeePendingSubmissionQueue(data).length;
+    if (waiting) setAsideWaitingCaption(data);
+    else setAsideWaitingPhotos(data);
+    if ((data.pending_property_queue || []).length > inLine) data.pending_property_queue.unshift(data.pending_property_queue.pop());
+  }
+  data.current_property_id = described.id;
   return true;
 }
 
@@ -11888,8 +12002,9 @@ function employeeLandSize(caption = '') {
     const from = several.sizes.find((entry) => entry.price === several.lowest);
     if (from) return employeeLandSize(from.label);
   }
-  // "1 acre and 50 decimals" is an acre and a half.
-  const both = clean.match(/\b(\d+(?:\.\d+)?)\s*acres?\s*(?:and|&|\+)\s*(\d{1,2})\s*decimals?\b/i);
+  // "1 acre and 50 decimals" is an acre and a half, and so is "1 acre 50
+  // decimals" ("2 Acres 15 decimals at ugx 35m per acre", 1 Jan 2027).
+  const both = clean.match(/\b(\d+(?:\.\d+)?)\s*acres?\s*(?:and|&|\+)?\s*(\d{1,2})\s*decimals?\b(?!\s*(?:,|and|&|or|\/)?\s*\d+(?:\.\d+)?\s*(?:decimals?|acres?))/i);
   if (both) {
     const value = Number(both[1]) + Number(both[2]) / 100;
     if (Number.isFinite(value) && value > 0 && value <= 10000) return { value, unit: 'acres' };
@@ -14463,42 +14578,86 @@ async function areaForTurnedDownListing({ phone = '', agent = {}, said = '' } = 
  * stayed turned down for good. Arthur: "I don't think any rejected properties
  * are coming back."
  *
- * Photos sent on their own, within a week of a listing being turned down for
- * its pictures, are offered to that listing: the agent says YES (or its
- * number, when there are several), the photos go on it, and it goes back to
- * our team for review, with the team told. Anything else they say is read as
- * it always was, and a description makes them a new property.
+ * 1 Jan 2027: eight of one agent's were turned down in ten minutes, while three
+ * other adverts of his waited for a detail, and none of his new photos would
+ * have found their way. So the notice asks for the place on the first photo, and:
+ *
+ * - a photo that names one of them ("Kitende", "zigoti 2 acres") goes on it,
+ *   with the photos in the same run, and it goes back to our team for review;
+ * - photos with no words, after we turned something down, are asked about, with
+ *   every one still waiting listed, whatever else of theirs waits for a detail;
+ *   the answer is a number, the place, or YES when there is only one;
+ * - the same advert with the same photo is answered, not saved a second time,
+ *   and with new photos it is the listing we turned down, back for review.
+ *
+ * Anything else they say is read as it always was, and a description makes the
+ * photos a new property.
  */
-const TURNED_DOWN_PHOTO_DAYS = 7;
+const turnedDownPhotos = require('../utils/turnedDownPhotos');
+
+const TURNED_DOWN_PHOTO_DAYS = 14;
+// Named on the photo, or the same advert again: for as long as a resend is linked.
+const TURNED_DOWN_NAMED_DAYS = 30;
 const TURNED_DOWN_OFFER_MS = 12 * 60 * 60 * 1000;
 const TURNED_DOWN_MORE_PHOTOS_MS = 30 * 60 * 1000;
+// Photos with no words after one that named its listing: that listing's, sent
+// one after the other. Once we have answered, only the ones straight behind.
+const TURNED_DOWN_RUN_MS = 3 * 60 * 1000;
+const TURNED_DOWN_RUN_ANSWERED_MS = 20 * 1000;
+const TURNED_DOWN_LISTED_MOST = 12;
 const TURNED_DOWN_PHOTOS_YES = /^(?:yes|yeah|yah|yea|yep|yes+|ok|okay|ok+|sure|correct|exactly|true|right|ee+|yee+|it is|they are|those ones?)(?:\s+(?:yes|please|pls|plz|sir|boss|madam|it is|they are|those ones?|for it|for that one|the same))*$/;
 const TURNED_DOWN_PHOTOS_NO = /^(?:no|nope|not (?:those|that|it|them|for it)|new|a new (?:one|property)|different(?: (?:one|property))?|another (?:one|property)|its a new (?:one|property)|it is a new (?:one|property))$/;
 
-/** This agent's listings turned down for their pictures this past week, newest first. */
-async function listingsTurnedDownForPictures(agentId = '') {
+/**
+ * This agent's listings turned down for their pictures, newest first. Not one
+ * that came back as a new listing, nor land of theirs that is already live or
+ * in review at much the same price (two adverts of one plot, 1 Jan 2027).
+ */
+async function listingsTurnedDownForPictures(agentId = '', { days = TURNED_DOWN_PHOTO_DAYS } = {}) {
   const id = normalizeInput(agentId);
   if (!/^[0-9a-f-]{36}$/i.test(id)) return [];
   const moderation = require('../services/listingModerationService');
   const result = await db.query(
-    `SELECT id::text AS id, title, inquiry_reference, moderation_reason
+    `SELECT id::text AS id, title, inquiry_reference, moderation_reason, area, price,
+            land_size_value, land_size_unit,
+            LEFT(COALESCE(extra_fields->>'source_caption', ''), 600) AS words,
+            extra_fields->>'source_caption_sha256' AS caption_sha256,
+            COALESCE(rejected_at, updated_at) AS turned_down_at
        FROM properties
       WHERE agent_id = $1::uuid AND status = 'rejected' AND source = 'whatsapp_employee_intake'
         AND COALESCE(rejected_at, updated_at) > NOW() - ($2::int * INTERVAL '1 day')
+        AND NOT (COALESCE(extra_fields, '{}'::jsonb) ? 'resent_as')
+        AND NOT EXISTS (
+          SELECT 1 FROM properties same
+           WHERE same.agent_id = properties.agent_id AND same.id <> properties.id
+             AND same.status IN ('pending', 'approved')
+             AND same.listing_type = properties.listing_type
+             AND COALESCE(properties.area, '') <> '' AND LOWER(same.area) = LOWER(properties.area)
+             AND properties.land_size_value IS NOT NULL
+             AND same.land_size_value = properties.land_size_value
+             AND COALESCE(same.land_size_unit, '') = COALESCE(properties.land_size_unit, '')
+             AND COALESCE(same.bedrooms, 0) = COALESCE(properties.bedrooms, 0)
+             AND same.price BETWEEN properties.price * 0.85 AND properties.price * 1.18
+        )
       ORDER BY COALESCE(rejected_at, updated_at) DESC
-      LIMIT 12`,
-    [id, TURNED_DOWN_PHOTO_DAYS]
+      LIMIT 30`,
+    [id, days]
   ).catch((error) => {
     logger.warn('Listings turned down for their pictures could not be read', { error: error.message || String(error) });
     return { rows: [] };
   });
   return (result.rows || [])
     .filter((row) => moderation.turnedDownForItsPictures(moderation.listerFacingRejectionReason(row.moderation_reason || '', {})))
-    .slice(0, 5)
     .map((row) => ({
       id: row.id,
       title: normalizeInput(String(row.title || '').replace(/\*/g, '')) || 'your property',
-      reference: normalizeInput(row.inquiry_reference || '')
+      reference: normalizeInput(row.inquiry_reference || ''),
+      area: normalizeInput(row.area || ''),
+      price: Number(row.price) || 0,
+      size: turnedDownPhotos.sizeWords({ value: row.land_size_value, unit: row.land_size_unit, caption: row.words || '' }),
+      words: normalizeInput(String(row.words || '')).replace(/\s+/g, ' ').slice(0, 260),
+      caption_sha256: row.caption_sha256 || '',
+      at: Date.parse(row.turned_down_at || '') || 0
     }));
 }
 
@@ -14515,26 +14674,49 @@ function turnedDownListingLabel(item = {}) {
 
 /** "Are they the new photos for …?", in place of "tell me about this property". */
 function turnedDownPhotosQuestion(what = 'photos', items = []) {
-  const another = 'A different property? Tell me what it is, rent or sale, the area and district, and the price.';
+  const one = /^1 (?:photo|video)$/.test(what);
   if (items.length === 1) {
     return [
       `📸 Got your ${what} — thank you!`,
       '',
-      `Are they the new photos for ${turnedDownListingLabel(items[0])}, which we couldn't put up for its pictures? Reply *YES* and I will add them and send it back to our team for review.`,
+      `${one ? 'Is it the new one' : 'Are they the new photos'} for ${turnedDownListingLabel(items[0])}, which we couldn't put up for its pictures? Reply *YES* and I will add ${one ? 'it' : 'them'} and send it back to our team for review.`,
       '',
-      another
+      'A different property? Tell me what it is, rent or sale, the area and district, and the price.'
     ].join('\n');
   }
-  return [
-    `📸 Got your ${what} — thank you!`,
-    '',
-    'Are they the new photos for one of these, which we couldn\'t put up for their pictures?',
-    ...items.map((item, index) => `${index + 1} · ${turnedDownListingLabel(item)}`),
-    '',
-    'Reply with its number, and I will add them and send it back to our team for review.',
-    '',
-    another
-  ].join('\n');
+  return turnedDownPhotos.whichOneQuestion({ what, one, items: items.slice(0, TURNED_DOWN_LISTED_MOST) });
+}
+
+/** Whether the photos waiting at the front came with no words, and may be for a listing we turned down. */
+function turnedDownPhotosAsked(data = {}) {
+  return data.whatsapp_agent_self_intake === true
+    && data.pending_media_from_burst !== true
+    && !normalizeInput(data.pending_property_caption || '')
+    && employeePendingStoredMedia(data).some((item) => item.kind === 'image' || item.kind === 'video')
+    && turnedDownPhotoOffer(data).length > 0;
+}
+
+/**
+ * The new pictures first: the listing was turned down for the one it has.
+ * The cover buyers see is the first of the new photos.
+ */
+async function newPicturesFirst(propertyId = '', media = []) {
+  const urls = media.filter((item) => item.kind === 'image' && item.publicEligible !== false).map((item) => item.url).filter(Boolean);
+  if (!propertyId || !urls.length) return;
+  await db.query(
+    `WITH ranked AS (
+       SELECT id, url, ROW_NUMBER() OVER (ORDER BY (url = ANY($2::text[])) DESC, sort_order ASC, created_at ASC) - 1 AS place
+         FROM property_images WHERE property_id = $1::uuid
+     ), moved AS (
+       UPDATE property_images image SET sort_order = ranked.place, is_primary = (ranked.place = 0)
+         FROM ranked WHERE image.id = ranked.id
+     )
+     UPDATE properties
+        SET extra_fields = COALESCE(extra_fields, '{}'::jsonb)
+              || jsonb_build_object('primary_image_url', (SELECT url FROM ranked WHERE place = 0))
+      WHERE id = $1::uuid AND EXISTS (SELECT 1 FROM ranked WHERE url = ANY($2::text[]))`,
+    [propertyId, urls]
+  ).catch((error) => logger.warn('New pictures could not be put first', { error: error.message || String(error) }));
 }
 
 /**
@@ -14556,7 +14738,7 @@ async function reopenTurnedDownWithPhotos({ phone = '', agent = {}, item = {}, m
   const stamp = new Date().toISOString();
   const photos = media.filter((m) => m.kind === 'image').length;
   const videos = media.filter((m) => m.kind === 'video').length;
-  const words = [photos ? `${photos} ${photos === 1 ? 'photo' : 'photos'}` : '', videos ? `${videos} ${videos === 1 ? 'video' : 'videos'}` : ''].filter(Boolean).join(' and ') || 'new pictures';
+  const words = turnedDownPhotos.mediaWords({ photos, videos }) || 'new pictures';
   const reopened = await db.query(
     `UPDATE properties
         SET status = 'pending', moderation_stage = 'submitted',
@@ -14590,6 +14772,7 @@ async function reopenTurnedDownWithPhotos({ phone = '', agent = {}, item = {}, m
     await putBack();
     return { nothingNew: true, row };
   }
+  await newPicturesFirst(row.id, media);
   return { row, attached: Number(attachment.attached), words, why };
 }
 
@@ -14606,10 +14789,256 @@ function tellTeamTurnedDownCameBack({ agent = {}, row = {}, words = '', why = ''
   });
 }
 
+/** What a session keeps of a turned-down listing: enough to name it and match words to it. */
+function turnedDownItemForSession(item = {}, extra = {}) {
+  return {
+    id: item.id, title: item.title, reference: item.reference || '', area: item.area || '', size: item.size || '',
+    price: Number(item.price) || 0, words: String(item.words || '').slice(0, 260), at: Number(item.at) || 0, ...extra
+  };
+}
+
+/** Photos put on a turned-down listing, waiting to be said once the last of them is in. */
+function noteTurnedDownPlaced(data = {}, item = {}, { photos = 0, videos = 0, same = 0, why = '' } = {}) {
+  const placed = Array.isArray(data.turned_down_placed) ? data.turned_down_placed.filter((entry) => entry && entry.id) : [];
+  const entry = placed.find((row) => row.id === item.id) || { ...turnedDownItemForSession(item), photos: 0, videos: 0, same: 0, why: '' };
+  entry.photos += photos;
+  entry.videos += videos;
+  entry.same += same;
+  entry.why = entry.why || why;
+  data.turned_down_placed = [...placed.filter((row) => row.id !== item.id), entry];
+}
+
 /**
- * The agent's answer to "Are they the new photos for …?": YES or a number
- * puts the waiting photos on that listing and sends it back for review; NO
- * leaves them waiting for a description. Anything else is not an answer.
+ * What an agent is told about the pictures just put on, and the team's note,
+ * said once: '' when there is nothing to say. Takes them off the session data.
+ */
+async function releaseTurnedDownPlaced(data = {}, { reference = false } = {}) {
+  const placed = (Array.isArray(data.turned_down_placed) ? data.turned_down_placed : []).filter((entry) => entry && entry.id);
+  delete data.turned_down_placed;
+  if (!placed.length) return '';
+  const agent = data.agent || {};
+  const first = agentGreetingName(agent, '');
+  const fresh = placed.filter((entry) => entry.photos + entry.videos > 0);
+  const waiting = await listingsTurnedDownForPictures(agent.id);
+  for (const entry of fresh.filter((row) => row.why)) {
+    tellTeamTurnedDownCameBack({
+      agent,
+      row: { id: entry.id, title: entry.title, inquiry_reference: entry.reference },
+      words: turnedDownPhotos.mediaWords(entry),
+      why: entry.why
+    });
+  }
+  const again = fresh.filter((entry) => !entry.why);
+  const back = fresh.filter((entry) => entry.why);
+  return [
+    turnedDownPhotos.placedReply({
+      first,
+      placed: back.map((entry) => ({ item: { ...entry, reference: reference ? entry.reference : '' }, photos: entry.photos, videos: entry.videos })),
+      waiting
+    }),
+    ...again.map((entry) => `📸 Added to ${reference ? turnedDownListingLabel(entry) : `*${entry.title}*`}${data.turned_down_reopened?.id === entry.id ? ' as well.' : ', which is back with our team for review.'}`),
+    ...placed.filter((entry) => !(entry.photos + entry.videos) && entry.same)
+      .map((entry) => turnedDownPhotos.samePhotoReply({ item: entry, photos: entry.same, all: waiting }))
+  ].filter(Boolean).join('\n\n');
+}
+
+/** releaseTurnedDownPlaced, for a session read from the database: said, and marked said there. */
+async function sayTurnedDownPlaced(phone = '', data = {}) {
+  if (!Array.isArray(data.turned_down_placed) || !data.turned_down_placed.length) return '';
+  const said = await releaseTurnedDownPlaced(data).catch((error) => {
+    logger.warn('New pictures for turned-down listings could not be confirmed', { error: error.message || String(error) });
+    return '';
+  });
+  const run = turnedDownRun(data);
+  if (run) data.turned_down_run = { ...run, answered_at: Date.now() };
+  await db.query(
+    `UPDATE whatsapp_sessions SET session_data = (session_data - 'turned_down_placed') || $2::jsonb WHERE phone = $1`,
+    [phone, JSON.stringify(run ? { turned_down_run: data.turned_down_run } : {})]
+  ).catch((error) => logger.warn('New pictures for turned-down listings could not be marked as said', { error: error.message || String(error) }));
+  return said;
+}
+
+/**
+ * Photos put on a listing we turned down, or on one that came back a moment
+ * ago: 'placed', 'same' when it has every one of them, or 'gone'.
+ */
+async function putPhotosOnTurnedDown({ phone = '', data = {}, item = {}, media = [], inboundMessageId = '' } = {}) {
+  const photos = media.filter((m) => m.kind === 'image').length;
+  const videos = media.filter((m) => m.kind === 'video').length;
+  const outcome = await reopenTurnedDownWithPhotos({ phone, agent: data.agent, item, media, inboundMessageId, data });
+  if (outcome.row && !outcome.gone && !outcome.nothingNew) {
+    noteTurnedDownPlaced(data, item, { photos, videos, why: outcome.why });
+    return 'placed';
+  }
+  if (outcome.nothingNew) {
+    noteTurnedDownPlaced(data, item, { same: photos + videos });
+    return 'same';
+  }
+  const status = String(outcome.row?.status || '');
+  if (status === 'pending') {
+    const attachment = await attachEmployeeReviewMedia({ propertyId: item.id, storedMedia: media, phone, inboundMessageId });
+    noteEmployeeMediaElsewhere(data, attachment.elsewhere);
+    if (Number(attachment?.attached || 0) > 0) noteTurnedDownPlaced(data, item, { photos, videos });
+    return 'placed';
+  }
+  // Already back on the site: a live listing's new photos go on it, and the team checks them.
+  if (status === 'approved' && await topUpLiveDuplicate({ data, existing: { id: item.id, status }, storedMedia: media, inboundMessageId, phone })) {
+    noteTurnedDownPlaced(data, item, { photos, videos });
+    return 'placed';
+  }
+  return 'gone';
+}
+
+/** The listing whose photos are coming in one after the other, while its run lasts. */
+function turnedDownRun(data = {}) {
+  const run = data && typeof data.turned_down_run === 'object' ? data.turned_down_run : null;
+  return run && run.item && run.item.id ? run : null;
+}
+
+/** When the words of an advert, or the property they became, last came from this agent. */
+function lastAdvertMs(data = {}) {
+  const meta = data.property_media_meta?.[String(data.current_property_id || '')] || {};
+  return Math.max(
+    0,
+    Number(data.pending_caption_sender_ms || 0),
+    Number(data.last_text_caption_sender_ms || 0),
+    ...(Array.isArray(data.recent_advert_ms) ? data.recent_advert_ms.map(Number).filter(Number.isFinite) : []),
+    Number(meta.words_ms || 0), Number(meta.sender_ms || 0), Number(meta.last_ms || 0)
+  );
+}
+
+/**
+ * Photos with no words, not in the run of any advert: may they be the new ones
+ * for a listing we turned down? Yes when we turned it down after the last
+ * advert they sent, or that advert is ten minutes old.
+ */
+function wordlessPhotosMayBeForTurnedDown(data = {}, waiting = [], { senderMs = 0, runtime = {} } = {}) {
+  if (!waiting.length || runtime.voiceInRun === true) return false;
+  const at = Number(senderMs) || Date.now();
+  const voice = Number(data.agent_voice_note_ms || 0);
+  if (voice > 0 && Math.abs(at - voice) <= sendOrder.SAME_RUN_GAP_MS) return false;
+  const words = lastAdvertMs(data);
+  if (words > 0 && at - words <= 60 * 1000) return false;
+  const told = Math.max(...waiting.map((item) => Number(item.at) || 0));
+  // An advert sent since, still without a photo, is waiting for these.
+  if (words > told && employeeWaitingCaptionCount(data) > 0) return false;
+  return told >= words || at - words > WAITING_ADVERT_PHOTOS_GAP_MS;
+}
+
+/** The same advert, word for word, as one we turned down for its pictures. */
+function sameAdvertAsTurnedDown(words = '', waiting = []) {
+  const hash = normalizeInput(words).length >= 24 ? employeeCaptionHash(words) : '';
+  return hash ? waiting.find((item) => item.caption_sha256 && item.caption_sha256 === hash) || null : null;
+}
+
+/**
+ * An agent's photo or video, before it is read as part of any advert: for a
+ * listing we turned down for its pictures? Null when it is not.
+ */
+async function photosForTurnedDown({ phone = '', data = {}, cleanBody = '', placeholderBody = false, candidates = [], runtime = {}, currentStep = 'employee_property_media', inboundMessageId = '' } = {}) {
+  if (data.whatsapp_agent_self_intake !== true || !data.agent?.id || !candidates.length) return null;
+  const at = Number(runtime.senderMs || 0) || Number(data.current_sender_ms || 0) || Date.now();
+  const said = placeholderBody ? '' : normalizeInput(cleanBody);
+  const wordless = !said || turnedDownPhotos.saysNothing(said) || isCourtesyOnly(said);
+  const run = turnedDownRun(data);
+  const waiting = await listingsTurnedDownForPictures(data.agent.id, { days: TURNED_DOWN_NAMED_DAYS });
+  if (!waiting.length && !run) return null;
+
+  const store = () => storeEmployeeMedia(candidates, { privateMedia: false, phone, inboundMessageId, provider: runtime.provider });
+  const pictures = (media) => media.filter((item) => item.kind === 'video' || (item.kind === 'image' && item.publicEligible !== false));
+  const answered = async (message) => {
+    await replaceEmployeeSession(phone, currentStep, data);
+    return { handled: true, nextStep: currentStep, message };
+  };
+  const place = async (item) => {
+    let media = [];
+    try {
+      media = await store();
+    } catch (error) {
+      logger.error('New photos for a turned-down listing could not be stored', { error: error.message || String(error) });
+      return { handled: true, nextStep: currentStep, message: employeeMediaFailureMessage(error) };
+    }
+    // A scan of the title is not a picture of the place.
+    if (!pictures(media).length) return null;
+    // The photos just before it in the same album, whose words are on this one.
+    const before = !normalizeInput(data.pending_property_caption || '')
+      && Number(data.pending_orphan_sender_ms || 0) > 0
+      && Math.abs(at - Number(data.pending_orphan_sender_ms || 0)) <= sendOrder.SAME_RUN_GAP_MS
+      ? employeePendingStoredMedia(data)
+      : [];
+    const result = await putPhotosOnTurnedDown({ phone, data, item, media: [...before, ...media], inboundMessageId });
+    if (result === 'gone') return null;
+    if (before.length) clearEmployeePendingMedia(data);
+    if (!employeePendingStoredMedia(data).length) delete data.turned_down_photo_offer;
+    data.turned_down_run = { item: turnedDownItemForSession(item), sender_ms: at, at: Date.now() };
+    data.turned_down_reopened = { id: item.id, title: item.title, reference: item.reference || '', at: Date.now(), said_at: Date.now() };
+    // What follows with no words is not more of an advert sent before this.
+    data.current_property_id = null;
+    data.last_inbound_ms = Date.now();
+    // Said once the burst is quiet, with every photo counted (sayTurnedDownPlaced).
+    return { ...(await answered('')), propertyId: item.id };
+  };
+  const ask = async (items) => {
+    // More of the photos asked about a moment ago: the same question, of the same ones.
+    const asked = wordless && turnedDownPhotosAsked(data) && at - Number(data.pending_orphan_sender_ms || 0) <= TURNED_DOWN_RUN_MS
+      ? turnedDownPhotoOffer(data)
+      : null;
+    // The advert that waits at the front stays first in line.
+    const inLine = employeePendingSubmissionQueue(data).length;
+    if (setAsideWaitingCaption(data) && data.pending_property_queue.length > inLine) data.pending_property_queue.unshift(data.pending_property_queue.pop());
+    data.current_property_id = null;
+    if (employeePhotosLongWaiting(data, at)) setAsideWaitingPhotos(data);
+    try {
+      rememberEmployeePendingMedia(data, await store(), inboundMessageId);
+    } catch (error) {
+      logger.error('Photos that may be for a turned-down listing could not be stored', { error: error.message || String(error) });
+      return { handled: true, nextStep: currentStep, message: employeeMediaFailureMessage(error) };
+    }
+    data.pending_orphan_sender_ms = at;
+    data.last_inbound_ms = Date.now();
+    data.turned_down_photo_offer = { at: Date.now(), items: asked || items.slice(0, 20).map((item) => turnedDownItemForSession(item, item.more ? { more: true } : {})) };
+    // Asked once the burst is quiet, with every photo counted (agentPendingNotice).
+    return answered(employeeIncompleteNoticeOnce(data, '', employeePropertyMissing(employeePropertyFacts('', data))));
+  };
+
+  if (!wordless) {
+    const again = sameAdvertAsTurnedDown(said, waiting);
+    if (again) return place(again);
+    const pool = [...waiting, ...(run && !waiting.some((item) => item.id === run.item.id) ? [run.item] : [])];
+    const named = turnedDownPhotos.namesWhich(said, pool);
+    if (!named.length) {
+      delete data.turned_down_run;
+      return null;
+    }
+    // Words on one more photo of the property they sent a moment ago, in the same place.
+    const meta = data.property_media_meta?.[String(data.current_property_id || '')] || null;
+    const sameAsCurrent = meta && at - lastAdvertMs(data) <= 2 * 60 * 1000
+      && named.some((item) => turnedDownPhotos.soundsLike(normalizeInput(item.area).toLowerCase(), normalizeInput(meta.area || '').toLowerCase()));
+    if (sameAsCurrent) return null;
+    return named.length === 1 ? place(named[0]) : ask(named);
+  }
+  if (run && lastAdvertMs(data) <= Number(run.sender_ms || 0)) {
+    const others = waiting.some((item) => item.id !== run.item.id);
+    const lasts = run.answered_at
+      ? (others ? TURNED_DOWN_RUN_ANSWERED_MS : TURNED_DOWN_MORE_PHOTOS_MS)
+      : (run.named_first ? TURNED_DOWN_NAMED_FIRST_MS : TURNED_DOWN_RUN_MS);
+    if (at - Number(run.sender_ms || 0) <= lasts) return place(run.item);
+  }
+  const lately = waiting.filter((item) => Date.now() - item.at < TURNED_DOWN_PHOTO_DAYS * 24 * 60 * 60 * 1000);
+  const currentMeta = data.property_media_meta?.[String(data.current_property_id || '')] || null;
+  if (photoInTheRunOfItsWords(data, currentMeta, { senderMs: Number(runtime.senderMs || 0), describedInRun: runtime.describedInRun })) return null;
+  if (!wordlessPhotosMayBeForTurnedDown(data, lately, { senderMs: at, runtime })) return null;
+  const more = run && !lately.some((item) => item.id === run.item.id) && Date.now() - Number(run.at || 0) < TURNED_DOWN_MORE_PHOTOS_MS
+    ? [{ ...run.item, more: true }]
+    : [];
+  return ask([...lately, ...more]);
+}
+
+/**
+ * The agent's answer to "Which of these are they for?": YES when there is one,
+ * a number, or its place puts the waiting photos on that listing and sends it
+ * back for review; NO leaves them waiting for a description. Anything else is
+ * not an answer.
  */
 async function turnedDownPhotosAnswer({ phone = '', data = {}, cleanBody = '', mediaUrl = '', runtime = {}, currentStep = 'employee_property_media', inboundMessageId = '' } = {}) {
   if (data.whatsapp_agent_self_intake !== true || !data.agent?.id) return null;
@@ -14617,20 +15046,22 @@ async function turnedDownPhotosAnswer({ phone = '', data = {}, cleanBody = '', m
   const items = turnedDownPhotoOffer(data);
   if (!items.length) return null;
   const media = employeePendingStoredMedia(data);
-  if (!media.length || normalizeInput(data.pending_property_caption || '') || employeePendingSubmissionQueue(data).length) return null;
+  if (!media.length || normalizeInput(data.pending_property_caption || '')) return null;
   const said = normalizeInput(cleanBody).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
   if (!said) return null;
-  const number = said.match(/^(?:no|number)?\s*(\d{1,2})$/);
-  let chosen = number ? items[Number(number[1]) - 1] || null : null;
-  if (!chosen && !number && TURNED_DOWN_PHOTOS_YES.test(said)) {
-    if (items.length === 1) chosen = items[0];
-    else {
-      return {
-        handled: true,
-        nextStep: currentStep,
-        message: ['Which one are they for? Reply with its number:', ...items.map((item, index) => `${index + 1} · ${turnedDownListingLabel(item)}`)].join('\n')
-      };
-    }
+  const picks = turnedDownPhotos.answerPicks(cleanBody, items);
+  const chosen = picks.length === 1
+    ? picks[0]
+    : (items.length === 1 && TURNED_DOWN_PHOTOS_YES.test(said) ? items[0] : null);
+  if (!chosen && (picks.length > 1 || TURNED_DOWN_PHOTOS_YES.test(said))) {
+    const left = picks.length > 1 ? picks : items;
+    if (picks.length > 1) data.turned_down_photo_offer = { at: Date.now(), items: left };
+    await replaceEmployeeSession(phone, currentStep, data);
+    return {
+      handled: true,
+      nextStep: currentStep,
+      message: ['Which one are they for? Reply with its number:', ...left.slice(0, TURNED_DOWN_LISTED_MOST).map((item, index) => `${index + 1} · ${turnedDownPhotos.itemLabel(item)}`)].join('\n')
+    };
   }
   if (!chosen && TURNED_DOWN_PHOTOS_NO.test(said)) {
     delete data.turned_down_photo_offer;
@@ -14643,9 +15074,9 @@ async function turnedDownPhotosAnswer({ phone = '', data = {}, cleanBody = '', m
   }
   if (!chosen) return null;
   const first = agentGreetingName(data.agent, '');
-  let outcome = null;
+  let result = '';
   try {
-    outcome = await reopenTurnedDownWithPhotos({ phone, agent: data.agent, item: chosen, media, inboundMessageId, data });
+    result = await putPhotosOnTurnedDown({ phone, data, item: chosen, media, inboundMessageId });
   } catch (error) {
     logger.warn('New photos for a turned-down listing could not be added', { error: error.message || String(error) });
     return {
@@ -14654,7 +15085,7 @@ async function turnedDownPhotosAnswer({ phone = '', data = {}, cleanBody = '', m
       message: `Sorry${first ? ` ${first}` : ''}, I could not add them just now. Your photos are safe with me: please reply *${items.length === 1 ? 'YES' : items.indexOf(chosen) + 1}* again in a minute.`
     };
   }
-  if (outcome.gone) {
+  if (result === 'gone') {
     delete data.turned_down_photo_offer;
     await replaceEmployeeSession(phone, currentStep, data);
     return {
@@ -14663,7 +15094,8 @@ async function turnedDownPhotosAnswer({ phone = '', data = {}, cleanBody = '', m
       message: `${turnedDownListingLabel(chosen)} is not waiting for photos any more: it may already be back with our team. Which property are these photos? Tell me what it is, rent or sale, the area and district, and the price.`
     };
   }
-  if (outcome.nothingNew) {
+  if (result === 'same') {
+    delete data.turned_down_placed;
     return {
       handled: true,
       nextStep: currentStep,
@@ -14672,19 +15104,283 @@ async function turnedDownPhotosAnswer({ phone = '', data = {}, cleanBody = '', m
   }
   clearEmployeePendingMedia(data);
   delete data.turned_down_photo_offer;
-  data.turned_down_reopened = { id: outcome.row.id, title: chosen.title, reference: chosen.reference, at: Date.now() };
+  // The advert set aside for the question comes back to the front, for its own answer.
+  promoteEmployeeQueuedSubmission(data);
+  const item = turnedDownItemForSession(chosen);
+  data.turned_down_run = { item, sender_ms: Number(runtime.senderMs || 0) || Date.now(), at: Date.now(), answered_at: Date.now() };
+  const message = await releaseTurnedDownPlaced(data, { reference: true });
+  data.turned_down_reopened = { id: chosen.id, title: chosen.title, reference: chosen.reference, at: Date.now() };
   await replaceEmployeeSession(phone, currentStep, data);
-  tellTeamTurnedDownCameBack({ agent: data.agent, row: outcome.row, words: outcome.words, why: outcome.why });
+  return { handled: true, nextStep: currentStep, propertyId: chosen.id, message };
+}
+
+/**
+ * The advert of a listing we turned down for its pictures, sent again word for
+ * word with no photo: said kindly, and its photos wait for it. With photos
+ * waiting at the front, sent on their own, they are its new ones.
+ */
+async function turnedDownAdvertAgain({ phone = '', data = {}, cleanBody = '', mediaUrl = '', runtime = {}, currentStep = 'employee_property_media', inboundMessageId = '' } = {}) {
+  if (data.whatsapp_agent_self_intake !== true || !data.agent?.id || normalizeInput(cleanBody).length < 40) return null;
+  if (normalizeInput(mediaUrl) || employeeMediaCandidates(runtime, mediaUrl).length || !looksLikePropertyCaption(cleanBody)) return null;
+  const waiting = await listingsTurnedDownForPictures(data.agent.id, { days: TURNED_DOWN_NAMED_DAYS });
+  const item = sameAdvertAsTurnedDown(cleanBody, waiting);
+  if (!item) return null;
+  const at = Number(runtime.senderMs || 0) || Date.now();
+  const photosBehind = Math.max(Number(runtime.mediaWaiting || 0), Number(sendOrder.mediaWaiting(whatsappLineKey(phone)) || 0)) > 0;
+  data.turned_down_run = { item: turnedDownItemForSession(item), sender_ms: at, at: Date.now() };
+  data.current_property_id = null;
+  const loose = normalizeInput(data.pending_property_caption || '') ? [] : employeePendingStoredMedia(data);
+  if (loose.length && at - Number(data.pending_orphan_sender_ms || 0) <= WAITING_ADVERT_PHOTOS_GAP_MS) {
+    const result = await putPhotosOnTurnedDown({ phone, data, item, media: loose, inboundMessageId });
+    if (result !== 'gone') {
+      clearEmployeePendingMedia(data);
+      delete data.turned_down_photo_offer;
+      const message = photosBehind ? '' : await releaseTurnedDownPlaced(data);
+      await replaceEmployeeSession(phone, currentStep, data);
+      return { handled: true, nextStep: currentStep, propertyId: item.id, message };
+    }
+  }
+  await replaceEmployeeSession(phone, currentStep, data);
+  const write = turnedDownPhotos.placeToWrite(item, waiting);
   return {
     handled: true,
     nextStep: currentStep,
-    propertyId: outcome.row.id,
-    message: [
-      `📸 Thank you${first ? ` ${first}` : ''}! I've added your ${outcome.words} to ${turnedDownListingLabel(chosen)} and sent it back to our team for review.`,
+    message: photosBehind ? '' : [
+      `👍 I have this one: *${item.title}*. It needs better pictures before it can go up.`,
       '',
-      'As soon as it is approved it goes live under your name and I will send you the link.'
+      `Please send new photos or a short video of it, in daylight${write ? `, with *${write}* written on the first one` : ''}, and I will add them and send it back to our team for review.`
     ].join('\n')
   };
+}
+
+// "The 7 photos are for Kitende", "they are for the zigoti land".
+const ABOUT_THE_PHOTOS = /\b(?:photos?|pictures?|pics?|images?|videos?|clips?)\b|^\s*(?:they|those|these|them|it|its|it's|all)\b[^.?!]{0,20}\b(?:for|of|from)\b/i;
+// "These are the photos for Kitende": the ones he is sending now, as often as the ones from before.
+const ABOUT_PHOTOS_COMING = /\b(?:these|this|here|new|now|sending|send|coming|following|below|next)\b/i;
+// How long the photos of a place he has just typed may take to come.
+const TURNED_DOWN_NAMED_FIRST_MS = 15 * 60 * 1000;
+
+/** The one pile of photos that waits with no words: at the front, or in line. Null when there are none, or several. */
+function onlyWordlessPile(data = {}) {
+  const front = normalizeInput(data.pending_property_caption || '') ? [] : employeePendingStoredMedia(data);
+  const loose = employeePendingSubmissionQueue(data).filter((entry) => !entry.caption && entry.media.length);
+  if (loose.length + (front.length ? 1 : 0) !== 1) return null;
+  return front.length ? { media: front, entry: null } : { media: loose[0].media, entry: loose[0] };
+}
+
+/** That pile put on a listing we turned down, and what to say. Null when it cannot be. */
+async function putPileOnTurnedDown({ phone = '', data = {}, item = {}, pile = null, currentStep = 'employee_property_media', inboundMessageId = '' } = {}) {
+  const result = await putPhotosOnTurnedDown({ phone, data, item, media: pile.media, inboundMessageId });
+  if (result === 'gone') return null;
+  if (!pile.entry) {
+    clearEmployeePendingMedia(data);
+    delete data.turned_down_photo_offer;
+    promoteEmployeeQueuedSubmission(data);
+  } else {
+    const same = (entry) => !entry.caption && entry.media.length === pile.media.length && entry.media[0]?.url === pile.media[0]?.url;
+    const rest = employeePendingSubmissionQueue(data).filter((entry) => !same(entry));
+    if (rest.length) data.pending_property_queue = rest;
+    else delete data.pending_property_queue;
+  }
+  delete data.turned_down_older_photos;
+  const message = await releaseTurnedDownPlaced(data, { reference: true });
+  await replaceEmployeeSession(phone, currentStep, data);
+  return { handled: true, nextStep: currentStep, propertyId: item.id, message };
+}
+
+/**
+ * What he types about a listing we turned down for its pictures, with no photo
+ * on the message (1 Jan 2027).
+ *
+ * "The 7 photos are for Kitende" puts the ones that wait with no words on it.
+ * "Kitende 100 by 100", and then its photos, is how many people send them: the
+ * photos that follow are its own, and nobody asks him which they are. With
+ * older photos waiting he is asked whether he means those, for "these are the
+ * photos for Kitende" comes as often before the photos as after them.
+ */
+async function turnedDownNamedInWords({ phone = '', data = {}, cleanBody = '', waiting = [], runtime = {}, currentStep = 'employee_property_media', inboundMessageId = '' } = {}) {
+  if (!waiting.length) return null;
+  const said = normalizeInput(cleanBody);
+  const pile = onlyWordlessPile(data);
+  const older = data.turned_down_older_photos && typeof data.turned_down_older_photos === 'object' ? data.turned_down_older_photos : null;
+  if (older && pile && Date.now() - Number(older.at || 0) < TURNED_DOWN_MORE_PHOTOS_MS
+    && TURNED_DOWN_PHOTOS_YES.test(said.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim())) {
+    const item = waiting.find((row) => row.id === older.id);
+    if (item) return putPileOnTurnedDown({ phone, data, item, pile, currentStep, inboundMessageId });
+  }
+  const named = turnedDownPhotos.namesWhich(said, waiting);
+  if (named.length !== 1) return null;
+  const item = named[0];
+  const behind = await ownPhotosBehindTheseWords({ phone, runtime, waitMs: 0 });
+  // The ones that wait: by their number, or "they" and "the photos" with none coming.
+  if (pile && !behind && ABOUT_THE_PHOTOS.test(said)) {
+    const count = Number((said.match(/\b(\d{1,2})\s+(?:new\s+|other\s+|more\s+)?(?:photos?|pictures?|pics?|images?|videos?|clips?)\b/i) || [])[1] || 0);
+    if (count ? count === pile.media.length : !ABOUT_PHOTOS_COMING.test(said)) {
+      return putPileOnTurnedDown({ phone, data, item, pile, currentStep, inboundMessageId });
+    }
+  }
+  // A place alone, to a question the assistant has just asked ("the *area and
+  // district*?"), is the answer to that.
+  const lastText = String((await recentOutboundTo(phone, { days: 7, limit: 1 }))[0]?.text || '');
+  if (lastText && !/\d/.test(said) && !ABOUT_THE_PHOTOS.test(said)
+    && !TURNED_DOWN_NOTICE.test(lastText) && !/\bwritten on the first\b/.test(lastText)
+    && (/\barea and district\b|\bwhich (?:area|district)\b/i.test(lastText) || replyPlaybook.asksSomething(lastText))) {
+    const typed = await personThread.lastTypedByTeam(db, phone).catch(() => null);
+    if (normalizeInput(typed?.text || '') !== normalizeInput(lastText)) return null;
+  }
+  // Photos of his that came a moment ago, before these words.
+  const at = Number(runtime.senderMs || 0) || Date.now();
+  if (pile && !pile.entry && !behind && Number(data.pending_orphan_sender_ms || 0) > 0
+    && at - Number(data.pending_orphan_sender_ms || 0) <= WAITING_ADVERT_PHOTOS_GAP_MS) {
+    return putPileOnTurnedDown({ phone, data, item, pile, currentStep, inboundMessageId });
+  }
+  data.turned_down_run = { item: turnedDownItemForSession(item), sender_ms: at, at: Date.now(), named_first: true };
+  data.current_property_id = null;
+  if (pile && !behind) data.turned_down_older_photos = { id: item.id, at: Date.now() };
+  else delete data.turned_down_older_photos;
+  await replaceEmployeeSession(phone, currentStep, data);
+  if (behind) return { handled: true, nextStep: currentStep, message: '' };
+  const label = turnedDownPhotos.itemLabel(item).replace(/^(.*?)( \([^()]*\))?$/, (_all, title, size) => `*${title}*${size || ''}`);
+  return {
+    handled: true,
+    nextStep: currentStep,
+    message: [
+      `👍 ${label}. Send its new photos or a short video now, and I will add them and send it back to our team for review.`,
+      ...(pile ? ['', `If you mean the ${turnedDownPhotos.mediaWords({
+        photos: pile.media.filter((entry) => entry.kind === 'image').length,
+        videos: pile.media.filter((entry) => entry.kind === 'video').length
+      })} you sent before with no words, reply *YES* and I will add ${pile.media.length === 1 ? 'that' : 'those'}.`] : [])
+    ].join('\n')
+  };
+}
+
+// What a property is, and what is done with it, when an answer says so.
+const ANSWER_DETAILS = [
+  /\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)[\s-]*(?:bed\s?rooms?|beds?|br|bhk)\b/gi,
+  /\b(\d[\d.,]*)\s*(acres?|decimals?|dec|hectares?|ft|feet)\b/gi,
+  /\b(\d{2,4})\s*(?:x|×|\*|by)\s*(\d{2,4})\b/gi,
+  /\b(land|plot|house|home|bungalow|mansion|villa|duplex|apartment|flat|rental|shop|warehouse|school|hotel|lodge|building|office)s?\b/gi
+];
+const ANSWER_NAMES_A_DEAL = /\b(?:for|on|quick)\s+sale\b|\bselling\b|\bfor\s+rent\b|\bto\s+(?:let|rent)\b/i;
+const ourQuestionThankedAt = new Map();
+
+/** What these words say of a property (its kind, size, rooms) that our own message did not. */
+function detailsNotInOurs(said = '', ours = '') {
+  const plain = (match) => match.slice(1).filter(Boolean).join(' ').toLowerCase().replace(/,/g, '');
+  const found = (text, pattern) => [...String(text || '').matchAll(pattern)].map((match) => plain(match) || match[0].toLowerCase());
+  return ANSWER_DETAILS.flatMap((pattern) => {
+    const known = new Set(found(ours, pattern));
+    return found(said, pattern).filter((detail) => !known.has(detail));
+  });
+}
+
+// Words any property message has: sharing them with ours says nothing.
+const ANY_ADVERT_WORD = /^(?:bed|bath|room|self|contain|single|double|studio|block|storied|making|earn|income|tenant|sale|sell|rent|price|million|billion|month|land|plot|acre|decimal|house|home|apartment|flat|shop|build|commercial|residential|property|properties|title|mailo|milo|private|ready|road|town|district|village|area|estate|hill|main|near|around|entebbe|kampala|wakiso|mukono|photo|picture|video|image|page|live|review|team|please|thank|hello|sorry|phillip|makaug|assistant|again|happy|year|today|yesterday|daylight|example|write|written|which|right|question|three|first|second|there|these|those|about|their|other|better|before|after|still|should|would|where|send|sent|need|have|with|from|this|that|your|them|they|were|will|been|also|just|know|tell|good|best|quick|deal|located|location|looking|size|each|only|last)/;
+
+/**
+ * Whether an agent's words point at the message we wrote them: a numbered
+ * list, "no. 2", "the second one", or a word of ours no other advert would
+ * have ("the 3 storeyed block is in Kyanja, 900m").
+ */
+function pointsAtOurMessage(said = '', ours = '') {
+  const text = String(said || '');
+  if (text.split('\n').filter((line) => /^\s*\d{1,2}\s*[.):\-–]\s*\S/.test(line)).length >= 2) return true;
+  const inline = [...text.matchAll(/(?:^|[\s,;])(\d{1,2})\s*[.)]\s+(?=\S)/g)].map((match) => Number(match[1]));
+  if (inline.some((n, index) => index > 0 && n === inline[index - 1] + 1)) return true;
+  if (/^\s*(?:for\s+|on\s+)?(?:the\s+)?(?:no|num|number|nbr|numba)\b\.?\s*(?:\d{1,2}|one|two|three|four|five|six|seven)\b/i.test(text)) return true;
+  if (/\b(?:the|that)\s+(?:first|second|third|fourth|fifth|last)\s+(?:one|property)\b/i.test(text)) return true;
+  const { canonicalizeUgandaLocation } = require('../utils/ugandaLocationRegistry');
+  const words = (value) => new Map((String(value || '').toLowerCase().match(/\p{L}{5,}/gu) || [])
+    .filter((word) => !ANY_ADVERT_WORD.test(word))
+    .map((word) => [word.replace(/(?:ed|ing|s)$/, ''), word]));
+  const ourWords = words(ours);
+  // "The 3 storeyed block …", "Petrol station is in Mukono": the one we spoke
+  // of. "Petrol station for sale in Luweero" is somebody's advert.
+  return [...words(text)].some(([stem, word]) => ourWords.has(stem) && !canonicalizeUgandaLocation(word)
+    && new RegExp(`\\b(?:the|that|this|those|these)\\s+(?:\\S+\\s+){0,3}${word}|${word}\\s+(?:\\S+\\s+){0,2}(?:is|are|was|it's|its|costs?)\\b`, 'iu').test(text));
+}
+
+/**
+ * An answer to questions somebody on our team asked an agent.
+ *
+ * 1 Jan 2027, before we wrote to one: "2.4 acres in Kyanja, 1.8BN or 1.7BN?
+ * Your units at 2.3BN: which area? The 7 photos: which property?" Replayed,
+ * "Kyanja is 1.8bn" became a new property with the seven photos on it, and
+ * "the photos are for Kitende" put the units in Kitende. Such answers are for
+ * the person who asked: the team is told, and he is thanked. The one thing the
+ * advert at the front still needs is still taken; so is a property described
+ * in its own right; and what the assistant has asked since is the assistant's
+ * to read.
+ */
+async function answersOurTeamsQuestions({ phone = '', data = {}, cleanBody = '', runtime = {}, currentStep = 'employee_property_media' } = {}) {
+  const said = normalizeInput(cleanBody);
+  if (!said || said.length > 400 || isTeamNumber(phone) || agentAsksTheAssistant(said) || isCourtesyOnly(said)) return null;
+  const typed = await personThread.lastTypedByTeam(db, phone).catch(() => null);
+  const ours = String(typed?.text || '');
+  if (!typed || !/\?/.test(ours)) return null;
+  const last = (await recentOutboundTo(phone, { days: 7, limit: 1 }))[0];
+  const askedSince = Boolean(last) && normalizeInput(last.text) !== normalizeInput(ours)
+    && new Date(last.created_at).getTime() > new Date(typed.at).getTime()
+    && replyPlaybook.asksSomething(String(last.text || ''));
+  const numbered = pointsAtOurMessage(said, ours);
+  const facts = employeePropertyFacts(said, data);
+  // A place on our list: "Hope you are doing well" is not about a place called Hope.
+  const place = normalizeInput(facts.locationPatch?.district || '') ? normalizeInput(facts.locationPatch?.area || '') : '';
+  const price = Number(facts.price) > 0;
+  const aboutPhotos = ABOUT_THE_PHOTOS.test(said);
+  const named = (name, text) => Boolean(name) && String(text || '').toLowerCase().includes(normalizeInput(name).toLowerCase());
+  const inOurs = (name) => named(name, ours);
+  const front = normalizeInput(data.pending_property_caption || '');
+  // "1.8", to "1.8BN or 1.7BN?"; a "1" on its own is a pick from a list.
+  const figure = (said.match(/^\W*(\d[\d.,]+)\s*(?:bn|b|m|mn|k|million|billion)?\W*$/i) || [])[1] || '';
+  const details = detailsNotInOurs(said, ours);
+  // The assistant has asked something since (its list of what is not saved yet
+  // goes out again in the morning): what he says is for it, unless it is plainly
+  // about what we asked.
+  if (askedSince && !numbered
+    && !(inOurs(place) && price && !details.length && !named(place, last.text))
+    && !(figure && ours.includes(figure) && !(front && employeePropertyMissing(employeePropertyFacts(front, data)).includes('price')))) return null;
+  if (!numbered && !aboutPhotos && front) {
+    // "Naalya", or a price on its own, to the one thing the advert at the front still needs.
+    const frontFacts = employeePropertyFacts(front, data);
+    const needs = employeePropertyMissing(frontFacts);
+    if (needs.length && place && !price && needs.every((need) => missingOnlyTheArea(need))) return null;
+    if (needs.length === 1 && needs[0] === 'price' && price && !place && inOurs(frontFacts.locationPatch?.area)) return null;
+  }
+  if (!numbered) {
+    // Photos he has sent since we wrote, or that are coming behind these words, have them for their description.
+    const sent = front || !employeePendingStoredMedia(data).length
+      ? 0
+      : Number(data.pending_orphan_sender_ms || 0) || Date.parse(data.pending_property_media_stored_at || '') || 0;
+    const photos = sent > new Date(typed.at).getTime() || await ownPhotosBehindTheseWords({ phone, runtime, waitMs: 0 });
+    // "Yes, its a petrol station to rent", "It is for sale in Kyanja, 900m".
+    const answering = /^\W*(?:yes|yeah|yah|no|not|its|it's|it\s+is|they\s+are|they're|that\s+(?:is|one))\b/i.test(said);
+    const deal = !answering && ANSWER_NAMES_A_DEAL.test(said);
+    if (details.length && (photos || deal || (!answering && !employeePropertyMissing(facts).length))) return null;
+    if (!inOurs(place) && (place || price) && (photos || deal)) return null;
+  }
+  // Talk about anything else ("Tuesday at 2:00 pm is fine") is left for the person, without a word.
+  const kind = /^\W*(?:yes|yeah|yah|no|its|it's|it\s+is)\b/i.test(said) && (ANSWER_NAMES_A_DEAL.test(said) || ANSWER_DETAILS.some((pattern) => said.match(pattern)));
+  if (!numbered && !place && !price && !kind && !aboutPhotos && !(figure && ours.includes(figure))) return null;
+  noteAgentTalkForTeam({ phone, agent: data.agent || {}, said, typed });
+  const key = String(phone || '').replace(/\D/g, '');
+  if (Date.now() - (ourQuestionThankedAt.get(key) || 0) < AGENT_UNPLACED_THANKS_MINUTES * 60 * 1000) {
+    await markTalkLeftUnanswered(phone);
+    return { handled: true, nextStep: currentStep, message: '', leftUnanswered: true };
+  }
+  if (ourQuestionThankedAt.size > 2000) ourQuestionThankedAt.clear();
+  ourQuestionThankedAt.set(key, Date.now());
+  const first = agentGreetingName(data.agent || {}, '');
+  return { handled: true, nextStep: currentStep, message: `👍 Thank you${first ? `, ${first}` : ''}. I have passed your answer to our team, so you do not need to send it again.` };
+}
+
+/** What an agent types, before it is read as an advert: about a listing we turned down, or an answer to our team. */
+async function agentAnswersFirst({ phone = '', data = {}, cleanBody = '', mediaUrl = '', runtime = {}, currentStep = 'employee_property_media', inboundMessageId = '' } = {}) {
+  if (data.whatsapp_agent_self_intake !== true || !data.agent?.id || !normalizeInput(cleanBody)) return null;
+  if (normalizeInput(mediaUrl) || employeeMediaCandidates(runtime, mediaUrl).length || isVoiceMediaType(runtime.mediaType)) return null;
+  const waiting = await listingsTurnedDownForPictures(data.agent.id);
+  return await turnedDownNamedInWords({ phone, data, cleanBody, waiting, runtime, currentStep, inboundMessageId })
+    || await answersOurTeamsQuestions({ phone, data, cleanBody, runtime, currentStep });
 }
 
 /**
@@ -16895,6 +17591,16 @@ function agentMediaPromptQuiet(data = {}, media = [], now = Date.now()) {
 
 function agentPendingNotice(data = {}) {
   if (data.whatsapp_agent_self_intake !== true) return '';
+  // Photos that may be for a listing we turned down are asked about first,
+  // and alone: a number given to "I have 4 properties from you that are not
+  // saved yet" would have meant something else (1 Jan 2027).
+  if (turnedDownPhotosAsked(data)) {
+    const asked = employeePendingStoredMedia(data);
+    return turnedDownPhotosQuestion(turnedDownPhotos.mediaWords({
+      photos: asked.filter((item) => item.kind === 'image').length,
+      videos: asked.filter((item) => item.kind === 'video').length
+    }) || 'photos', turnedDownPhotoOffer(data));
+  }
   const items = [];
   const pendingMedia = employeePendingStoredMedia(data);
   const pendingCaption = normalizeInput(data.pending_property_caption || '');
@@ -16946,10 +17652,6 @@ function agentPendingNotice(data = {}) {
           'Please send it again *together with that property\'s caption* (what it is, area, price) and I will add it to the right one.'
         ].join('\n');
       }
-      // Photos after one of their listings was turned down for its pictures
-      // are offered to it (turnedDownPhotosAnswer, 29 Dec 2026).
-      const turnedDown = turnedDownPhotoOffer(data);
-      if (turnedDown.length) return turnedDownPhotosQuestion(mediaWords(item.media) || 'photos', turnedDown);
       // A developer with a project on makaug usually sends more of that
       // project. Offer that first; a different property still works.
       const projects = Array.isArray(data.known_projects) ? data.known_projects.filter((project) => project?.name) : [];
@@ -17311,7 +18013,7 @@ async function agentStatusReply(agent = {}) {
       const why = moderation.listerFacingRejectionReason(r.moderation_reason || '', {});
       lines.push(`• ${shortEmployeeLabel(r.title || r.area || 'Property', 50)}${r.inquiry_reference ? ` (Ref ${r.inquiry_reference})` : ''}${why ? `: ${why}` : ''}`);
     });
-    lines.push('Send what each one needs here (new photos on their own, or the property again with that fixed), and it goes back to our team for review.');
+    lines.push('Send what each one needs here (new photos with its place written on the first one, or the property again with that fixed), and it goes back to our team for review.');
   }
   lines.push('', 'I message you the link the moment each one goes live.');
   return lines.join('\n');
@@ -20662,10 +21364,23 @@ async function handleEmployeeWhatsappIntake({
     };
   }
 
-  // YES, or a number, to "Are they the new photos for …?" (29 Dec 2026).
+  // YES, a number or its place, to "Which of these are they for?" (29 Dec 2026).
   if (currentStep === 'employee_property_media' && data.whatsapp_agent_self_intake === true && data.turned_down_photo_offer) {
     const fixed = await turnedDownPhotosAnswer({ phone, data, cleanBody, mediaUrl, runtime, currentStep, inboundMessageId });
     if (fixed) return fixed;
+  }
+  // The advert of one we turned down for its pictures, sent again word for word.
+  if (currentStep === 'employee_property_media' && data.whatsapp_agent_self_intake === true) {
+    const again = await turnedDownAdvertAgain({ phone, data, cleanBody, mediaUrl, runtime, currentStep, inboundMessageId }).catch((error) => {
+      logger.warn('An advert sent again after it was turned down could not be matched', { error: error.message || String(error) });
+      return null;
+    });
+    if (again) return again;
+    const answered = await agentAnswersFirst({ phone, data, cleanBody, mediaUrl, runtime, currentStep, inboundMessageId }).catch((error) => {
+      logger.warn('An agent\'s answer could not be looked at', { error: error.message || String(error) });
+      return null;
+    });
+    if (answered) return answered;
   }
 
   if (currentStep === 'employee_intake_role') {
@@ -22754,6 +23469,17 @@ async function handleEmployeeWhatsappIntake({
       const waiting = normalizeInput(data.pending_property_caption || '');
       if (onPhoto && waiting && !isCourtesyOnly(onPhoto)) data.pending_property_caption = oneStaffPropertyWords(waiting, onPhoto);
     }
+    if (!oneStaffPropertyMedia && (placeholderBody || !normalizeInput(cleanBody))) {
+      if (!typedAdvertForward(data, Number(runtime.senderMs || 0))) backToThePropertyJustDescribed(data, Number(runtime.senderMs || 0));
+    }
+    // New pictures for a listing we turned down for its pictures: named on the
+    // photo, in the run of one that was, or asked about, whatever else of
+    // theirs waits for a detail (photosForTurnedDown, 1 Jan 2027).
+    const forTurnedDown = await photosForTurnedDown({ phone, data, cleanBody, placeholderBody, candidates, runtime, currentStep, inboundMessageId }).catch((error) => {
+      logger.warn('New pictures for a turned-down listing could not be placed', { error: error.message || String(error) });
+      return null;
+    });
+    if (forTurnedDown) return forTurnedDown;
     // A description that has waited hours for one answer is not what these
     // photos are of (employeeCaptionLongWaiting). Nor is it what a video's own
     // words describe.
@@ -23062,9 +23788,11 @@ async function handleEmployeeWhatsappIntake({
         // turned down for its pictures: they may be its new ones, and the
         // question about them says so (turnedDownPhotosQuestion).
         if (!caption && data.whatsapp_agent_self_intake === true && data.agent?.id && data.pending_media_from_burst !== true) {
-          const turnedDown = await listingsTurnedDownForPictures(data.agent.id);
-          if (turnedDown.length) data.turned_down_photo_offer = { at: Date.now(), items: turnedDown };
-          else delete data.turned_down_photo_offer;
+          const turnedDown = (await listingsTurnedDownForPictures(data.agent.id)).slice(0, 20);
+          // Not when an advert sent a moment ago is what they are of (1 Jan 2027).
+          if (wordlessPhotosMayBeForTurnedDown(data, turnedDown, { senderMs: mediaSenderMs, runtime })) {
+            data.turned_down_photo_offer = { at: Date.now(), items: turnedDown.map((item) => turnedDownItemForSession(item)) };
+          } else delete data.turned_down_photo_offer;
         }
         if (caption) data.pending_property_caption = caption;
         else data.pending_orphan_sender_ms = mediaSenderMs;
@@ -27751,6 +28479,8 @@ async function settleEmployeeOrphanMedia({ phone, data = {}, currentStep = 'empl
   if (normalizeInput(data.pending_property_caption || '')) return placed;
   const pending = employeePendingStoredMedia(data);
   if (!pending.length) return placed;
+  // Asked about as new pictures for a listing we turned down (1 Jan 2027): his to say.
+  if (turnedDownPhotosAsked(data)) return placed;
   // 22 Nov 2026: looked at photo by photo, the order of a forwarded batch did
   // not say whose a photo was, and neither did its kind: closing the batch
   // would have put seven Kira house photos on a Nakwero plot, the last
@@ -27763,6 +28493,14 @@ async function settleEmployeeOrphanMedia({ phone, data = {}, currentStep = 'empl
   const described = Array.isArray(data.employee_batch_descriptions) ? data.employee_batch_descriptions.length : 0;
   if (ids.length !== 1 || described > 1) return placed;
   const meta = data.property_media_meta && typeof data.property_media_meta === 'object' ? data.property_media_meta : {};
+  // Nor is an agent's advert what photos sent long before its words are of
+  // (1 Jan 2027: seven that had waited since the morning went onto the first
+  // house he sent that afternoon).
+  if (data.whatsapp_agent_self_intake === true) {
+    const words = Number(meta[ids[0]]?.words_ms || 0) || Number(meta[ids[0]]?.sender_ms || 0);
+    const sent = Number(data.pending_orphan_sender_ms || 0) || Date.parse(data.pending_property_media_stored_at || '') || 0;
+    if (words > 0 && sent > 0 && words - sent > EMPLOYEE_STALE_CURRENT_PROPERTY_MS) return placed;
+  }
   const groups = new Map([[ids[0], { target: { id: ids[0], label: meta[ids[0]]?.label || 'Property' }, items: pending }]]);
   const remaining = new Set(pending.map((item) => normalizeInput(item.sha256 || item.url)));
   for (const { target, items } of groups.values()) {
@@ -28187,12 +28925,14 @@ async function buildEmployeeBatchSummary(phone, since) {
   } catch (error) {
     logger.warn('Agent 007 summary could not settle parked media:', error.message || String(error));
   }
+  // New pictures put on listings we turned down, all in one reply (1 Jan 2027).
+  const fixedNow = data.whatsapp_agent_self_intake === true ? await sayTurnedDownPlaced(phone, data) : '';
   // A developer's captionless media go to their one project, not into a
   // question about it.
-  if (data.whatsapp_agent_self_intake === true) {
+  if (data.whatsapp_agent_self_intake === true && !turnedDownPhotosAsked(data)) {
     try {
       const filed = await fileDeveloperMediaToProject({ phone, data });
-      if (filed) return filed.message;
+      if (filed) return [fixedNow, filed.message].filter(Boolean).join('\n\n');
     } catch (error) {
       logger.warn('Developer media could not be filed to their project:', error.message || String(error));
     }
@@ -28282,7 +29022,7 @@ async function buildEmployeeBatchSummary(phone, since) {
   const agentHeldSomething = data.whatsapp_agent_self_intake === true
     && ((Array.isArray(data.agent_held_saved_ids) && data.agent_held_saved_ids.length > 0)
       || (Array.isArray(data.agent_held_notes) && data.agent_held_notes.length > 0));
-  if (!saved.length && !notSaved.length && !duplicateLines.length && !agentHeldSomething) return '';
+  if (!saved.length && !notSaved.length && !duplicateLines.length && !agentHeldSomething) return fixedNow;
   const lines = [];
   const everythingReady = notSaved.length > 0
     && notSaved.every((item) => /^nothing more\b/i.test(item.needs));
@@ -28362,8 +29102,11 @@ async function buildEmployeeBatchSummary(phone, since) {
     const confirmations = (listKept && heldSummary ? [] : keptSaved).map((item, index) => (index === 0 && !heldSummary
       ? agentSelfIntakeSavedReply({ data, facts: item.facts, storedMedia: item.storedMedia, caption: item.caption })
       : agentAlsoSavedReply(item)));
-    const pending = notSaved.length ? agentPendingNotice(data) : '';
+    // The adverts that waited before these pictures came are not raised again with them.
+    const onlyFixed = Boolean(fixedNow) && !heldSummary && !confirmations.length && !heldNotes.length && !turnedDownPhotosAsked(data);
+    const pending = notSaved.length && !onlyFixed ? agentPendingNotice(data) : '';
     return [
+      fixedNow,
       heldSummary,
       heldNotes.join('\n'),
       ...confirmations,
@@ -35892,6 +36635,28 @@ function answersOurYesNoQuestion(lastSent = '', said = '') {
 }
 
 /**
+ * "Happy New Year 🎉🎉" gets the same back, wherever the chat is, once in
+ * twelve hours, and the team is not called for it (wishIn, 1 Jan 2027).
+ * Somebody writing for the first time still gets the welcome: null.
+ */
+async function wishBack({ phone = '', said = '', step = '', control = {} } = {}) {
+  const wish = ['off', 'copilot'].includes(String(control.ai_mode || '').toLowerCase()) ? null : replyPlaybook.wishIn(said);
+  const sentLately = wish ? await recentOutboundTo(phone, { days: 30, limit: 15 }) : [];
+  if (!sentLately.length) return null;
+  const back = `${wish.words} to you too`;
+  const wishedToday = sentLately.some((row) => String(row.text || '').includes(back)
+    && Date.now() - new Date(row.created_at).getTime() < 12 * 60 * 60 * 1000);
+  if (wishedToday) return { message: '', nextStep: String(step || ''), silent: true };
+  const staffName = staffNameForNumber(phone);
+  const wisher = staffName ? null : await agentForReply(phone);
+  const role = replyRole(wisher);
+  return {
+    message: replyPlaybook.wishReply(wish, { first: staffName || (role === 'agent' ? agentGreetingName(wisher, '') : ''), role: staffName ? 'agent' : role }),
+    nextStep: String(step || '')
+  };
+}
+
+/**
  * A reply to something we sent. Returns { message, nextStep } to answer it,
  * { message: '', nextStep, silent: true } to leave it unanswered (an auto-reply,
  * a bare "noted"), or null to let the rest of the bot answer as before.
@@ -35899,9 +36664,11 @@ function answersOurYesNoQuestion(lastSent = '', said = '') {
 async function handleReplyPlaybook({ phone, body = '', step = '', conversationControl = null, contactName = '', hasMedia = false, session = {} } = {}) {
   if (hasMedia) return null;
   const control = conversationControl || {};
+  const said = normalizeInput(body);
+  const wished = await wishBack({ phone, said, step, control });
+  if (wished) return wished;
   if (['off', 'copilot'].includes(String(control.ai_mode || '').toLowerCase())
     || ['needs_human', 'escalated'].includes(String(control.status || '').toLowerCase())) return null;
-  const said = normalizeInput(body);
   const kind = replyPlaybook.replyKind(said);
   if (!kind) return null;
   if (isStaffIntakeNumber({ phone, session }) || staffNameForNumber(phone)) return null;
@@ -40610,7 +41377,7 @@ async function processInboundRuntimeUnlocked({
     }
     // Once nothing more is in line: a "Saved" still held for photos that went
     // elsewhere, and a too-big video's note whose property is still waiting.
-    employeeIntake.message = await withAgentHeldReplies(phone, employeeIntake.message);
+    employeeIntake.message = await withAgentHeldReplies(phone, employeeIntake.message, { typed: agentTypedReply && !detailsBeforePhotos });
     await logIntent({
       userPhone: phone,
       waMessageId: inboundMessageId,
@@ -42952,6 +43719,11 @@ module.exports.__test = {
   turnedDownForTheirPlace,
   // 29 Dec 2026: the loop for listings we turned down, and the day's lessons
   listingsTurnedDownForPictures,
+  newPicturesFirst,
+  photosForTurnedDown,
+  releaseTurnedDownPlaced,
+  pointsAtOurMessage,
+  turnedDownAdvertAgain,
   turnedDownPhotoOffer,
   turnedDownPhotosQuestion,
   turnedDownPhotosAnswer,

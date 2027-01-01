@@ -1333,6 +1333,7 @@ async function claimWhatsappWebBridgeMessages({ clientId, limit = 10, recipient 
   await letGoOfReviewNoticesNoLongerTrue();
   await letGoOfRejoinNotesNoLongerTrue();
   await combineWaitingLiveNotices();
+  await require('./listingNoticeGroups').combineWaitingTurnedDownNotices({ maxClaims: getBridgeMaxClaims(), hasWrittenSql });
   await oneWaitingPaymentMessage();
   const recipientDigits = String(recipient || '').replace(/\D/g, '');
   const normalizedAllowedSources = (Array.isArray(allowedSources) ? allowedSources : String(allowedSources || '').split(','))
@@ -1382,6 +1383,22 @@ async function claimWhatsappWebBridgeMessages({ clientId, limit = 10, recipient 
                AND COALESCE(NULLIF(o.metadata->>'claim_count', '')::int, 0) < $6::int
                AND COALESCE(o.metadata->>'message_kind', '') = 'listing_status_approved'
                AND COALESCE(o.payload->>'text', '') LIKE '%🔗 http%'
+               AND RIGHT(regexp_replace(COALESCE(o.user_phone, ''), '\\D', '', 'g'), 9)
+                 = RIGHT(regexp_replace(COALESCE(q.user_phone, ''), '\\D', '', 'g'), 9)
+          )
+        )
+        -- The same for "we couldn't put this one up yet" (1 Jan 2027).
+        AND NOT (
+          COALESCE(q.metadata->>'message_kind', '') = 'listing_status_rejected'
+          AND COALESCE(jsonb_typeof(q.metadata->'turned_down_parts'), '') = 'array'
+          AND EXISTS (
+            SELECT 1 FROM outbound_message_queue o
+             WHERE o.id <> q.id
+               AND o.channel = 'whatsapp'
+               AND o.status IN ('pending', 'retry')
+               AND COALESCE(NULLIF(o.metadata->>'claim_count', '')::int, 0) < $6::int
+               AND COALESCE(o.metadata->>'message_kind', '') = 'listing_status_rejected'
+               AND COALESCE(jsonb_typeof(o.metadata->'turned_down_parts'), '') = 'array'
                AND RIGHT(regexp_replace(COALESCE(o.user_phone, ''), '\\D', '', 'g'), 9)
                  = RIGHT(regexp_replace(COALESCE(q.user_phone, ''), '\\D', '', 'g'), 9)
           )

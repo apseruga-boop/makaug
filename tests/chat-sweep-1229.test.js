@@ -86,7 +86,7 @@ test('the notice says what to send for what was wrong, and that a fixed listing 
   }).whatsapp;
   const pictures = notice(PICTURES);
   assert.match(pictures, /^We couldn't put this one up yet\./);
-  assert.match(pictures, /Why: please provide more picture of the property\n\n📸 Send the new photos or a short video of it here, on their own, and I will add them to this property and send it back to our team for review\./);
+  assert.match(pictures, /Why: please provide more picture of the property\n\n📸 Send the new photos or a short video of it here, with \*Nkumba\* written on the first one, and I will add them to this property and send it back to our team for review\./);
   assert.doesNotMatch(pictures, /I will put it up|closer look/);
 
   assert.match(notice('No specific area / location too vague'), /📍 Reply here with its area \(the village or trading centre, and the district\), and I will add it and send it back to our team for review\./);
@@ -109,7 +109,7 @@ test('which reasons are about pictures, and which are for good', () => {
 
 // ------------------------------------------------------------ 2. new photos for a listing turned down for its pictures
 
-test('only this agent\'s listings turned down for their pictures this past week are offered', async () => {
+test('only this agent\'s listings turned down for their pictures these two weeks are offered', async () => {
   await withDb((sql) => {
     if (/FROM properties\s+WHERE agent_id = \$1::uuid AND status = 'rejected' AND source = 'whatsapp_employee_intake'/.test(sql)) {
       return { rows: [
@@ -122,7 +122,7 @@ test('only this agent\'s listings turned down for their pictures this past week 
   }, async (calls) => {
     const found = await route.listingsTurnedDownForPictures(AGENT.id);
     assert.deepStrictEqual(found.map((item) => item.reference), ['MK-TEST-0001', 'MK-TEST-0002']);
-    assert.deepStrictEqual(calls[0].params, [AGENT.id, 7]);
+    assert.deepStrictEqual(calls[0].params, [AGENT.id, 14]);
   });
   assert.deepStrictEqual(await route.listingsTurnedDownForPictures('not-an-id'), []);
 });
@@ -146,8 +146,8 @@ test('waiting photos are asked about as the new photos for the listing turned do
   assert.match(one, /Are they the new photos for \*Bungalow for sale in Nkumba\* \(Ref MK-TEST-0001\), which we couldn't put up for its pictures\? Reply \*YES\* and I will add them and send it back to our team for review\./);
   assert.match(one, /A different property\? Tell me what it is, rent or sale, the area and district, and the price\./);
   const two = route.agentPendingNotice(offerData([NKUMBA, ABAYITA]));
-  assert.match(two, /1 · \*Bungalow for sale in Nkumba\* \(Ref MK-TEST-0001\)\n2 · \*Land for sale in Abayita Ababiri\* \(Ref MK-TEST-0002\)/);
-  assert.match(two, /Reply with its number/);
+  assert.match(two, /1 · Bungalow for sale in Nkumba\n2 · Land for sale in Abayita Ababiri/);
+  assert.match(two, /Reply with its number or its place/);
   // Half a day later the offer has lapsed: the ordinary question.
   const stale = route.agentPendingNotice(offerData([NKUMBA], { turned_down_photo_offer: { at: Date.now() - 13 * 3600 * 1000, items: [{ id: NKUMBA.id, title: NKUMBA.title }] } }));
   assert.doesNotMatch(stale, /new photos for/);
@@ -225,12 +225,20 @@ test('with several, the number says which; a yes asks which; no leaves the photo
 });
 
 test('a listing no longer turned down is not reopened, and photos it already has are not new', async () => {
-  const gone = reopenDb({ status: 'pending' });
+  const gone = reopenDb({ status: 'deleted' });
   await withDb(gone.handler, async () => {
     const data = offerData([NKUMBA]);
     const reply = await route.turnedDownPhotosAnswer({ phone: '256700000452', data, cleanBody: 'yes', runtime: {} });
     assert.match(reply.message, /is not waiting for photos any more/);
     assert.strictEqual(gone.seen.reopened.length, 0);
+  });
+  // Already back in review: they go on it (1 Jan 2027).
+  const back = reopenDb({ status: 'pending' });
+  await withDb(back.handler, async () => {
+    const reply = await route.turnedDownPhotosAnswer({ phone: '256700000452', data: offerData([NKUMBA]), cleanBody: 'yes', runtime: {} });
+    assert.strictEqual(reply.message, '📸 Added to *Bungalow for sale in Nkumba* (Ref MK-TEST-0001), which is back with our team for review.');
+    assert.strictEqual(back.seen.reopened.length, 0);
+    assert.strictEqual(back.seen.images.length, 3);
   });
   const same = reopenDb();
   await withDb((sql, params) => {
@@ -251,8 +259,9 @@ test('the answer is heard before anything else reads the message, and the offer 
   const role = handler.indexOf("if (currentStep === 'employee_intake_role')");
   assert.ok(answer > 0 && answer < role);
   const hold = handler.indexOf('rememberEmployeePendingMedia(data, pendingStoredMedia, inboundMessageId);');
-  const offer = handler.indexOf('data.turned_down_photo_offer = { at: Date.now(), items: turnedDown };');
-  assert.ok(hold > 0 && offer > hold && offer - hold < 1200);
+  const offer = handler.indexOf('data.turned_down_photo_offer = { at: Date.now(), items: turnedDown.map(');
+  assert.ok(hold > 0 && offer > hold && offer - hold < 1400);
+  assert.match(handler.slice(hold, offer), /if \(wordlessPhotosMayBeForTurnedDown\(data, turnedDown, /, 'and not for the photos of an advert sent a moment ago (1 Jan 2027)');
 });
 
 // ------------------------------------------------------------ 3. an advert sent again after we turned it down

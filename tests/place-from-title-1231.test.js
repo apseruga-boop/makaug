@@ -36,6 +36,8 @@ test('the place a title names is read inside the listing\'s own district', () =>
   assert.equal(read('Property for sale in Bulabakulu'), 'wakiso:bulabakulu');
   assert.equal(read('Plot on sale in mukono mbalala', 'Mukono'), 'mukono:mbalala');
   assert.equal(read('Rentals on sale at kayunga wakiso town making Shs 2.8m monthly'), 'wakiso:kayunga');
+  // Kiti, by Kasangati, is on the list since 1 Jan 2027; before, the only Kiti was in Kalungu.
+  assert.equal(read('An affordable house For rent in Kira Kiti at 1M', ''), 'wakiso:kiti');
 });
 
 test('a title that names only the district, a road, several places or nothing is left alone', () => {
@@ -46,7 +48,6 @@ test('a title that names only the district, a road, several places or nothing is
   assert.equal(read('Mukono, Uganda - Affordable land for sale along Mukono-Kayunga road', 'Kayunga'), null);
   assert.equal(read('Shimon estate -near Kasangati Rd Plot for sale with a ready land title'), null);
   assert.equal(read('Single,Double and Self Contained Rooms Available in Kireka,Banda,Nakawa,Kyambogo', 'Kampala'), null);
-  assert.equal(read('An affordable house For rent in Kira Kiti at 1M', ''), null);
   assert.equal(read('Stop renting and own a home @ 85m Ugx Only!', 'Masaka'), null);
   assert.equal(read('', 'Wakiso'), null);
 });

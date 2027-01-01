@@ -49,29 +49,38 @@ function kampalaMorningIfNight(now = new Date(), env = process.env) {
   return morning;
 }
 
-async function deliverListingWhatsapp({ to, body, kind = 'listing_status', listingId = null, imageUrl = '' }) {
+/*
+ * `group`: an agent's listing approved or turned down. The first goes at once;
+ * the ones after it go together a few minutes later (listingNoticeGroups, 1
+ * Jan 2027). `turnedDown` is what the grouped message says of this one.
+ */
+async function deliverListingWhatsapp({ to, body, kind = 'listing_status', listingId = null, imageUrl = '', group = false, turnedDown = null }) {
   const recipient = normalizeUgPhoneForWhatsApp(to);
   if (!recipient || recipient.length < 9) return { sent: false, reason: 'invalid_phone' };
   try {
     const bridge = whatsappBridge();
     const mode = bridge.getWhatsappDeliveryMode();
     if (mode !== 'test' && (mode === 'web_bridge' || bridge.isWhatsappWebBridgeEnabled())) {
-      const morning = /^status_approved/.test(String(kind || '')) ? kampalaMorningIfNight() : null;
+      const morning = /^status_(?:approved|rejected)/.test(String(kind || '')) ? kampalaMorningIfNight() : null;
+      const together = group && !imageUrl ? (morning || await require('./listingNoticeGroups').noticeGroupTime(recipient)) : null;
+      const later = morning || together;
       const queued = await bridge.queueWhatsappWebBridgeMessage({
         recipient,
         text: body,
         ...(imageUrl ? { mediaUrl: imageUrl, mediaType: 'image' } : {}),
         source: 'whatsapp_runtime',
         actorId: 'listing_moderation',
-        ...(morning ? { sendAt: morning.toISOString() } : {}),
+        ...(later ? { sendAt: later.toISOString() } : {}),
         metadata: {
           message_kind: `listing_${kind}`,
           listing_id: listingId,
           reply_dedupe_key: `listing_${kind}:${listingId || 'none'}`,
+          ...(together ? { notice_group_at: together.toISOString() } : {}),
+          ...(turnedDown ? { turned_down_parts: [turnedDown] } : {}),
           ...(morning ? { held_for_kampala_morning: true } : {})
         }
       });
-      return { sent: true, queued: true, provider: 'whatsapp_web_bridge', id: queued?.id || null, ...(morning ? { held_until: morning.toISOString() } : {}) };
+      return { sent: true, queued: true, provider: 'whatsapp_web_bridge', id: queued?.id || null, ...(later ? { held_until: later.toISOString() } : {}) };
     }
   } catch (error) {
     // Fall through to the provider rather than losing the message outright.
@@ -941,25 +950,61 @@ const ASKS_FOR_PICTURES = /\b(?:provide|send|add|upload|attach|share|include|sub
 const TURNED_DOWN_FOR_GOOD = /\b(?:duplicate|a copy of|already on makaug|spam|prohibited|does not look like a property|not a property|vehicles?|cars?|motor\s*bikes?|boda|only the (?:pine\s+)?trees|trees only|fraud|scam|sold)\b/i;
 const TURNED_DOWN_FOR_ITS_PLACE = /\b(?:area|location|place|district|village|town|where it is|map|pin)\b/i;
 
+/*
+ * 1 Jan 2027: "please provide a cleaer picture f the land you're trying to
+ * sell", typed in King, was not known to be about the picture: the agent was
+ * told to send the whole property again, and his new photos would not have
+ * been offered to it. Pictures asked for in any words, whatever is in between
+ * and however "clear" is spelt, or a picture that does not show the place.
+ */
+const PICTURE_WORDS = '(?:photos?|photes?|pictures?|pictuers?|picures?|picutres?|pics?|images?|videos?|clips?)';
+const ASKS_FOR_PICTURES_LOOSELY = new RegExp([
+  `\\b(?:provide|send|add|upload|attach|share|include|submit|resubmit|re-?send|needs?|take|give|get|use|want|show|have)\\b(?:\\s+[\\w'’-]+){0,5}?\\s+${PICTURE_WORDS}\\b`,
+  `\\bno\\s+(?:land|property|house|building|plot|place)\\s+(?:is\\s+|was\\s+)?(?:shown|seen|visible)\\b`,
+  `\\b${PICTURE_WORDS}\\s+(?:does|do|did)\\s*(?:not|n['’]?t)\\s+(?:show|match)\\b`
+].join('|'), 'i');
+// A check of the details against the pictures is about the details.
+const ABOUT_ITS_DETAILS = /\b(?:check\s+(?:which|the\s+type|the\s+area|the\s+price)|(?:the\s+)?words\s+on\s+your\s+video|did\s+not\s+match\s+what)\b/i;
+
 function turnedDownForItsPictures(why = '') {
   const said = String(why || '');
-  return ASKS_FOR_PICTURES.test(said) && !TURNED_DOWN_FOR_GOOD.test(said);
+  if (TURNED_DOWN_FOR_GOOD.test(said)) return false;
+  return ASKS_FOR_PICTURES.test(said) || (ASKS_FOR_PICTURES_LOOSELY.test(said) && !ABOUT_ITS_DETAILS.test(said));
 }
 
 function turnedDownForGood(why = '') {
   return TURNED_DOWN_FOR_GOOD.test(String(why || ''));
 }
 
+/**
+ * What to write on the first new photo: the listing's place, as they know it
+ * ("Kitende"). `others` are the agent's other listings waiting for pictures:
+ * with two in one place, the size goes with it ("Kira 37 acres").
+ */
+function turnedDownWriteOnPhoto(listing = {}, others = []) {
+  const { placeToWrite, sizeWords } = require('../utils/turnedDownPhotos');
+  const item = (row) => ({
+    id: String(row.id || ''),
+    title: row.title || '',
+    area: row.area || '',
+    size: row.size || sizeWords({ value: row.land_size_value, unit: row.land_size_unit, caption: row.extra_fields?.source_caption || row.words || '' })
+  });
+  return String(listing.area || '').trim() ? placeToWrite(item(listing), (Array.isArray(others) ? others : []).map(item)) : '';
+}
+
 /** The last lines of "We couldn't put this one up yet", for an agent: what to send. */
-function turnedDownNextStep(why = '', { waitingPhotos = '' } = {}) {
+function turnedDownNextStep(why = '', { waitingPhotos = '', write = '' } = {}) {
   const said = String(why || '');
   const wrong = 'If you think we have got it wrong, reply here and a person will look at it.';
   if (turnedDownForGood(said)) return wrong;
+  // The place written on the first photo is how new ones find the property
+  // they are for, whatever else of theirs is waiting (photosForTurnedDown).
+  const named = write ? `, with *${write}* written on the first one,` : ', on their own,';
   if (turnedDownForItsPictures(said) && waitingPhotos) {
-    return `📸 I have ${waitingPhotos} of yours that came with no words. Are they of this property? Reply *YES* and I will add them and send it back to our team for review. If they are not, send the new photos or a short video of it here, on their own. ${wrong}`;
+    return `📸 I have ${waitingPhotos} of yours that came with no words. Are they of this property? Reply *YES* and I will add them and send it back to our team for review. If they are not, send the new photos or a short video of it here${named.replace(/,$/, '')}. ${wrong}`;
   }
   if (turnedDownForItsPictures(said)) {
-    return `📸 Send the new photos or a short video of it here, on their own, and I will add them to this property and send it back to our team for review. ${wrong}`;
+    return `📸 Send the new photos or a short video of it here${named} and I will add them to this property and send it back to our team for review. ${wrong}`;
   }
   // "a person will tell you what if you reply here": nothing more to add.
   if (/\ba person will tell you\b/i.test(said)) return '';
@@ -1014,17 +1059,25 @@ async function offerWaitingPhotos(listing = {}, why = '') {
     const photos = media.filter((item) => item && item.kind === 'image').length;
     const videos = media.filter((item) => item && item.kind === 'video').length;
     if (!photos && !videos) return '';
+    const item = {
+      id: String(listing.id),
+      title: stripMarkdownEmphasis(listing.title || '').replace(/\s+/g, ' ').trim() || 'your property',
+      reference: String(listing.inquiry_reference || '').trim()
+    };
+    // Asked about another one a moment ago (1 Jan 2027): one question about the
+    // same photos is enough, and his YES is then asked which of them it is.
+    const asked = data.turned_down_photo_offer && typeof data.turned_down_photo_offer === 'object' ? data.turned_down_photo_offer : {};
+    const others = Date.now() - Number(asked.at || 0) < 12 * 60 * 60 * 1000
+      ? (Array.isArray(asked.items) ? asked.items : []).filter((other) => other && other.id && other.id !== item.id)
+      : [];
     const offer = {
       turned_down_photo_offer: {
         at: Date.now(),
-        items: [{
-          id: String(listing.id),
-          title: stripMarkdownEmphasis(listing.title || '').replace(/\s+/g, ' ').trim() || 'your property',
-          reference: String(listing.inquiry_reference || '').trim()
-        }]
+        items: [...others, { ...item, area: String(listing.area || '').trim(), words: String(listing.extra_fields?.source_caption || '').replace(/\s+/g, ' ').trim().slice(0, 260) }].slice(-20)
       }
     };
     await db.query('UPDATE whatsapp_sessions SET session_data = session_data || $2::jsonb, updated_at = NOW() WHERE phone = $1', [row.phone, JSON.stringify(offer)]);
+    if (others.length) return '';
     return [photos ? `${photos} ${photos === 1 ? 'photo' : 'photos'}` : '', videos ? `${videos} ${videos === 1 ? 'video' : 'videos'}` : ''].filter(Boolean).join(' and ');
   } catch (error) {
     logger.warn('Photos waiting for a turned-down listing could not be offered', { error: error.message || String(error) });
@@ -1032,7 +1085,27 @@ async function offerWaitingPhotos(listing = {}, why = '') {
   }
 }
 
-function buildOwnerStatusMessage({ listing: asStored = {}, status, reason, listerFee = null, agentLiveCount = null, waitingPhotos = '' }) {
+/** Another of this agent's turned-down listings, to tell two in one place apart (turnedDownWriteOnPhoto). */
+async function otherTurnedDownListings(listing = {}) {
+  if (!listing.id || !listing.agent_id) return [];
+  const db = require('../config/database');
+  return (await db.query(
+    `SELECT id::text AS id, title, area, land_size_value, land_size_unit, LEFT(COALESCE(extra_fields->>'source_caption', ''), 600) AS words
+       FROM properties
+      WHERE agent_id = $1::uuid AND status = 'rejected' AND id <> $2::uuid
+        AND COALESCE(rejected_at, updated_at) > NOW() - INTERVAL '14 days'
+      LIMIT 20`,
+    [listing.agent_id, listing.id]
+  ).catch(() => ({ rows: [] }))).rows || [];
+}
+
+/** Turned down for its area alone: the notice asks for it, and the answer is read against that notice. */
+function turnedDownForItsPlaceOnly(why = '') {
+  const said = String(why || '');
+  return TURNED_DOWN_FOR_ITS_PLACE.test(said) && !turnedDownForGood(said) && !turnedDownForItsPictures(said) && !/\b(?:details|price)\b/i.test(said);
+}
+
+function buildOwnerStatusMessage({ listing: asStored = {}, status, reason, listerFee = null, agentLiveCount = null, waitingPhotos = '', writeOnPhoto = '' }) {
   // A title pasted with **stars** round it would print them in the WhatsApp
   // message, the email and the share links, so everything below reads the plain one.
   const plainTitle = stripMarkdownEmphasis(asStored.title || '').replace(/\s+/g, ' ').trim();
@@ -1133,7 +1206,7 @@ function buildOwnerStatusMessage({ listing: asStored = {}, status, reason, liste
           '',
           `Why: ${why}`,
           // Not "I will put it up": a fixed listing goes back to our team (29 Dec 2026).
-          ...(turnedDownNextStep(why) ? ['', turnedDownNextStep(why, { waitingPhotos })] : [])
+          ...(turnedDownNextStep(why) ? ['', turnedDownNextStep(why, { waitingPhotos, write: writeOnPhoto || turnedDownWriteOnPhoto(listing) })] : [])
         ].filter((line) => line !== null).join('\n')
         : [
           `Hi ${listing?.lister_name || 'there'}, we couldn't approve your makaug listing yet.`,
@@ -1240,7 +1313,22 @@ async function sendOwnerListingStatusNotifications({ listing = {}, status, reaso
   const waitingPhotos = String(status || '').toLowerCase() === 'rejected' && listing.agent_id
     ? await offerWaitingPhotos(listing, listerFacingRejectionReason(reason || listing.moderation_reason || '', listing))
     : '';
-  const message = buildOwnerStatusMessage({ listing, status, reason, listerFee, agentLiveCount, waitingPhotos });
+  const isTurnedDown = String(status || '').toLowerCase() === 'rejected' && Boolean(listing.agent_id);
+  const why = isTurnedDown ? listerFacingRejectionReason(reason || listing.moderation_reason || '', listing) : '';
+  const writeOnPhoto = isTurnedDown && turnedDownForItsPictures(why)
+    ? turnedDownWriteOnPhoto(listing, await otherTurnedDownListings(listing))
+    : '';
+  const message = buildOwnerStatusMessage({ listing, status, reason, listerFee, agentLiveCount, waitingPhotos, writeOnPhoto });
+  // An agent's notices close together go as one (listingNoticeGroups). One that
+  // asks them something is theirs to answer, and goes on its own.
+  const group = Boolean(listing.agent_id) && (String(status || '').toLowerCase() === 'approved'
+    || (isTurnedDown && !waitingPhotos && !turnedDownForItsPlaceOnly(why)));
+  const turnedDown = group && isTurnedDown
+    ? require('./listingNoticeGroups').turnedDownPart({
+      listing, title: stripMarkdownEmphasis(listing.title || ''), price: formatListingPrice(listing), reference: getListingReference(listing),
+      why: why || 'it did not pass our checks', text: message.whatsapp
+    })
+    : null;
   const result = {
     email: { sent: false, reason: 'no_lister_email', subject: message.subject, message: message.text },
     whatsapp: { sent: false, reason: 'no_lister_phone', phone: listing.lister_phone || null, message: message.whatsapp }
@@ -1276,7 +1364,9 @@ async function sendOwnerListingStatusNotifications({ listing = {}, status, reaso
         to: listing.lister_phone,
         body: message.whatsapp,
         kind: `status_${String(status || 'updated').toLowerCase()}`,
-        listingId: listing.id || null
+        listingId: listing.id || null,
+        group,
+        turnedDown
       });
     } catch (error) {
       result.whatsapp = {
@@ -1441,6 +1531,7 @@ module.exports = {
   turnedDownForItsPictures,
   turnedDownForGood,
   turnedDownNextStep,
+  turnedDownWriteOnPhoto,
   offerWaitingPhotos,
   approvalListerFee,
   privateListerFeeLines,
