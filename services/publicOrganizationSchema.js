@@ -12,6 +12,7 @@ function publicOrganizationNode() {
     '@type': [...config.types],
     '@id': `${home}/#organization`,
     name: config.name,
+    legalName: require('./companyIdentity').COMPANY_IDENTITY.legalName,
     alternateName: [...config.alternateName],
     url: home,
     logo: new URL(config.logoPath, home).href,

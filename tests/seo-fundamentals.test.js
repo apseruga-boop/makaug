@@ -117,10 +117,10 @@ test('A1: every SPA route is known to the server (the two lists agree)', () => {
 });
 
 test('A1: SPA routes are 200, aliases 301, unknown paths 404 with noindex, /api/unknown stays JSON', async () => {
-  for (const p of ['/', '/how-it-works', '/help', '/for-sale', '/to-rent', '/land', '/about', '/terms', '/privacy-policy', '/safety', '/sale', '/brokers', '/how-it-works/', '/Help']) {
+  for (const p of ['/', '/how-it-works', '/help', '/contact', '/for-sale', '/to-rent', '/land', '/about', '/terms', '/privacy-policy', '/safety', '/sale', '/brokers', '/how-it-works/', '/Help']) {
     assert.equal((await get(p)).status, 200, p);
   }
-  for (const [from, to] of [['/contact', '/help'], ['/faq', '/help'], ['/privacy', '/privacy-policy'], ['/legal/terms', '/terms'], ['/pricing', '/about']]) {
+  for (const [from, to] of [['/faq', '/help'], ['/privacy', '/privacy-policy'], ['/legal/terms', '/terms'], ['/pricing', '/about']]) {
     const res = await get(from);
     assert.equal(res.status, 301, from);
     assert.equal(res.headers.get('location'), to, from);

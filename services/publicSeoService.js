@@ -58,6 +58,10 @@ const PUBLIC_PAGE_SEO = Object.freeze({
     title: 'Help centre: makaug.com questions answered',
     description: 'Answers on searching, listing, fees, safety and your account on makaug.com. WhatsApp help on 0780 863 394.'
   },
+  '/contact': {
+    title: 'Contact makaug | makaug.com',
+    description: 'Contact makaug.com by email at info@makaug.com or on WhatsApp 0780 863 394. Company details for the operator of makaug.com.'
+  },
   '/anti-fraud': {
     title: 'Report a suspicious property listing | makaug.com',
     description: 'Spotted a scam, copied photos or a fake listing on makaug.com? Report it and our team will review it.'
@@ -858,6 +862,7 @@ function sitemapEntries(snapshot = {}, baseUrl = PUBLIC_SITE_URL) {
     { loc: `${root}/about`, changefreq: 'monthly', priority: '0.6' },
     { loc: `${root}/how-it-works`, changefreq: 'monthly', priority: '0.6' },
     { loc: `${root}/help`, changefreq: 'monthly', priority: '0.6' },
+    { loc: `${root}/contact`, changefreq: 'monthly', priority: '0.5' },
     { loc: `${root}/safety`, changefreq: 'monthly', priority: '0.6' },
     { loc: `${root}/anti-fraud`, changefreq: 'monthly', priority: '0.5' },
     { loc: `${root}/advertise`, changefreq: 'monthly', priority: '0.6' },
