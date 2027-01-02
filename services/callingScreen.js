@@ -2292,6 +2292,7 @@ async function bootstrap({ userId = '', scope = '', isKing = false } = {}) {
     name_ask: callingNames.ASK,
     coach: require('./callingRetention').withCoachText(scripts.coachForScreen()),
     checkin_route: require('./callingRetention').CHECKIN_ROUTE,
+    retention_weekly_i18n: require('./callingRetentionI18n'),
     say_hi: scripts.SAY_HI,
     callback_text: scripts.CALLBACK_TEXT,
     scope: isKing ? 'king' : (scope || 'staff'),

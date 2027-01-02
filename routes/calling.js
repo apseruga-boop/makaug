@@ -344,6 +344,101 @@ function registerCallingRoutes(router, { writeAudit, actorLabel } = {}) {
     if (String(req.query?.format || '') === 'csv') return res.type('text/csv').send(retention.weeklyCsv(rep));
     return res.json({ ok: true, data: rep });
   }));
+  // Weekly retention calling workflow (Option A, 2 Jan 2027).
+  const retWeekly = require('../services/callingRetentionWeekly');
+  const callerKey = (req) => String(req.body?.person_key || req.query?.person_key || req.userAuth?.profile_data?.person_key || '').trim();
+  router.get('/calling/retention-weekly/queue', wrap(async (req, res) => res.json({
+    ok: true,
+    data: await retWeekly.getQueue({ weekStart: req.query?.week_start || '', personKey: callerKey(req) })
+  })));
+  router.post('/calling/retention-weekly/agents/:id/open', wrap(async (req, res) => {
+    const out = await retWeekly.openAgent(req.params.id, {
+      personKey: callerKey(req) || (isKing(req) ? 'king' : ''),
+      sessionId: sid(req),
+      actorAccount: actorOf(req),
+      actorUserId: actorId(req),
+      isKing: isKing(req),
+      weekStart: req.body?.week_start || ''
+    });
+    await audit(req, 'calling_retention_agent_opened', { agent_id: req.params.id, attempt_id: out.attempt?.id, person: out.attempt?.person_key });
+    return res.json({ ok: true, data: out });
+  }));
+  router.post('/calling/retention-weekly/agents/:id/release', wrap(async (req, res) => res.json({
+    ok: true,
+    data: await retWeekly.releaseAgent(req.params.id, {
+      personKey: callerKey(req) || (isKing(req) ? 'king' : ''),
+      isKing: isKing(req),
+      weekStart: req.body?.week_start || ''
+    })
+  })));
+  router.get('/calling/retention-weekly/properties/:id/photos', wrap(async (req, res) => res.json({
+    ok: true,
+    data: await retWeekly.propertyPhotos(req.params.id)
+  })));
+  router.post('/calling/retention-weekly/attempts/:id/check', wrap(async (req, res) => {
+    const out = await retWeekly.checkProperty(req.params.id, {
+      propertyId: req.body?.property_id,
+      personKey: callerKey(req),
+      isKing: isKing(req)
+    });
+    return res.json({ ok: true, data: out });
+  }));
+  router.post('/calling/retention-weekly/attempts/:id/remove', wrap(async (req, res) => {
+    const out = await retWeekly.removeProperty(req.params.id, {
+      propertyId: req.body?.property_id,
+      reason: req.body?.reason,
+      note: req.body?.note,
+      personKey: callerKey(req),
+      actorId: actorId(req),
+      actorLabel: actorOf(req),
+      isKing: isKing(req)
+    });
+    await audit(req, 'calling_retention_listing_removed', {
+      attempt_id: req.params.id,
+      property_id: req.body?.property_id,
+      reason: out.removal?.reason,
+      removal_id: out.removal?.id
+    });
+    return res.json({ ok: true, data: out });
+  }));
+  router.post('/calling/retention-weekly/removals/:id/undo', wrap(async (req, res) => {
+    const out = await retWeekly.undoRemoval(req.params.id, {
+      actorId: actorId(req),
+      actorLabel: actorOf(req),
+      note: req.body?.note || ''
+    });
+    await audit(req, 'calling_retention_listing_restored', { removal_id: req.params.id, property_id: out.property_id });
+    return res.json({ ok: true, data: out });
+  }));
+  router.post('/calling/retention-weekly/attempts/:id/complete', wrap(async (req, res) => {
+    const out = await retWeekly.completeCall(req.params.id, {
+      outcome: req.body?.outcome,
+      note: req.body?.note,
+      callbackAt: req.body?.callback_at || null,
+      personKey: callerKey(req),
+      isKing: isKing(req)
+    });
+    await audit(req, 'calling_retention_call_completed', { attempt_id: req.params.id, outcome: out.outcome, state: out.week_row?.state });
+    return res.json({ ok: true, data: out });
+  }));
+  router.get('/calling/retention-weekly/report', wrap(async (req, res) => {
+    const names = Object.fromEntries((await calling.loadCallers()).map((p) => [p.key, p.name]));
+    const rep = await retWeekly.weeklyReport({ weekStart: req.query?.week_start || '', names });
+    if (String(req.query?.format || '') === 'csv') return res.type('text/csv').send(retWeekly.reportCsv(rep));
+    return res.json({ ok: true, data: rep });
+  }));
+  // King-only: update weekly retention settings (frequency, max listings per call, lock TTL).
+  router.put('/calling/retention-weekly/settings', wrap(async (req, res) => {
+    if (!isKing(req)) return res.status(403).json({ ok: false, error: 'King only.' });
+    const out = await retWeekly.updateSettings({
+      frequency: req.body?.frequency,
+      max_listings_per_call: req.body?.max_listings_per_call,
+      lock_ttl_minutes: req.body?.lock_ttl_minutes,
+      by: actorOf(req)
+    });
+    await audit(req, 'calling_retention_settings_updated', out);
+    return res.json({ ok: true, data: out });
+  }));
 }
 
 module.exports = { registerCallingRoutes };

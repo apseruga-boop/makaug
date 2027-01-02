@@ -80,6 +80,13 @@ function isStaffSharedKingTool(path, method = 'GET') {
   if (/^\/calling\/attempts\/[^/]+\/hi-check$/.test(p) && m === 'GET') return true;
   // Weekly agent check-in: the listings picker for the call on the caller's own screen.
   if (/^\/calling\/retention\/attempts\/[^/]+\/(listings|context)$/.test(p) && m === 'GET') return true;
+  // Weekly retention calling workflow (Option A, 2 Jan 2027): queue, open/lock, photos, check, remove, undo, complete, report.
+  // Settings (PUT /calling/retention-weekly/settings) stay King-only.
+  if (['/calling/retention-weekly/queue', '/calling/retention-weekly/report'].includes(p) && m === 'GET') return true;
+  if (/^\/calling\/retention-weekly\/properties\/[0-9a-f-]{36}\/photos$/i.test(p) && m === 'GET') return true;
+  if (/^\/calling\/retention-weekly\/agents\/[0-9a-f-]{36}\/(open|release)$/i.test(p) && m === 'POST') return true;
+  if (/^\/calling\/retention-weekly\/attempts\/[0-9a-f-]{36}\/(check|remove|complete)$/i.test(p) && m === 'POST') return true;
+  if (/^\/calling\/retention-weekly\/removals\/[0-9a-f-]{36}\/undo$/i.test(p) && m === 'POST') return true;
   if (/^\/calling\/attempts\/[^/]+\/(sms|video-request|seeker)$/.test(p) && m === 'POST') return true;
   if (['/calling/sms-proof/parse', '/calling/sms-proof'].includes(p) && m === 'POST') return true;
   if (['/calling/meeting', '/calling/meeting/report'].includes(p) && m === 'GET') return true;
