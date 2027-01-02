@@ -254,7 +254,7 @@
   function avatar(photo, name) { return photo ? '<img alt="" src="' + esc(photo) + '">' : esc((String(name || '?').trim()[0] || '?').toUpperCase()); }
   // Red count badges (Arthur, 22 Nov 2026): every action queue, each count from the same source as its page.
   var BADGE_OF = { calls: ['to_call', 'numbers to call today'], pipeline: ['follow_ups_due', 'follow-ups due now'], approve: ['approve', 'agents waiting for approval'], owes: ['owes', 'agents who owe us money'],
-    missed: ['missed', 'missed calls to ring back'], review: ['review_agent', 'agent properties waiting for review'], found: ['review_found', 'found-online properties waiting for review'] };
+    missed: ['missed', 'missed calls to ring back'], blackboard: ['jobs', 'jobs from Phillip to close'], review: ['review_agent', 'agent properties waiting for review'], found: ['review_found', 'found-online properties waiting for review'] };
   function sideCount(id) {
     var b = S.badges || {}; var def = BADGE_OF[id]; if (!def) return null;
     var v = b[def[0]]; if (!(Number(v) > 0)) return null;
@@ -262,7 +262,7 @@
   }
   function loadBadges() {
     if (S.badgesBusy) return; S.badgesBusy = true;
-    var jobs = [api('/desk/badges').then(function (d) { var b = S.badges || {}; ['to_call', 'follow_ups_due', 'approve', 'owes', 'missed', 'missed_whatsapp', 'outcome_owed'].forEach(function (k) { b[k] = d[k]; }); S.badges = b; }, function () { /* badges only */ })];
+    var jobs = [api('/desk/badges').then(function (d) { var b = S.badges || {}; ['to_call', 'follow_ups_due', 'approve', 'owes', 'missed', 'missed_whatsapp', 'outcome_owed', 'jobs'].forEach(function (k) { b[k] = d[k]; }); S.badges = b; }, function () { /* badges only */ })];
     jobs.push(api('/properties/review-counts', { root: '/api/staff' }).then(function (d) { var b = S.badges || {}; b.review_agent = d.agent; if (S.scope !== 'caller') b.review_found = d.found_online; S.badges = b; }, function () { /* badges only */ }));
     return Promise.all(jobs).then(function () { S.badgesBusy = false; S.badgesAt = Date.now(); drawSide(); if (S.page === 'home' && S.home && S.home.king_view) drawHome(); if (S.page === 'pipeline') duePipelineNote(); }, function () { S.badgesBusy = false; });
   }
@@ -306,7 +306,7 @@
     try { window.scrollTo({ top: 0 }); } catch (x) { window.scrollTo(0, 0); }
     var host = q('#sd-pages');
     if (page === 'home') { drawHome(); loadHome(); S.timer = setInterval(function () { if (!document.hidden && staffVisible() && S.page === 'home') loadHome(); }, 60000); }
-    else if (page === 'blackboard') loadBlackboard(host);
+    else if (page === 'blackboard') { loadBlackboard(host); loadJobs(); }
     else if (page === 'perf') loadPerf(host);
     else if (page === 'pay') loadPay(host);
     else if (page === 'payslips') loadPayslips(host);
@@ -346,9 +346,34 @@
     if (window.makaugCalling && typeof window.makaugCalling.openOwed === 'function') window.makaugCalling.openOwed(function () { loadOwed(); });
     else go('calls');
   }
+  // Jobs from Phillip (Arthur, 2 Jan 2027): assets/staff-jobs.js draws them, here
+  // on the dashboard, on the Notification Blackboard, and once a day before they start.
+  function loadJobs() {
+    var J = window.makaugJobs; if (!J) return Promise.resolve(null);
+    var load = S.jobsReady ? J.load() : J.init({ api: api, phoneEye: phoneEye, bindPhoneEyes: bindPhoneEyes, go: go, onChange: jobsChanged });
+    S.jobsReady = true;
+    return load.then(function (d) { askJobs(); return d; });
+  }
+  function jobsChanged() {
+    var J = window.makaugJobs; var d = J && J.state.data;
+    if (d && d.counts && S.badges && S.badges.jobs !== d.counts.mine) { S.badges.jobs = d.counts.mine; drawSide(); }
+    if (S.page === 'home') drawHome(true);
+    else if (S.page === 'blackboard') renderBlackboard(q('#sd-pages'), true);
+  }
+  function askJobs() {
+    var J = window.makaugJobs; if (!J || !S.mounted || !staffVisible()) return;
+    if (S.page !== 'home' && S.page !== 'blackboard') return;
+    if (S.home && S.home.king_view) return;
+    if (window.makaugCalling && typeof window.makaugCalling.busy === 'function' && window.makaugCalling.busy()) return;
+    J.maybeAsk((S.home && S.home.me && S.home.me.first_name) || '');
+  }
+  function jobsHtml(part) { var J = window.makaugJobs; return J ? J[part]() : ''; }
+  // Somebody is typing an answer: the minute's refresh waits.
+  function jobsTyping() { return Boolean(window.makaugJobs && window.makaugJobs.typing()); }
   function loadHome() {
     loadOwed();
     loadBlackboardSummary();
+    loadJobs();
     return api('/desk/home').then(function (h) { S.home = h; S.homeErr = ''; S.scope = (h.me && h.me.scope) || S.scope; document.body.classList.toggle('sd-caller', S.scope === 'caller'); drawSide(); if (S.scope !== 'caller' && (!S.leadsBadgeAt || Date.now() - S.leadsBadgeAt > 60000)) { S.leadsBadgeAt = Date.now(); leadsBadge(); } if (!S.hubBadgeAt || Date.now() - S.hubBadgeAt > 60000) { S.hubBadgeAt = Date.now(); hubBadge(); } if (!S.badgesAt || Date.now() - S.badgesAt > 30000) loadBadges(); if (S.page === 'home') drawHome(); return h; },
       function (e) { S.homeErr = e.message; if (S.page === 'home') drawHome(); throw e; });
   }
@@ -377,8 +402,9 @@
     var pct = Math.round(100 * (cur - prev) / prev);
     return '<span class="' + (pct >= 0 ? 'sd-up' : 'sd-down') + '">' + (pct >= 0 ? '▲ ' : '▼ ') + Math.abs(pct) + '% vs last ' + unit + '</span>';
   }
-  function drawHome() {
+  function drawHome(now) {
     var host = q('#sd-pages'); if (!host || S.page !== 'home') return;
+    if (now !== true && jobsTyping() && q('[data-sj-form]', host)) return;
     var h = S.home;
     if (!h) { host.innerHTML = '<div class="sd-page"><div class="sd-card" data-sd-home-wait>' + (S.homeErr ? esc(S.homeErr) : 'Loading your day…') + '</div></div>'; return; }
     if (h.king_view) {
@@ -415,6 +441,7 @@
       + (h.low_list && h.low_list.low ? '<div class="sd-banner behind" data-sd-low-list>📉 Only ' + n(h.low_list.fresh) + ' fresh numbers left in your list (under ' + n(h.low_list.threshold) + '). More are on the way.</div>' : '')
       + (S.hubUnread ? '<div class="sd-banner info" data-sd-hub-nudge>📣 ' + (S.hubUnread === 1 ? 'One new message' : S.hubUnread + ' new messages') + ' from King. <button type="button" class="sd-btn" data-sd-go-msgs>Read</button></div>' : '')
       + (S.owed ? '<div class="sd-card sd-owed" data-sd-owed style="border-color:#fecaca;background:#fef2f2;margin-top:12px"><div class="sd-row"><b>📵 ' + (S.owed === 1 ? 'One call needs' : S.owed + ' calls need') + ' an outcome before you call again.</b><button type="button" class="sd-btn" data-sd-owed-go>Answer now</button></div></div>' : '')
+      + jobsHtml('homeCard')
       + blackboardHomeCard()
       + '<div class="sd-kpis">' + kpi('Calls today', n(d.calls), n(t.calls), '#15603f') + kpi('Interested · text sent', n(d.interested), n(t.interested), '#2563eb') + kpi('Paid', n(d.paid), n(t.paid), '#d97706') + kpi('Talk time', dur(d.talk_s), 0, '', 'on calls today') + '</div>'
       + '<div class="sd-grid2"><div class="sd-card" data-sd-week><div class="sd-row"><h3>This week vs last week</h3><span>' + thisW + ' calls · ' + change(thisW, lastW, 'week') + '</span></div>' + weekChart(wk.this_week, wk.last_week, wk.elapsed_days) + '</div>'
@@ -430,6 +457,7 @@
     qa('[data-sd-go-bb]', host).forEach(function (b) { b.onclick = function () { go('blackboard'); }; });
     qa('[data-sd-copy-script]', host).forEach(function (b) { b.onclick = function () { copyTextWithFeedback(b, (BB_STATE.data && BB_STATE.data.monday_script && BB_STATE.data.monday_script.full_text) || ''); }; });
     var og = q('[data-sd-owed-go]', host); if (og) og.onclick = openOwed;
+    if (window.makaugJobs) window.makaugJobs.bind(host);
   }
 
 
@@ -1046,9 +1074,10 @@
       host.innerHTML = '<div class="sd-page"><div class="sd-card" style="color:#991b1b">' + esc(BB_STATE.err) + '</div></div>';
     });
   }
-  function renderBlackboard(host) {
+  function renderBlackboard(host, now) {
     var d = BB_STATE.data;
     if (!host || !d) return;
+    if (now !== true && jobsTyping() && q('[data-sj-form]', host)) return;
     var s = d.summary || {};
     var filters = [
       ['all', bbT('all') + ' (' + n(s.needs_attention_count) + ')'],
@@ -1094,6 +1123,7 @@
     host.innerHTML = '<div class="sd-page" data-sd-blackboard-page>'
       + '<div class="sd-row" style="flex-wrap:wrap;gap:10px"><div><h1 class="sd-h1">📋 ' + esc(bbT('title')) + '</h1><p class="sd-sub">' + esc(bbT('sub')) + '</p></div>'
       + '<button type="button" class="sd-btn" data-sd-bb-copy-script>📞 ' + esc(bbT('copy_script')) + '</button></div>'
+      + jobsHtml('boardSection')
       + '<div class="sd-kpis">' + kpi(bbT('missing_id'), n(s.missing_id_count), 0) + kpi(bbT('missing_name'), n(s.missing_real_name_count), 0) + kpi(bbT('missing_socials'), n(s.missing_socials_count), 0) + kpi('Active agents', n(s.total_agents), 0) + '</div>'
       + '<div class="sd-card" style="margin-top:12px"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'
       + filters.map(function (f) { return '<button type="button" class="sd-btn' + (BB_STATE.filter === f[0] ? '' : ' ghost') + '" data-sd-bb-filter="' + esc(f[0]) + '">' + esc(f[1]) + '</button>'; }).join('')
@@ -1105,6 +1135,7 @@
       + (BB_STATE.scriptOpen ? scriptSections : '')
       + '<button type="button" class="sd-btn" style="margin-top:8px" data-sd-bb-copy-script>📋 ' + esc(bbT('copy_script')) + '</button></div>'
       + '</div></div>';
+    if (window.makaugJobs) window.makaugJobs.bind(host);
     qa('[data-sd-bb-filter]', host).forEach(function (b) { b.onclick = function () { BB_STATE.filter = b.getAttribute('data-sd-bb-filter') || 'all'; BB_STATE.editingId = ''; loadBlackboard(host); }; });
     qa('[data-sd-bb-copy-script]', host).forEach(function (b) { b.onclick = function () { copyTextWithFeedback(b, sc.full_text || ''); }; });
     qa('[data-sd-bb-copy-link]', host).forEach(function (b) { b.onclick = function () { copyTextWithFeedback(b, b.getAttribute('data-sd-bb-copy-link') || ''); }; });
@@ -1251,6 +1282,7 @@
     var asked = (location.hash.match(/sd=([a-z]+)/) || [])[1];
     go(asked || start || 'home');
     loadArthurNotices();
+    setTimeout(loadJobs, 600); // staff-jobs.js may land after this file
     loadBadges();
     S.badgeTimer = setInterval(function () { if (!document.hidden && staffVisible()) loadBadges(); }, 60000);
     // Pace notices (11:00, 13:00, 15:45, 17:30 Kampala) appear without a reload: one light read every 5 minutes.

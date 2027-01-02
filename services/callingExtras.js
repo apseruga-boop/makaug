@@ -297,7 +297,12 @@ async function claimContact(sessionId, { kind = '', ref = '', now = new Date() }
   const history = (await calling.attemptsFor([key])).get(key) || [];
   const mine = history.find((a) => (a.status === 'shown' || a.status === 'calling'));
   const dnc = (await safeRows('SELECT 1 FROM agent_prospects WHERE phone_key = $1 AND do_not_contact LIMIT 1', [key])).length > 0;
-  if (dnc || (await calling.blockedKeys([key])).has(key)) throw httpError(409, 'This person asked not to be called, or said they are not interested.');
+  // Asked by Phillip to ring them (an open job on the board): an old "not
+  // interested" or "wrong number" does not stand in the way. "Stop" does.
+  const stop = dnc || (await calling.askedToStopKeys([key])).has(key);
+  if (stop || ((await calling.blockedKeys([key])).has(key) && !(await require('./staffJobs').hasOpenJobAbout(db, key).catch(() => false)))) {
+    throw httpError(409, 'This person asked not to be called, or said they are not interested.');
+  }
   if (!(mine && history.length && mine.person_key === s.person_key)) {
     const e = calling.eligibility(history, task, { now, tasks });
     if (!e.ok && e.why !== 'callback_other_task' && e.why !== 'closed' && e.why !== 'already_called' && e.why !== 'already_spoken' && e.why !== 'cooldown' && e.why !== 'no_answer_24h') {

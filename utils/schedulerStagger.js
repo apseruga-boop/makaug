@@ -39,7 +39,9 @@ const BOOT_DELAY_MS = Object.freeze({
   // Signed up calls from before #878 that opened no profile (25 Nov 2026).
   signed_up_backfill: 790_000,
   // Agents asked once for their photo and ID (2 Jan 2027).
-  agent_photo_id_ask: 820_000
+  agent_photo_id_ask: 820_000,
+  // A morning word about jobs from Phillip still open (2 Jan 2027).
+  staff_jobs_reminder: 850_000
 });
 
 // Two instances overlap for a few minutes on a Render deploy. A pid offset

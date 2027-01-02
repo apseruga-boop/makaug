@@ -361,7 +361,7 @@ test('the staff desk shows the properties from each caller\'s calls, and King se
   assert.match(desk, /Ask to \(\?:say Hi\|send properties\)/, 'morning notice links work with the new tab name');
   assert.match(read('services/staffDesk.js'), /call_properties: await require\('\.\/callingProperties'\)\.forCaller\(pk, \{ now \}\)\.catch\(\(\) => null\)/);
   assert.match(read('routes/staffDesk.js'), /call_properties_team: await teamCallProperties\(\)/);
-  assert.match(read('index.html'), /staff-desk\.js\?v=20261217-sendprops/);
+  assert.match(read('index.html'), /staff-desk\.js\?v=20270102-jobs1/);
   assert.match(read('index.html'), /calling-screen\.js\?v=20261217-photosvideos/);
 });
 

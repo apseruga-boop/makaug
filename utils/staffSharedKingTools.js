@@ -43,6 +43,9 @@ function isStaffSharedKingTool(path, method = 'GET') {
   // shared; it only says whether an agent has an ID, never the number.
   // Saving (PATCH …/agents/:id) can write an ID number and stays King-only.
   if (p === '/desk/blackboard' && m === 'GET') return true;
+  // Jobs from Phillip (2 Jan 2027): read the board, answer "Was this done?", share, take, undo. King's list is /king/jobs.
+  if (p === '/desk/jobs' && m === 'GET') return true;
+  if (/^\/desk\/jobs\/[0-9a-f-]{36}\/(answer|share|take|reopen)$/i.test(p) && m === 'POST') return true;
   if (p === '/desk/profile' && m === 'PUT') return true;
   // Staff desk 3b: own pipeline pages (outcome owed, pipeline, agents to approve, owes us money, missed calls).
   if (['/desk/owed', '/desk/pipeline', '/desk/approve', '/desk/approve/awaiting-hi', '/desk/owes', '/desk/missed', '/desk/badges'].includes(p) && m === 'GET') return true;

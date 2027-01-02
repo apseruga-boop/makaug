@@ -12672,6 +12672,14 @@ router.post('/whatsapp/conversations/:phone/reply', async (req, res, next) => {
       return res.status(400).json({ ok: false, error: 'Reply text is required' });
     }
 
+    // Nobody on the team is asked to ring somebody who asked us to stop
+    // (2 Jan 2027). Before it goes, so that it can be taken out.
+    if (source !== 'ai' && req.body.board !== false && require('./whatsapp').staffNameForNumber(phone)) {
+      const staffJobs = require('../services/staffJobs');
+      const stop = await staffJobs.askedUsToStop(db, staffJobs.jobsInBrief(text)).catch(() => []);
+      if (stop.length) return res.status(409).json({ ok: false, error: staffJobs.stopWords(stop), asked_to_stop: stop });
+    }
+
     // A reply that waits for its time (24 Nov 2026: an agent asked at 23:04,
     // and the answer goes at 07:00, after quiet hours). A time that has passed,
     // or is not a time, means now. Only the WhatsApp bridge can hold one.
@@ -12811,6 +12819,25 @@ router.post('/whatsapp/conversations/:phone/reply', async (req, res, next) => {
       manual_url: manualUrl || null
     }, actor);
 
+    // What one of ours is asked to do goes on their board too, to be ticked when
+    // it is done (services/staffJobs.js, 2 Jan 2027). `board: false` leaves it out.
+    let board = null;
+    if (source !== 'ai' && req.body.board !== false && (delivery.sent || queuedForBridge)) {
+      const staffName = require('./whatsapp').staffNameForNumber(phone);
+      if (staffName) {
+        board = await require('../services/staffJobs').fromWhatsapp(db, {
+          staffName,
+          text,
+          messageId: /^[0-9a-f-]{36}$/i.test(String(bridgeQueueId || '')) ? bridgeQueueId : require('crypto').randomUUID(),
+          at: sendAt ? new Date(sendAt) : new Date(),
+          by: actor
+        }).catch((error) => {
+          logger.warn('A message to the team could not be put on the board', { error: error.message || String(error) });
+          return null;
+        });
+      }
+    }
+
     return res.json({
       ok: true,
       data: {
@@ -12822,7 +12849,8 @@ router.post('/whatsapp/conversations/:phone/reply', async (req, res, next) => {
         ...(waitingForThem ? { wrote_within_days: bridgeRules.wroteWithinDays(), hello_link: require('../services/filmLinkService').helloLink() } : {}),
         scheduled_for: sendAt,
         manual_required: delivery.sent !== true,
-        manual_url: manualUrl || null
+        manual_url: manualUrl || null,
+        ...(board ? { board } : {})
       }
     });
   } catch (error) {
@@ -14444,6 +14472,9 @@ async function runReferral(req, res, { need, onSent, relatedLeadId = null, kind 
   const agent = await leadReferral.loadReferralAgent(db, cleanText(req.body.agent_id));
   if (!agent) return res.status(400).json({ ok: false, error: 'Pick an approved makaug agent with a WhatsApp number' });
   if (!need.people.length) return res.status(400).json({ ok: false, error: 'This lead has no phone number to pass on' });
+  if (need.people.every((person) => leadDesk.wroteItThemselves({ phone: person.phone }, agent))) {
+    return res.status(409).json({ ok: false, error: `${agent.full_name || 'This agent'} wrote this request, so it can't go back to them. Choose another agent, or archive it.` });
+  }
   const coveredAgent = await leadReferral.withAreaCoverage(db, agent, need.area);
   const generated = leadReferral.buildAgentReferralMessage({ agent: coveredAgent, need });
   const body = String(req.body.text || '').trim().slice(0, 3500) || generated;

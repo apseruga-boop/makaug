@@ -55,6 +55,7 @@
   function liveCls(l) { var s = (l && l.state) || ''; return s === 'on_call' ? 'call' : (s === 'working' || s === 'online' || s === 'open' || s === 'idle' ? 'on' : ''); }
   function drawTeam() {
     var el = host(); if (!el) return;
+    if (J.adding && document.activeElement && el.contains(document.activeElement)) return; // a job is being written
     if (!el.innerHTML) el.innerHTML = '<div class="kd-page"><p class="kd-muted">Loading the team…</p></div>';
     U.api('/calling/performance').then(function (p) {
       if (T.person) return;
@@ -65,9 +66,99 @@
           return '<button type="button" class="kt-card" data-kt-person="' + U.esc(x.person_key) + '"><div class="kd-row"><span class="n">' + U.esc(x.name || x.person_key) + '</span><span class="kt-live ' + liveCls(x.live) + '">' + U.esc((x.live && x.live.label) || 'Not on') + '</span></div>'
             + '<div class="kt-stats"><div><b>' + (x.calls || 0) + (tgt ? '<span class="kd-muted" style="font-size:12px">/' + tgt + '</span>' : '') + '</b>calls</div><div><b>' + (x.connected || 0) + '</b>spoke</div><div><b>' + (x.closes || 0) + '</b>paid</div></div>'
             + '<div class="kd-bar" style="margin-top:8px"><i style="width:' + pct + '%"></i></div><div class="kd-muted" style="font-size:12px;margin-top:6px">Talk ' + dur(x.talk_s) + (x.flagged_calls ? ' · <span style="color:#be123c;font-weight:800">' + x.flagged_calls + ' flagged</span>' : '') + '</div></button>';
-        }).join('') || '<div class="kd-card">No callers yet. Add staff in Staff, pay & targets.</div>') + '</div></div>';
+        }).join('') || '<div class="kd-card">No callers yet. Add staff in Staff, pay & targets.</div>') + '</div><div data-kt-jobs></div></div>';
+      // The list is drawn again every half minute: not over a job being written.
+      drawJobs(); if (!J.adding) loadJobs();
       U.qa('[data-kt-person]', el).forEach(function (b) { b.onclick = function () { openPerson(b.getAttribute('data-kt-person')); }; });
     }, function (e) { el.innerHTML = '<div class="kd-page"><div class="kd-card" style="color:#be123c">' + U.esc(e.message) + '</div></div>'; });
+  }
+
+  // --------------------------------------------------- jobs given to the team --
+  // Arthur, 2 Jan 2027: what Phillip asks Ronald and Zamu on WhatsApp, and whether
+  // it was done. They tick it on their own desk; here King sees every one, adds,
+  // moves, closes, opens again or drops a job.
+  var J = { data: null, err: '', msg: '', adding: false, draft: { title: '', detail: '', people: [], needs_answer: false }, busy: false, undo: '' };
+  function jobsHost() { return document.querySelector('[data-kt-jobs]'); }
+  function loadJobs() {
+    return U.api('/king/jobs').then(function (d) { J.data = d; J.err = ''; drawJobs(); }, function (e) { J.err = e.message; drawJobs(); });
+  }
+  function jobsSend(path, body, said, undo) {
+    if (J.busy) return; J.busy = true;
+    U.api(path, { method: 'POST', body: body }).then(function (d) { J.busy = false; J.data = d.board || d; J.err = ''; J.msg = said || ''; J.undo = undo || ''; if (path === '/king/jobs') { J.adding = false; J.draft = { title: '', detail: '', people: [], needs_answer: false }; } drawJobs(); }, function (e) { J.busy = false; J.err = e.message; drawJobs(); });
+  }
+  function jobWhen(at) { return niceDay(kDay(new Date(at).getTime())) + ', ' + clock(at); }
+  function jobText(v) { return '<div style="white-space:pre-line">' + U.esc(v) + '</div>'; }
+  function jobRow(x, team) {
+    var have = x.people.map(function (p) { return p.key; });
+    var late = x.days_open >= 2;
+    return '<li data-kt-job="' + U.esc(x.id) + '" style="padding:12px 0;border-bottom:1px solid #f1f5f9">'
+      + '<div class="kd-row" style="align-items:flex-start;gap:10px;flex-wrap:wrap"><div style="min-width:0;flex:1 1 280px"><b style="min-width:0;color:#0f172a;font-size:15px">' + U.esc(x.title) + '</b>'
+      + (x.detail ? '<div style="font-size:13px;margin-top:2px">' + jobText(x.detail) + '</div>' : '')
+      + (x.ask ? '<div class="kd-muted" style="font-size:12px;font-style:italic;margin-top:2px">' + U.esc(x.ask) + '</div>' : '')
+      + '<div class="kd-muted" style="font-size:12px;margin-top:4px">' + U.esc(x.from) + (x.via === 'king' ? ' asked, ' : ' asked on WhatsApp, ') + U.esc(jobWhen(x.briefed_at))
+      + (x.days_open ? ' · <span style="font-weight:800;color:' + (late ? '#be123c' : '#92400e') + '">' + x.days_open + (x.days_open === 1 ? ' day' : ' days') + ' open</span>' : '') + '</div>'
+      + (x.not_yet ? '<div style="font-size:12px;margin-top:2px;color:#92400e">⏳ ' + U.esc(x.not_yet.by) + ' said not yet, ' + U.esc(jobWhen(x.not_yet.at)) + (x.not_yet.note ? ': “' + U.esc(x.not_yet.note) + '”' : '') + '</div>' : '') + '</div>'
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap;max-width:280px">' + team.map(function (p) { var on = have.indexOf(p.key) >= 0; return '<button type="button" class="kt-pill' + (on ? ' on' : '') + '" data-kt-job-who="' + U.esc(p.key) + '" aria-pressed="' + on + '" title="' + (on ? 'On ' : 'Put on ') + U.esc(p.name) + '’s board">' + (on ? '✓ ' : '') + U.esc(p.name) + '</button>'; }).join('')
+      + '<button type="button" class="kt-pill" data-kt-job-do="done">Mark done</button><button type="button" class="kt-pill" data-kt-job-do="drop">Drop</button></div></div></li>';
+  }
+  function jobDone(x) {
+    return '<li data-kt-job="' + U.esc(x.id) + '" style="padding:10px 0;border-bottom:1px solid #f1f5f9"><div class="kd-row" style="align-items:flex-start"><div><b style="min-width:0;color:#0f172a">✅ ' + U.esc(x.title) + '</b><div class="kd-muted" style="font-size:12px">' + U.esc(x.done.by) + ', ' + U.esc(jobWhen(x.done.at)) + '</div>'
+      + (x.done.answer ? '<div style="font-size:13px;margin-top:2px">“' + U.esc(x.done.answer) + '”</div>' : '') + '</div><button type="button" class="kt-pill" data-kt-job-do="reopen">Open again</button></div></li>';
+  }
+  function jobForm(team) {
+    if (!J.adding) return '';
+    var box = 'width:100%;border:1px solid #cbd5e1;border-radius:10px;padding:8px;font:inherit;font-size:14px';
+    return '<form data-kt-job-form style="display:grid;gap:8px;margin-top:10px;padding:12px;border:1px solid #cbd5e1;border-radius:14px;background:#f8fafc">'
+      + '<label style="font-size:12px;font-weight:800">What should they do?<input name="title" maxlength="120" value="' + U.esc(J.draft.title) + '" placeholder="Call Frank about the plots in Kira" style="' + box + '"></label>'
+      + '<label style="font-size:12px;font-weight:800">More (optional)<textarea name="detail" rows="2" maxlength="900" style="' + box + '">' + U.esc(J.draft.detail) + '</textarea></label>'
+      + '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px;font-weight:700"><span>For</span>' + team.map(function (p) { return '<label><input type="checkbox" name="people" value="' + U.esc(p.key) + '"' + (J.draft.people.indexOf(p.key) >= 0 ? ' checked' : '') + '> ' + U.esc(p.name) + '</label>'; }).join('')
+      + '<label style="margin-left:auto"><input type="checkbox" name="needs_answer"' + (J.draft.needs_answer ? ' checked' : '') + '> They must type what was said</label></div>'
+      + '<div style="display:flex;gap:8px"><button type="submit" class="kt-pill on">Put it on their board</button><button type="button" class="kt-pill" data-kt-job-cancel>Cancel</button></div></form>';
+  }
+  function drawJobs() {
+    var el = jobsHost(); if (!el) return;
+    var d = J.data;
+    if (!d) { el.innerHTML = '<div class="kd-card"><h3 style="margin:0">📌 Jobs given to the team</h3><p class="kd-muted">' + U.esc(J.err || 'Loading…') + '</p></div>'; return; }
+    var team = d.team || [];
+    el.innerHTML = '<div class="kd-card" style="margin-top:14px"><div class="kd-row"><div><h3 style="margin:0">📌 Jobs given to the team</h3><p class="kd-muted" style="margin:2px 0 0;font-size:13px">Every numbered line of a WhatsApp message to Ronald or Zamu goes on their dashboard. They tick it when it is done.</p></div>'
+      + (J.adding ? '' : '<button type="button" class="kt-pill on" data-kt-job-add>➕ Add a job</button>') + '</div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" data-kt-job-team>' + team.filter(function (p) { return p.open || p.done_week; }).map(function (p) { return '<span class="kt-live' + (p.open ? '' : ' on') + '" style="font-size:13px;padding:5px 12px">' + U.esc(p.name) + ': ' + p.open + ' open' + (p.oldest_days ? ', oldest ' + p.oldest_days + (p.oldest_days === 1 ? ' day' : ' days') : '') + ' · ' + p.done_week + ' done this week</span>'; }).join('') + '</div>'
+      + team.filter(function (p) { return p.whatsapp && p.whatsapp.say_hi && (p.open || p.done_week); }).map(function (p) { return '<p data-kt-job-hi style="margin:8px 0 0;font-size:12px;font-weight:700;color:#92400e">📱 ' + U.esc(p.whatsapp.stopped ? 'Our WhatsApp messages do not reach ' + p.name + ': nothing from them in the last 7 days. What you write waits until they send a "Hi". Their dashboard asks them to.' : 'Our WhatsApp messages reach ' + p.name + ' until ' + jobWhen(p.whatsapp.until) + ', unless they write to makaug before then. Their dashboard asks them for a "Hi".') + '</p>'; }).join('')
+      + (J.err ? '<p role="alert" style="color:#be123c;font-weight:700;font-size:13px">' + U.esc(J.err) + '</p>' : '') + (J.msg ? '<p role="status" style="color:#166534;font-weight:700;font-size:13px">' + U.esc(J.msg) + (J.undo ? ' <button type="button" class="kt-pill" data-kt-job-undo>Undo</button>' : '') + '</p>' : '')
+      + jobForm(team)
+      + '<h4 style="margin:14px 0 0;font-size:13px;font-weight:900">Still open (' + d.open.length + ')</h4><ul class="kt-list">' + (d.open.map(function (x) { return jobRow(x, team); }).join('') || '<li class="kd-muted">Nothing open.</li>') + '</ul>'
+      + (d.done.length ? '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:900;font-size:13px">Done this week (' + d.done.length + ')</summary><ul class="kt-list">' + d.done.map(jobDone).join('') + '</ul></details>' : '') + '</div>';
+    U.qa('[data-kt-job]', el).forEach(function (li) {
+      var id = li.getAttribute('data-kt-job');
+      U.qa('[data-kt-job-who]', li).forEach(function (b) {
+        b.onclick = function () {
+          var x = d.open.filter(function (y) { return y.id === id; })[0]; var key = b.getAttribute('data-kt-job-who'); var have = x.people.map(function (p) { return p.key; });
+          var next = have.indexOf(key) >= 0 ? have.filter(function (k) { return k !== key; }) : have.concat(key);
+          if (!next.length) { J.err = 'Somebody has to have it. Put it on another board first, or drop it.'; drawJobs(); return; }
+          J.msg = ''; jobsSend('/king/jobs/' + id, { action: 'give', people: next });
+        };
+      });
+      U.qa('[data-kt-job-do]', li).forEach(function (b) {
+        b.onclick = function () {
+          var what = b.getAttribute('data-kt-job-do'); var x = d.open.concat(d.done).filter(function (y) { return y.id === id; })[0];
+          jobsSend('/king/jobs/' + id, { action: what }, (x ? x.title : 'The job') + { done: ': marked done.', drop: ': dropped, and off their board.', reopen: ': open again.' }[what], what === 'reopen' ? '' : id);
+        };
+      });
+    });
+    var undo = el.querySelector('[data-kt-job-undo]'); if (undo) undo.onclick = function () { jobsSend('/king/jobs/' + J.undo, { action: 'reopen' }, 'Open again.'); };
+    var add = el.querySelector('[data-kt-job-add]'); if (add) add.onclick = function () { J.adding = true; J.msg = ''; drawJobs(); var f = el.querySelector('input[name="title"]'); if (f) f.focus(); };
+    var form = el.querySelector('[data-kt-job-form]');
+    if (form) {
+      var keep = function () { J.draft = { title: form.elements.title.value, detail: form.elements.detail.value, needs_answer: form.elements.needs_answer.checked, people: U.qa('input[name="people"]:checked', form).map(function (c) { return c.value; }) }; };
+      form.oninput = keep; form.onchange = keep;
+      form.onsubmit = function (e) {
+        e.preventDefault(); keep();
+        if (!J.draft.title.trim() || !J.draft.people.length) { J.err = J.draft.title.trim() ? 'Choose who should do it.' : 'Write what they should do.'; drawJobs(); return; }
+        var names = team.filter(function (p) { return J.draft.people.indexOf(p.key) >= 0; }).map(function (p) { return p.name; }).join(' and ');
+        jobsSend('/king/jobs', J.draft, 'It is on ' + names + '’s board now.');
+      };
+      form.querySelector('[data-kt-job-cancel]').onclick = function () { J.adding = false; J.err = ''; drawJobs(); };
+    }
   }
 
   // ------------------------------------------------------------ one person --

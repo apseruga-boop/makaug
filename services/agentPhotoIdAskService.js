@@ -153,7 +153,7 @@ async function runAgentPhotoIdAsk(db = dbDefault, { now = new Date(), dryRun = f
   if (!agents.length) return { asked, list };
   const calling = require('./callingScreen');
   const keys = agents.map((agent) => phonesOf(agent).key).filter(Boolean);
-  const blocked = typeof calling.blockedKeys === 'function' ? await calling.blockedKeys(keys).catch(() => new Set()) : new Set();
+  const blocked = await calling.askedToStopKeys(keys).catch(() => new Set(keys)); // not sure: nobody is asked
   const { waitsForThem } = require('./whatsappWebBridgeService');
   const { agentGreetingName } = require('./agentNameService');
   for (const agent of agents) {

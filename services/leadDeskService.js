@@ -1092,13 +1092,28 @@ async function unreachableAgentError(agent = {}, waitsForThem = waitsForThemByDe
 /**
  * Send (or preview) one WhatsApp to an agent for a set of desk leads.
  */
+/**
+ * Whether a request is from the agent it would go to. 1 Jan 2027, 19:14 in
+ * Kampala: an agent's own words about his plot had become a request, and he
+ * was sent "We have a lead for you" with his own number, and told that his
+ * request had gone to an agent: himself.
+ */
+function wroteItThemselves(lead = {}, agent = {}) {
+  const key = leadPersonKey(lead).replace(/\D/g, '').slice(-9);
+  return key.length === 9 && [agent.whatsapp, agent.phone].some((phone) => String(phone || '').replace(/\D/g, '').slice(-9) === key);
+}
+
 async function referLeads(db, {
   ids, agentId, text: overrideText = '', previewTo = '', dryRun = false, actor = 'admin',
   notifyClients = true, clientText = '', waitsForThem = waitsForThemByDefault
 }) {
   const loadedAgent = await loadReferralAgent(db, agentId);
   if (!loadedAgent) return { error: 'Pick an approved makaug agent with a WhatsApp number', status: 400 };
-  const leads = await loadLeadsByIds(db, ids);
+  const asked = await loadLeadsByIds(db, ids);
+  const leads = asked.filter((lead) => !wroteItThemselves(lead, loadedAgent));
+  if (asked.length && !leads.length) {
+    return { error: `${loadedAgent.full_name || 'This agent'} wrote this request, so it can't go back to them. Choose another agent, or archive it.`, status: 409, own_request: true };
+  }
   const need = needFromLeads(leads);
   if (!need.people.length) return { error: 'None of these leads has a phone number to pass on', status: 400 };
   const agent = await withAreaCoverage(db, loadedAgent, need.area);
@@ -1788,9 +1803,10 @@ async function autoSendOverdue(db) {
     // Never auto-send old requests (e.g. the first-day backfill).
     if (!g.leads.some((l) => !l.first_sent_at && new Date(l.asked_at).getTime() >= recentCutoff)) continue;
     const agents = await listReferralAgents(db, { area: g.area, limit: 5 });
-    const best = agents.find((a) => a.match);
+    const waiting = g.leads.filter((l) => !l.first_sent_at && new Date(l.asked_at).getTime() >= recentCutoff);
+    const best = agents.find((a) => a.match && waiting.some((l) => !wroteItThemselves(l, a)));
     if (!best) continue;
-    const ids = g.leads.filter((l) => !l.first_sent_at && new Date(l.asked_at).getTime() >= recentCutoff).map((l) => l.id);
+    const ids = waiting.map((l) => l.id);
     const result = await referLeads(db, { ids, agentId: best.id, actor: 'auto_send' });
     if (result.delivered) sent.push({ area: g.area, want: g.want, agent: best.full_name, people: ids.length });
   }
@@ -2821,6 +2837,7 @@ async function deskCsv(db, { view = 'all' } = {}) {
 module.exports = {
   WANT_SQL,
   AREA_SQL,
+  wroteItThemselves,
   maskNumbersForTeam,
   withListingLinks,
   judgeDemandLead,

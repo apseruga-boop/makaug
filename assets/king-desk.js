@@ -25,7 +25,7 @@
   // made of parts of the existing tabs; the chips at the top switch between the parts. Nothing is deleted:
   // every old tab is still reachable from a chip, and "Full calling desk" shows the old page whole.
   var NAV = [
-    ['King', [['k-overview', '👑', 'Overview'], ['k-owes', '💸', 'Owes us money', 'owes'], ['v:team', '👥', 'Team & calls'], ['v:staff', '🧾', 'Staff, pay & targets'], ['v:hub', '📣', 'Team hub', 'lessons_waiting'], ['v:money', '💳', 'Money in', 'money_in']]],
+    ['King', [['k-overview', '👑', 'Overview'], ['k-owes', '💸', 'Owes us money', 'owes'], ['v:team', '👥', 'Team & calls', 'jobs'], ['v:staff', '🧾', 'Staff, pay & targets'], ['v:hub', '📣', 'Team hub', 'lessons_waiting'], ['v:money', '💳', 'Money in', 'money_in']]],
     ['To review', [['review:found', '🌐', 'Found online to review', 'found_online'], ['review:agent', '🏠', 'Agent properties to review', 'agent_props'], ['review:stays', '🛏️', 'Short stays', 'short_stays'], ['k-removals', '🗑️', 'Removal requests', 'removal_requests'], ['agent-reports', '🚩', 'Agent reports']]],
     ['Agents & listings', [['v:agents', '👩‍💼', 'Agents & owners'], ['listings', '📋', 'All listings'], ['live', '⭐', 'Live & featured']]],
     ['Leads & calls', [['v:leads', '💬', 'Leads & WhatsApp'], ['v:lists', '📞', 'Calling lists']]],
@@ -236,7 +236,7 @@
       if (window.kingReview) window.kingReview.counts(S.counts);
       S.overview = o;
       drawSide(); if (currentTab() === 'k-overview') drawOverview(o);
-      return loadBadges().then(function (b) { if (b && b.owes != null) { S.counts.owes = b.owes; drawSide(); } });
+      return loadBadges().then(function (b) { if (b && b.jobs != null) S.counts.jobs = b.jobs; if (b && b.owes != null) { S.counts.owes = b.owes; drawSide(); } });
     }, function () { priorityDone(); loadBadges(); drawSide(); });
   }
   function onTab(tab, force) {
