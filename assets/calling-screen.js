@@ -176,7 +176,7 @@
     return String(t).replace(/\{(\w+)\}/g, function (m, x) { return vars && vars[x] != null ? vars[x] : m; });
   }
   function uiLang() { try { return localStorage.getItem('makaug_calling_lang') || 'en'; } catch (e) { return 'en'; } }
-  function setLang(l) { try { localStorage.setItem('makaug_calling_lang', l); } catch (e) { /* private */ } if (S) { S.lang = l; renderAll(); } }
+  function setLang(l) { try { localStorage.setItem('makaug_calling_lang', l); } catch (e) { /* private */ } if (S) { S.lang = l; if (S.retWeeklyInst && S.retWeeklyInst.setLang) S.retWeeklyInst.setLang(l); renderAll(); } }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 12); }
   function outbox() { try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]'); } catch (e) { return []; } }
   function saveOutbox(list) { try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(list)); } catch (e) { /* full */ } }
@@ -442,9 +442,12 @@
       pick.task = pick.task || saved.task || (boot.tasks[0] && boot.tasks[0].key);
       pick.person = boot.locked_person || pick.person || saved.person || '';
       if (pick.person && !(boot.callers || []).some(function (p) { return p.key === pick.person; })) pick.person = ''; // e.g. a remembered practice account
-      var tasks = boot.tasks.map(function (t) {
-        return '<button type="button" class="mkc-task' + (t.key === pick.task ? ' on' : '') + '" data-mkc-task="' + esc(t.key) + '"><b>' + esc(t.name) + '</b><span>' + esc(t.description) + '</span></button>';
-      }).join('');
+      if (pick.task === 'agent_checkin') pick.task = 'retention_weekly';
+      var visibleTasks = boot.tasks.filter(function (t) { return t.key !== 'agent_checkin'; });
+      var tasks = visibleTasks.map(function (t) {
+        return '<button type="button" class="mkc-task' + (t.key === pick.task ? ' on' : '') + '" data-mkc-task="' + esc(t.key) + '"><b>' + esc(modeName(t.key, t.name)) + '</b><span>' + esc(t.description) + '</span></button>';
+      }).join('')
+        + '<button type="button" class="mkc-task' + (pick.task === 'retention_weekly' ? ' on' : '') + '" data-mkc-task="retention_weekly"><b>Retention</b><span>Weekly agent retention calls: check every approved agent\u2019s missing details and live properties.</span></button>';
       var people = boot.locked_person
         ? '<b>' + esc(personName(boot.locked_person)) + '</b>'
         : '<select class="mkc-select" data-mkc-person><option value="">Who is calling?</option>' + boot.callers.map(function (p) { return '<option value="' + esc(p.key) + '"' + (p.key === pick.person ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>';
@@ -532,7 +535,9 @@
     micEnsure(person, function () { openSession(person, task); });
   }
   function openSession(person, task) {
-    api('/sessions', { method: 'POST', body: { person_key: person, task_key: task, device: deviceTag(person) } }).then(function (d) {
+    var startRetention = task === 'retention_weekly';
+    var sessionTask = startRetention ? ((boot.tasks && boot.tasks[0] && boot.tasks[0].key) || 'new_agents') : task;
+    api('/sessions', { method: 'POST', body: { person_key: person, task_key: sessionTask, device: deviceTag(person) } }).then(function (d) {
       S = {
         id: d.session_id, person: d.person_key, task: d.task_key, started: Date.now(), last: Date.now(),
         totals: { open_ms: 0, focus_ms: 0, away_ms: 0, break_ms: 0, oncall_hidden_ms: 0 },
@@ -554,8 +559,8 @@
       ['mousemove', 'keydown', 'touchstart', 'click', 'scroll'].forEach(function (k) { document.addEventListener(k, onInput, true); });
       q('#mkc-overlay').addEventListener('click', onAction, true);
       refreshSide();
-      openPlan(true);
-      loadSplit(next);
+      if (startRetention) { openRetentionWeekly(); }
+      else { openPlan(true); loadSplit(next); }
     }, function (e) {
       if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
       if (e.code === 'outcome_owed') { openOwed(function () { startSession(person, task); }); return; }
@@ -692,6 +697,7 @@
   }
   function teardown() {
     if (!S) return;
+    if (S.retWeeklyInst && S.retWeeklyInst.destroy) { try { S.retWeeklyInst.destroy(); } catch (e) {} S.retWeeklyInst = null; }
     clearInterval(S.tickT); clearInterval(S.beatT); clearInterval(S.refreshT); stopLinkWatch(); CHK.notes = 'none'; CHK.link = 'up';
     document.removeEventListener('visibilitychange', onVis);
     document.removeEventListener('fullscreenchange', onFs);
@@ -741,7 +747,7 @@
     o.innerHTML = '<div class="mkc-top" data-mkc-top></div><div class="mkc-splitbar" data-mkc-split></div><div class="mkc-dash" data-mkc-dash></div><div class="mkc-cbbar" data-mkc-cbbar style="display:none"></div>'
       + '<div class="mkc-grid"><div class="mkc-panel mkc-num" data-mkc-num></div>'
       + '<div class="mkc-panel" data-mkc-script></div>'
-      + '<div class="mkc-side" data-mkc-side></div></div><div data-mkc-wrapbox></div><div data-mkc-break></div>';
+      + '<div class="mkc-side" data-mkc-side></div></div><div data-mkc-retweek style="display:none"></div><div data-mkc-wrapbox></div><div data-mkc-break></div>';
     document.body.appendChild(o);
     renderAll();
   }
@@ -793,9 +799,48 @@
     var want = b.tasks.filter(function (k) { return have(k) && S.counts && S.counts[k] > 0; })[0] || b.tasks.filter(have)[0];
     return want ? { key: want, label: modeName(want), b: b } : null;
   }
+  function closeRetentionWeekly() {
+    if (!S) return;
+    if (S.retWeeklyInst && S.retWeeklyInst.destroy) { try { S.retWeeklyInst.destroy(); } catch (e) {} S.retWeeklyInst = null; }
+    var rw = q('[data-mkc-retweek]'); if (rw) { rw.style.display = 'none'; rw.innerHTML = ''; }
+    ['.mkc-splitbar', '.mkc-dash', '.mkc-grid'].forEach(function (sel) { var el = q(sel); if (el) el.style.display = ''; });
+  }
+  function openRetentionWeekly() {
+    if (!S) return;
+    if (S.phase === 'calling' || S.phase === 'wrapup') { toast('Finish the wrap-up for this call first.', 'bad'); return; }
+    if (S.phase === 'shown' && S.id) api('/sessions/' + S.id + '/task', { method: 'POST', body: { task_key: S.task } }).catch(function () {});
+    S.phase = 'retention_weekly'; S.cur = null;
+    ['.mkc-splitbar', '.mkc-dash', '.mkc-cbbar', '.mkc-grid'].forEach(function (sel) { var el = q(sel); if (el) el.style.display = 'none'; });
+    var rw = q('[data-mkc-retweek]');
+    if (rw) {
+      rw.style.display = 'block';
+      if (window.MakaRetentionWeekly && window.MakaRetentionWeekly.mount) {
+        if (S.retWeeklyInst && S.retWeeklyInst.destroy) { try { S.retWeeklyInst.destroy(); } catch (e) {} }
+        S.retWeeklyInst = window.MakaRetentionWeekly.mount(rw, {
+          api: api,
+          personKey: S.person,
+          personName: personName(S.person),
+          sessionId: S.id,
+          lang: S.lang || uiLang(),
+          i18n: boot && boot.retention_weekly_i18n,
+          toast: toast,
+          onCoverageChange: function (cov) {
+            if (!S) return;
+            S.retWeeklyRemaining = cov && cov.remaining != null ? cov.remaining : null;
+            renderTop();
+          }
+        });
+      } else {
+        rw.innerHTML = '<div class="mkc-panel" style="margin:14px">Loading Retention screen…</div>';
+      }
+    }
+    renderTop();
+  }
   function goTask(k) {
     if (S.phase === 'calling' || S.phase === 'wrapup') { toast('Finish the wrap-up for this call first.', 'bad'); return; }
     S.fellBack = null;
+    if (k === 'retention_weekly') { if (S.phase !== 'retention_weekly') openRetentionWeekly(); return; }
+    if (S.phase === 'retention_weekly') closeRetentionWeekly();
     if (k === 'housekeeping') { openHousekeeping(); return; }
     if (S.phase === 'housekeeping') ev('housekeeping_off', k);
     if (k === S.task) { next(); renderTop(); return; }
@@ -881,10 +926,11 @@
       + '<div class="who">' + esc(personName(S.person)) + '<small>Work time <span data-mkc-worktime>' + clock(S.totals.open_ms) + '</span>' + fsLink + '</small></div>'
       + commHtml()
       + (st.calls_hit ? '<span class="mkc-hitchip" data-mkc-hit>🎯 Target hit – keep going</span>' : '')
-      + '<div class="mkc-modes" role="tablist" aria-label="Task">' + boot.tasks.map(function (t) { var n = S.counts && S.counts[t.key]; return '<button type="button" role="tab" class="mkc-mode' + (t.key === S.task && S.phase !== 'housekeeping' ? ' on' : '') + (n === 0 ? ' dry' : '') + '" data-mkc-mode="' + esc(t.key) + '" title="' + (t.key === 'say_hi' ? esc(sayHiText('hint')) + ' · ' : '') + (n == null ? '' : n + ' numbers left today') + '">' + (t.key === 'say_hi' ? '👋 ' : '') + esc(modeName(t.key, t.name)) + '<i title="numbers left to call today">' + (n == null ? '…' : n + ' to call') + '</i></button>'; }).join('')
+      + '<div class="mkc-modes" role="tablist" aria-label="Task">' + boot.tasks.filter(function (t) { return t.key !== 'agent_checkin'; }).map(function (t) { var n = S.counts && S.counts[t.key]; return '<button type="button" role="tab" class="mkc-mode' + (t.key === S.task && S.phase !== 'housekeeping' && S.phase !== 'retention_weekly' ? ' on' : '') + (n === 0 ? ' dry' : '') + '" data-mkc-mode="' + esc(t.key) + '" title="' + (t.key === 'say_hi' ? esc(sayHiText('hint')) + ' · ' : '') + (n == null ? '' : n + ' numbers left today') + '">' + (t.key === 'say_hi' ? '👋 ' : '') + esc(modeName(t.key, t.name)) + '<i title="numbers left to call today">' + (n == null ? '…' : n + ' to call') + '</i></button>'; }).join('')
+        + '<button type="button" role="tab" class="mkc-mode' + (S.phase === 'retention_weekly' ? ' on' : '') + '" data-mkc-mode="retention_weekly" title="Weekly agent retention calls">📞 Retention<i>' + (S.retWeeklyRemaining != null ? S.retWeeklyRemaining + ' left' : 'weekly') + '</i></button>'
         + '<button type="button" role="tab" class="mkc-mode' + (S.phase === 'housekeeping' ? ' on' : '') + '" data-mkc-mode="housekeeping" title="Follow-ups: ID, photos, unpaid promises">🧹 Housekeeping<i>' + (S.counts && S.counts.housekeeping != null ? S.counts.housekeeping : '…') + '</i></button></div>'
       + (S.counts && S.counts.international ? '<span class="mkc-intlchip" title="Not Ugandan numbers: never offered to call. Follow up on WhatsApp.">🌍 ' + S.counts.international + ' international – WhatsApp only</span>' : '')
-      + '<select data-mkc-lang-ui aria-label="Language"><option value="en"' + (S.lang === 'en' ? ' selected' : '') + '>English</option><option value="lg"' + (S.lang === 'lg' ? ' selected' : '') + '>Luganda</option></select>'
+      + '<select data-mkc-lang-ui aria-label="Language">' + (((boot && boot.retention_weekly_i18n && boot.retention_weekly_i18n.LANG_OPTIONS) || [{ code: 'en', label: 'English' }, { code: 'lg', label: 'Luganda' }]).map(function (lo) { return '<option value="' + esc(lo.code) + '"' + (S.lang === lo.code ? ' selected' : '') + '>' + esc(lo.label) + '</option>'; }).join('')) + '</select>'
       + '<span class="mkc-net" data-mkc-net style="' + (net.offline ? '' : 'display:none') + '">' + esc(T('offline')) + '</span>'
       + '<div class="mkc-road"><div style="font-size:11px;color:#94a3b8">Road to 1000 · <b style="color:#fff">' + road.paying_now + '</b> paying</div><div class="bar"><i style="width:' + Math.max(1, Math.min(100, road.percent || 0)) + '%"></i></div></div>'
       + '<div class="sp"></div>'
@@ -914,7 +960,7 @@
     q('[data-mkc-exit]', el).onclick = exitSession;
     var fs = q('[data-mkc-fs]', el); if (fs) fs.onclick = function (e) { e.preventDefault(); document.documentElement.requestFullscreen().catch(function () {}); };
   }
-  var MODE_LABEL = { new_agents: 'Get new agents', payments: 'Get payments in', retention: 'Client retention' };
+  var MODE_LABEL = { new_agents: 'Get new agents', payments: 'Get payments in', retention: 'Renewals', retention_weekly: 'Retention' };
   // "Ask to send properties" (was "Ask to say Hi", Arthur 1 Dec 2026; properties since 17 Dec 2026): the tab name
   // follows the screen language, else the site language (9 languages). The key stays say_hi.
   function siteLang() {
@@ -3464,7 +3510,7 @@
     return t && t.key === 'agent_checkin' && boot && boot.checkin_route ? boot.checkin_route : null;
   };
   var retDrawKingCore = drawKing;
-  drawKing = function (host) { retDrawKingCore(host); try { drawKRetention(host); } catch (e) { /* the rest of the King page still works */ } };
+  drawKing = function (host) { retDrawKingCore(host); try { if (window.MakaRetentionWeekly && window.MakaRetentionWeekly.drawKingPanel) window.MakaRetentionWeekly.drawKingPanel(host, { api: api, i18n: boot && boot.retention_weekly_i18n, lang: uiLang(), toast: toast }); } catch (e) {} try { drawKRetention(host); } catch (e) { /* the rest of the King page still works */ } };
 
   function renderKing(host) {
     host.innerHTML = '<div class="mkc-panel" style="margin-top:16px"><p class="mkc-muted">Loading Calling…</p></div>';
@@ -4049,7 +4095,8 @@
     // on the Start card). Never interrupts a call or a wrap-up; changes no data.
     openNoticeTarget: function (kind) {
       var k = String(kind || '');
-      if (['callbacks', 'say_hi', 'agent_checkin', 'payments'].indexOf(k) < 0) return false;
+      if (k === 'agent_checkin') k = 'retention_weekly';
+      if (['callbacks', 'say_hi', 'retention_weekly', 'payments'].indexOf(k) < 0) return false;
       if (k === 'callbacks') {
         var bar = q('[data-mkc-cbbar]');
         if (S && bar) { try { bar.scrollIntoView({ block: 'center' }); } catch (x) { /* optional */ } }
