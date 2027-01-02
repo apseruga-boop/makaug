@@ -117,6 +117,37 @@ function pricePeriodForUnitQuote(text = '') {
   return unitPriceQuote(text)?.pricePeriod || '';
 }
 
+const EACH_BESIDE_A_FIGURE = new RegExp(`${EACH_AMOUNT}\\s*(?:\\/=|ugx|ush|shs?)?\\s*(?:(?:per|a|\\/)\\s*month\\s*)?(?:each|apiece|a\\s?piece)\\b`, 'gi');
+const EACH_BEFORE_A_FIGURE = new RegExp(`\\b(?:each|apiece)\\s*(?:(?:one|is|for|at|of|goes\\s+for|@|ugx|ush|shs?)\\s*){0,3}${EACH_AMOUNT}\\b`, 'gi');
+
+/**
+ * Every "each" in the words stands beside a figure, and none of those figures
+ * is the price: "3 bedrooms are 3m per month each, 1 bedrooms are 1.8m each.
+ * Price is ugx 2.5bn" (2 Jan 2027). Those are what each unit lets for.
+ */
+function eachIsAnotherFigure(text = '', price = 0) {
+  const rate = Number(price) || 0;
+  const raw = String(text || '').replace(/(\d),(?=\d{3}(?:\D|$))/g, '$1');
+  // A dollar figure is not the price in shillings it became.
+  if (!(rate > 0) || !/\b(?:each|apiece|a\s?piece)\b/i.test(raw) || /\$|\b(?:usd|dollars?)\b/i.test(raw)) return false;
+  const figures = [...raw.matchAll(EACH_BESIDE_A_FIGURE), ...raw.matchAll(EACH_BEFORE_A_FIGURE)]
+    .map((match) => amountFromEachMatch(match[1], match[2]))
+    // "35 each" is 35 million: too short to say it is another figure.
+    .filter((amount) => amount >= 10000);
+  return figures.length > 0 && figures.every((amount) => Math.abs(amount - rate) / rate > 0.02);
+}
+
+/** The unit the advert's price is for: 'acre', 'plot', or '' when its "each" is about other figures. */
+function quotedUnitOfThePrice(text = '', price = 0) {
+  const quoted = pricePeriodForUnitQuote(text);
+  if (!quoted) return '';
+  const spelled = slashedRatesSpelled(String(text || '')).replace(PART_OF_AN_ACRE, ' ');
+  const named = quoted === 'acre'
+    ? /\b(?:per|an?|each|every)\s+acres?\b|\bacres?\s+(?:each|apiece)\b/i.test(spelled)
+    : /\b(?:per|each|every)\s+(?:plots?|units?)\b|\bplots?\s+(?:each|apiece)\b/i.test(spelled);
+  return !named && eachIsAnotherFigure(text, price) ? '' : quoted;
+}
+
 function preferQuotedUnitPrice(text = '', amount = 0) {
   const numeric = Number(amount);
   const quote = unitPriceQuote(text);
@@ -375,6 +406,8 @@ module.exports = {
   preferEachPlotPrice,
   preferQuotedUnitPrice,
   pricePeriodForUnitQuote,
+  quotedUnitOfThePrice,
+  eachIsAnotherFigure,
   priceStrippedCaption,
   quotedEachPlotAmount,
   stripPlotDimensions,

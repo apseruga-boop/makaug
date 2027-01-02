@@ -16256,6 +16256,35 @@ router.patch('/agent-reports/:id', async (req, res, next) => {
 });
 
 // What a new agent's welcome will say, message by message, before it is sent.
+/**
+ * Who the assistant asks for a photo and an ID (agentPhotoIdAskService, 2 Jan
+ * 2027). GET lists every approved agent with one missing and whether they are
+ * due, with the words; nobody is written to. POST { skip_agent_id } takes one
+ * agent out for good.
+ */
+router.get('/agent-photo-id-ask', async (req, res, next) => {
+  try {
+    const service = require('../services/agentPhotoIdAskService');
+    const result = await service.runAgentPhotoIdAsk(db, { dryRun: true, limit: 200, isTeamNumber: require('./whatsapp').isTeamNumber });
+    return res.json({ ok: true, data: result.list, meta: { due: result.list.filter((row) => row.due).length, asking_hours: service.askingHours() } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/agent-photo-id-ask', async (req, res, next) => {
+  try {
+    const agentId = cleanText(req.body?.skip_agent_id);
+    if (!/^[0-9a-f-]{36}$/i.test(agentId)) return res.status(400).json({ ok: false, error: 'Say which agent is not to be asked (skip_agent_id)' });
+    const agent = (await db.query('SELECT id FROM agents WHERE id = $1::uuid', [agentId])).rows[0];
+    if (!agent) return res.status(404).json({ ok: false, error: 'Agent not found' });
+    await require('../services/agentPhotoIdAskService').neverAsk(db, agentId, { by: adminActorId(req) });
+    return res.json({ ok: true, data: { agent_id: agentId, asked: false, never: true } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.get('/agent-welcome/:agentId', async (req, res, next) => {
   try {
     const pack = await agentWelcome.buildWelcomePack(cleanText(req.params.agentId));

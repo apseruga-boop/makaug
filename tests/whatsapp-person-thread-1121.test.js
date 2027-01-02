@@ -197,7 +197,7 @@ test('the rest of the assistant leaves an agent\'s talk for the person too, afte
 
 test('a "thanks" or an "ok" back to a person is not answered by the reply playbook either', () => {
   const source = read('routes/whatsapp.js');
-  const handler = source.slice(source.indexOf('async function handleReplyPlaybook'), source.indexOf('async function handleReplyPlaybook') + 3400);
+  const handler = source.slice(source.indexOf('async function handleReplyPlaybook'), source.indexOf('async function handleReplyPlaybook') + 3600);
   const left = handler.indexOf("['thanks', 'praise', 'ack'].includes(kind)");
   assert.ok(left > 0, 'the three kinds that are an answer to whoever wrote');
   const rule = handler.slice(left - 120, left + 200);

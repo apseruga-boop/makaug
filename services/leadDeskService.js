@@ -1886,13 +1886,16 @@ async function teamRecipientsNow(db, extraRecipients = []) {
  * amount or a payment's transaction ID stays as it is, so the team can still
  * check it against the statement.
  */
+const { hideTypedIdNumbers } = require('../utils/identityPrivacy');
+
 const NUMBER_IN_NOTE = /(?<![\w+.\/-])\+?\d+(?:[ -]\d{3,})*(?!\w)/g;
 const AMOUNT_BEFORE = /(?:UGX|USh|Shs|USD|KES|ZAR|\$|£|€)\s*$/i;
 const AMOUNT_AFTER = /^\s*(?:UGX|USh|Shs|\/=)/i;
 const ID_BEFORE = /(?:\b(?:transaction|txn|tx|trans|momo|payment|report|inquiry|lead|call|receipt|invoice|order|booking)\s*(?:id|ref(?:erence)?)|\btxid|\btid|\bref(?:erence)?|\breceipt|\binvoice)\s*(?:no\.?)?\s*[:#]?\s*$/i;
 
 function maskNumbersForTeam(text = '') {
-  return String(text || '')
+  // An ID number somebody typed is King's only (2 Jan 2027).
+  return hideTypedIdNumbers(text || '')
     .split(/((?:https?:\/\/|wa\.me\/)\S+)/i)
     .map((part, index) => (index % 2 === 1
       ? part
