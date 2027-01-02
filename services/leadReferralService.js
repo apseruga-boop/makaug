@@ -414,7 +414,7 @@ async function loadReferralAgent(db, agentId) {
   if (!/^[0-9a-f-]{36}$/i.test(String(agentId || ''))) return null;
   const result = await db.query(
     `SELECT a.id, a.full_name, a.company_name, a.makaug_agent_number,
-            COALESCE(NULLIF(a.whatsapp, ''), a.phone) AS whatsapp
+            COALESCE(NULLIF(a.whatsapp, ''), a.phone) AS whatsapp, a.phone
        FROM agents a
       WHERE a.id = $1::uuid AND ${registeredAgentSql('a')} AND a.removed_at IS NULL AND a.billing_suspended_at IS NULL
       LIMIT 1`,

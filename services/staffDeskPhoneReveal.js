@@ -12,7 +12,7 @@ const db = require('../config/database');
 const { canonicalUgPhone } = require('../utils/ugPhone');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KINDS = ['attempt', 'agent', 'owe', 'missed', 'wa_missed'];
+const KINDS = ['attempt', 'agent', 'owe', 'missed', 'wa_missed', 'job'];
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
@@ -50,6 +50,11 @@ async function lookup(kind, id, { personKey = '', king = false } = {}) {
     if (!/^\d{1,15}$/.test(v)) throw httpError(400, 'Unknown number to show.');
     row = await one('SELECT phone, name, person_key FROM call_missed WHERE id = $1', [v]);
     if (row && !king && personKey && row.person_key !== personKey) row = null;
+  } else if (k === 'job') {
+    // Jobs are shared between the team, so either of them may ring the person.
+    if (!UUID_RE.test(v)) throw httpError(400, 'Unknown number to show.');
+    if (!king && !personKey) throw httpError(403, 'Your login has no calling name yet. Ask King.');
+    row = await one("SELECT subject_phone AS phone, subject_name AS name FROM staff_jobs WHERE id = $1 AND status = 'open'", [v]);
   } else if (k === 'wa_missed') {
     if (!UUID_RE.test(v)) throw httpError(400, 'Unknown number to show.');
     row = await one('SELECT phone, contact_name AS name FROM whatsapp_call_events WHERE id = $1', [v]);

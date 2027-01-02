@@ -13,6 +13,9 @@
  *   morning, was answered with homes all along Entebbe Road.
  * - Every agent was asked for an ID and a photo; three of them had photos of a
  *   property waiting, where an ID would have been taken for one more.
+ * - "Bujuko ewamitanda50by100fts 30mwith title" was asked for its price twice.
+ * - An agent's answer to our own question was searched, made a request, and the
+ *   request was passed to him.
  *
  * Every name and number here is made up.
  */
@@ -380,6 +383,12 @@ db.query = async (sql, params = []) => {
   if (/^SELECT \(COALESCE\(BTRIM\(a\.profile_photo_url\), ''\) <> ''\) AS has_photo/.test(q)) {
     return { rows: [{ has_photo: Boolean(state.agentHas?.photo), has_id: Boolean(state.agentHas?.id), has_back: Boolean(state.agentHas?.back) }] };
   }
+  if (/^UPDATE properties SET extra_fields = COALESCE\(extra_fields, '\{\}'::jsonb\) \|\| jsonb_build_object\( 'agent_corrections'/.test(q)) {
+    const row = prop(params[0]);
+    if (!row) return { rows: [] };
+    row.notes = [...(row.notes || []), params[3]];
+    return { rows: [{ title: row.title }] };
+  }
   if (/^INSERT INTO agent_identity_files/.test(q)) {
     const row = { id: `dddddddd-0000-4000-8000-00000000000${idFiles.length + 1}`, agent_id: params[0], kind: params[1], archived_reason: params[11], waiting: true };
     idFiles.push(row);
@@ -579,6 +588,57 @@ test('"No": they stay; and the photos that came right behind the words are never
   assert.match(await quiet(phone), /Added your 2 photos/);
   assert.match((await send(phone, { body: 'No' })).message, /^👍 Good, they stay on it\./);
   assert.strictEqual(mediaOf(property(/Kulambiro/)).photos, 4);
+});
+
+test('a size and a price written onto the words are read, and "that is an estate" is about the plot just sent', async () => {
+  const phone = '256700000792';
+  agentOn(phone, { name: 'testa twelve' });
+  posting(phone);
+  const [saved] = await burst(phone, DAY, [['09:14:00', 'video', 'Bujuko ewamitanda50by100fts 30mwith title']]);
+  assert.match(saved, /^✅ \*Saved — your property in Bujuuko is with our team for review\.\*\n\n🏠 land · for sale\n📍 Bujuuko, Wakiso\n💰 UGX 30,000,000\n/, 'asked twice for a price it had');
+  tick(4 * 60 * 1000);
+  const more = await send(phone, { body: 'That is estate we have alot of plot for sale' });
+  assert.match(more.message, /^📝 \*Noted\* — I have added this to \*Land for sale in Bujuuko\* for our team:\n_"That is estate we have alot of plot for sale"_\n\nOthers with another size or price\? Send each one here/);
+  assert.strictEqual(state.props.length, 1);
+  assert.deepStrictEqual(state.props[0].notes, ['Agent added: "That is estate we have alot of plot for sale"']);
+  assert.deepStrictEqual(waitingFor(phone), []);
+  tick(60 * 1000);
+  // A plot of its own, with a place and a price, is another property.
+  const other = await send(phone, { body: 'That is a plot in Kira, 50 by 100, at 80m' });
+  assert.doesNotMatch(other.message, /Noted/);
+});
+
+test('an agent who is not posting answers what somebody on our team asked: for the team, not a search that comes back to him as a lead', async () => {
+  const phone = '256700000793';
+  agentOn(phone, { name: 'testa thirteen' });
+  const personThread = require('../services/whatsappPersonThreadService');
+  const saved = personThread.lastTypedByTeam;
+  const asked = 'Hello Testa, this is Phillip. Your land in Buyala on Mityana road, near Mama Fina, UGX 75M: please send its photo once more. Is "Buyala" the right name of the place? If not, please write the right one instead.';
+  personThread.lastTypedByTeam = async () => ({ text: asked, at: new RealDate(ms('09:00:00')).toISOString() });
+  try {
+    tick(0);
+    const answer = await send(phone, { body: 'Not buyala bulenga beluga near mama fina' });
+    assert.strictEqual(answer.message, '👍 Thank you, Testa. I have passed your answer to our team, so you do not need to send it again.');
+    for (const other of ['I need a plot in Kira for my client, 30m', 'I have a buyer looking for a house in Bulenga', 'Good morning', 'How much is the subscription?', '3 bedroom house for rent in Kira 1.2m']) {
+      const reply = await send(phone, { body: other });
+      assert.doesNotMatch(String(reply?.message || ''), /passed your answer/, other);
+    }
+  } finally {
+    personThread.lastTypedByTeam = saved;
+  }
+});
+
+test('a request never goes to the agent who wrote it, by hand or by itself', async () => {
+  const leadDesk = require('../services/leadDeskService');
+  const agent = { id: '0b0b0b0b-0000-4000-8000-000000000001', full_name: 'Test Agent', company_name: '', whatsapp: '+256700000071', phone: '0700000071' };
+  const lead = (tail) => ({ id: `0c0c0c0c-0000-4000-8000-0000000000${tail}`, phone: `+2567000000${tail}`, phone_key: `7000000${tail}`, want: 'any', area: 'Bulenga', message: 'bulenga near mama fina', asked_at: new RealDate().toISOString(), status: 'new' });
+  const desk = (rows) => ({ query: async (sql) => (/FROM agents a\s+WHERE a\.id = \$1::uuid/i.test(sql) ? { rows: [agent] } : /SELECT \* FROM demand_leads WHERE id = ANY/i.test(sql) ? { rows } : /AS covers/i.test(sql) ? { rows: [{ covers: false }] } : { rows: [] }) });
+  const own = await leadDesk.referLeads(desk([lead('71')]), { ids: [lead('71').id], agentId: agent.id, dryRun: true });
+  assert.deepStrictEqual(own, { error: "Test Agent wrote this request, so it can't go back to them. Choose another agent, or archive it.", status: 409, own_request: true });
+  const both = await leadDesk.referLeads(desk([lead('71'), lead('72')]), { ids: [lead('71').id, lead('72').id], agentId: agent.id, dryRun: true });
+  assert.strictEqual(both.data.people, 1, 'only the other person is passed on');
+  assert.match(both.data.text, /700\s?000\s?072/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'routes/admin.js'), 'utf8'), /need\.people\.every\(\(person\) => leadDesk\.wroteItThemselves\(\{ phone: person\.phone \}, agent\)\)/);
 });
 
 // ------------------------------------------------------------ 3. an ID while a property waits
@@ -807,6 +867,31 @@ test('a residential house is a house, and its plots are land', () => {
   assert.strictEqual(route.employeePropertyFacts('Residential plots for sale in Kira 50x100 at 45m', {}).listingType, 'land');
 });
 
+test('rentals being sold, with nothing counted, are titled for what they are', () => {
+  const title = (text) => {
+    const facts = route.employeePropertyFacts(text, { agent: { id: 'x' }, whatsapp_agent_self_intake: true });
+    return route.ownerForwardListingTitle({ listingType: facts.listingType, area: facts.locationPatch.area, bedrooms: facts.bedroomDraft?.bedrooms, propertyType: route.advertPropertyType(text, facts.listingType), block: route.advertBlockFor(text, facts.listingType) });
+  };
+  assert.strictEqual(title('💎RENTALS ON QUICK SALE. 💎Location Nansana Town 💎Monthly income 900,000 Shillings. 💎Asking Price 78millions. 💎All full with tenants .'), 'Rental units for sale in Nansana');
+  assert.strictEqual(title('Rental units for quick sale in Kyebando 120m'), 'Rental units for sale in Kyebando');
+  assert.strictEqual(title('4 rentals on sale in Nansana asking 90m'), '4 rental units for sale in Nansana');
+  assert.strictEqual(title('Rental house for sale in Kira 200m'), 'House for sale in Kira');
+  assert.strictEqual(title('House for sale in Kira with rentals behind, 400m'), 'House for sale in Kira');
+});
+
+test('figures written onto the words around them, and a plot known only by its size', () => {
+  const read = (text) => {
+    const facts = route.employeePropertyFacts(text, { agent: { id: 'x' }, whatsapp_agent_self_intake: true });
+    return [facts.listingType, Number(facts.price) || null, facts.locationPatch.area];
+  };
+  assert.deepStrictEqual(read('Bujuko ewamitanda50by100fts 30mwith title'), ['land', 30000000, 'Bujuuko']);
+  assert.deepStrictEqual(read('Namugongo 50x100ft45m private mailo'), ['land', 45000000, 'Namugongo']);
+  assert.deepStrictEqual(read('Kira 50by100 title ready 65mlast price'), ['land', 65000000, 'Kira']);
+  assert.deepStrictEqual(read('House in Kira 50x100, 350m'), ['sale', 350000000, 'Kira']);
+  assert.deepStrictEqual(read('Space 50x100 in Ntinda 600k per month'), ['rent', 600000, 'Ntinda']);
+  assert.strictEqual(read('House for sale in Kira 10min from town, 250m')[1], 250000000);
+});
+
 test('what each flat lets for is not the unit of the price', () => {
   const flats = route.employeePropertyFacts(FLATS, {});
   assert.strictEqual(flats.price, 2500000000);
@@ -890,9 +975,9 @@ test('asked the day after, once, in working hours, and never in the middle of so
   };
   const bridge = require('../services/whatsappWebBridgeService');
   const calling = require('../services/callingScreen');
-  const keep = { waits: bridge.waitsForThem, blocked: calling.blockedKeys };
+  const keep = { waits: bridge.waitsForThem, blocked: calling.askedToStopKeys };
   bridge.waitsForThem = async () => false;
-  calling.blockedKeys = async () => new Set(world.blocked || []);
+  calling.askedToStopKeys = async () => new Set(world.blocked || []);
   const sent = [];
   const run = (options = {}) => ask.runAgentPhotoIdAsk(fake, { now: NOW, deliver: async (message) => { sent.push(message); return { status: 'queued' }; }, ...options });
   try {
@@ -928,7 +1013,7 @@ test('asked the day after, once, in working hours, and never in the middle of so
     assert.strictEqual(night.asked, 0);
   } finally {
     bridge.waitsForThem = keep.waits;
-    calling.blockedKeys = keep.blocked;
+    calling.askedToStopKeys = keep.blocked;
   }
 });
 

@@ -4084,6 +4084,8 @@
     // The King per-staff page shows this same evidence trail (sessions graph, auto-refresh every 30s).
     evidence: function (host, person) { injectCss(); return loadBoot().then(function () { K.open = null; openEvidence(host, person, true); }); },
     closeEvidence: function () { K.open = null; stopEvAuto(); },
+    // A calling session is open on this screen: nothing else may come in front of it (staff-jobs.js).
+    busy: function () { return Boolean(S); },
     // Staff sidebar "Connect your phone" item opens the same guide.
     openConnect: function (guide) { injectCss(); return loadBoot().then(function () { openConnect(guide || 'bt'); }); },
     // Staff desk: answer calls that were dialled but never given an outcome.

@@ -770,6 +770,17 @@ async function blockedKeys(keys = []) {
   return new Set([...dnc, ...hard].map((r) => r.phone_key));
 }
 
+/**
+ * Who asked us to stop. "Not interested" on a call is not that: a man marked so
+ * in the morning sent his first eleven properties that afternoon (30 Dec 2026).
+ */
+async function askedToStopKeys(keys = []) {
+  if (!keys.length) return new Set();
+  const dnc = await safeRows('SELECT phone_key FROM agent_prospects WHERE phone_key = ANY($1::text[]) AND do_not_contact IS TRUE', [keys]);
+  const blocks = await safeRows('SELECT phone_key, reason FROM call_blocks WHERE phone_key = ANY($1::text[]) AND removed_at IS NULL', [keys]);
+  return new Set([...dnc, ...blocks.filter((b) => !String(b.reason || '').startsWith(NOT_INTERESTED_PREFIX))].map((r) => r.phone_key));
+}
+
 async function agentKeys(keys = []) {
   if (!keys.length) return new Set();
   const list = await safeRows(
@@ -2332,6 +2343,7 @@ module.exports = {
   HOW_KNOWN,
   blockNumber,
   blockedKeys,
+  askedToStopKeys,
   isCallerSession,
   closesNumberForever,
   WONT_PAY_PARK_DAYS,

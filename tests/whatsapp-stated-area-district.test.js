@@ -71,7 +71,8 @@ test('the exact reply he sent at 10:49 completes the property', () => {
   const patch = facts(merged).locationPatch;
   assert.strictEqual(patch.area, 'Bulirakulu');
   assert.strictEqual(patch.district, 'Wakiso');
-  assert.strictEqual(facts(merged).listingType, 'sale');
+  // "100BY50FTS" is a plot size: with no building on it, what is for sale is land.
+  assert.strictEqual(facts(merged).listingType, 'land');
 });
 
 test('a district with nothing beside it is still not enough', () => {

@@ -139,19 +139,21 @@ function registerStaffDeskRoutes(router) {
     const pk = personFor(req);
     const caller = !isKing(req) && scopeOf(req) === 'caller';
     const calling = require('../services/callingScreen');
-    const [queue, due, approve, owes, missed, owed] = await Promise.all([
+    const [queue, due, approve, owes, missed, owed, openJobs] = await Promise.all([
       pk ? calling.queueCounts(pk).catch(() => null) : Promise.resolve(null),
       pipe.followUpsDue(pk).catch(() => 0),
       pipe.toApprove(pk, { caller }).catch(() => []),
       pipe.owes(pk).catch(() => ({ items: [] })),
       pipe.missed(pk).catch(() => []),
-      pipe.owed(pk).catch(() => [])
+      pipe.owed(pk).catch(() => []),
+      // King with no person chosen: everybody's open jobs.
+      pk || isKing(req) ? require('../services/staffJobs').openCount(db, pk).catch(() => 0) : Promise.resolve(0)
     ]);
     const toCall = queue ? Object.entries(queue).filter(([k]) => !['housekeeping', 'international'].includes(k)).reduce((t, [, v]) => t + (Number(v) || 0), 0) : null;
     return res.json({ ok: true, data: {
       to_call: toCall, follow_ups_due: due, approve: approve.length, owes: (owes.items || []).length,
       missed: missed.filter((m) => !m.called_back_at).length, missed_whatsapp: missed.filter((m) => m.source === 'whatsapp' && !m.called_back_at).length,
-      outcome_owed: owed.length, king_view: isKing(req) && !pk, at: new Date().toISOString()
+      outcome_owed: owed.length, jobs: openJobs, king_view: isKing(req) && !pk, at: new Date().toISOString()
     } });
   }));
   router.post('/desk/missed', wrap(async (req, res) => res.status(201).json({ ok: true, data: await pipe.logMissed(needMe(req), req.body || {}) })));
@@ -237,6 +239,57 @@ function registerStaffDeskRoutes(router) {
     ok: true,
     data: await blackboard.updateBlackboardAgent(db, req.params.id, req.body || {}, { actor: me(req).name })
   })));
+  // Jobs from Phillip (Arthur, 2 Jan 2027): what the team was asked to do on
+  // WhatsApp, answered "Was this done?" on their own desk. A staff login always
+  // acts as itself; the board shows a colleague's open jobs so they can share.
+  const jobs = require('../services/staffJobs');
+  const phoneForPerson = (person) => require('./whatsapp').staffPhoneForPerson(person);
+  const myBoard = async (pk) => {
+    const [mine, hi] = await Promise.all([jobs.board(db, pk), jobs.sayHi(db, pk, { phoneForPerson }).catch(() => null)]);
+    return { ...mine, say_hi: hi };
+  };
+  const kingsBoard = () => jobs.kingBoard(db, { phoneForPerson });
+  router.get('/desk/jobs', wrap(async (req, res) => {
+    const pk = personFor(req);
+    if (!pk && isKing(req)) return res.json({ ok: true, data: { king_view: true, me: '', team: [], mine: [], others: [], done: [], counts: { mine: 0, ask_now: 0 } } });
+    return res.json({ ok: true, data: await myBoard(pk) });
+  }));
+  router.post('/desk/jobs/:id/answer', wrap(async (req, res) => {
+    const pk = needMe(req);
+    await jobs.answer(db, { id: req.params.id, personKey: pk, done: req.body?.done, text: req.body?.text });
+    return res.json({ ok: true, data: await myBoard(pk) });
+  }));
+  router.post('/desk/jobs/:id/share', wrap(async (req, res) => {
+    const pk = needMe(req);
+    await jobs.share(db, { id: req.params.id, by: pk, withKey: req.body?.with });
+    return res.json({ ok: true, data: await myBoard(pk) });
+  }));
+  router.post('/desk/jobs/:id/take', wrap(async (req, res) => {
+    const pk = needMe(req);
+    await jobs.share(db, { id: req.params.id, by: pk, withKey: pk });
+    return res.json({ ok: true, data: await myBoard(pk) });
+  }));
+  router.post('/desk/jobs/:id/reopen', wrap(async (req, res) => {
+    const pk = needMe(req);
+    await jobs.reopen(db, { id: req.params.id, personKey: pk });
+    return res.json({ ok: true, data: await myBoard(pk) });
+  }));
+  const kingOnly = (req) => { if (!isKing(req)) { const e = new Error('King only.'); e.status = 403; throw e; } };
+  router.get('/king/jobs', wrap(async (req, res) => { kingOnly(req); return res.json({ ok: true, data: await kingsBoard() }); }));
+  router.post('/king/jobs', wrap(async (req, res) => {
+    kingOnly(req);
+    const b = req.body || {};
+    const made = await jobs.kingAdd(db, {
+      personKeys: b.people, title: b.title, detail: b.detail, needsAnswer: b.needs_answer === true, message: String(b.message || ''), briefedAt: b.briefed_at, from: b.from, items: b.items
+    });
+    return res.status(201).json({ ok: true, data: { ...made, board: await kingsBoard() } });
+  }));
+  router.post('/king/jobs/:id', wrap(async (req, res) => {
+    kingOnly(req);
+    const b = req.body || {};
+    await jobs.kingChange(db, { id: req.params.id, action: String(b.action || ''), personKeys: b.people, title: b.title, detail: b.detail, text: b.text });
+    return res.json({ ok: true, data: await kingsBoard() });
+  }));
   // King only: one staff member's full profile, ID number included.
   router.get('/king/staff/:id/profile', wrap(async (req, res) => {
     if (!isKing(req)) return res.status(403).json({ ok: false, error: 'King only.' });

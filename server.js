@@ -3133,6 +3133,8 @@ async function start() {
     require('./services/callingNames').startNameDigest();
     // Each agent is asked once for their photo and ID, the day after their first property goes live (2 Jan 2027).
     require('./services/agentPhotoIdAskService').startAgentPhotoIdAsk(db, { isTeamNumber: whatsappRoutes.isTeamNumber });
+    // Jobs from Phillip still open from before today: one WhatsApp at nine on a working day (2 Jan 2027).
+    require('./services/staffJobs').startStaffJobsReminder(db, { phoneForPerson: whatsappRoutes.staffPhoneForPerson });
     // Signed up calls from before #878 that opened no profile (25 Nov 2026): opened once at start-up.
     if (process.env.DATABASE_URL && process.env.SIGNED_UP_BACKFILL !== 'false') {
       setTimeout(() => {
