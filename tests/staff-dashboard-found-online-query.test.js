@@ -13,7 +13,7 @@ async function capturePanelQueries() {
   const functions = ['sqlList', 'sourceQualitySuppressedFlagSql', 'indexedSourceQualitySuppressedFlagSql',
     'launchTestListingWhere', 'actionablePendingReviewWhere', 'foundOnlineReviewWhere', 'brokerReviewWhere',
     'staffReviewQueueSegmentWhere', 'staffReviewQueueWhereSql',
-    'staffPanelLeadRows', 'staffPanelWhatsappConversationRows', 'staffPanelWhatsappBridgeStatus',
+    'staffPanelLeadRows', 'staffPanelWhatsappConversationRows', 'previewsWithoutIdNumbers', 'staffPanelWhatsappBridgeStatus',
     'staffPanelSourceRegistryRows', 'staffFoundOnlinePanelMeta', 'buildDashboardPanelsPayload'];
   const constants = ['ACTIONABLE_PENDING_REVIEW_STATUSES', 'OPEN_LEAD_STATUSES', 'STAFF_DASHBOARD_QUEUE_LIMIT',
     'STAFF_DASHBOARD_PANEL_LIMIT', 'STAFF_DASHBOARD_PANEL_SCAN_LIMIT', 'STAFF_DASHBOARD_PANEL_QUERY_TIMEOUT_MS',
@@ -21,7 +21,7 @@ async function capturePanelQueries() {
   const calls = [];
   const foundRows = [{ id: 'fixture-oldest' }, { id: 'fixture-next' }];
   const context = vm.createContext({
-    process: { env: {} }, reviewQueueSplit: require('../utils/reviewQueueSplit'), actorId: () => 'fixture-staff', publicStaffUser: () => ({}),
+    process: { env: {} }, reviewQueueSplit: require('../utils/reviewQueueSplit'), hideTypedIdNumbers: require('../utils/identityPrivacy').hideTypedIdNumbers, actorId: () => 'fixture-staff', publicStaffUser: () => ({}),
     staffDuplicateGroupSummary: async () => ({ possible_duplicates: 0 }),
     rowIsBrokerReview: () => false, staffModerationPanelRows: () => [], staffReviewQueueMeta: () => ({}),
     safeRows: async (sql, params, options) => {

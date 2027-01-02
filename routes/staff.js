@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const express = require('express');
-const { refuseNonKing, scrubIdentityForNonKing } = require('../utils/identityPrivacy');
+const { refuseNonKing, scrubIdentityForNonKing, hideTypedIdNumbers } = require('../utils/identityPrivacy');
 const { wordsFollowPlace } = require('../utils/wordsFollowPlace');
 const { pinFollowsPlace } = require('../services/listingCoordinateRepairService');
 
@@ -2263,6 +2263,13 @@ function staffPanelWhatsappConversationRows(staffId, panelLimit, options = {}) {
   );
 }
 
+/** An ID number somebody typed in a chat is King's only (2 Jan 2027). */
+function previewsWithoutIdNumbers(rows) {
+  return Array.isArray(rows)
+    ? rows.map((row) => (row && row.latest_preview ? { ...row, latest_preview: hideTypedIdNumbers(row.latest_preview) } : row))
+    : rows;
+}
+
 function staffPanelWhatsappBridgeStatus(options = {}) {
   return safeOne(
     `SELECT status, operator_name, unread_count, last_error, last_seen_at,
@@ -2455,7 +2462,7 @@ async function dashboardPayload(req) {
        LIMIT $3`,
       [staffId, OPEN_AD_STATUSES, panelLimit]
     ),
-    staffPanelWhatsappConversationRows(staffId, panelLimit),
+    staffPanelWhatsappConversationRows(staffId, panelLimit).then(previewsWithoutIdNumbers),
     staffPanelWhatsappBridgeStatus(),
     staffFastSourceSummary(),
     // C10: groups of pending listings with strong evidence only.
@@ -2581,7 +2588,7 @@ async function buildDashboardPanelsPayload(req) {
   const foundOnlineWhere = `${actionablePendingReviewWhere('p')} AND ${foundOnlineReviewWhere('p')}`;
   const [leadRows, whatsappRows, whatsappBridge, sourceRegistryRows, foundOnlineRows, foundOnlineCount, pendingCount, duplicateSummary] = await Promise.all([
     staffPanelLeadRows(staffId, panelLimit, { ...panelQueryOptions, label: 'staff_panel_leads' }),
-    staffPanelWhatsappConversationRows(staffId, panelLimit, { ...panelQueryOptions, label: 'staff_panel_whatsapp' }),
+    staffPanelWhatsappConversationRows(staffId, panelLimit, { ...panelQueryOptions, label: 'staff_panel_whatsapp' }).then(previewsWithoutIdNumbers),
     staffPanelWhatsappBridgeStatus({ ...panelQueryOptions, label: 'staff_panel_bridge' }),
     staffPanelSourceRegistryRows(panelLimit, { ...panelQueryOptions, label: 'staff_panel_source_registry' }),
     safeRows(

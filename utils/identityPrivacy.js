@@ -102,8 +102,26 @@ function refuseNonKing(req, res) {
   return true;
 }
 
+// A Ugandan NIN typed in a chat: CM or CF, the year of birth, ten more letters and figures.
+const TYPED_NIN = /\b[CP][MF][\s.-]?\d{2}(?:[\s.-]?[A-Z0-9]){10}\b/gi;
+
+/**
+ * Words from a chat with any ID number in them hidden. 2 Jan 2027: every agent
+ * was asked for a photo of their ID, and some type the number instead. What
+ * staff read (the team's notes, the calling screen) never shows one.
+ */
+function hideTypedIdNumbers(text = '') {
+  return String(text ?? '').replace(TYPED_NIN, '[ID number, King only]');
+}
+
+function hasTypedIdNumber(text = '') {
+  return hideTypedIdNumbers(text) !== String(text ?? '');
+}
+
 module.exports = {
   KING_ONLY,
+  hideTypedIdNumbers,
+  hasTypedIdNumber,
   KING_ONLY_ID_ERROR,
   isIdentityDocumentPath,
   isKingRequest,

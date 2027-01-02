@@ -35,7 +35,7 @@ const sandbox = require('./callingSandbox');
 async function rows(sql, params = []) { return (await db.query(sql, params)).rows || []; }
 async function safeRows(sql, params = []) { try { return await rows(sql, params); } catch (_) { return []; } }
 const hash = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
-const textOf = (payload) => String((payload && (payload.effectiveBody || payload.body)) || '').trim();
+const textOf = (payload) => require('../utils/identityPrivacy').hideTypedIdNumbers(String((payload && (payload.effectiveBody || payload.body)) || '').trim());
 const kampalaHour = (d = new Date()) => Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: TZ }).format(d)) % 24;
 
 // ------------------------------------------------------------------ logins --

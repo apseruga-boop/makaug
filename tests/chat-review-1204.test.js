@@ -244,7 +244,7 @@ test('photos waiting since long before are not the next description\'s', () => {
   assert.strictEqual(route.employeePhotosLongWaiting(data), true);
   assert.strictEqual(route.employeePhotosLongWaiting({ ...data, current_sender_ms: t0 + 5 * 60000 }), false);
   // Wired: fresh photos start afresh, and a description with its photos in line takes those.
-  assert.match(source, /if \(!caption && data\.whatsapp_agent_self_intake === true && employeePhotosLongWaiting\(data, mediaSenderMs\)\) setAsideWaitingPhotos\(data\);/);
+  assert.match(source, /if \(!caption && data\.whatsapp_agent_self_intake === true\n\s+&& \(employeePhotosLongWaiting\(data, mediaSenderMs\) \|\| waitingPhotosAreAnothers\(data, mediaSenderMs\)\)\) setAsideWaitingPhotos\(data\);/);
   assert.match(source, /&& Number\(runtime\.mediaWaiting \|\| 0\) > 0\n\s+&& employeePhotosLongWaiting\(data\)\n\s+&& looksLikePropertyCaption\(cleanBody\)\) \{\n\s+setAsideWaitingPhotos\(data\);/);
   // An advert with words of its own, sent apart from photos waiting for words, does not take them.
   assert.match(source, /&& ownMediaCaption\n\s+&& !shouldStartProperty\n\s+&& pendingStoredMediaBeforeMessage\.length\n\s+&& !pendingCaptionBeforeMessage\n\s+&& employeePhotosSentApart\(data, mediaSenderMs\)\n\s+&& setAsideWaitingPhotos\(data\)\) \{/);
